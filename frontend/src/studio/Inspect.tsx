@@ -26,13 +26,13 @@ export function BackupButton({ draft }: { draft: Draft }) {
   const t = useText();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<number>();
+  const [saved, setSaved] = useState<Pick<Draft, 'id' | 'rev'>>();
   async function backup() {
     setError('');
     setSaving(true);
     setSaved(undefined);
     try {
-      if (await saveDraft(draft)) setSaved(draft.rev);
+      if (await saveDraft(draft)) setSaved({ id: draft.id, rev: draft.rev });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -41,13 +41,20 @@ export function BackupButton({ draft }: { draft: Draft }) {
   }
   return (
     <div className="stack gap-sm">
-      <button type="button" className="button light" disabled={saving} onClick={() => void backup()}>
+      <button
+        type="button"
+        className="button light"
+        disabled={saving}
+        onClick={() => void backup()}
+      >
         <Icon name="download" />
         {t('Back up draft', 'Entwurf sichern')}
       </button>
-      {saved === draft.rev && (
+      {saved?.id === draft.id && saved.rev === draft.rev && (
         <small role="status">
-          {t('Backup prepared · ', 'Sicherung erstellt · ') + filename(draft.label) + '.studio.json'}
+          {t('Backup prepared · ', 'Sicherung erstellt · ') +
+            filename(draft.label) +
+            '.studio.json'}
         </small>
       )}
       <Feedback message={error} />
@@ -84,7 +91,10 @@ function CompareReceipt({ source }: { source: SourceCheck }) {
           onFiles={(files) => void compare(files[0])}
         />
         <small>
-          {t('Optional · choose a saved checks JSON', 'Optional · gespeicherten Prüfbericht auswählen')}
+          {t(
+            'Optional · choose a saved checks JSON',
+            'Optional · gespeicherten Prüfbericht auswählen'
+          )}
         </small>
       </div>
       {match !== undefined && (
@@ -164,7 +174,8 @@ export function OpenDialog({
     : [];
   const existing =
     matches.length === 1 &&
-    shellOf(matches[0])?.assetInformation.globalAssetId === shells[0]?.assetInformation.globalAssetId &&
+    shellOf(matches[0])?.assetInformation.globalAssetId ===
+      shells[0]?.assetInformation.globalAssetId &&
     shells[0]?.assetInformation.globalAssetId
       ? matches[0]
       : undefined;
@@ -194,7 +205,8 @@ export function OpenDialog({
         restoredFrom: existing.restoredFrom,
       };
       submit(updated, existing);
-    } else submit(useRequest && delivery?.buyer ? { ...candidate, buyer: delivery.buyer } : candidate);
+    } else
+      submit(useRequest && delivery?.buyer ? { ...candidate, buyer: delivery.buyer } : candidate);
   }
   return (
     <Modal
@@ -317,9 +329,17 @@ export function OpenDialog({
                   ? t('Model errors', 'Modellfehler')
                   : t('Model check passed', 'Modellprüfung bestanden')}
               </h3>
+              {original.targetBasis === 'default' && (
+                <p className="caption">
+                  {t(
+                    'JSON does not declare the source AAS version. The default check uses 3.1. Confirm the target with your buyer before delivery.',
+                    'JSON nennt keine AAS-Version. Die Standardprüfung verwendet 3.1. Zielversion vor der Lieferung mit dem Kunden abstimmen.'
+                  )}
+                </p>
+              )}
               <small>
-                {t('Delivery findings', 'Lieferhinweise')} · {errors.length} {t('to fix', 'offen')} ·{' '}
-                {original.issues.length - errors.length}{' '}
+                {t('Delivery findings', 'Lieferhinweise')} · {errors.length} {t('to fix', 'offen')}{' '}
+                · {original.issues.length - errors.length}{' '}
                 {original.issues.length - errors.length === 1
                   ? t('warning', 'Warnung')
                   : t('warnings', 'Warnungen')}
@@ -327,8 +347,8 @@ export function OpenDialog({
             </div>
             {!!original.legacyIec61360 && (
               <small>
-                {t('Older IEC 61360 references retained', 'Ältere IEC-61360-Verweise beibehalten')} ·{' '}
-                {original.legacyIec61360}.{' '}
+                {t('Older IEC 61360 references retained', 'Ältere IEC-61360-Verweise beibehalten')}{' '}
+                · {original.legacyIec61360}.{' '}
                 {t(
                   'Review them in Technical details → Definitions.',
                   'Unter Technische Details → Definitionen prüfen.'
@@ -464,7 +484,9 @@ export function OpenDialog({
               {template && isPinned && code ? (
                 <button
                   className="button primary"
-                  onClick={() => submit(createDraft(catalogue[code], catalogue[code].title, 'Instance'))}
+                  onClick={() =>
+                    submit(createDraft(catalogue[code], catalogue[code].title, 'Instance'))
+                  }
                 >
                   {t('Create product', 'Produkt erstellen')}
                   <Icon name="arrow" />
@@ -525,7 +547,12 @@ export function Inspector({
       .includes(search.trim().toLowerCase())
   );
   return (
-    <Modal title={t('Technical details', 'Technische Details')} eyebrow={d.label} onClose={close} wide>
+    <Modal
+      title={t('Technical details', 'Technische Details')}
+      eyebrow={d.label}
+      onClose={close}
+      wide
+    >
       <div className="segmented">
         {[
           ['contents', t('Contents', 'Inhalt')],
@@ -649,7 +676,9 @@ export function Inspector({
                   )}
                 </p>
                 <details className="referenceList">
-                  <summary>{t('Review affected definitions', 'Betroffene Definitionen prüfen')}</summary>
+                  <summary>
+                    {t('Review affected definitions', 'Betroffene Definitionen prüfen')}
+                  </summary>
                   <div className="scrollList">
                     {older.map(({ index, position, label, from }) => (
                       <div className="referenceEntry" key={index + '-' + position}>
@@ -679,7 +708,8 @@ export function Inspector({
                       setUpdated(true);
                     }}
                   >
-                    {t('Update references', 'Verweise aktualisieren')} <Icon name="arrow" size={15} />
+                    {t('Update references', 'Verweise aktualisieren')}{' '}
+                    <Icon name="arrow" size={15} />
                   </button>
                 )}
                 <a
@@ -733,7 +763,8 @@ export function Inspector({
               <Icon name="file" />
               <div>
                 <strong>
-                  {missing.length} {t('missing template definitions', 'fehlende Vorlagendefinitionen')}
+                  {missing.length}{' '}
+                  {t('missing template definitions', 'fehlende Vorlagendefinitionen')}
                 </strong>
                 <p>
                   {t(
@@ -767,8 +798,14 @@ export function Inspector({
                 <Icon name="right" size={15} />
                 {changed.length}{' '}
                 {changed.length === 1
-                  ? t('definition differs from the template', 'Definition weicht von der Vorlage ab')
-                  : t('definitions differ from the template', 'Definitionen weichen von der Vorlage ab')}
+                  ? t(
+                      'definition differs from the template',
+                      'Definition weicht von der Vorlage ab'
+                    )
+                  : t(
+                      'definitions differ from the template',
+                      'Definitionen weichen von der Vorlage ab'
+                    )}
               </summary>
               <p>
                 {t(

@@ -89,7 +89,9 @@ function destination(key: string): Screen {
   if (key.startsWith('Markings[')) return 'fields';
   if (key.startsWith('TypeNameOfProduct')) return 'product';
   if (/submodels\[\d+\]\.id/.test(key)) return 'identity';
-  return (Object.entries(groups).find(([, ids]) => ids.includes(normalized))?.[0] as Screen) ?? 'fields';
+  return (
+    (Object.entries(groups).find(([, ids]) => ids.includes(normalized))?.[0] as Screen) ?? 'fields'
+  );
 }
 
 function Preview({ d }: { d: Draft }) {
@@ -97,7 +99,9 @@ function Preview({ d }: { d: Draft }) {
   const t = useText();
   const np = nameplate(d);
   const value = (key: string) =>
-    textOf(lookup(np, key), locale) || textOf(lookup(np, key)) || langValues(lookup(np, key))[0]?.text;
+    textOf(lookup(np, key), locale) ||
+    textOf(lookup(np, key)) ||
+    langValues(lookup(np, key))[0]?.text;
   const title = value('TypeNameOfProduct') || d.label;
   const loc = [value('CityName'), countryName(value('CountryCode') || '', locale)]
     .filter(Boolean)
@@ -156,13 +160,17 @@ function Preview({ d }: { d: Draft }) {
           {kind && <span className="miniTag">{kind}</span>}
         </div>
         <div className="mono productKey">
-          {[d.label !== title ? d.label : null, value('SerialNumber')].filter(Boolean).join(' / ') ||
+          {[d.label !== title ? d.label : null, value('SerialNumber')]
+            .filter(Boolean)
+            .join(' / ') ||
             shellOf(d)?.idShort ||
             t('Draft', 'Entwurf')}
         </div>
         {np && (
           <div className="makerLine">
-            <strong>{value('ManufacturerName') || t('Manufacturer pending', 'Hersteller fehlt')}</strong>
+            <strong>
+              {value('ManufacturerName') || t('Manufacturer pending', 'Hersteller fehlt')}
+            </strong>
             {loc && <small>{loc}</small>}
           </div>
         )}
@@ -237,7 +245,13 @@ export default function Editor(props: Props) {
     new Set([
       'en',
       ...(d.buyer?.languages ?? []),
-      ...langValues(lookup(np, 'TypeNameOfProduct')).map((item) => item.language),
+      ...langValues(lookup(np, 'TypeNameOfProduct')).map((item) => {
+        const [language, ...suffix] = item.language.split('-');
+        return [
+          language.toLowerCase(),
+          ...suffix.map((s) => (s.length === 2 ? s.toUpperCase() : s)),
+        ].join('-');
+      }),
       ...langs,
     ])
   );
@@ -267,8 +281,15 @@ export default function Editor(props: Props) {
       .replace(/^submodels\[\d+\]\.(?!id$)/, '')
       .split('.')
       .pop();
-    const input = document.getElementById('studio-' + focus) || document.getElementById('studio-' + id);
+    const input =
+      document.getElementById('studio-' + focus) || document.getElementById('studio-' + id);
     if (input) {
+      for (
+        let group = input.closest('details');
+        group;
+        group = group.parentElement?.closest('details') ?? null
+      )
+        group.open = true;
       input.focus({ preventScroll: true });
       input.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
@@ -301,7 +322,9 @@ export default function Editor(props: Props) {
         hint={opts.hint}
         language={language}
         placeholder={opts.placeholder}
-        message={error ? (locale === 'de' ? label(key, locale) + ' prüfen.' : error.message) : undefined}
+        message={
+          error ? (locale === 'de' ? label(key, locale) + ' prüfen.' : error.message) : undefined
+        }
         onValue={(v) => updateField(key, v, language)}
         onHelp={() => setGuide(key)}
       />
@@ -350,7 +373,10 @@ export default function Editor(props: Props) {
           className="mono"
           value={value ?? ''}
           onChange={(e) =>
-            mutate((next) => changeId(next, part, e.target.value), t('Edited ', 'Geändert ') + title)
+            mutate(
+              (next) => changeId(next, part, e.target.value),
+              t('Edited ', 'Geändert ') + title
+            )
           }
         />
         {issue(key) && <small className="errorText">{issue(key)?.message}</small>}
@@ -396,7 +422,12 @@ export default function Editor(props: Props) {
         </span>
         {d.example && <span className="badge neutral">{t('Example', 'Beispiel')}</span>}
         <span className="spacer" />
-        <Control title={t('Undo', 'Rückgängig')} icon="undo" disabled={!undo} onClick={() => undo?.()} />
+        <Control
+          title={t('Undo', 'Rückgängig')}
+          icon="undo"
+          disabled={!undo}
+          onClick={() => undo?.()}
+        />
         <Control
           title={t('Redo', 'Wiederholen')}
           icon="redo"
@@ -519,7 +550,8 @@ export default function Editor(props: Props) {
                     <Icon name="table" />
                     <div className="flex">
                       <strong>
-                        {t('Supplier spreadsheet', 'Lieferantentabelle')} · {t('Row', 'Zeile')} {row.row}
+                        {t('Supplier spreadsheet', 'Lieferantentabelle')} · {t('Row', 'Zeile')}{' '}
+                        {row.row}
                       </strong>
                       {suggested && !textOf(lookup(np, 'PostalCode')) ? (
                         <>
@@ -639,7 +671,10 @@ export default function Editor(props: Props) {
                 <details className="moreFields">
                   <summary>
                     <Icon name="right" size={15} />
-                    {t('Model, article number and manufacture', 'Modell, Artikelnummer und Herstellung')}
+                    {t(
+                      'Model, article number and manufacture',
+                      'Modell, Artikelnummer und Herstellung'
+                    )}
                   </summary>
                   <div className="stack gap-md">
                     {[
@@ -683,7 +718,11 @@ export default function Editor(props: Props) {
                           mutate(
                             (next) => {
                               const root = nameplate(next)!;
-                              removeAt(next, root, children(root).indexOf(lookup(root, 'CompanyLogo')!));
+                              removeAt(
+                                next,
+                                root,
+                                children(root).indexOf(lookup(root, 'CompanyLogo')!)
+                              );
                             },
                             t('Omitted empty company logo', 'Leeres Firmenlogo ausgelassen')
                           )
@@ -838,7 +877,10 @@ export default function Editor(props: Props) {
                     }
                   >
                     <Icon name="link" size={15} />
-                    {t('Relink shell to these submodels', 'Shell mit diesen Teilmodellen verknüpfen')}
+                    {t(
+                      'Relink shell to these submodels',
+                      'Shell mit diesen Teilmodellen verknüpfen'
+                    )}
                   </button>
                 )}
               </>
@@ -941,7 +983,13 @@ export default function Editor(props: Props) {
         </button>
       </div>
       {guide && (
-        <FieldGuide draft={d} catalogue={catalogue} code="02006" id={guide} close={() => setGuide('')} />
+        <FieldGuide
+          draft={d}
+          catalogue={catalogue}
+          code="02006"
+          id={guide}
+          close={() => setGuide('')}
+        />
       )}
       {sourceOpen && row && (
         <Modal

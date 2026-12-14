@@ -100,6 +100,7 @@ export interface SourceCheck {
   size: number;
   format: Format;
   target: Target;
+  targetBasis?: 'default' | 'xml-namespace' | 'delivery-report';
   engine: string;
   issues: Issue[];
   legacyIec61360?: number;
@@ -210,7 +211,7 @@ export interface TextSource {
   pages: { page: number; text: string }[];
 }
 export type Mapping = Record<string, number>;
-export type Mutate = (change: (draft: Draft) => void, action: string) => void;
+export type Mutate = (change: (draft: Draft) => void, action: string) => boolean;
 export type Screen = 'maker' | 'product' | 'files' | 'identity' | 'fields';
 export type Preferences = {
   buyers: Buyer[];

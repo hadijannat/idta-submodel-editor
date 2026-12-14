@@ -111,15 +111,14 @@ def _excel(data: bytes) -> list[list[str]]:
         ) from exc
 
 
-def _csv(data: bytes) -> list[list[str]]:
+SEPARATORS = {"comma": ",", "semicolon": ";", "tab": "\t"}
+
+
+def _csv(data: bytes, sep: str) -> list[list[str]]:
     try:
         text = data.decode("utf-8-sig")
         if "\0" in text:
             raise StudioError("Use UTF-8 CSV without binary data.")
-        try:
-            sep = csv.Sniffer().sniff(text[:4096], delimiters=",;\t").delimiter
-        except csv.Error:
-            sep = max(",;\t", key=text.partition("\n")[0].count)
         stream = csv.reader(io.StringIO(text, newline=""), delimiter=sep, strict=True)
         rows: list[list[str]] = []
         for row in stream:
@@ -160,10 +159,39 @@ def _pdf(data: bytes) -> list[dict]:
         raise StudioError("Choose an unencrypted PDF with selectable text.") from exc
 
 
-def source(data: bytes, fmt: str) -> dict:
+def source(data: bytes, fmt: str, *, separator: str | None = None) -> dict:
     if fmt == "pdf":
         return {"sha256": digest(data), "pages": _pdf(data)}
-    rows = _csv(data) if fmt == "csv" else _excel(data)
+    if fmt != "csv":
+        return _sheet(data, _excel(data))
+    if separator is not None:
+        if separator not in SEPARATORS:
+            raise StudioError("Select comma, semicolon or tab.")
+        return _sheet(data, _csv(data, SEPARATORS[separator]))
+
+    # A single-column parse is possible for almost any text. Only compare
+    # separators that actually split the header into multiple valid columns.
+    candidates = []
+    errors = []
+    for sep in SEPARATORS.values():
+        try:
+            rows = _csv(data, sep)
+            if rows and len(rows[0]) > 1:
+                candidates.append(_sheet(data, rows))
+        except StudioError as exc:
+            errors.append(exc)
+    if len(candidates) > 1:
+        raise StudioError(
+            "Select the CSV separator. More than one produces valid columns."
+        )
+    if candidates:
+        return candidates[0]
+    if errors:
+        raise errors[0]
+    return _sheet(data, _csv(data, ","))
+
+
+def _sheet(data: bytes, rows: list[list[str]]) -> dict:
     if len(rows) < 2:
         raise StudioError("Include a header and at least one product row.")
     headers = rows[0]

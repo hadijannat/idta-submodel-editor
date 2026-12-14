@@ -66,7 +66,11 @@ test('confirms a supplier value, recovers the draft and reopens the exact checke
     .setInputFiles({ name: 'pump.aasx', mimeType: 'application/octet-stream', buffer: file });
   await expect(page.getByText('Model check passed', { exact: false })).toBeVisible();
   const compare = page.getByRole('dialog').locator('input[type=file]');
-  await compare.setInputFiles({ name: 'report.json', mimeType: 'application/json', buffer: receipt });
+  await compare.setInputFiles({
+    name: 'report.json',
+    mimeType: 'application/json',
+    buffer: receipt,
+  });
   await expect(page.getByText(/Exact match. File size and SHA-256/)).toBeVisible();
   report.report.sha256 = 'f'.repeat(64);
   await compare.setInputFiles({
@@ -179,11 +183,65 @@ test('accounts for every CSV row and refuses duplicate catalogue IDs', async ({ 
   await button(page, 'All (4)').click();
   const zip = await download(page, 'Download ZIP');
   await expect(
-    page.getByRole('dialog').getByText(createHash('sha256').update(zip).digest('hex'), { exact: false })
+    page
+      .getByRole('dialog')
+      .getByText(createHash('sha256').update(zip).digest('hex'), { exact: false })
   ).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: 'Open product' }).first().click();
-  await expect(page.getByLabel('Switch product').locator('option:checked')).toHaveText('Duplicate1');
+  await expect(page.getByLabel('Switch product').locator('option:checked')).toHaveText(
+    'Duplicate1'
+  );
 });
+
+for (const action of ['Download AASX', 'Buyer ZIP', 'Download ZIP', 'Save report']) {
+  test(
+    'withdraws ' + action + ' when another tab adds a duplicate after review',
+    async ({ page, context }) => {
+      await openSample(page);
+      await button(page, 'Use 52062').click();
+      await saved(page);
+      const second = await context.newPage();
+      await second.goto(page.url());
+      await button(second, 'History').click();
+      const backup = await download(second, 'Back up draft');
+      await button(second, 'Close').click();
+      if (action === 'Download ZIP') {
+        await button(page, 'Products').click();
+        await button(page, 'Check catalogue').click();
+        await button(page, 'Run checks').click();
+      } else await review(page);
+      await expect(button(page, action)).toBeVisible();
+      await button(second, 'Open file').click();
+      await second.getByRole('dialog').locator('input[type=file]').setInputFiles({
+        name: 'duplicate.studio.json',
+        mimeType: 'application/json',
+        buffer: backup,
+      });
+      await button(second, 'Restore as new draft').click();
+      await expect(second.getByRole('dialog')).toHaveCount(0);
+      await saved(second);
+      const downloads: string[] = [];
+      page.on('download', (file) => downloads.push(file.suggestedFilename()));
+      await button(page, action).click();
+      await expect(page.getByText(/catalogue changed in another tab/)).toBeVisible();
+      await expect(button(page, action)).toHaveCount(0);
+      expect(downloads).toEqual([]);
+      if (action !== 'Download ZIP') {
+        await button(page, 'Try again').click();
+        await expect(page.getByText(/catalogue changed in another tab/)).toBeVisible();
+        await page.reload();
+        await review(page);
+        await expect(
+          page
+            .getByRole('dialog')
+            .getByText(/already in use/)
+            .first()
+        ).toBeVisible();
+      }
+      await second.close();
+    }
+  );
+}
 
 test('protects a newer draft when a second tab edits an outdated revision', async ({
   page,
@@ -201,8 +259,14 @@ test('protects a newer draft when a second tab edits an outdated revision', asyn
   const copy = JSON.parse((await download(stale, 'Back up draft')).toString());
   expect(copy.studioDraft).toBe(1);
   expect(copy.citations.map((c: { key: string }) => c.key)).not.toContain('CityName.en');
+  await stale.getByLabel('City', { exact: true }).fill('Potsdam');
+  await stale.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
+  await stale.getByLabel('City', { exact: true }).fill('Jena');
+  await saved(stale);
   await page.reload();
   await expect(page.getByLabel('City', { exact: true })).toHaveValue('Bonn');
+  await page.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
+  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Jena');
   await stale.close();
 });
 
@@ -224,7 +288,11 @@ test('moves an unfinished product to another workspace and checks the restored c
     await fresh.goto(new URL('/studio', page.url()).href);
     await button(fresh, 'Open file').click();
     const input = fresh.getByRole('dialog').locator('input[type=file]');
-    await input.setInputFiles({ name: 'Pump.studio.json', mimeType: 'application/json', buffer: copy });
+    await input.setInputFiles({
+      name: 'Pump.studio.json',
+      mimeType: 'application/json',
+      buffer: copy,
+    });
     await button(fresh, 'Restore as new draft').click();
     await saved(fresh);
     await expect(fresh.getByLabel('Postal code', { exact: true })).toHaveValue('');
@@ -331,7 +399,9 @@ test('a recipient can inspect the buyer ZIP and explicitly apply its request', a
   }
 });
 
-test('keeps the original IEC 61360 reference until an explicit, reversible update', async ({ page }) => {
+test('keeps the original IEC 61360 reference until an explicit, reversible update', async ({
+  page,
+}) => {
   await openSample(page);
   await button(page, 'Use 52062').click();
   await review(page);
@@ -364,4 +434,110 @@ test('keeps the original IEC 61360 reference until an explicit, reversible updat
   await review(page);
   const restored = JSON.parse((await download(page, 'Save report')).toString());
   expect(restored.report.sha256).toBe(original.report.sha256);
+});
+
+test('keeps a stale deletion visible and retains the other tab’s saved product', async ({
+  page,
+  context,
+}) => {
+  await openSample(page);
+  await saved(page);
+  const stale = await context.newPage();
+  await stale.goto(new URL('/studio', page.url()).href);
+  await button(stale, 'Remove Pump P-402').click();
+  await page.getByLabel('City', { exact: true }).fill('Dresden');
+  await saved(page);
+  await button(stale, 'Delete draft').click();
+  await expect(stale.getByText(/Another tab changed this product/)).toBeVisible();
+  await expect(button(stale, 'Remove Pump P-402')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Dresden');
+  await stale.close();
+});
+
+test('rejects crossed source types and asks which separator to use when the CSV is ambiguous', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await page.getByRole('button', { name: /Import a catalogue/ }).click();
+  const chooser = page.getByRole('dialog').locator('input[type=file]').first();
+  await chooser.setInputFiles({
+    name: 'sheet.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.6'),
+  });
+  await expect(page.getByText('Choose a CSV or XLSX spreadsheet.')).toBeVisible();
+  const csv = {
+    name: 'sheet.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Product;Name, model\nA;Pump, centrifugal'),
+  };
+  await chooser.setInputFiles(csv);
+  await expect(page.getByText('CSV separator', { exact: true })).toBeVisible();
+  await button(page, 'Semicolon').click();
+  await expect(page.getByRole('heading', { name: 'Map your columns' })).toBeVisible();
+  await expect(
+    page.getByRole('dialog').locator('option', { hasText: 'Name, model' }).first()
+  ).toBeAttached();
+  await button(page, 'Close').click();
+  await button(page, 'Open example').click();
+  await button(page, 'Use a datasheet').click();
+  await chooser.setInputFiles(csv);
+  await expect(page.getByText('Choose a text PDF.')).toBeVisible();
+  await button(page, 'Close').click();
+  await expect(button(page, 'Use a datasheet')).toBeFocused();
+});
+
+test('round-trips an 80-character buyer name through Customize and Save request', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Buyer requirements').click();
+  await button(page, 'Customize').click();
+  const name = page.getByLabel('Buyer name', { exact: true });
+  await name.fill('X'.repeat(80));
+  await button(page, 'Apply request').click();
+  await saved(page);
+  await button(page, 'Buyer requirements').click();
+  await button(page, 'Customize').click();
+  const expected = 'X'.repeat(75) + ' copy';
+  await expect(name).toHaveValue(expected);
+  const copy = await download(page, 'Save request');
+  expect(JSON.parse(copy.toString()).name).toBe(expected);
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({
+    name: 'long.request.json',
+    mimeType: 'application/json',
+    buffer: copy,
+  });
+  await expect(button(page, 'Apply request')).toBeEnabled();
+  await button(page, 'Apply request').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('searches German field names from English and keeps Print report available on mobile', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Use 52062').click();
+  await section(page, 'All fields').click();
+  await page.getByLabel('Search fields').fill('Postleitzahl');
+  const postal = page.getByRole('textbox', { name: 'Postal code *' });
+  await expect(postal).toBeVisible();
+  await expect(postal).toHaveValue('52062');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, 'Review').first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(button(page, 'Print report')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true
+  );
+});
+
+test('explains HTTPS requirements before using a secure-context API', async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'isSecureContext', { value: false })
+  );
+  await page.goto('/studio');
+  await expect(page.getByText(/Open Supplier Studio over HTTPS or on localhost/)).toBeVisible();
+  await expect(button(page, 'Open example')).toHaveCount(0);
 });

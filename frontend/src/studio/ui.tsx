@@ -123,12 +123,15 @@ export function Modal({
   const t = useText();
   useEffect(() => {
     const el = ref.current!;
+    const opener = document.activeElement;
     el.showModal();
     const old = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       el.close();
       document.body.style.overflow = old;
+      if (opener instanceof HTMLElement && opener.isConnected)
+        opener.focus({ preventScroll: true });
     };
   }, []);
   return (
@@ -143,7 +146,12 @@ export function Modal({
       onClick={(e) => {
         if (e.target === ref.current) {
           const r = ref.current.getBoundingClientRect();
-          if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+          if (
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom
+          )
             onClose();
         }
       }}

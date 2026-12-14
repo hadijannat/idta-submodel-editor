@@ -129,7 +129,7 @@ final class StudioApp: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigati
         self.failure(
           self.ready
             ? "The local validator stopped. Reopen Supplier Studio to return to saved drafts."
-            : "Check that no other application is using local port 49174, then open Supplier Studio again."
+            : "The local validator could not start. Close other copies and reopen Supplier Studio. If this continues, check the app installation and local port 49174."
         )
       }
     }

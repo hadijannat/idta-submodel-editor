@@ -77,8 +77,36 @@ export function fields(root?: Element, path: number[] = []): { node: Element; pa
       })
     : [];
 }
-export function lookup(root: Element | undefined, id: string) {
-  return fields(root).find((item) => item.node.idShort === id)?.node;
+const addressFields = new Set(['StreetName', 'StreetNo', 'PostalCode', 'CityName', 'CountryCode']);
+const markingFields = new Set([
+  'TypeOfConformityRegulation',
+  'IdentifierOfCertificate',
+  'CertificateSupplement',
+  'DateOfIssue',
+  'EndOfValidity',
+  'MarkingFile',
+  'AdditionalMarkingText',
+]);
+
+// Guided fields refer to the product, its address and its first marking. A nested
+// component may legally reuse the same idShort in a completely different scope.
+export function lookup(root: Element | undefined, id: string): Element | undefined {
+  if (!root) return;
+  let parent = root;
+  if (root.modelType === 'Submodel') {
+    if (addressFields.has(id)) {
+      const address = children(root).find((item) => item.idShort === 'AddressInformation');
+      if (address?.modelType !== 'SubmodelElementCollection') return;
+      parent = address;
+    } else if (markingFields.has(id)) {
+      const list = children(root).find((item) => item.idShort === 'Markings');
+      if (list?.modelType !== 'SubmodelElementList') return;
+      const first = children(list)[0];
+      if (first?.modelType !== 'SubmodelElementCollection') return;
+      parent = first;
+    }
+  }
+  return children(parent).find((item) => item.idShort === id);
 }
 
 export function textOf(e?: Element, language = 'en'): string {
@@ -91,8 +119,11 @@ export function textOf(e?: Element, language = 'en'): string {
   return typeof e?.value === 'string' ? e.value : '';
 }
 export const langValues = (e?: Element) =>
-  (e?.modelType === 'MultiLanguageProperty' ? (e.value as LangString[] | undefined) : undefined) ?? [];
+  (e?.modelType === 'MultiLanguageProperty' ? (e.value as LangString[] | undefined) : undefined) ??
+  [];
 export function setText(e: Element, value: string, language = 'en') {
+  // A coded value only describes the literal for which it was supplied.
+  if (textOf(e, language) !== value) delete e.valueId;
   if (e.modelType === 'MultiLanguageProperty') {
     const items = langValues(e);
     const same = items.find((row) => row.language.toLowerCase() === language.toLowerCase());
@@ -155,7 +186,8 @@ export function removeAt(draft: Draft, parent: Element, index: number) {
   if (!branch) return;
   const removed = new Set<string>();
   walk(branch, (node) => {
-    if (node.modelType === 'File' && typeof node.value === 'string') removed.add(partPath(node.value));
+    if (node.modelType === 'File' && typeof node.value === 'string')
+      removed.add(partPath(node.value));
   });
   setChildren(
     parent,
@@ -199,7 +231,10 @@ const iec61360Aliases = new Set(
   ['http', 'https'].flatMap((scheme) =>
     ['Iec', 'IEC'].map(
       (part) =>
-        scheme + '://admin-shell.io/DataSpecificationTemplates/DataSpecification' + part + '61360/3/0'
+        scheme +
+        '://admin-shell.io/DataSpecificationTemplates/DataSpecification' +
+        part +
+        '61360/3/0'
     )
   )
 );
@@ -422,7 +457,10 @@ export function duplicate(d: Draft, label: string, kind: string): Draft {
     'DateOfManufacture',
   ]) {
     const el = lookup(nameplate(copy), key);
-    if (el) delete el.value;
+    if (el) {
+      delete el.value;
+      delete el.valueId;
+    }
   }
   return copy;
 }
@@ -489,14 +527,8 @@ export function assureField(d: Draft, catalogue: Catalogue, key: string): Elemen
   const sm = nameplate(d);
   const template = catalogue['02006'].environment.submodels![0];
   if (!sm) throw new Error('Add Digital Nameplate v4.0 first.');
-  let current = lookup(sm, key);
   const expected = lookup(template, key);
-  if (current) {
-    if (!expected || expected.modelType !== current.modelType)
-      throw new Error('This field differs from the nameplate template. Inspect its type in All fields.');
-    return current;
-  }
-  const entry = fields(template).find((f) => f.node.idShort === key);
+  const entry = fields(template).find((f) => f.node === expected);
   if (!entry) throw new Error('Unknown nameplate field.');
   let parent: Element = sm;
   let source: Element = template;
@@ -508,9 +540,11 @@ export function assureField(d: Draft, catalogue: Catalogue, key: string): Elemen
         ? children(parent)[0]
         : children(parent).find((el) => el.idShort === byId);
     if (!find()) append(parent, next);
-    current = find();
+    const current = find();
     if (!current || current.modelType !== next.modelType)
-      throw new Error('Cannot add this field safely.');
+      throw new Error(
+        'This field differs from the nameplate template. Inspect its type in All fields.'
+      );
     parent = current;
     source = next;
   }

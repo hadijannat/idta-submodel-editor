@@ -2568,7 +2568,7 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
     flex: auto;
   }
   .actions .button.square {
-    display: none;
+    flex: none;
   }
   .workbar > .button {
     white-space: normal;

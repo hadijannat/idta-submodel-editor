@@ -4,6 +4,8 @@ Open [Supplier Studio](http://localhost:8080/studio) with the editor services ru
 
 ![Pump P-402 with an unconfirmed postal code and the corresponding supplier row](supplier-studio-workspace.png)
 
+Use HTTPS when hosting the browser workspace outside localhost or a loopback address. The browser needs a secure context to generate product identifiers and verify downloaded bytes.
+
 ## Try a complete delivery
 
 1. Select **Open example**. Pump P-402 has a missing postal code. **View source row** shows the fictional supplier record that contains it.
@@ -32,7 +34,7 @@ Use the language switch for English or German navigation. Technical terms, upstr
 
 ## Check a catalogue
 
-Choose **Import a catalogue** on an empty workspace, or go to **Products** → **Import data** when drafts already exist. Use UTF-8 CSV or a single-sheet XLSX with headings in the first row and one product per row. Convert formulas to values. Use text cells for identifiers with significant leading zeroes. Choose the source columns, attach any referenced files and review the preview. Save the mapping to reuse it with the same headings.
+Choose **Import a catalogue** on an empty workspace, or go to **Products** → **Import data** when drafts already exist. Use UTF-8 CSV or a single-sheet XLSX with headings in the first row and one product per row. If several CSV separators fit the file, choose comma, semicolon or tab and check the column preview. Convert formulas to values. Use text cells for identifiers with significant leading zeroes. Choose the source columns, attach any referenced files and review the preview. Save the mapping to reuse it with the same headings.
 
 On a repeat order, Studio offers an update when the shell and global asset IDs match a single existing product and the row can be applied safely. Inspect the proposed changes before selecting that draft. Empty cells preserve existing values. Unselected rows become separate drafts. Resolve any resulting duplicate IDs before delivery.
 
@@ -49,10 +51,11 @@ On a repeat order, Studio offers an update when the shell and global asset IDs m
 | **Save report** | Detailed receipt, changes and source notes | Internal team |
 | **Back up draft** | Working copy, history, source material, buyer rules and attachments | Private recovery or transfer |
 
-Review product data and all attached documents before sharing. The buyer ZIP excludes Studio's private editing history and source notes. Any content deliberately added to the product or its attachments remains part of the delivery. SHA-256 compares bytes. Sender identity requires separate verification.
+Review product data and all attached documents before sharing. Keep the editable backup and internal report private. The buyer ZIP excludes Studio's private editing history and source notes. Any content deliberately added to the product or its attachments remains part of the delivery. SHA-256 compares bytes. Sender identity requires separate verification.
 
 ## How to read the checks
 
+- For XML, Studio reads the model version from the namespace. JSON has no equivalent namespace, so Studio initially selects 3.1 for JSON and JSON-based AASX imports. Confirm the target with the recipient before review.
 - The target selects `aas-core3.1` or `aas-core3.0`. Studio applies its supported template fields, file checks, local catalogue identity checks and selected buyer rules. Each export is serialized, reopened and compared before download.
 - AASX files also go through BaSyx Python. Its result is shown separately. If the buyer requires this reader, an unsuccessful or missing second read blocks delivery. Otherwise, inspect any reader warning before sending. Standalone JSON and XML have no second AASX read.
 - [AAS 3.1](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/changelog.html#_changes_v3_1_vs_v3_0_2) allows an unpopulated File to omit `contentType`. A 3.0 target can require the media type. Supply a real file and its matching media type, or omit the optional empty element when that action is available. Studio does not fabricate a media type.
@@ -60,6 +63,8 @@ Review product data and all attached documents before sharing. The buyer ZIP exc
 - A successful review covers the file and rules shown. It does not establish a successful customer import, global identifier uniqueness, legal compliance, the accuracy of source data or certification.
 
 ## Data handling and limits
+
+Before reviewing or downloading a product or batch, Studio checks saved revisions for the whole catalogue. If another tab has saved changes, back up any unsaved work, reload this tab and run the checks again. The identity check covers this browser profile and origin only.
 
 Browser drafts, history, mappings and preferences use IndexedDB in the current origin and profile. Clearing site data can remove them. Browser uploads and checks use the configured editor service. The standalone Mac app uses its own local service and separate storage. Back up important drafts before changing profiles, moving devices or clearing data.
 
@@ -70,8 +75,8 @@ Browser drafts, history, mappings and preferences use IndexedDB in the current o
 | New file or data source | 8 MiB each. Supported attachments include PNG, JPEG, restricted SVG and PDF. |
 | Spreadsheet | 100 data rows, 60 columns, 250,000 characters, one worksheet |
 | Text PDF | 40 pages |
-| Batch | Up to 100 products. Split large catalogues when the combined download exceeds 20 MiB. |
+| Batch | Up to 100 products. Split selections larger than 36 MiB including encoded attachments, or 20 MiB of combined product downloads. A shared file counts once per selected product. |
 
-Server configuration may impose smaller limits. Keep the original file when working with an unfamiliar package.
+Each server process accepts two batch reviews at a time. If both are busy, try again shortly. Cancelling a batch stops further products after the current check finishes. Server configuration may impose smaller limits. Keep the original file when working with an unfamiliar package.
 
 The [IDTA submodel templates](https://github.com/admin-shell-io/submodel-templates) and adapted field guidance are credited to the Industrial Digital Twin Association and contributors under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The repository records upstream blob IDs, hashes and adaptations in `backend/app/services/studio/resources/NOTICE.md`. See the [AAS metamodel](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/index.html) and the [AASX package specification](https://industrialdigitaltwin.io/aas-specifications/IDTA-01005/v3.1/aasx.html) for the source rules.

@@ -13,7 +13,7 @@ from zipfile import ZipFile
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
-from PIL import Image
+from PIL import Image, ImageFile
 
 from app.main import app
 from app.services.studio import delivery
@@ -137,6 +137,32 @@ def test_delivery_reopens_the_exact_model_with_all_35_definitions(client, fmt):
         assert submit(client, payload)["data"] == result["data"]
     else:
         assert result["reader"]["status"] == "not-tested"
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_buyer_serial_must_belong_to_the_product(client, first):
+    data = {**unit(), "buyer": buyer("serial")}
+    sub = data["environment"]["submodels"][0]
+    elements = sub["submodelElements"]
+    serial = field(sub, "SerialNumber")
+    serial.pop("value", None)
+    spare = {
+        "modelType": "SubmodelElementCollection",
+        "idShort": "SparePart",
+        "value": [{**deepcopy(serial), "value": "SPARE-7"}],
+    }
+    elements.insert(0 if first else len(elements), spare)
+    for missing in (False, True):
+        if missing:
+            elements.remove(serial)
+        result = submit(client, data)
+        assert not result["ready"]
+        assert any(
+            i["group"] == "buyer" and i["path"] == "SerialNumber"
+            for i in result["issues"]
+        )
+    elements.append({**serial, "value": "PRODUCT-1"})
+    assert submit(client, data)["ready"]
 
 
 def test_empty_file_respects_selected_metamodel_without_inventing_a_mime_type(client):
@@ -278,6 +304,45 @@ def test_each_submodel_requires_one_matching_reference_and_distinct_id(client):
         for i in submit(client, product)["issues"]
     )
     assert not submit(client, {**unit(), "unresolvedInput": True})["ready"]
+
+
+def test_disconnected_catalogue_stops_before_next_product(client, monkeypatch):
+    from fastapi import Request
+
+    calls = []
+    original = delivery.review
+
+    def counted(row, peers, *, include_data):
+        calls.append(row["label"])
+        return original(row, peers, include_data=include_data)
+
+    async def disconnected(_request):
+        return bool(calls)
+
+    monkeypatch.setattr(delivery, "review", counted)
+    monkeypatch.setattr(Request, "is_disconnected", disconnected)
+    response = client.post(
+        REVIEW + "?kind=batch", json={"rows": [unit("1"), unit("2")]}
+    )
+    assert response.status_code == 499
+    assert calls == ["Motor 1"]
+
+
+def test_catalogue_capacity_is_released_after_failed_review(client, monkeypatch):
+    from threading import BoundedSemaphore
+
+    from app.routers import studio
+
+    slots = BoundedSemaphore(1)
+    monkeypatch.setattr(studio, "_batch_slots", slots)
+    with slots:
+        response = client.post(REVIEW + "?kind=batch", json={"rows": [unit()]})
+        assert response.status_code == 429
+        assert response.headers["retry-after"] == "5"
+        assert submit(client, unit())["ready"]
+    assert client.post(REVIEW + "?kind=batch", json={"rows": []}).status_code == 422
+    retry = client.post(REVIEW + "?kind=batch", json={"rows": [unit()]})
+    assert retry.status_code == 200 and retry.json()["count"] == 1
 
 
 def test_catalogue_manifest_accounts_for_both_sides_of_collisions_and_invalid_rows(
@@ -701,3 +766,115 @@ def test_legacy_references_are_not_rewritten_and_original_buyer_rules_still_appl
     result = submit(client, payload)
     assert result["ready"] and result["reader"]["modelMatches"]
     assert result["legacyIec61360"] == 0
+
+
+def test_csv_requires_explicit_choice_when_valid_separators_disagree(client):
+    ambiguous = b"Product;Name, model\nA;Pump, centrifugal"
+    res = upload(client, "products.csv", ambiguous, "source")
+    assert res.status_code == 422 and "separator" in res.text
+    for sep, expected in [
+        ("semicolon", ["A", "Pump, centrifugal"]),
+        ("comma", ["A;Pump", "centrifugal"]),
+    ]:
+        result = client.post(
+            OPEN,
+            params={"purpose": "source", "separator": sep},
+            files={"file": ("products.csv", ambiguous)},
+        )
+        assert result.status_code == 200 and result.json()["rows"] == [expected]
+    assert source(b'Product;Code\n"Pump, centrifugal";0090', "csv")["rows"] == [
+        ["Pump, centrifugal", "0090"]
+    ]
+
+
+def test_open_caps_multipart_before_spooling_and_rejects_multiple_files(client):
+    limit = 64 * 1024
+    response = upload(client, "buyer.json", b"x" * (limit + 1), "request")
+    assert response.status_code == 413
+    assert (
+        client.post(
+            OPEN,
+            files=[("file", ("one.json", b"{}")), ("file", ("two.json", b"{}"))],
+        ).status_code
+        == 400
+    )
+    assert client.post(OPEN, json={}).status_code == 415
+    schema = app.openapi()["paths"][OPEN]["post"]["requestBody"]
+    assert schema["content"]["multipart/form-data"]["schema"]["required"] == ["file"]
+
+
+@pytest.mark.asyncio
+async def test_stream_limit_handles_declared_and_chunked_uploads():
+    from fastapi import HTTPException, Request
+
+    from app.routers.studio import _limited_stream
+
+    for header in ([], [(b"content-length", b"100000")]):
+        calls = 0
+
+        async def receive():
+            nonlocal calls
+            calls += 1
+            return {
+                "type": "http.request",
+                "body": b"x" * 10000,
+                "more_body": calls < 5,
+            }
+
+        req = Request({"type": "http", "headers": header}, receive)
+        with pytest.raises(HTTPException) as exc:
+            _ = [chunk async for chunk in _limited_stream(req, 1000)]
+        assert exc.value.status_code == 413
+        assert calls == (0 if header else 2)
+
+
+def test_attachment_byte_boundary_and_non_ascii_input():
+    from app.services.studio.safety import MAX_FILE, unb64
+
+    data = b"x" * MAX_FILE
+    assert unb64(base64.b64encode(data).decode()) == data
+    with pytest.raises(StudioError, match="8 MiB"):
+        unb64(base64.b64encode(data + b"x").decode())
+    with pytest.raises(StudioError, match="base64"):
+        unb64("é===")
+
+
+@pytest.mark.parametrize("permissive_decoder", [False, True])
+def test_static_gradients_and_complete_jpeg_are_supported(
+    client, monkeypatch, permissive_decoder
+):
+    # Other application components, including the PDF renderer, can enable this.
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", permissive_decoder)
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="t"/></defs><rect fill="url( #t)"/></svg>'
+    assert upload(client, "art.svg", svg, "attachment").status_code == 200
+    assert (
+        upload(
+            client, "art.svg", svg.replace(b"#t", b"other.svg#t"), "attachment"
+        ).status_code
+        == 422
+    )
+    buf = io.BytesIO()
+    Image.new("RGB", (16, 16), "white").save(buf, format="JPEG")
+    assert upload(client, "art.jpg", buf.getvalue(), "attachment").status_code == 200
+    assert (
+        upload(client, "art.jpg", buf.getvalue()[:-2], "attachment").status_code == 422
+    )
+    assert ImageFile.LOAD_TRUNCATED_IMAGES is permissive_decoder
+
+
+def test_relative_relationships_from_a_root_level_origin():
+    from app.services.studio.package import _relationships, _rels
+
+    entries = {"/_rels/aasx-origin.rels": _rels([("spec", "data.json")])}
+    assert _relationships(entries, "/aasx-origin", set()) == [("spec", "/data.json")]
+
+
+def test_import_distinguishes_check_target_from_source_version(client):
+    data = unit()
+    result = submit(client, {**data, "format": "json"})
+    imported = upload(client, "unit.json", base64.b64decode(result["data"])).json()
+    assert imported["source"]["targetBasis"] == "default"
+    assert imported["source"]["target"] == "3.1"
+    xml = submit(client, {**data, "format": "xml"})
+    imported = upload(client, "unit.xml", base64.b64decode(xml["data"])).json()
+    assert imported["source"]["targetBasis"] == "xml-namespace"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buyerArchive,
   bytes,
@@ -16,7 +16,10 @@ import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import type { BatchReport, Draft, Format, Issue, Mutate, Report, Target } from './types';
 
+type VerifyCatalogue = (products: Draft[]) => Promise<void>;
+
 interface Props {
+  verifyCatalogue: VerifyCatalogue;
   draft: Draft;
   drafts: Draft[];
   close: () => void;
@@ -72,8 +75,18 @@ function Problems({ items, fix }: { items: Issue[]; fix?: (issue: Issue) => void
   );
 }
 
-export default function Review({ draft, drafts, close, fix, mutate, buyer, definitions }: Props) {
+export default function Review({
+  draft,
+  drafts,
+  verifyCatalogue,
+  close,
+  fix,
+  mutate,
+  buyer,
+  definitions,
+}: Props) {
   const t = useText();
+  const reviewRequest = useRef<AbortController | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [bundleError, setBundleError] = useState('');
@@ -99,13 +112,18 @@ export default function Review({ draft, drafts, close, fix, mutate, buyer, defin
   useEffect(() => {
     let active = true;
     const ctrl = new AbortController();
+    reviewRequest.current = ctrl;
     setChecked(undefined);
     setLoading(true);
     setError('');
     setBundleError('');
-    check(draft, drafts, ctrl.signal)
-      .then((result) => {
-        if (active) setChecked({ draft, drafts, run, report: result, at: new Date().toISOString() });
+    verifyCatalogue(drafts)
+      .then(() => check(draft, drafts, ctrl.signal))
+      .then(async (result) => {
+        if (!active) return;
+        await verifyCatalogue(drafts);
+        if (active)
+          setChecked({ draft, drafts, run, report: result, at: new Date().toISOString() });
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -117,18 +135,35 @@ export default function Review({ draft, drafts, close, fix, mutate, buyer, defin
       active = false;
       ctrl.abort();
     };
-  }, [draft, drafts, run]);
+  }, [draft, drafts, run, verifyCatalogue]);
   const errors = report?.issues.filter((p) => p.severity === 'error') ?? [];
   const warnings = report?.issues.filter((p) => p.severity === 'warning') ?? [];
   const name = filename(draft.label) + '.' + fmt.split('-')[0];
   const modelError = errors.some((e) => e.group === 'model');
+  async function currentReview() {
+    try {
+      await verifyCatalogue(drafts);
+      return reviewRequest.current?.signal.aborted === false;
+    } catch (e) {
+      setChecked(undefined);
+      setError((e as Error).message);
+      return false;
+    }
+  }
   async function submit(bundle = false) {
-    if (saving || !report?.ready || !report.data || !report.sha256) return;
+    const signal = reviewRequest.current?.signal;
+    if (saving || !signal || signal.aborted || !report?.ready || !report.data || !report.sha256)
+      return;
     setSaving(true);
     setBundleError('');
     try {
       const targetName = bundle ? filename(draft.label) + '-delivery.zip' : name;
-      const content = bundle ? await buyerArchive(draft, drafts, report.sha256) : bytes(report.data);
+      if (!(await currentReview()) || signal.aborted) return;
+      const content = bundle
+        ? await buyerArchive(draft, drafts, report.sha256, signal)
+        : bytes(report.data);
+      if (bundle && !(await currentReview())) return;
+      if (signal.aborted) return;
       const saved = await download(
         targetName,
         content,
@@ -140,7 +175,7 @@ export default function Review({ draft, drafts, close, fix, mutate, buyer, defin
               ? 'application/xml'
               : 'application/asset-administration-shell-package'
       );
-      if (!saved) return;
+      if (!saved || signal.aborted) return;
       const baseline = { name, fields: snapshot(draft), sha256: report.sha256, at: Date.now() };
       mutate(
         (d) => {
@@ -150,13 +185,13 @@ export default function Review({ draft, drafts, close, fix, mutate, buyer, defin
       );
       close();
     } catch (e) {
-      setBundleError((e as Error).message);
+      if (!signal.aborted) setBundleError((e as Error).message);
     } finally {
       setSaving(false);
     }
   }
-  function receipt() {
-    if (!report) return;
+  async function receipt() {
+    if (!report || !(await currentReview())) return;
     const record = { ...report };
     delete record.data;
     saveJson(filename(draft.label) + '-checks.json', {
@@ -263,7 +298,8 @@ export default function Review({ draft, drafts, close, fix, mutate, buyer, defin
                 .join(' · ')}
             </p>
             <div className="printMeta">
-              AAS {target} · {formats[fmt]} · {checked?.at?.replace('T', ' ').replace(/\.\d+Z$/, ' UTC')}
+              AAS {target} · {formats[fmt]} ·{' '}
+              {checked?.at?.replace('T', ' ').replace(/\.\d+Z$/, ' UTC')}
             </div>
           </div>
           <Heading
@@ -297,7 +333,8 @@ export default function Review({ draft, drafts, close, fix, mutate, buyer, defin
             <div>
               <dt>{t('Model check', 'Modellprüfung')}</dt>
               <dd>
-                {report.engine} · {modelError ? t('Check failed', 'Fehler') : t('Passed', 'Bestanden')}
+                {report.engine} ·{' '}
+                {modelError ? t('Check failed', 'Fehler') : t('Passed', 'Bestanden')}
               </dd>
             </div>
             <div>
@@ -460,7 +497,9 @@ export default function Review({ draft, drafts, close, fix, mutate, buyer, defin
               icon="print"
               title={t('Print report', 'Bericht drucken')}
               disabled={saving}
-              onClick={printReport}
+              onClick={async () => {
+                if (await currentReview()) printReport();
+              }}
             />
             <button className="button light" disabled={saving} onClick={receipt}>
               <Icon name="file" />
@@ -512,7 +551,9 @@ export function ChangeList({ changes, name }: { changes: ReturnType<typeof diff>
             </div>
           </div>
         ))}
-        {changes.length > 100 && <p>{t('Showing the first 100 changes.', 'Erste 100 Änderungen.')}</p>}
+        {changes.length > 100 && (
+          <p>{t('Showing the first 100 changes.', 'Erste 100 Änderungen.')}</p>
+        )}
       </div>
     </details>
   );
@@ -520,10 +561,12 @@ export function ChangeList({ changes, name }: { changes: ReturnType<typeof diff>
 
 export function BatchDialog({
   drafts,
+  verifyCatalogue,
   close,
   open,
 }: {
   drafts: Draft[];
+  verifyCatalogue: VerifyCatalogue;
   close: () => void;
   open: (d: Draft) => void;
 }) {
@@ -539,16 +582,26 @@ export function BatchDialog({
   const exceptions = results?.products.filter((p) => !p.file) ?? [];
   const available = results?.products.filter((p) => !!p.file) ?? [];
   const visible =
-    filter === 'blocked' ? exceptions : filter === 'ready' ? available : [...exceptions, ...available];
+    filter === 'blocked'
+      ? exceptions
+      : filter === 'ready'
+        ? available
+        : [...exceptions, ...available];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const selected = drafts.filter((d) => ids.includes(d.id));
-  const [signal] = useState(() => new AbortController());
+  const operation = useRef<AbortController | null>(null);
+  useEffect(() => () => operation.current?.abort(), []);
   async function run() {
+    const signal = new AbortController();
+    operation.current = signal;
     setBusy(true);
     setError('');
     try {
+      await verifyCatalogue(drafts);
+      if (signal.signal.aborted) return;
       const report = await checkBatch(selected, drafts, signal.signal);
+      await verifyCatalogue(drafts);
       if (!signal.signal.aborted) {
         setFilter(report.count < report.products.length ? 'blocked' : 'all');
         setResults(report);
@@ -559,8 +612,31 @@ export function BatchDialog({
       setBusy(false);
     }
   }
+  async function saveResults(reportOnly: boolean) {
+    if (!results || busy) return;
+    const signal = new AbortController();
+    operation.current = signal;
+    setBusy(true);
+    try {
+      await verifyCatalogue(drafts);
+      if (signal.signal.aborted) return;
+      if (reportOnly) {
+        await saveJson('catalogue-review.json', {
+          products: results.products,
+          zipSha256: results.sha256,
+        });
+      } else {
+        await download('supplier-catalogue.zip', bytes(results.data), 'application/zip');
+      }
+    } catch (e) {
+      setResults(undefined);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   function exit() {
-    signal.abort();
+    operation.current?.abort();
     close();
   }
   return (
@@ -622,7 +698,11 @@ export function BatchDialog({
             <button className="button light" onClick={exit}>
               {t('Cancel', 'Abbrechen')}
             </button>
-            <button className="button primary" disabled={busy || !ids.length} onClick={() => void run()}>
+            <button
+              className="button primary"
+              disabled={busy || !ids.length}
+              onClick={() => void run()}
+            >
               {t('Run checks', 'Prüfen')}
               <Icon name="arrow" />
             </button>
@@ -669,15 +749,7 @@ export function BatchDialog({
                 {t('All', 'Alle')} ({results.products.length})
               </button>
             </div>
-            <button
-              className="textButton"
-              onClick={() =>
-                saveJson('catalogue-review.json', {
-                  products: results.products,
-                  zipSha256: results.sha256,
-                })
-              }
-            >
+            <button className="textButton" disabled={busy} onClick={() => void saveResults(true)}>
               <Icon name="download" size={16} />
               {t('Save report', 'Bericht speichern')}
             </button>
@@ -712,12 +784,13 @@ export function BatchDialog({
           </div>
           <div className="mono digest">SHA-256 · {results.sha256}</div>
           <div className="actions">
-            <button className="button light" onClick={() => setResults(undefined)}>
+            <button className="button light" disabled={busy} onClick={() => setResults(undefined)}>
               {t('Change selection', 'Auswahl ändern')}
             </button>
             <button
               className="button primary"
-              onClick={() => download('supplier-catalogue.zip', bytes(results.data), 'application/zip')}
+              disabled={busy}
+              onClick={() => void saveResults(false)}
             >
               <Icon name="download" />
               {results.count

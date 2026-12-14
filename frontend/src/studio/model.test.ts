@@ -121,6 +121,45 @@ const load = (headers: string[], rows: string[][]) =>
   );
 
 describe('product identity and preservation', () => {
+  it.each([true, false])(
+    'uses the pinned path when a spare part repeats a field (first=%s)',
+    (first) => {
+      const d = init();
+      const sm = nameplate(d)!;
+      const elements = children(sm);
+      const original = lookup(sm, 'SerialNumber')!;
+      const spare = { ...make('SerialNumber'), value: 'SPARE-7' };
+      const postal = { ...make('PostalCode'), value: '99999' };
+      const part = { ...make('SparePart', 'SubmodelElementCollection'), value: [spare, postal] };
+      elements.splice(first ? 0 : elements.length, 0, part);
+      expect(lookup(sm, 'SerialNumber')).toBe(original);
+      d.buyer = examples[0];
+      expect(quickIssues(d, [d]).some((i) => i.key === 'SerialNumber')).toBe(true);
+      elements.splice(elements.indexOf(original), 1);
+      expect(lookup(sm, 'SerialNumber')).toBeUndefined();
+      setText(assureField(d, templates(), 'SerialNumber'), 'PRODUCT-1');
+      setText(assureField(d, templates(), 'PostalCode'), '52062');
+      expect(textOf(lookup(sm, 'SerialNumber'))).toBe('PRODUCT-1');
+      expect(textOf(lookup(sm, 'PostalCode'))).toBe('52062');
+      expect([spare.value, postal.value]).toEqual(['SPARE-7', '99999']);
+    }
+  );
+
+  it('drops the coded identifier only when a literal changes or its product is duplicated', () => {
+    const original = init();
+    const serial = lookup(nameplate(original), 'SerialNumber')!;
+    const ref = subRef('urn:coded:serial:5');
+    serial.value = '005';
+    serial.valueId = ref;
+    setText(serial, '005');
+    expect(serial.valueId).toBe(ref);
+    const copy = duplicate(original, 'Copy', 'Instance');
+    expect(lookup(nameplate(copy), 'SerialNumber')?.valueId).toBeUndefined();
+    expect(serial.valueId).toBe(ref);
+    setText(serial, '006');
+    expect(serial.valueId).toBeUndefined();
+  });
+
   it('generates distinct unit IDs, strips template values and retains optional fields unpopulated', () => {
     const a = init(),
       b = init();
@@ -209,7 +248,14 @@ describe('product identity and preservation', () => {
       {
         environment: d.environment,
         files: [],
-        source: { format: 'xml', target: '3.0', sha256: 'sha', size: 1, issues: [], engine: 'test' },
+        source: {
+          format: 'xml',
+          target: '3.0',
+          sha256: 'sha',
+          size: 1,
+          issues: [],
+          engine: 'test',
+        },
       },
       'existing.xml'
     );

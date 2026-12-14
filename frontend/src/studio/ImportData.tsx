@@ -1,5 +1,5 @@
-import { useContext, useMemo, useState } from 'react';
-import { attachment, download, exampleFile, saveJson, upload } from './api';
+import { useContext, useMemo, useRef, useState } from 'react';
+import { attachment, download, exampleFile, saveJson, upload, type Separator } from './api';
 import { columns, guess, proposeUpdate, quickIssues, toDrafts } from './catalogue';
 import { label } from './language';
 import { Language, useText } from './locale';
@@ -29,6 +29,8 @@ interface Props {
 export default function ImportData({ catalogue, drafts, prefs, close, apply }: Props) {
   const t = useText();
   const [sheet, setSheet] = useState<Sheet>();
+  const latest = useRef(0);
+  const [csv, setCsv] = useState<File>();
   const [sourceName, setSourceName] = useState('');
   const [mapping, setMapping] = useState<Mapping>({});
   const [mapName, setMapName] = useState('');
@@ -71,7 +73,9 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
   );
   const products = useMemo(
     () =>
-      incoming.map((item, i) => (selected.has(item.id) && proposals[i] ? proposals[i].update : item)),
+      incoming.map((item, i) =>
+        selected.has(item.id) && proposals[i] ? proposals[i].update : item
+      ),
     [incoming, proposals, selected]
   );
   const scan = useMemo(() => {
@@ -80,14 +84,25 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
     return products.map((d) => quickIssues(d, all));
   }, [products, drafts]);
   const ready = scan.filter((issues) => !issues.length).length;
-  async function load(file: File, example = false) {
-    if (busy) return;
+  async function load(input?: File, separator?: Separator) {
+    const generation = ++latest.current;
+    const example = !input;
     setBusy(true);
     setError('');
     setFiles([]);
-    setExamplesOnly(example);
+    setCsv(undefined);
     try {
-      const data = await upload<Sheet>(file, 'source');
+      const file = input ?? (await exampleFile('example-catalogue.csv'));
+      if (generation !== latest.current) return;
+      if (!/\.(csv|xlsx)$/i.test(file.name))
+        throw new Error(
+          t('Choose a CSV or XLSX spreadsheet.', 'CSV- oder XLSX-Tabelle auswählen.')
+        );
+      const data = await upload<Sheet>(file, 'source', separator);
+      if (generation !== latest.current) return;
+      if (!Array.isArray(data.columns) || !Array.isArray(data.rows))
+        throw new Error('Choose a CSV or XLSX spreadsheet.');
+      setExamplesOnly(example);
       const saved = prefs.mappings.find(
         (m) => JSON.stringify(m.columns) === JSON.stringify(data.columns)
       );
@@ -102,12 +117,14 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             attachment(await exampleFile(name))
           )
         );
-        setFiles(samples);
+        if (generation === latest.current) setFiles(samples);
       }
     } catch (e) {
+      if (generation !== latest.current) return;
+      if (input && /\.csv$/i.test(input.name)) setCsv(input);
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      if (generation === latest.current) setBusy(false);
     }
   }
   async function addParts(items: File[]) {
@@ -154,9 +171,13 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
     setPreview(true);
   }
   async function loadMapping(file: File) {
+    if (busy) return;
+    const generation = latest.current;
+    setBusy(true);
     try {
       if (!sheet || file.size > 64000) throw new Error();
       const m = JSON.parse(await file.text());
+      if (generation !== latest.current) return;
       if (
         !m ||
         typeof m.name !== 'string' ||
@@ -177,12 +198,15 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
       setMapName(m.name.slice(0, 100));
       setError('');
     } catch {
+      if (generation !== latest.current) return;
       setError(
         t(
           'This mapping does not match the sheet headings.',
           'Zuordnung passt nicht zu den Spaltenüberschriften.'
         )
       );
+    } finally {
+      if (generation === latest.current) setBusy(false);
     }
   }
   return (
@@ -219,16 +243,27 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               />
             </div>
           </Drop>
+          {csv && (
+            <div className="row wrap">
+              <strong>{t('CSV separator', 'CSV-Trennzeichen')}</strong>
+              {(['comma', 'semicolon', 'tab'] as const).map((sep) => (
+                <button
+                  key={sep}
+                  className="button light"
+                  disabled={busy}
+                  onClick={() => void load(csv, sep)}
+                >
+                  {sep === 'comma'
+                    ? t('Comma', 'Komma')
+                    : sep === 'semicolon'
+                      ? t('Semicolon', 'Semikolon')
+                      : t('Tab', 'Tabulator')}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="row wrap spread">
-            <button
-              className="textButton"
-              disabled={busy}
-              onClick={() =>
-                void exampleFile('example-catalogue.csv')
-                  .then((file) => load(file, true))
-                  .catch((e) => setError(e.message))
-              }
-            >
+            <button className="textButton" disabled={busy} onClick={() => void load()}>
               {t('Try two example rows', 'Zwei Beispielzeilen testen')}
               <Icon name="arrow" size={15} />
             </button>
@@ -264,7 +299,9 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             </div>
             <button
               className="textButton"
+              disabled={busy}
               onClick={() => {
+                latest.current++;
                 setSheet(undefined);
                 setError('');
               }}
@@ -276,6 +313,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             <label className="field flex">
               <span>{t('Column mapping', 'Spaltenzuordnung')}</span>
               <select
+                disabled={busy}
                 aria-label={t('Saved mapping', 'Gespeicherte Zuordnung')}
                 value={prefs.mappings.findIndex(
                   (m) =>
@@ -288,7 +326,9 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
                   if (item) setMapName(item.name);
                 }}
               >
-                <option value="-1">{t('Suggested or edited', 'Vorgeschlagen oder bearbeitet')}</option>
+                <option value="-1">
+                  {t('Suggested or edited', 'Vorgeschlagen oder bearbeitet')}
+                </option>
                 {prefs.mappings.map((m, i) => (
                   <option
                     value={i}
@@ -301,6 +341,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               </select>
             </label>
             <FilePicker
+              disabled={busy}
               label={t('Load mapping', 'Zuordnung laden')}
               accept=".json"
               onFiles={(f) => void loadMapping(f[0])}
@@ -308,7 +349,11 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             <button
               className="button light"
               onClick={() =>
-                saveJson('nameplate-mapping.json', { name: mapName, columns: sheet.columns, mapping })
+                saveJson('nameplate-mapping.json', {
+                  name: mapName,
+                  columns: sheet.columns,
+                  mapping,
+                })
               }
             >
               <Icon name="download" size={16} />
@@ -325,6 +370,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               <div key={key} className="mappingRow">
                 <label htmlFor={'mapping-' + key}>{title}</label>
                 <select
+                  disabled={busy}
                   id={'mapping-' + key}
                   value={mapping[key] ?? ''}
                   onChange={(e) => {
@@ -357,7 +403,9 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
           )}
           <div className="row wrap spread">
             <div className="flex">
-              <strong>{t('Files referenced in the sheet', 'In der Tabelle genannte Dateien')}</strong>
+              <strong>
+                {t('Files referenced in the sheet', 'In der Tabelle genannte Dateien')}
+              </strong>
               <small>
                 {t(
                   'Match by exact filename. External links are never fetched.',
@@ -379,6 +427,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
                 <button
                   className="chip"
                   key={f.path}
+                  disabled={busy}
                   onClick={() => setFiles(files.filter((other) => other !== f))}
                 >
                   {f.path.split('/').pop()}
@@ -549,10 +598,15 @@ export function Datasheet({
     'OrderCodeOfProduct',
   ];
   async function load(file: File) {
+    if (busy) return;
     setError('');
     setBusy(true);
     try {
-      setSource(await upload<TextSource>(file, 'source'));
+      if (!/\.pdf$/i.test(file.name))
+        throw new Error(t('Choose a text PDF.', 'Text-PDF auswählen.'));
+      const result = await upload<TextSource>(file, 'source');
+      if (!Array.isArray(result.pages)) throw new Error('Choose a text PDF.');
+      setSource(result);
       setFileName(file.name);
       setPage(0);
       setValue('');
@@ -681,6 +735,7 @@ export function Datasheet({
               <input
                 placeholder={t('Select a line above', 'Oben eine Zeile wählen')}
                 disabled={!evidence}
+                maxLength={250000}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
               />
@@ -700,9 +755,9 @@ export function Datasheet({
             </button>
             <button
               className="button primary"
-              disabled={!evidence || !value.trim()}
+              disabled={!evidence || !value.trim() || value.length > 250000}
               onClick={() => {
-                mutate(
+                const accepted = mutate(
                   (next) => {
                     setText(assureField(next, catalogue, choice), value.trim());
                     next.citations = next.citations.filter((c) => c.key !== choice + '.en');
@@ -717,7 +772,14 @@ export function Datasheet({
                   },
                   t('Accepted PDF value · ', 'PDF-Wert übernommen · ') + label(choice, locale)
                 );
-                close();
+                if (accepted) close();
+                else
+                  setError(
+                    t(
+                      'The draft did not accept the value. Check the field type and try again.',
+                      'Wert nicht übernommen. Feldtyp prüfen und erneut versuchen.'
+                    )
+                  );
               }}
             >
               <Icon name="check" />

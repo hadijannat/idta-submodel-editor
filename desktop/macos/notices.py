@@ -17,7 +17,7 @@ def main():
             ROOT / "backend/app/services/studio/resources/NOTICE.md",
         ),
         ("IDTA Submodel Editor", ROOT / "LICENSE.txt"),
-        ("Inter", ROOT / "frontend/src/studio/fonts/Inter-LICENSE.txt"),
+        ("Inter", ROOT / "frontend/public/studio-assets/Inter-LICENSE.txt"),
         ("React", ROOT / "frontend/node_modules/react/LICENSE"),
         ("React DOM", ROOT / "frontend/node_modules/react-dom/LICENSE"),
         ("Scheduler", ROOT / "frontend/node_modules/scheduler/LICENSE"),

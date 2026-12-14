@@ -267,7 +267,14 @@ def nodes(obj: Any, path: str = "") -> Iterator[tuple[str, dict]]:
 
 
 def field(sm: dict, name: str) -> dict:
-    return next((el for _, el in nodes(sm) if el.get("idShort") == name), {})
+    """Resolve guided Digital Nameplate v4 fields only in their declared scope."""
+    items = sm.get("submodelElements", [])
+    if name in {"StreetName", "StreetNo", "PostalCode", "CityName", "CountryCode"}:
+        address = field(sm, "AddressInformation")
+        if address.get("modelType") != "SubmodelElementCollection":
+            return {}
+        items = address.get("value", [])
+    return next((item for item in items if item.get("idShort") == name), {})
 
 
 def present(el: dict) -> bool:

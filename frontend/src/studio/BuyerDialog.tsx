@@ -19,6 +19,7 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
   const [buyer, setBuyer] = useState<Buyer | null>(active ?? (start ? examples[0] : null));
   const [langs, setLangs] = useState((buyer?.languages || []).join(', '));
   const [custom, setCustom] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   function choose(b: Buyer | null, newRequest = false) {
     setBuyer(b);
@@ -27,10 +28,14 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
     setError('');
   }
   async function load(file: File) {
+    if (loading) return;
+    setLoading(true);
     try {
       choose(await upload<Buyer>(file, 'request'), true);
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setLoading(false);
     }
   }
   function finish(mode: 'apply' | 'download') {
@@ -42,7 +47,9 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
     const value = { ...buyer, name: buyer.name.trim(), version: buyer.version.trim(), languages };
     if (
       !value.name ||
+      Array.from(value.name).length > 80 ||
       !value.version ||
+      Array.from(value.version).length > 30 ||
       languages.length > 12 ||
       languages.some((s) => !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(s))
     ) {
@@ -112,6 +119,7 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
         <label className="field flex">
           <span>{t('Request', 'Anfrage')}</span>
           <select
+            disabled={loading}
             aria-label={t('Request', 'Anfrage')}
             value={custom ? 'custom' : buyer ? (i < 0 ? 'current' : String(i)) : 'none'}
             onChange={(e) => {
@@ -137,6 +145,7 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
           </select>
         </label>
         <FilePicker
+          disabled={loading}
           label={t('Load JSON', 'JSON laden')}
           accept=".json"
           onFiles={(files) => void load(files[0])}
@@ -149,14 +158,23 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
             {!custom && (
               <button
                 className="textButton"
-                onClick={() => choose({ ...buyer, name: buyer.name + ' ' + t('copy', 'Kopie') }, true)}
+                disabled={loading}
+                onClick={() => {
+                  const suffix = ' ' + t('copy', 'Kopie');
+                  const name =
+                    Array.from(buyer.name)
+                      .slice(0, 80 - suffix.length)
+                      .join('')
+                      .trimEnd() + suffix;
+                  choose({ ...buyer, name }, true);
+                }}
               >
                 <Icon name="edit" size={15} />
                 {t('Customize', 'Anpassen')}
               </button>
             )}
           </div>
-          <fieldset disabled={!custom} className="stack gap-md">
+          <fieldset disabled={loading || !custom} className="stack gap-md">
             <div className="row">
               <label className="field flex">
                 <span>{t('Buyer name', 'Kundenname')}</span>
@@ -243,12 +261,12 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
       <Feedback message={error} />
       <div className="actions">
         {buyer && (
-          <button className="button light" onClick={() => finish('download')}>
+          <button className="button light" disabled={loading} onClick={() => finish('download')}>
             <Icon name="download" />
             {t('Save request', 'Anfrage herunterladen')}
           </button>
         )}
-        <button className="button primary" onClick={() => finish('apply')}>
+        <button className="button primary" disabled={loading} onClick={() => finish('apply')}>
           {start ? t('Choose product', 'Produkt wählen') : t('Apply request', 'Anfrage anwenden')}
           <Icon name="arrow" />
         </button>

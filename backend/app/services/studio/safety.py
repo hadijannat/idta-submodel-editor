@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
 import io
 import json
@@ -48,12 +47,15 @@ def b64(data: bytes) -> str:
 
 
 def unb64(value: str) -> bytes:
+    if len(value) > (MAX_FILE + 2) // 3 * 4:
+        raise StudioError("An embedded file is over 8 MiB.")
     try:
-        if len(value) > (MAX_FILE + 2) * 4 // 3:
-            raise StudioError("An embedded file is over 8 MiB.")
-        return base64.b64decode(value, validate=True)
-    except (binascii.Error, UnicodeError) as exc:
+        data = base64.b64decode(value, validate=True)
+    except ValueError as exc:
         raise StudioError("An attachment has invalid base64 data.") from exc
+    if len(data) > MAX_FILE:
+        raise StudioError("An embedded file is over 8 MiB.")
+    return data
 
 
 def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -239,7 +241,9 @@ def _check_svg(data: bytes) -> None:
             if (
                 name.startswith("on")
                 or name in {"href", "src", "style", "base"}
-                or re.search(r"javascript\s*:|data\s*:|url\s*\(\s*[^#]|\\", value, re.I)
+                or re.search(
+                    r"javascript\s*:|data\s*:|url\s*\((?!\s*#)|\\", value, re.I
+                )
             ):
                 raise StudioError(
                     "Use a static SVG with no external resources or event handlers."
@@ -281,7 +285,15 @@ def verify_media(
                     raise StudioError(
                         "Image exceeds 25 megapixels or does not match its filename."
                     )
-                image.verify()
+                if expected == "image/jpeg":
+                    # Pillow can synthesize EOI when a PDF renderer has enabled
+                    # truncated images. Check the original bytes without changing
+                    # the process-wide decoder setting for other requests.
+                    if not data.rstrip(b"\x00 \t\r\n").endswith(b"\xff\xd9"):
+                        raise StudioError("The JPEG is missing its end marker.")
+                    image.load()
+                else:
+                    image.verify()
         except (
             OSError,
             UnidentifiedImageError,

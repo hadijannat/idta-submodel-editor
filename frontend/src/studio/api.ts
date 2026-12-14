@@ -9,36 +9,56 @@ const api =
     : API_BASE_URL.replace(/\/$/, '')) + '/api/studio';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (init?.signal?.aborted) cancel();
+  init?.signal?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(
+    () => controller.abort(new DOMException('Request timed out', 'TimeoutError')),
+    90000
+  );
   try {
-    response = await fetch(api + path, {
+    const response = await fetch(api + path, {
       ...init,
       credentials: standalone ? 'same-origin' : 'omit',
-      signal: init?.signal ?? AbortSignal.timeout(90000),
+      signal: controller.signal,
     });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(
+        error.message ||
+          error.detail ||
+          'The editor could not complete this request. Try a smaller file.'
+      );
+    }
+    return await response.json();
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    if (controller.signal.reason?.name === 'TimeoutError')
+      throw Object.assign(
+        new Error('Request timed out. Try fewer products or check the connection.'),
+        { cause: error }
+      );
+    if (controller.signal.aborted || !(error instanceof TypeError)) throw error;
     throw Object.assign(
       new Error(
         'The editor service is unavailable. Check your connection and try again. Your draft is unchanged.'
       ),
       { cause: error }
     );
+  } finally {
+    clearTimeout(timer);
+    init?.signal?.removeEventListener('abort', cancel);
   }
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({}));
-    throw new Error(
-      error.message || error.detail || 'The editor could not complete this request. Try a smaller file.'
-    );
-  }
-  return response.json();
 }
 
 export const getCatalogue = () => request<Catalogue>('/templates');
 
+export type Separator = 'comma' | 'semicolon' | 'tab';
+
 export async function upload<T>(
   file: File,
-  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery'
+  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery',
+  separator?: Separator
 ): Promise<T> {
   const max =
     purpose === 'delivery'
@@ -54,7 +74,8 @@ export async function upload<T>(
     throw new Error('Choose a non-empty file under ' + (max < 1 ? '64 KiB.' : max + ' MiB.'));
   const body = new FormData();
   body.set('file', file);
-  return request<T>('/open?purpose=' + purpose, { method: 'POST', body });
+  const query = separator ? '&separator=' + separator : '';
+  return request<T>('/open?purpose=' + purpose + query, { method: 'POST', body });
 }
 
 export async function exampleFile(name: string) {
@@ -94,7 +115,12 @@ export async function check(d: Draft, others: Draft[], signal?: AbortSignal): Pr
   return report;
 }
 
-export async function buyerArchive(d: Draft, drafts: Draft[], expectedSha256: string) {
+export async function buyerArchive(
+  d: Draft,
+  drafts: Draft[],
+  expectedSha256: string,
+  signal?: AbortSignal
+) {
   const archive = await request<{ sha256: string; fileSha256: string; data: string }>(
     '/review?kind=delivery',
     {
@@ -105,6 +131,7 @@ export async function buyerArchive(d: Draft, drafts: Draft[], expectedSha256: st
         otherIds: drafts.filter((o) => o.id !== d.id).flatMap(identities),
         expectedSha256,
       }),
+      signal,
     }
   );
   const content = bytes(archive.data);
@@ -113,15 +140,43 @@ export async function buyerArchive(d: Draft, drafts: Draft[], expectedSha256: st
   return content;
 }
 
-export async function checkBatch(selected: Draft[], all: Draft[], signal?: AbortSignal) {
+function batchBody(selected: Draft[], all: Draft[]) {
+  const limit = 36 * 1024 * 1024;
+  const message =
+    'This selection exceeds the 36 MiB review limit. Select fewer products or smaller files.';
+  if (!selected.length || selected.length > 100)
+    throw new Error('Select between one and 100 products.');
+
+  // A shared attachment is transmitted once per row. Reject oversized selections
+  // before serializing any models or duplicating large base64 strings.
+  let attachments = 0;
+  for (const draft of selected)
+    for (const file of draft.files) {
+      attachments += file.data.length;
+      if (attachments > limit) throw new Error(message);
+    }
+
   const ids = new Set(selected.map((d) => d.id));
+  const otherIds = all.filter((o) => !ids.has(o.id)).flatMap(identities);
+  const parts = ['{"otherIds":', JSON.stringify(otherIds), ',"rows":['];
+  const encoder = new TextEncoder();
+  let total = encoder.encode(parts.join('')).byteLength + 2;
+  for (const draft of selected) {
+    const row = JSON.stringify(payload(draft));
+    const comma = parts.length > 3 ? ',' : '';
+    total += comma.length + encoder.encode(row).byteLength;
+    if (total > limit) throw new Error(message);
+    parts.push(comma, row);
+  }
+  parts.push(']}');
+  return parts.join('');
+}
+
+export async function checkBatch(selected: Draft[], all: Draft[], signal?: AbortSignal) {
   const result = await request<BatchReport>('/review?kind=batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      rows: selected.map(payload),
-      otherIds: all.filter((o) => !ids.has(o.id)).flatMap(identities),
-    }),
+    body: batchBody(selected, all),
     signal,
   });
   if ((await hash(bytes(result.data))) !== result.sha256)

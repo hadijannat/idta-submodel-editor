@@ -18,7 +18,7 @@ import {
   resolve,
 } from './model';
 import Review, { BatchDialog } from './Review';
-import { defaults, persist, recover } from './storage';
+import { assertCurrent, createWriteQueue, defaults, recover, RevisionConflict } from './storage';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import type { Buyer, Catalogue, Draft, Issue, Mutate, Preferences, Screen } from './types';
 import './studio.css';
@@ -66,22 +66,32 @@ export default function Studio() {
   const [index, setIndex] = useState(0);
   const [screen, setScreen] = useState<Screen>('maker');
   const [focus, setFocus] = useState('');
-  const [status, setStatus] = useState<SaveState>('saved');
-  const [failed, setFailed] = useState('');
+  const [writeStatus, setStatus] = useState<SaveState>('saved');
+  const [failure, setFailed] = useState('');
+  const [conflicts, setConflicts] = useState<Record<string, string>>({});
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
   const [startup, setStartup] = useState('');
   const [busy, setBusy] = useState('');
   const [retry, setRetry] = useState(0);
   const [back, setBack] = useState<Draft[]>([]);
   const [forward, setForward] = useState<Draft[]>([]);
-  const saves = useRef(Promise.resolve());
+  const [writes] = useState(() => createWriteQueue());
   const queued = useRef(0);
   const storageFailed = useRef(false);
   const current = useRef(drafts);
   current.current = drafts;
   const draft = drafts.find((d) => d.id === active);
+  const failed = failure || conflicts[active] || (!draft ? Object.values(conflicts)[0] : '');
+  const status = failed ? 'error' : writeStatus;
   const t = (en: string, de: string) => (prefs.locale === 'de' ? de : en);
   useEffect(() => {
+    if (!window.isSecureContext || !globalThis.crypto?.randomUUID || !globalThis.crypto?.subtle) {
+      setStartup(
+        'Open Supplier Studio over HTTPS or on localhost to create product IDs and verify downloads.'
+      );
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -91,7 +101,9 @@ export default function Studio() {
             storageFailed.current = true;
             if (!cancelled) {
               persistenceStatus('error');
-              setFailed('Browser storage is unavailable. Work is temporary. Download before leaving.');
+              setFailed(
+                'Browser storage is unavailable. Work is temporary. Download before leaving.'
+              );
               setStatus('error');
             }
             return [[], defaults] as [Draft[], Preferences];
@@ -101,6 +113,7 @@ export default function Studio() {
         setCatalogue(templates);
         setDrafts(recovered[0]);
         setPrefs(recovered[1]);
+        if (!storageFailed.current) persistenceStatus('saved');
       } catch (e) {
         if (!cancelled) setStartup((e as Error).message);
       }
@@ -128,37 +141,57 @@ export default function Studio() {
   }, []);
   useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => {
-      if (queued.current > 0 || storageFailed.current) {
+      if (queued.current > 0 || storageFailed.current || writes.hasConflict()) {
         e.preventDefault();
         e.returnValue = true;
       }
     };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
-  }, []);
-  const save = useCallback((products: Draft[], remove?: Draft[], preferences?: Preferences) => {
-    if (storageFailed.current) return;
-    if (!queued.current) persistenceStatus('saving');
-    setStatus('saving');
-    queued.current++;
-    saves.current = saves.current
-      .then(async () => {
-        if (!storageFailed.current) await persist({ save: products, remove, prefs: preferences });
-      })
-      .catch((e: Error) => {
-        storageFailed.current = true;
-        persistenceStatus('error');
-        setStatus('error');
-        setFailed(e.message);
-      })
-      .finally(() => {
+  }, [writes]);
+  const save = useCallback(
+    async (products: Draft[], remove?: Draft[], preferences?: Preferences) => {
+      if (storageFailed.current) return false;
+      if (!queued.current) persistenceStatus('saving');
+      setStatus('saving');
+      queued.current++;
+      try {
+        await writes.enqueue({ save: products, remove, prefs: preferences, previous: prefs });
+        return true;
+      } catch (e) {
+        if (e instanceof RevisionConflict) {
+          const affected = [...products, ...(remove ?? [])];
+          setConflicts((old) => ({
+            ...old,
+            ...Object.fromEntries(affected.map((d) => [d.id, e.message])),
+          }));
+          if (!affected.length) setError(e.message);
+        } else {
+          storageFailed.current = true;
+          persistenceStatus('error');
+          setStatus('error');
+          setFailed((e as Error).message);
+        }
+        return false;
+      } finally {
         queued.current--;
         if (!queued.current && !storageFailed.current) {
-          persistenceStatus('saved');
+          persistenceStatus(writes.hasConflict() ? 'error' : 'saved');
           setStatus('saved');
         }
-      });
-  }, []);
+      }
+    },
+    [writes, prefs]
+  );
+  const verifyCatalogue = useCallback(
+    async (products: Draft[]) => {
+      await writes.settled();
+      if (storageFailed.current || writes.hasConflict())
+        throw new Error('Cannot verify the local catalogue. Back up your work before reloading.');
+      await assertCurrent(products);
+    },
+    [writes]
+  );
   function settings(next: Preferences) {
     setPrefs(next);
     save([], undefined, next);
@@ -174,7 +207,11 @@ export default function Studio() {
   function visit(next?: Draft) {
     const id = next?.id || '';
     if (urlId() !== id)
-      history.pushState(null, '', location.pathname + location.search + (id ? '#product/' + id : ''));
+      history.pushState(
+        null,
+        '',
+        location.pathname + location.search + (id ? '#product/' + id : '')
+      );
     setActive(id);
     setIndex(0);
     setFocus('');
@@ -207,7 +244,7 @@ export default function Studio() {
           'Der Entwurf wurde inzwischen geändert. Produkt prüfen und erneut versuchen.'
         )
       );
-      return;
+      return false;
     }
     try {
       // Attachments are immutable. Reuse their byte strings and concept descriptions.
@@ -228,8 +265,10 @@ export default function Studio() {
       setForward([]);
       setBack((stack) => [...stack.slice(1 - listLimit), previous]);
       update(next, action);
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     }
   };
   function move(undo: boolean) {
@@ -573,7 +612,8 @@ export default function Studio() {
                 insert(
                   [next],
                   next.restoredFrom
-                    ? t('Restored backup · ', 'Sicherung wiederhergestellt · ') + next.restoredFrom.name
+                    ? t('Restored backup · ', 'Sicherung wiederhergestellt · ') +
+                        next.restoredFrom.name
                     : t('Opened ', 'Geöffnet ') + (next.origin?.name ?? next.label)
                 );
             }}
@@ -595,9 +635,21 @@ export default function Studio() {
             }}
           />
         )}
-        {dialog === 'batch' && <BatchDialog drafts={drafts} close={close} open={(d) => visit(d)} />}
+        {dialog === 'batch' && (
+          <BatchDialog
+            drafts={drafts}
+            verifyCatalogue={verifyCatalogue}
+            close={close}
+            open={(d) => visit(d)}
+          />
+        )}
         {dialog === 'delete' && removing && (
-          <Modal title={t('Delete local draft?', 'Lokalen Entwurf löschen?')} onClose={close}>
+          <Modal
+            title={t('Delete local draft?', 'Lokalen Entwurf löschen?')}
+            onClose={() => {
+              if (!deleting) close();
+            }}
+          >
             <p>
               {t(
                 'Delete this product and its local history on this device? Downloaded files are unaffected.',
@@ -606,18 +658,23 @@ export default function Studio() {
             </p>
             <strong>{removing.label}</strong>
             <div className="actions">
-              <button className="button light" onClick={close}>
+              <button className="button light" disabled={deleting} onClick={close}>
                 {t('Cancel', 'Abbrechen')}
               </button>
               <button
                 className="button dangerButton"
-                onClick={() => {
-                  const list = drafts.filter((d) => d.id !== removing.id);
-                  current.current = list;
-                  setDrafts(list);
-                  save([], [removing]);
-                  close();
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  const committed = await save([], [removing]);
+                  if (committed) {
+                    const list = current.current.filter((d) => d.id !== removing.id);
+                    current.current = list;
+                    setDrafts(list);
+                  }
+                  setDeleting(false);
                   setRemoving(undefined);
+                  setDialog((openDialog) => (openDialog === 'delete' ? null : openDialog));
                 }}
               >
                 {t('Delete draft', 'Entwurf löschen')}
@@ -629,6 +686,7 @@ export default function Studio() {
           <Review
             draft={draft}
             drafts={drafts}
+            verifyCatalogue={verifyCatalogue}
             close={close}
             fix={fix}
             definitions={() => open('definitions')}
@@ -694,7 +752,13 @@ export default function Studio() {
                 ],
                 ...(standalone
                   ? []
-                  : [[t('Full template editor', 'Vollständiger Vorlageneditor'), '/']]),
+                  : [
+                      [t('Full template editor', 'Vollständiger Vorlageneditor'), '/'],
+                      [
+                        t('Inter font licence', 'Schriftlizenz Inter'),
+                        '/studio-assets/Inter-LICENSE.txt',
+                      ],
+                    ]),
               ].map(([label, url]) => (
                 <a key={url} className="textButton" target="_blank" rel="noreferrer" href={url}>
                   {label}

@@ -130,7 +130,8 @@ export function ValueInput({
   const locale = useContext(Language);
   const t = useText();
   const options = useMemo(
-    () => (el.idShort === 'CountryCode' || el.idShort === 'CountryOfOrigin' ? countries(locale) : null),
+    () =>
+      el.idShort === 'CountryCode' || el.idShort === 'CountryOfOrigin' ? countries(locale) : null,
     [locale, el.idShort]
   );
   const value = textOf(el, language);
@@ -139,7 +140,8 @@ export function ValueInput({
     'aria-invalid': !!message,
     'aria-describedby': message ? id + '-error' : undefined,
     value,
-    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onValue(e.target.value),
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      onValue(e.target.value),
   };
   return (
     <div className={'field' + (message ? ' invalid' : '')} data-key={el.idShort}>
@@ -164,7 +166,9 @@ export function ValueInput({
       {options ? (
         <select {...attrs}>
           <option value="">{t('Choose country', 'Land wählen')}</option>
-          {value && !options.some((o) => o.code === value) && <option value={value}>{value}</option>}
+          {value && !options.some((o) => o.code === value) && (
+            <option value={value}>{value}</option>
+          )}
           {options.map((o) => (
             <option key={o.code} value={o.code}>
               {o.name} ({o.code})
@@ -211,7 +215,7 @@ export function FileField({
   el: Element;
   draft: Draft;
   title: string;
-  onChange: (part?: FilePart, external?: { value: string; media: string }) => void;
+  onChange: (part?: FilePart, external?: { value: string; media: string }) => boolean;
   message?: string;
 }) {
   const t = useText();
@@ -237,7 +241,15 @@ export function FileField({
     try {
       const item = await attachment(files[0]);
       if (selection.current !== version) return;
-      onChange(item);
+      if (!onChange(item)) {
+        setError(
+          t(
+            'The draft did not accept this file. Check its size and try again.',
+            'Die Datei konnte nicht übernommen werden. Größe prüfen und erneut versuchen.'
+          )
+        );
+        return;
+      }
       setEditing(false);
       setMedia('');
       setUrl('');
@@ -307,7 +319,7 @@ export function FileField({
                 icon="close"
                 title={t('Remove ', 'Entfernen ') + title}
                 onClick={() => {
-                  onChange();
+                  if (!onChange()) return;
                   setEditing(false);
                   setUrl('');
                   setMedia('');
@@ -346,7 +358,11 @@ export function FileField({
           </label>
           <label className="field">
             <span>{t('Media type if known', 'Medientyp, falls bekannt')}</span>
-            <input value={media} placeholder="image/png" onChange={(e) => setMedia(e.target.value)} />
+            <input
+              value={media}
+              placeholder="image/png"
+              onChange={(e) => setMedia(e.target.value)}
+            />
           </label>
           <div className="row">
             <button className="button light" onClick={() => setEditing(false)}>
@@ -359,7 +375,15 @@ export function FileField({
                   setError(t('Use an absolute web link.', 'Vollständigen Weblink angeben.'));
                   return;
                 }
-                onChange(undefined, { value: url, media });
+                if (!onChange(undefined, { value: url, media })) {
+                  setError(
+                    t(
+                      'The link could not be saved. Check the current draft.',
+                      'Der Link konnte nicht gespeichert werden. Entwurf prüfen.'
+                    )
+                  );
+                  return;
+                }
                 setEditing(false);
                 setError('');
               }}
@@ -389,6 +413,20 @@ interface RowProps extends TreeProps {
   caption?: string;
   canRemove?: boolean;
 }
+function fieldMatches(node: Element, needle: string) {
+  return [
+    node.idShort,
+    semantic(node),
+    textOf(node),
+    node.modelType,
+    ...langValues(node).map((v) => v.text),
+    ...(['en', 'de'] as const).map((lang) => label(node.idShort || '', lang)),
+  ]
+    .join(' ')
+    .toLowerCase()
+    .includes(needle);
+}
+
 function TreeRow(props: RowProps) {
   const { draft, catalogue, index, mutate, el, template, path, query, caption, canRemove } = props;
   const t = useText();
@@ -398,44 +436,21 @@ function TreeRow(props: RowProps) {
   const [lang, setLang] = useState('');
   const key = el.idShort || template?.idShort || caption || el.modelType;
   const title = label(key, locale);
-  const lookupText = [
-    key,
-    title,
-    el.modelType,
-    semantic(el),
-    textOf(el),
-    ...langValues(el).map((v) => v.text),
-  ]
-    .join(' ')
-    .toLowerCase();
   const sm = draft.environment.submodels![index];
   const code = codeOf(catalogue, sm);
   const id = 'element-' + index + '-' + path.join('-');
   function update(change: (next: Element, d: Draft) => void, reason?: string) {
-    mutate(
+    return mutate(
       (d) => {
         const current = resolve(d.environment.submodels![index], path);
-        if (current) change(current, d);
+        if (!current) throw new Error('This field is no longer available.');
+        change(current, d);
       },
       reason || t('Edited ', 'Geändert ') + title
     );
   }
-  const activeSearch = query && lookupText.includes(query) ? '' : query;
-  const matching =
-    !activeSearch ||
-    fields(el).some(({ node }) =>
-      [
-        node.idShort,
-        label(node.idShort || '', locale),
-        semantic(node),
-        textOf(node),
-        node.modelType,
-        ...langValues(node).map((l) => l.text),
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(activeSearch)
-    );
+  const activeSearch = query && path.length && fieldMatches(el, query) ? '' : query;
+  const matching = !activeSearch || fields(el).some(({ node }) => fieldMatches(node, activeSearch));
   if (!matching) return null;
   const kid = children(el),
     spec = template ? children(template) : [];
@@ -466,7 +481,7 @@ function TreeRow(props: RowProps) {
         const childSpec = isList ? spec[0] : spec.find((e) => e.idShort === child.idShort);
         return (
           <TreeRow
-            key={i + '-' + (child.idShort ?? child.modelType)}
+            key={(isList ? kid.length + '-' : '') + i + '-' + (child.idShort ?? child.modelType)}
             {...props}
             query={activeSearch}
             el={child}
@@ -477,7 +492,9 @@ function TreeRow(props: RowProps) {
               !!template &&
               (isList
                 ? kid.length > 1
-                : !!childSpec && !required(childSpec) && (isGroup(child) || child.modelType === 'File'))
+                : !!childSpec &&
+                  !required(childSpec) &&
+                  (isGroup(child) || child.modelType === 'File'))
             }
           />
         );
@@ -495,12 +512,15 @@ function TreeRow(props: RowProps) {
       )}
       {unused.length > 0 && (
         <label className="field">
-          <span>{t('Add an optional field or group', 'Optionales Feld oder Gruppe hinzufügen')}</span>
+          <span>
+            {t('Add an optional field or group', 'Optionales Feld oder Gruppe hinzufügen')}
+          </span>
           <select
             value=""
             onChange={(e) => {
               const value = unused[Number(e.target.value)];
-              if (value) update((node) => append(node, value), t('Added ', 'Ergänzt ') + value.idShort);
+              if (value)
+                update((node) => append(node, value), t('Added ', 'Ergänzt ') + value.idShort);
             }}
           >
             <option value="">{t('Choose a field…', 'Feld auswählen…')}</option>
@@ -649,19 +669,7 @@ export function AllFields(props: TreeProps) {
     );
   const code = codeOf(catalogue, sm);
   const needle = query.trim().toLowerCase();
-  const matches = fields(sm).filter(({ node }) =>
-    [
-      node.idShort,
-      semantic(node),
-      textOf(node),
-      node.modelType,
-      ...langValues(node).map((v) => v.text),
-      ...(['en', 'de'] as const).map((lang) => label(node.idShort || '', lang)),
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(needle)
-  );
+  const matches = fields(sm).filter(({ node }) => fieldMatches(node, needle));
   return (
     <div className="stack">
       <label className="search">
@@ -671,7 +679,10 @@ export function AllFields(props: TreeProps) {
           aria-label={t('Search fields', 'Felder suchen')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('Find a field, value or semantic ID', 'Feld, Wert oder semantische ID suchen')}
+          placeholder={t(
+            'Find a field, value or semantic ID',
+            'Feld, Wert oder semantische ID suchen'
+          )}
         />
       </label>
       <div className="fieldNotice">
@@ -682,7 +693,10 @@ export function AllFields(props: TreeProps) {
       </div>
       {needle && !matches.length ? (
         <Feedback
-          message={t('No matching fields in this submodel.', 'Keine passenden Felder im Teilmodell.')}
+          message={t(
+            'No matching fields in this submodel.',
+            'Keine passenden Felder im Teilmodell.'
+          )}
           kind="hint"
         />
       ) : (

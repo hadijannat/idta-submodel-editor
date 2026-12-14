@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import re
 from collections import Counter
+from collections.abc import Callable
 from importlib.metadata import version
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -111,6 +112,7 @@ def _identity_checks(obj: dict, peers: set[str]) -> list[dict]:
         ]
     result = []
     ids = identities(obj)
+    counts = Counter(ids)
     reserved = {
         value
         for entry in catalogue().values()
@@ -134,7 +136,7 @@ def _identity_checks(obj: dict, peers: set[str]) -> list[dict]:
                     path,
                 )
             )
-        elif ids.count(value) > 1 or value in peers:
+        elif counts[value] > 1 or value in peers:
             result.append(
                 issue(
                     "identity", "This ID is already in use. Assign a distinct ID.", path
@@ -449,13 +451,20 @@ def _independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
         return {**info, "status": "unreadable", "reason": type(exc).__name__}
 
 
-def inspect(data: bytes, fmt: str, target: str = "3.1") -> dict:
+def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
     if fmt == "aasx":
         body, encoding, parts, notes = unpack(data)
         fmt += "-" + encoding
     else:
         body, encoding, parts, notes = data, fmt, [], []
-    obj, target = parse_model(body, encoding, target)
+    basis = (
+        "xml-namespace"
+        if encoding == "xml"
+        else "delivery-report"
+        if target
+        else "default"
+    )
+    obj, target = parse_model(body, encoding, target or "3.1")
     if not obj.get("submodels") and not obj.get("assetAdministrationShells"):
         raise StudioError("This file has no shell or submodel to work on.")
     issues = [issue("files", message) for message in notes]
@@ -479,6 +488,7 @@ def inspect(data: bytes, fmt: str, target: str = "3.1") -> dict:
             "size": len(data),
             "format": fmt,
             "target": target,
+            "targetBasis": basis,
             "engine": ENGINES[target],
             "issues": issues[:150],
             "legacyIec61360": legacy_iec_count(obj, target),
@@ -602,7 +612,7 @@ def review(
     return report, data
 
 
-def batch(payload: dict, peers: set[str]) -> dict:
+def batch(payload: dict, peers: set[str], check_connection: Callable[[], None]) -> dict:
     rows = payload.get("rows")
     if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
         raise StudioError("Select between one and 100 products.")
@@ -619,6 +629,7 @@ def batch(payload: dict, peers: set[str]) -> dict:
     files = {}
     total = 0
     for i, row in enumerate(rows, start=1):
+        check_connection()
         name = str(row.get("label") or f"Product {i}")[:120]
         entry: dict[str, Any] = {
             "index": i,
@@ -644,6 +655,7 @@ def batch(payload: dict, peers: set[str]) -> dict:
         except StudioError as exc:
             entry["report"] = {"ready": False, "issues": [issue("input", str(exc))]}
         outcomes.append(entry)
+    check_connection()
     files["manifest.json"] = compact({"products": outcomes})
     package = archive(files)
     return {

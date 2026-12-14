@@ -64,7 +64,10 @@ export default function Home({
       textOf(lookup(nameplate(d), 'SerialNumber')),
       textOf(lookup(nameplate(d), 'ArticleNumber')),
       textOf(lookup(nameplate(d), 'ManufacturerName')),
-      ...(d.environment.submodels?.map((sm) => titleFor(catalogue, sm)) ?? []),
+      ...(d.environment.submodels?.flatMap((sm) => {
+        const code = codeOf(catalogue, sm);
+        return code ? templateTitles[code] : [titleFor(catalogue, sm)];
+      }) ?? []),
     ]
       .join(' ')
       .toLowerCase()

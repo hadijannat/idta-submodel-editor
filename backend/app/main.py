@@ -265,7 +265,7 @@ def create_application() -> FastAPI:
         return JSONResponse(
             status_code=exc.status_code,
             content=response.model_dump(mode="json"),
-            headers={"X-Correlation-ID": correlation_id},
+            headers={**(exc.headers or {}), "X-Correlation-ID": correlation_id},
         )
 
     # Global exception handler for uncaught exceptions

@@ -146,9 +146,8 @@ def _relationships(
         ids.add(rid)
         # Relative targets are resolved inside the package, including normal ../ references.
         if not target.startswith("/"):
-            base = (
-                posixpath.dirname(source).strip("/").split("/") if source != "/" else []
-            )
+            directory = posixpath.dirname(source).strip("/")
+            base = directory.split("/") if directory else []
             while target.startswith("../") and base:
                 base.pop()
                 target = target[3:]
