@@ -28,7 +28,7 @@ from app.services.studio.models import (
     parse_model,
     verify_model,
 )
-from app.services.studio.package import archive, unpack
+from app.services.studio.package import Part, archive, pack, unpack
 from app.services.studio.safety import StudioError, read_json
 from app.services.studio.sources import source
 
@@ -208,6 +208,91 @@ def test_file_hashes_paths_and_media_types_are_bound_to_actual_bytes(client):
     assert not submit(client, payload)["ready"]
     item["sha256"] = "0" * 64
     assert client.post(REVIEW, json=payload).status_code == 422
+
+
+def test_extensionless_logo_is_verified_on_import_review_and_delivery(client):
+    payload = unit()
+    payload["buyer"] = buyer("logo", "embedded", "reader")
+    buf = io.BytesIO()
+    Image.new("RGB", (16, 16), "white").save(buf, format="PNG")
+    path = "/aasx/files/logo"
+    valid = Part(path, "image/png", buf.getvalue())
+    logo = field(payload["environment"]["submodels"][0], "CompanyLogo")
+    logo.update(value=path, contentType=valid.media)
+    payload["files"] = [valid.as_json()]
+    report = submit(client, payload)
+    assert report["ready"] and not report["issues"]
+    assert report["reader"]["status"] == "passed"
+    package = base64.b64decode(report["data"])
+    opened = upload(client, "original.aasx", package).json()
+    assert opened["files"] == payload["files"]
+    body, fmt, _, _ = unpack(package)
+    release = payload | {"expectedSha256": report["sha256"]}
+    assert client.post(REVIEW + "?kind=delivery", json=release).status_code == 200
+
+    for mime in ("image/png", "IMAGE/PNG", "image/png; charset=utf-8"):
+        unreadable = Part(path, mime, b"placeholder")
+        assert (
+            upload(client, "bad.aasx", pack(body, fmt, [unreadable])).status_code == 422
+        )
+        release["files"] = [unreadable.as_json()]
+        rejected = client.post(REVIEW, json=release)
+        assert rejected.status_code == 422
+        blocked = client.post(REVIEW + "?kind=delivery", json=release)
+        assert blocked.status_code == 422
+        assert blocked.json()["message"] == rejected.json()["message"]
+
+
+def test_opaque_supplement_is_preserved_but_cannot_prove_a_required_logo(client):
+    payload = unit()
+    part = Part("/aasx/files/extra.bin", "application/octet-stream", b"raw bytes")
+    payload["files"] = [part.as_json()]
+    report = submit(client, payload)
+    assert report["ready"]
+    assert any("not inspected" in finding["message"] for finding in report["issues"])
+    opened = upload(client, "copy.aasx", base64.b64decode(report["data"])).json()
+    assert opened["files"] == payload["files"]
+    logo = field(payload["environment"]["submodels"][0], "CompanyLogo")
+    logo.update(value=part.path, contentType=part.media)
+    result = submit(client, payload | {"buyer": buyer("logo", "embedded")})
+    assert not result["ready"]
+    assert any(
+        i["group"] == "buyer" and i["path"] == "CompanyLogo" for i in result["issues"]
+    )
+
+
+def test_every_required_marking_file_must_be_checkable(client):
+    payload = unit()
+    payload["buyer"] = buyer("marking", "embedded")
+    sm = payload["environment"]["submodels"][0]
+    markings = deepcopy(
+        field(catalogue()["02006"]["environment"]["submodels"][0], "Markings")
+    )
+    for _, node in nodes(markings):
+        node.pop("qualifiers", None)
+    row = markings["value"][0]
+    row.pop("idShort", None)
+    first = Part("/aasx/files/mark", "image/svg+xml", SVG)
+    second = Part("/aasx/files/other", "application/octet-stream", b"raw")
+    for item in row["value"]:
+        if item["idShort"] == "TypeOfConformityRegulation":
+            item["value"] = "Example"
+        if item["idShort"] == "MarkingFile":
+            item.update(value=first.path, contentType=first.media)
+    sm["submodelElements"].append(markings)
+    payload["files"] = [first.as_json()]
+    assert submit(client, payload)["ready"]
+    other = deepcopy(row)
+    for item in other["value"]:
+        if item["idShort"] == "MarkingFile":
+            item.update(value=second.path, contentType=second.media)
+    markings["value"].append(other)
+    payload["files"].append(second.as_json())
+    result = submit(client, payload)
+    assert not result["ready"]
+    assert any(
+        i["group"] == "buyer" and i["path"] == "MarkingFile" for i in result["issues"]
+    )
 
 
 def test_link_is_never_fetched_and_embedded_rule_is_enforced(client):

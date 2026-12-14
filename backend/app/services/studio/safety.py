@@ -327,16 +327,28 @@ def _check_png_rows(data: bytes, width: int, height: int) -> None:
         raise StudioError("The PNG pixel stream does not match its dimensions.")
 
 
+def media_type(declaration: str) -> str:
+    """Normalize a media type for comparison only. Keep the original in the AASX."""
+    return declaration.partition(";")[0].strip().lower()
+
+
 def verify_media(
-    data: bytes, filename: str, *, allow_opaque: bool = False
+    data: bytes, filename: str, *, declared: str | None = None
 ) -> str | None:
-    """Identify supported files from their bytes. Never infer a missing AAS value."""
+    """Verify supported files against their suffix and any package declaration."""
     if not data or len(data) > MAX_FILE:
         raise StudioError("Select a non-empty attachment up to 8 MiB.")
     expected = MEDIA.get(PurePosixPath(filename).suffix.lower())
-    if not expected:
-        if allow_opaque:
+    if declared is not None:
+        declared_type = media_type(declared)
+        if expected and expected != declared_type:
+            raise StudioError(
+                f"The content type of {filename} differs from its filename."
+            )
+        if declared_type not in MEDIA.values():
             return None
+        expected = declared_type
+    if not expected:
         raise StudioError("Choose a PNG, JPEG, static SVG or PDF.")
     if expected == "application/pdf":
         if not data.startswith(b"%PDF-") or b"%%EOF" not in data[-2048:]:

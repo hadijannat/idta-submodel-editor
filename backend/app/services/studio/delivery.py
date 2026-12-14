@@ -38,6 +38,7 @@ from .safety import (
     StudioError,
     b64,
     digest,
+    media_type,
     read_json,
     safe_path,
 )
@@ -242,7 +243,7 @@ def _file_checks(obj: dict, parts: list[Part], embedded: bool) -> list[dict]:
                     )
                 )
     for path, item in supplied.items():
-        if not any(path.lower().endswith(suffix) for suffix in MEDIA):
+        if media_type(item.media) not in MEDIA.values():
             result.append(
                 issue(
                     "files",
@@ -262,7 +263,27 @@ def _file_checks(obj: dict, parts: list[Part], embedded: bool) -> list[dict]:
     return result
 
 
-def _buyer_checks(obj: dict, buyer: Buyer) -> list[dict]:
+def _requested_files(nameplate: dict, buyer: Buyer) -> list[dict]:
+    """Only direct nameplate fields and each marking's own file satisfy a request."""
+    files = []
+    if "logo" in buyer.require:
+        files.append(field(nameplate, "CompanyLogo"))
+    markings = field(nameplate, "Markings")
+    if (
+        "marking" in buyer.require
+        and markings.get("modelType") == "SubmodelElementList"
+    ):
+        for row in markings.get("value", []):
+            if row.get("modelType") == "SubmodelElementCollection":
+                files.extend(
+                    child
+                    for child in row.get("value", [])
+                    if child.get("idShort") == "MarkingFile"
+                )
+    return files
+
+
+def _buyer_checks(obj: dict, buyer: Buyer, parts: list[Part]) -> list[dict]:
     result = []
     templates = {template_of(sm): sm for sm in obj.get("submodels", [])}
     nameplate = templates.get("02006")
@@ -300,6 +321,25 @@ def _buyer_checks(obj: dict, buyer: Buyer) -> list[dict]:
                 result.append(issue("buyer", f"{buyer.name} requires {name}.", name))
             elif rule == "link" and not _web_address(el.get("value"), https=True):
                 result.append(issue("buyer", "Enter an HTTPS product link.", name))
+        opaque = {
+            part.path for part in parts if media_type(part.media) not in MEDIA.values()
+        }
+        for requested in _requested_files(nameplate, buyer):
+            value = requested.get("value")
+            if not isinstance(value, str) or not value or _web_address(value):
+                continue
+            try:
+                local = safe_path(value if value.startswith("/") else "/" + value)
+            except (ValueError, UnicodeError):
+                continue  # The file check already reports invalid package paths.
+            if local in opaque:
+                result.append(
+                    issue(
+                        "buyer",
+                        "Choose a PNG, JPEG, static SVG or PDF so the requested file can be checked.",
+                        requested["idShort"],
+                    )
+                )
         label = field(nameplate, "TypeNameOfProduct")
         values = (
             {
@@ -543,7 +583,7 @@ def review(
         obj, parts, buyer is not None and "embedded" in buyer.require
     )
     if buyer:
-        problems += _buyer_checks(obj, buyer)
+        problems += _buyer_checks(obj, buyer, parts)
     if payload.get("unresolvedInput"):
         problems.append(
             issue(

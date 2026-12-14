@@ -53,6 +53,8 @@ On a repeat order, Studio offers an update when the shell and global asset IDs m
 
 Review product data and all attached documents before sharing. Keep the editable backup and internal report private. The buyer ZIP excludes Studio's private editing history and source notes. Any content deliberately added to the product or its attachments remains part of the delivery. SHA-256 compares bytes. Sender identity requires separate verification.
 
+For files in an imported package, Studio checks recognized PNG, JPEG, SVG and PDF declarations even if the package path has no extension. Other supplementary formats with unknown extensions can be preserved with a warning. A buyer who requires a logo or marking must receive a supported file for Studio to verify an embedded attachment. These checks cover file readability and references. The supplier remains responsible for confirming the artwork and the right to use it.
+
 ## How to read the checks
 
 - For XML, Studio reads the model version from the namespace. JSON has no equivalent namespace, so Studio initially selects 3.1 for JSON and JSON-based AASX imports. Confirm the target with the recipient before review.

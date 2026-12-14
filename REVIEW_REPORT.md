@@ -27,6 +27,7 @@ The review covers `feat/supplier-studio` against `1e5d8c2`.
 | P1 | ST-010 | Valid PNG checksums did not guarantee readable pixels for a required logo. | `backend/app/services/studio/safety.py` checks the compressed rows and filters in bounded blocks and decodes the image. Tests cover rejected uploads, reviews and delivery, Adam7, split chunks and wide images. |
 | P1 | ST-011 | Repeated attachments were persisted in every draft before the batch request limit applied. | `frontend/src/studio/storage.ts` stores each attachment by SHA-256, with references updated in the same transaction. Chromium covers a 100-row import, smaller retry, reload, deletion, identical bytes and upgrades from both earlier schemas. |
 | P2 | ST-012 | Two tabs could propose different rules for the same buyer and version. | `BuyerDialog.tsx` now waits for the profile transaction before applying a request. A two-tab test verifies unchanged rules after conflict and reload. |
+| P1 | ST-013 | An extensionless attachment could skip inspection despite declaring a recognized media type. | `backend/app/services/studio/package.py` and `safety.py` use the package declaration as well as the filename. `delivery.py` preserves unknown supplementary files with a warning and blocks them for required artwork. Tests cover readable and invalid extensionless logo data, saved declarations and multiple markings. |
 
 #### Verification
 

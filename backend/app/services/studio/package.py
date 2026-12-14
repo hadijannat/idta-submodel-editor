@@ -86,9 +86,7 @@ class Part:
                 raise StudioError("Incompatible OPC core properties.")
             xml_root(content)
         else:
-            detected = verify_media(content, path, allow_opaque=True)
-            if detected and detected != media.lower():
-                raise StudioError(f"The content type of {path} differs from its bytes.")
+            verify_media(content, path, declared=media)
         return cls(path, media, content, role)
 
 
