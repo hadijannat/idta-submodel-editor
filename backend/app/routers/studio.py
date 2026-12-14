@@ -151,13 +151,13 @@ def _submit(data: bytes, kind: str, request: Request) -> dict:
 
     payload = read_json(data)
     peers = payload.get("otherIds", [])
-    if not isinstance(peers, list) or any(not isinstance(item, str) for item in peers):
-        raise StudioError("Use a list of existing catalogue identifiers.")
-    if len(peers) > 5000:
+    if isinstance(peers, list) and len(peers) > 5000:
         raise StudioError(
             "More than 5,000 catalogue identifiers were submitted. "
             "Check fewer products together or resolve duplicate identifiers."
         )
+    if not isinstance(peers, list) or any(not isinstance(item, str) for item in peers):
+        raise StudioError("Use a list of existing catalogue identifiers.")
     try:
         if kind == "delivery":
             return deliver(payload, set(peers))

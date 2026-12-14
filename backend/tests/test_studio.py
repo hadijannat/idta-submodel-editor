@@ -470,6 +470,10 @@ def test_large_identifier_limit_rejects_the_entire_request_with_recovery_advice(
     rejected = client.post(REVIEW, json=product | {"otherIds": peers})
     assert rejected.status_code == 422
     assert "fewer products" in rejected.json()["message"]
+    for malformed in ("urn:peer", [None]):
+        invalid = client.post(REVIEW, json=product | {"otherIds": malformed})
+        assert invalid.status_code == 422
+        assert "list of existing catalogue identifiers" in invalid.json()["message"]
 
 
 def test_each_submodel_requires_one_matching_reference_and_distinct_id(client):
