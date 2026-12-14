@@ -23,6 +23,7 @@ The preview below shows how Nameplate and Carbon Footprint templates render side
 
 ## Features
 
+- **PNG download** saves the visible card at twice its displayed resolution with space around all four edges. Switch to Passport View and choose **Export** once the card has loaded.
 - **Mode Toggle**: Switch between Editor and Passport views with one click
 - **Template Detection**: Auto-detects Nameplate (IDTA 02006) and PCF (IDTA 02023) via semanticId/submodelId + templateName + idShort
 - **Schema-Indexed Extraction**: Resolves schema + form contexts to pull values safely without hardcoded paths
@@ -48,3 +49,4 @@ Detection is case-insensitive and supports ECLASS IDs.
 
 - **Unit tests** cover registry detection, schema indexing, value extraction, and pie chart math
 - **Integration tests** verify toggle behavior and live form updates
+- **Chromium tests** decode a downloaded Nameplate PNG, compare its size with the rendered card and check that the image contains visible detail.

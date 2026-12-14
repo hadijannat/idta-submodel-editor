@@ -4,11 +4,10 @@
  * Tests for Digital Product Passport Nameplate card rendering.
  */
 
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
-import { TemplateSelectorPage } from '../../pages/template-selector.page';
+import { openNameplateV4 } from '../../helpers/template-editor';
 import { FormEditorPage } from '../../pages/form-editor.page';
-
-const TEST_TEMPLATE = 'Digital Nameplate';
 
 function getPassportToggle(page: import('@playwright/test').Page) {
   return page
@@ -24,16 +23,10 @@ function getEditorToggle(page: import('@playwright/test').Page) {
 
 test.describe('Nameplate Passport Card', () => {
   test.beforeEach(async ({ page }) => {
-    const templateSelector = new TemplateSelectorPage(page);
-    const formEditor = new FormEditorPage(page);
-
-    await templateSelector.goto();
-    await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-    await formEditor.waitForFormReady();
-    await formEditor.goToStep('fill-fields');
+    const formEditor = await openNameplateV4(page);
 
     // Fill some data
-    await formEditor.fillProperty('URIOfTheProduct', 'https://example.com/passport-test');
+    await formEditor.fillProperty('UniqueProductIdentifier', 'https://example.com/passport-test');
     await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'Passport Test Manufacturer');
     await formEditor.fillProperty('SerialNumber', 'SN-PASSPORT-001');
   });
@@ -81,38 +74,27 @@ test.describe('Nameplate Passport Card', () => {
     const passportToggle = getPassportToggle(page);
     const formEditor = new FormEditorPage(page);
 
-    const isPassportToggleVisible = await passportToggle.isVisible().catch(() => false);
-    if (isPassportToggleVisible) {
-      await passportToggle.click();
+    const passportView = page.locator('.passport-view, [data-testid="passport-view"]');
+    await passportToggle.click();
+    await expect(passportView.getByText('SN-PASSPORT-001')).toBeVisible();
 
-      const passportView = page.locator('.passport-view, [data-testid="passport-view"]');
-      await expect(passportView).toBeVisible({ timeout: 10000 });
-
-      // Switch back to form - use more specific selector
-      const formToggle = getEditorToggle(page);
-      const isFormToggleVisible = await formToggle.isVisible().catch(() => false);
-      if (!isFormToggleVisible) {
-        test.skip();
-        return;
-      }
-      await formToggle.click();
-
-      // Change a value
-      await formEditor.fillProperty('SerialNumber', 'SN-UPDATED-002');
-
-      // Switch back to passport
-      await passportToggle.click();
-
-      // Verify update
-      const updatedSerial = passportView.getByText('SN-UPDATED-002');
-      await expect(updatedSerial).toBeVisible();
-    }
+    await getEditorToggle(page).click();
+    await formEditor.fillProperty('SerialNumber', 'SN-UPDATED-002');
+    await passportToggle.click();
+    await expect(passportView.getByText('SN-UPDATED-002')).toBeVisible();
+    await expect(passportView.getByText('SN-PASSPORT-001')).toHaveCount(0);
   });
 
   test('can export passport as PNG', async ({ page }) => {
     const passportToggle = getPassportToggle(page);
     await passportToggle.click();
 
+    const card = page.getByTestId('passport-view').locator('.nameplate-card');
+    await expect(card).toContainText('SN-PASSPORT-001');
+    const bounds = await card.evaluate((element) => {
+      const { width, height } = element.getBoundingClientRect();
+      return { width, height };
+    });
     const exportButton = page
       .locator('.passport-mode-header')
       .getByRole('button', { name: /export/i });
@@ -122,6 +104,27 @@ test.describe('Nameplate Passport Card', () => {
     await exportButton.click();
     const download = await downloadPromise;
 
-    expect(download.suggestedFilename()).toContain('.png');
+    expect(download.suggestedFilename()).toMatch(/\.png$/i);
+    const png = await readFile(await download.path());
+    expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    // Decode the actual download. A blank canvas can have a valid PNG header and size.
+    const image = await page.evaluate(async (dataUrl) => {
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, 64, 64);
+      const pixels = new Uint32Array(ctx.getImageData(0, 0, 64, 64).data.buffer);
+      return {
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+        hasContent: pixels.some((pixel) => pixel !== pixels[0]),
+      };
+    }, `data:image/png;base64,${png.toString('base64')}`);
+    expect(image.hasContent).toBe(true);
+    expect(image.width).toBeGreaterThanOrEqual(2 * bounds.width);
+    expect(image.height).toBeGreaterThanOrEqual(2 * bounds.height);
   });
 });

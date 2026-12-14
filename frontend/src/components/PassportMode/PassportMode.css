@@ -176,9 +176,9 @@
   }
 }
 
-/* Export container - provides export boundaries */
+/* html-to-image measures this wrapper. It needs a box even when the card is centered. */
 .passport-card-export-container {
-  display: contents;
+  display: flow-root;
 }
 
 /* ============================================================================

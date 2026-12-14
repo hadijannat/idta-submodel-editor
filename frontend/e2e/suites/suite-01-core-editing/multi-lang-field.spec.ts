@@ -6,10 +6,10 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { TemplateSelectorPage } from '../../pages/template-selector.page';
-import { FormEditorPage } from '../../pages/form-editor.page';
+import { openNameplateV4 } from '../../helpers/template-editor';
+import type { FormEditorPage } from '../../pages/form-editor.page';
 import { APIClient } from '../../helpers/api-client';
-import { createMinimalNameplateFormData } from '../../helpers/test-data-factory';
+import { NAMEPLATE_V4, createMinimalNameplateFormData } from '../../helpers/test-data-factory';
 
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
 const TEST_TEMPLATE = 'Digital Nameplate';
@@ -18,274 +18,120 @@ test.describe('Multi-Language Property Fields', () => {
   let formEditor: FormEditorPage;
 
   test.beforeEach(async ({ page }) => {
-    const templateSelector = new TemplateSelectorPage(page);
-    formEditor = new FormEditorPage(page);
-
-    await templateSelector.goto();
-    await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-    await formEditor.waitForFormReady();
-    await formEditor.goToStep('fill-fields');
+    formEditor = await openNameplateV4(page);
   });
+
+  function manufacturer() {
+    return formEditor.getMultiLangField('ManufacturerName');
+  }
+
+  async function selectLanguage(code: string) {
+    const tab = manufacturer().locator(`[role="tab"][aria-controls$="-panel-${code}"]`);
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    return manufacturer().getByRole('textbox');
+  }
 
   test.describe('Language Selection', () => {
     test('can fill value for default language', async () => {
-      // ManufacturerName is typically a MultiLanguageProperty
-      await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'Test Manufacturer');
-
-      // Verify value was set (check the field contains the value)
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      // Check via input value
-      const input = field.locator('input, textarea').first();
-      if (await input.isVisible()) {
-        const value = await input.inputValue();
-        expect(value).toBe('Test Manufacturer');
-      }
+      const input = manufacturer().getByRole('textbox', { name: /in English/i });
+      await input.fill('Test Manufacturer');
+      await expect(input).toHaveValue('Test Manufacturer');
     });
 
     test('can switch between languages', async () => {
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // Fill English value
       await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'English Name');
-
-      // Switch to German
-      const deTab = field.getByRole('tab', { name: /de|german/i });
-      const langSelect = field.locator('select');
-
-      if (await deTab.isVisible()) {
-        await deTab.click();
-      } else if (await langSelect.isVisible()) {
-        await langSelect.selectOption({ label: /german|de/i });
-      }
-
-      // The input should now be empty or have German value
-      const input = field.locator('input, textarea').last();
-      if (await input.isVisible()) {
-        const value = await input.inputValue();
-        // German field should be empty (we only filled English)
-        expect(value === '' || value === 'English Name').toBe(true);
-      }
+      const german = await selectLanguage('de');
+      await expect(german).toHaveAccessibleName(/in German/i);
+      await expect(german).toHaveValue('');
     });
 
     test('different languages maintain separate values', async () => {
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // Fill English value
       await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'English Name');
-
-      // Fill German value
       await formEditor.fillMultiLangProperty('ManufacturerName', 'de', 'Deutscher Name');
-
-      // Switch back to English
-      const enTab = field.getByRole('tab', { name: /en|english/i });
-      const langSelect = field.locator('select');
-
-      if (await enTab.isVisible()) {
-        await enTab.click();
-      } else if (await langSelect.isVisible()) {
-        await langSelect.selectOption({ label: /english|en/i });
-      }
-
-      // Verify English value is still there
-      const input = field.locator('input, textarea').last();
-      if (await input.isVisible()) {
-        const value = await input.inputValue();
-        expect(value).toBe('English Name');
-      }
+      await expect(await selectLanguage('en')).toHaveValue('English Name');
+      await expect(await selectLanguage('de')).toHaveValue('Deutscher Name');
     });
   });
 
-  test.describe('Add/Remove Languages', () => {
-    test('can add a new language', async () => {
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // Find add language button
-      const addLangButton = field.getByRole('button', { name: /add.*language/i });
-
-      if (await addLangButton.isVisible()) {
-        await addLangButton.click();
-
-        // Should show language selector or new input
-        const newInput = field.locator('input, textarea').last();
-        await expect(newInput).toBeVisible();
-      }
+  test.describe('Add and remove translations', () => {
+    test('can add a translation in a new language', async () => {
+      await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'English Name');
+      const count = manufacturer().locator('.aas-multilang-count');
+      await expect(count).toContainText('1/');
+      await formEditor.fillMultiLangProperty('ManufacturerName', 'fr', 'Nom français');
+      await expect(count).toContainText('2/');
+      await expect(manufacturer().getByRole('textbox')).toHaveValue('Nom français');
     });
 
-    test('can remove a language', async () => {
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // First add a language if possible
-      const addLangButton = field.getByRole('button', { name: /add.*language/i });
-
-      if (await addLangButton.isVisible()) {
-        await addLangButton.click();
-
-        // Find remove button
-        const removeLangButton = field.locator(
-          'button[aria-label*="remove"], button[aria-label*="delete"], .remove-lang'
-        ).last();
-
-        if (await removeLangButton.isVisible()) {
-          const beforeCount = await field.locator('.lang-tab, [role="tab"]').count();
-          await removeLangButton.click();
-          const afterCount = await field.locator('.lang-tab, [role="tab"]').count();
-
-          expect(afterCount).toBeLessThanOrEqual(beforeCount);
-        }
-      }
+    test('clearing one translation preserves the other', async () => {
+      await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'English Name');
+      await formEditor.fillMultiLangProperty('ManufacturerName', 'de', 'Deutscher Name');
+      await manufacturer().getByRole('textbox').clear();
+      await expect(manufacturer().locator('.aas-multilang-count')).toContainText('1/');
+      await expect(await selectLanguage('en')).toHaveValue('English Name');
+      await expect(await selectLanguage('de')).toHaveValue('');
     });
   });
 
-  test.describe('Language Validation', () => {
-    test('at least one language value is required for required fields', async () => {
-      // Clear the ManufacturerName field and trigger validation
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // Clear the input
-      const input = field.locator('input, textarea').first();
-      if (await input.isVisible()) {
-        await input.clear();
-      }
-
-      // Trigger validation
-      await formEditor.validate();
-
-      // Should have validation error
-      const hasErrors = await formEditor.hasValidationErrors();
-      // ManufacturerName is typically required
-      expect(typeof hasErrors).toBe('boolean');
-    });
+  test('at least one language value is required for required fields', async ({ page }) => {
+    const issue = page.locator('.validation-error').filter({ hasText: 'ManufacturerName' });
+    await formEditor.validateButton.click();
+    await expect(issue).toContainText(/translation is required/i);
+    await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'Test Manufacturer');
+    await formEditor.validateButton.click();
+    await expect(issue).toHaveCount(0);
+    await expect(page.locator('.validation-error').filter({ hasText: 'PostalCode' })).toBeVisible();
   });
 
   test.describe('Unicode Support', () => {
-    test('supports Chinese characters', async () => {
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      await formEditor.fillMultiLangProperty('ManufacturerName', 'en', '制造商名称');
-
-      const input = field.locator('input, textarea').first();
-      if (await input.isVisible()) {
-        const value = await input.inputValue();
-        expect(value).toBe('制造商名称');
-      }
-    });
-
-    test('supports Arabic characters', async () => {
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'اسم الشركة المصنعة');
-
-      const input = field.locator('input, textarea').first();
-      if (await input.isVisible()) {
-        const value = await input.inputValue();
-        expect(value).toBe('اسم الشركة المصنعة');
-      }
-    });
-
-    test('supports mixed scripts', async () => {
-      const field = formEditor.getMultiLangField('ManufacturerName');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      const mixedValue = 'Company 会社 Firma';
-      await formEditor.fillMultiLangProperty('ManufacturerName', 'en', mixedValue);
-
-      const input = field.locator('input, textarea').first();
-      if (await input.isVisible()) {
-        const value = await input.inputValue();
-        expect(value).toBe(mixedValue);
-      }
-    });
+    for (const [description, text] of [
+      ['Chinese characters', '制造商名称'],
+      ['Arabic characters', 'اسم الشركة المصنعة'],
+      ['mixed scripts', 'Company 会社 Firma'],
+    ]) {
+      test(`supports ${description}`, async () => {
+        await formEditor.fillMultiLangProperty('ManufacturerName', 'en', text);
+        await expect(manufacturer().getByRole('textbox')).toHaveValue(text);
+      });
+    }
   });
 
-  test.describe('Export Integration', () => {
-    test('all language values appear in exported JSON', async ({ request }) => {
-      const api = new APIClient(request, API_BASE_URL);
-
-      const formData = {
-        ...createMinimalNameplateFormData(),
-        URIOfTheProduct: 'https://example.com/multilang-test',
-        ManufacturerName: {
-          en: 'English Manufacturer Name',
-          de: 'Deutscher Herstellername',
-          fr: 'Nom du fabricant français',
-        },
-      };
-
-      const exportedJson = await api.exportJson(TEST_TEMPLATE, formData);
-      const jsonString = JSON.stringify(exportedJson);
-
-      expect(jsonString).toContain('English Manufacturer Name');
-      expect(jsonString).toContain('Deutscher Herstellername');
-      expect(jsonString).toContain('Nom du fabricant français');
-    });
+  test('multi-language values persist when navigating', async () => {
+    await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'Persistent English');
+    await formEditor.fillMultiLangProperty('ManufacturerName', 'de', 'Persistent German');
+    await formEditor.goToStep('export');
+    await formEditor.goToStep('fill-fields');
+    await expect(await selectLanguage('en')).toHaveValue('Persistent English');
+    await expect(await selectLanguage('de')).toHaveValue('Persistent German');
   });
+});
 
-  test.describe('Value Persistence', () => {
-    test('multi-language values persist when navigating', async () => {
-      await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'Persistent English');
-      await formEditor.fillMultiLangProperty('ManufacturerName', 'de', 'Persistent German');
+test.describe('Export Integration', () => {
+  test('all language values appear in exported JSON', async ({ request }) => {
+    const api = new APIClient(request, API_BASE_URL);
 
-      // Navigate away and back
-      await formEditor.goToStep('export');
-      await formEditor.goToStep('fill-fields');
+    const formData = {
+      ...createMinimalNameplateFormData(),
+      ManufacturerName: {
+        en: 'English Manufacturer Name',
+        de: 'Deutscher Herstellername',
+        fr: 'Nom du fabricant français',
+      },
+    };
 
-      // Check English value
-      const field = formEditor.getMultiLangField('ManufacturerName');
-      const input = field.locator('input, textarea').first();
-
-      if (await input.isVisible()) {
-        const value = await input.inputValue();
-        // Should have one of the values
-        expect(value === 'Persistent English' || value === 'Persistent German').toBe(true);
-      }
+    const exportedJson = await api.exportJson(TEST_TEMPLATE, formData, NAMEPLATE_V4);
+    expect(exportedJson).toMatchObject({
+      submodels: [{
+        submodelElements: expect.arrayContaining([
+          expect.objectContaining({
+            idShort: 'ManufacturerName',
+            value: expect.arrayContaining(
+              Object.entries(formData.ManufacturerName).map(([language, text]) => ({ language, text }))
+            ),
+          }),
+        ]),
+      }],
     });
   });
 });

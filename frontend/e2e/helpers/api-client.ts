@@ -51,13 +51,13 @@ export interface UISchema {
 }
 
 export interface ValidationError {
-  path: string;
+  field: string;
   message: string;
   code: string;
 }
 
 export interface ValidationWarning {
-  path: string;
+  field: string;
   message: string;
   code: string;
 }

@@ -5,28 +5,27 @@
  * for various template types.
  */
 
+import { readFileSync } from 'node:fs';
+import { resolveFixturePath } from './fixtures-loader';
+
 // ============================================================================
 // Types
 // ============================================================================
 
 export interface NameplateFormData {
-  URIOfTheProduct?: string;
+  UniqueProductIdentifier?: string;
   ManufacturerName?: Record<string, string>;
-  ManufacturerProductDesignation?: Record<string, string>;
-  AddressInformation?: Record<string, unknown>;
-  ContactInformation?: {
-    NationalCode?: Record<string, string>;
-    CityTown?: Record<string, string>;
-    Street?: Record<string, string>;
-    Zipcode?: Record<string, string>;
-    Phone?: { CountryCode?: string; AreaCode?: string; Number?: string };
-    Email?: { EmailAddress?: string };
+  AddressInformation: {
+    PostalCode: string;
+    CityName: Record<string, string>;
+    CountryCode: string;
   };
-  OrderCodeOfManufacturer?: string;
-  ManufacturerProductFamily?: Record<string, string>;
+  TypeNameOfProduct?: Record<string, string>;
+  FamilyNameOfProduct?: Record<string, string>;
+  OrderCodeOfProduct?: string;
   SerialNumber?: string;
-  YearOfConstruction?: string;
   DateOfManufacture?: string;
+  Markings?: ReturnType<typeof createNameplateMarking>[];
   [key: string]: unknown;
 }
 
@@ -59,96 +58,73 @@ export interface CarbonFootprintFormData {
 // Digital Nameplate Data
 // ============================================================================
 
-/**
- * Generate valid Digital Nameplate form data.
- */
+export const NAMEPLATE_V4 = { status: 'published', version: '4.0' } as const;
+
+export function createNameplateMarking(type: string) {
+  // Keep the fixture portable when the API runs on a different host.
+  const svg = readFileSync(resolveFixturePath('nameplate-v4/test-marking.svg'), 'base64');
+  return {
+    TypeOfConformityRegulation: type,
+    MarkingFile: {
+      value: `data:image/svg+xml;base64,${svg}`,
+      contentType: 'image/svg+xml',
+    },
+  };
+}
+
+/** The required fields of IDTA 02006-4-0. The product identifier is optional. */
+export function createMinimalNameplateFormData(): NameplateFormData {
+  return {
+    ManufacturerName: { en: 'Minimal Manufacturer' },
+    AddressInformation: {
+      PostalCode: '1010',
+      CityName: { en: 'Vienna' },
+      CountryCode: 'AT',
+    },
+  };
+}
+
 export function createNameplateFormData(
   overrides?: Partial<NameplateFormData>
 ): NameplateFormData {
-  const baseData: NameplateFormData = {
-    URIOfTheProduct: 'https://example.com/products/test-product-001',
-    ManufacturerName: {
-      en: 'Test Manufacturer Inc.',
-      de: 'Test Hersteller GmbH',
-    },
-    ManufacturerProductDesignation: {
-      en: 'Test Product Model X1',
-      de: 'Testprodukt Modell X1',
-    },
-    AddressInformation: {},
-    ContactInformation: {
-      NationalCode: { en: 'DE' },
-      CityTown: { en: 'Berlin' },
-      Street: { en: 'Test Street 123' },
-      Zipcode: { en: '10115' },
-      Phone: {
-        CountryCode: '+49',
-        AreaCode: '30',
-        Number: '12345678',
-      },
-      Email: {
-        EmailAddress: 'contact@test-manufacturer.com',
-      },
-    },
-    OrderCodeOfManufacturer: 'OC-2024-TEST-001',
-    ManufacturerProductFamily: {
-      en: 'Industrial Sensors',
-    },
-    SerialNumber: 'SN-2024-001-TEST',
-    YearOfConstruction: '2024',
-    DateOfManufacture: '2024-01-15',
-  };
-
-  return { ...baseData, ...overrides };
-}
-
-/**
- * Generate minimal valid Digital Nameplate data (only required fields).
- */
-export function createMinimalNameplateFormData(): NameplateFormData {
   return {
-    URIOfTheProduct: 'https://example.com/products/minimal-001',
-    ManufacturerName: { en: 'Minimal Manufacturer' },
-    ManufacturerProductDesignation: { en: 'Minimal Product' },
-    AddressInformation: {},
-    OrderCodeOfManufacturer: 'OC-MIN-001',
+    ...createMinimalNameplateFormData(),
+    UniqueProductIdentifier: 'https://example.com/products/test-product-001',
+    ManufacturerName: { en: 'Test Manufacturer Inc.', de: 'Test Hersteller GmbH' },
+    TypeNameOfProduct: { en: 'Test Product Model X1', de: 'Testprodukt Modell X1' },
+    FamilyNameOfProduct: { en: 'Industrial Sensors' },
+    OrderCodeOfProduct: 'OC-2024-TEST-001',
+    SerialNumber: 'SN-2024-001-TEST',
+    DateOfManufacture: '2024-01-15',
+    Markings: [createNameplateMarking('Test marking')],
+    ...overrides,
   };
 }
 
-/**
- * Generate invalid Digital Nameplate data for validation testing.
- */
-export function createInvalidNameplateFormData(
-  invalidationType: 'missing-required' | 'invalid-uri' | 'invalid-date' | 'invalid-type'
-): NameplateFormData {
-  switch (invalidationType) {
-    case 'missing-required':
-      return {
-        // Missing URIOfTheProduct and ManufacturerName
-        SerialNumber: 'SN-001',
-      };
-    case 'invalid-uri':
-      return {
-        URIOfTheProduct: 'not-a-valid-uri',
-        ManufacturerName: { en: 'Test' },
-      };
-    case 'invalid-date':
-      return {
-        URIOfTheProduct: 'https://example.com/products/001',
-        ManufacturerName: { en: 'Test' },
-        DateOfManufacture: 'invalid-date-format',
-      };
-    case 'invalid-type':
-      return {
-        URIOfTheProduct: 'https://example.com/products/001',
-        ManufacturerName: 'should-be-object-not-string' as unknown as Record<string, string>,
-      };
-  }
+/** Omit exactly one required v4 field, leaving the address valid. */
+export function createNameplateWithoutManufacturer(): NameplateFormData {
+  const data = createMinimalNameplateFormData();
+  delete data.ManufacturerName;
+  return data;
 }
 
 // ============================================================================
 // PCF / Carbon Footprint Data
 // ============================================================================
+
+export const CARBON_FOOTPRINT = { status: 'published', version: '1.0.3' } as const;
+
+/** Carbon Footprint has required lists and value lists, unlike Nameplate 4.0. */
+export function createProductCarbonFootprint(unit = 'kg') {
+  return {
+    PcfCalculationMethods: ['BS PAS 2050'],
+    PcfCO2eq: '12.5',
+    ReferenceImpactUnitForCalculation: unit,
+    QuantityOfMeasureForCalculation: '1',
+    LifeCyclePhases: ['A1-A3'],
+    PublicationDate: '2025-01-01T12:00:00Z',
+  };
+}
 
 /**
  * Generate valid PCF form data.

@@ -62,6 +62,9 @@ describe('exportImage utilities', () => {
 
     beforeEach(() => {
       mockElement = document.createElement('div');
+      vi.spyOn(mockElement, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(0, 0, 600, 259.4)
+      );
       mockLink = {
         download: '',
         href: '',
@@ -103,6 +106,32 @@ describe('exportImage utilities', () => {
 
       expect(result.success).toBe(true);
       expect(result.filename).toMatch(/^passport-card_/);
+    });
+
+    it('includes padding on both sides without clipping the card', async () => {
+      await exportToPng(mockElement, { padding: 16 });
+      expect(toPng).toHaveBeenCalledWith(
+        mockElement,
+        expect.objectContaining({
+          width: 632,
+          height: 292,
+          style: expect.objectContaining({ boxSizing: 'border-box', margin: '0', padding: '16px' }),
+        })
+      );
+    });
+
+    it('does not create an image of just the padding for a zero-size card', async () => {
+      vi.mocked(mockElement.getBoundingClientRect).mockReturnValue(new DOMRect());
+      const result = await exportToPng(mockElement);
+      expect(result.success).toBe(false);
+      expect(mockLink.click).not.toHaveBeenCalled();
+    });
+
+    it('does not download an empty canvas', async () => {
+      vi.mocked(toPng).mockResolvedValue('data:,');
+      const result = await exportToPng(mockElement);
+      expect(result.success).toBe(false);
+      expect(mockLink.click).not.toHaveBeenCalled();
     });
 
     it('applies custom scale option', async () => {

@@ -1,220 +1,90 @@
 /**
- * Collection Field Tests
- *
- * Tests for SubmodelElementCollection editing including
- * expand/collapse, nested property editing, and nested collections.
+ * Edit the required AddressInformation collection in Digital Nameplate v4.0.
  */
 
-import { test, expect } from '@playwright/test';
-import { TemplateSelectorPage } from '../../pages/template-selector.page';
-import { FormEditorPage } from '../../pages/form-editor.page';
-
-const TEST_TEMPLATE = 'Digital Nameplate';
+import { test, expect, type Locator } from '@playwright/test';
+import { openNameplateV4 } from '../../helpers/template-editor';
+import type { FormEditorPage } from '../../pages/form-editor.page';
 
 test.describe('Collection Fields', () => {
   let formEditor: FormEditorPage;
+  let address: Locator;
+  let header: Locator;
 
   test.beforeEach(async ({ page }) => {
-    const templateSelector = new TemplateSelectorPage(page);
-    formEditor = new FormEditorPage(page);
-
-    await templateSelector.goto();
-    await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-    await formEditor.waitForFormReady();
-    await formEditor.goToStep('fill-fields');
+    formEditor = await openNameplateV4(page);
+    address = formEditor.getCollectionField('AddressInformation');
+    header = address.locator('.aas-collection-header');
+    await expect(header).toBeVisible();
   });
 
-  test.describe('Expand/Collapse', () => {
+  test.describe('Expand and Collapse', () => {
     test('collection can be expanded', async () => {
-      // ContactInformation is typically a collection in Nameplate
-      const collection = formEditor.getCollectionField('ContactInformation');
-
-      // Check if collection exists
-      const isVisible = await collection.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      await formEditor.expandCollection('ContactInformation');
-
-      const isExpanded = await formEditor.isCollectionExpanded('ContactInformation');
-      expect(isExpanded).toBe(true);
+      await formEditor.collapseCollection('AddressInformation');
+      await expect(header).toHaveAttribute('aria-expanded', 'false');
+      await formEditor.expandCollection('AddressInformation');
+      await expect(header).toHaveAttribute('aria-expanded', 'true');
+      await expect(formEditor.getFieldInput('PostalCode')).toBeVisible();
     });
 
     test('collection can be collapsed', async () => {
-      const collection = formEditor.getCollectionField('ContactInformation');
-
-      const isVisible = await collection.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // First expand
-      await formEditor.expandCollection('ContactInformation');
-
-      // Then collapse
-      await formEditor.collapseCollection('ContactInformation');
-
-      const isExpanded = await formEditor.isCollectionExpanded('ContactInformation');
-      expect(isExpanded).toBe(false);
+      await formEditor.expandCollection('AddressInformation');
+      await expect(formEditor.getFieldInput('PostalCode')).toBeVisible();
+      await formEditor.collapseCollection('AddressInformation');
+      await expect(header).toHaveAttribute('aria-expanded', 'false');
+      await expect(formEditor.getFieldInput('PostalCode')).toBeHidden();
     });
 
     test('collection remembers expanded state when navigating', async () => {
-      const collection = formEditor.getCollectionField('ContactInformation');
-
-      const isVisible = await collection.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      await formEditor.expandCollection('ContactInformation');
-
-      // Navigate away and back
+      await formEditor.expandCollection('AddressInformation');
       await formEditor.goToStep('export');
       await formEditor.goToStep('fill-fields');
-
-      // Check state is preserved
-      const isExpanded = await formEditor.isCollectionExpanded('ContactInformation');
-      // Note: This behavior depends on implementation
-      expect(typeof isExpanded).toBe('boolean');
+      await expect(header).toHaveAttribute('aria-expanded', 'true');
+      await expect(formEditor.getFieldInput('PostalCode')).toBeVisible();
     });
   });
 
   test.describe('Nested Property Editing', () => {
-    test('can fill property inside collection', async ({ page }) => {
-      const collection = formEditor.getCollectionField('ContactInformation');
-
-      const isVisible = await collection.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      await formEditor.expandCollection('ContactInformation');
-
-      // Fill a nested property (structure depends on template)
-      // Try to find and fill a nested field
-      const nestedField = page.locator(
-        '[data-idshort*="CityTown"], [data-idshort*="Street"], [name*="CityTown"], [name*="Street"]'
-      ).first();
-
-      if (await nestedField.isVisible()) {
-        const input = nestedField.locator('input, textarea').first();
-        if (await input.isVisible()) {
-          await input.fill('Test City');
-          const value = await input.inputValue();
-          expect(value).toBe('Test City');
-        }
-      }
+    test('can fill property inside collection', async () => {
+      await formEditor.fillProperty('PostalCode', '1010');
+      await expect(formEditor.getFieldInput('PostalCode')).toHaveValue('1010');
     });
 
-    test('nested collection values persist', async ({ page }) => {
-      const collection = formEditor.getCollectionField('ContactInformation');
-
-      const isVisible = await collection.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      await formEditor.expandCollection('ContactInformation');
-
-      const nestedField = page.locator(
-        '[data-idshort*="CityTown"], [name*="CityTown"]'
-      ).first();
-
-      if (await nestedField.isVisible()) {
-        const input = nestedField.locator('input, textarea').first();
-        if (await input.isVisible()) {
-          await input.fill('Persistence Test City');
-
-          // Navigate away and back
-          await formEditor.goToStep('export');
-          await formEditor.goToStep('fill-fields');
-          await formEditor.expandCollection('ContactInformation');
-
-          const value = await input.inputValue();
-          expect(value).toBe('Persistence Test City');
-        }
-      }
+    test('nested collection values persist', async () => {
+      await formEditor.fillMultiLangProperty('CityName', 'en', 'Vienna');
+      await formEditor.goToStep('export');
+      await formEditor.goToStep('fill-fields');
+      await expect(formEditor.getFieldInput('CityName')).toHaveValue('Vienna');
     });
   });
 
   test.describe('Visual Indicators', () => {
     test('collection shows expand/collapse icon', async () => {
-      const collection = formEditor.getCollectionField('ContactInformation');
-
-      const isVisible = await collection.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // Look for expand/collapse indicator
-      const expandIcon = collection.locator(
-        '.expand-icon, .collapse-icon, [data-testid*="expand"], svg'
-      );
-
-      await expect(expandIcon.first()).toBeVisible();
+      const icon = header.locator('.aas-expand-icon');
+      await expect(icon).toBeVisible();
+      await expect(icon).toHaveClass(/expanded/);
+      await header.click();
+      await expect(icon).not.toHaveClass(/expanded/);
     });
 
     test('collection header shows element count or label', async () => {
-      const collection = formEditor.getCollectionField('ContactInformation');
-
-      const isVisible = await collection.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // Check for header text
-      const header = collection.locator(
-        '.collection-header, .field-label, h3, h4'
-      ).first();
-
-      const text = await header.textContent();
-      expect(text).toBeTruthy();
+      await expect(header.locator('.aas-id-short')).toHaveText('AddressInformation');
+      await expect(header.locator('.aas-collection-count')).toContainText('5 fields');
     });
   });
 
-  test.describe('Required Fields in Collections', () => {
-    test('required nested fields show validation errors', async () => {
-      // This test verifies that validation reaches into collections
-      await formEditor.validate();
-
-      // Look for any validation errors
-      const hasErrors = await formEditor.hasValidationErrors();
-      // The presence of errors depends on the schema requirements
-      expect(typeof hasErrors).toBe('boolean');
-    });
+  test('required nested fields show validation errors', async () => {
+    const postalCode = formEditor.getFieldInput('PostalCode');
+    await postalCode.focus();
+    await postalCode.blur();
+    await expect(address.getByRole('alert')).toContainText(/required/i);
   });
 
-  test.describe('Keyboard Navigation', () => {
-    test('Tab key navigates through collection fields', async ({ page }) => {
-      const collection = formEditor.getCollectionField('ContactInformation');
-
-      const isVisible = await collection.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      await formEditor.expandCollection('ContactInformation');
-
-      // Get first input in collection
-      const firstInput = collection.locator('input, textarea').first();
-
-      if (await firstInput.isVisible()) {
-        await firstInput.focus();
-        await page.keyboard.press('Tab');
-
-        // Verify focus moved to next element
-        const focusedElement = page.locator(':focus');
-        await expect(focusedElement).toBeVisible();
-      }
-    });
+  test('Tab key navigates through collection fields', async ({ page }) => {
+    const postalCode = formEditor.getFieldInput('PostalCode');
+    await postalCode.focus();
+    await page.keyboard.press('Tab');
+    await expect(postalCode).not.toBeFocused();
+    await expect(address.locator(':focus')).toBeVisible();
   });
 });
