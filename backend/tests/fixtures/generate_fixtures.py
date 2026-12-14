@@ -28,6 +28,8 @@ from app.utils.aasx_reader import SafeAASXReader
 OUTPUT_DIR = Path(__file__).resolve().parent
 OUTPUT_AASX = OUTPUT_DIR / "aasx"
 OUTPUT_JSON = OUTPUT_DIR / "json"
+NAMEPLATE_IMAGES = OUTPUT_DIR.parents[2] / "e2e-fixtures" / "nameplate-v4"
+SVG_MEDIA_TYPE = "image/svg+xml"
 
 
 # ---------------------------
@@ -183,6 +185,11 @@ def normalize_fixture_json(data: Any) -> Any:
                 pairs,
                 key=_value_reference_pair_sort_key,
             )
+        # BaSyx stores isCaseOf as a set. Keep the keys of each reference
+        # in their original order while making repeated refreshes stable.
+        references = normalized.get("isCaseOf")
+        if isinstance(references, list):
+            references.sort(key=lambda ref: json.dumps(ref, sort_keys=True))
         return normalized
     if isinstance(data, list):
         return [normalize_fixture_json(item) for item in data]
@@ -223,15 +230,45 @@ async def generate_digital_nameplate_filled(
         if data is not None:
             elements[element["idShort"]] = data
 
-    form_data = {"elements": elements}
+    # AAS 3.1 allows empty Files without contentType. Use real examples
+    # for the 3.0 checker, which requires contentType even on empty Files.
+    images: dict[str, Path] = {}
 
-    hydrated_aasx = hydrator.hydrate_submodel(aasx_bytes, form_data)
+    def svg_reference(filename: str) -> dict[str, str]:
+        part = f"/aasx/files/{filename}"
+        images[part] = NAMEPLATE_IMAGES / filename
+        return {"value": part, "contentType": SVG_MEDIA_TYPE}
+
+    if schema.get("semanticId") == "https://admin-shell.io/idta/cds/nameplate/4":
+        elements["CompanyLogo"] = svg_reference("company-logo.svg")
+        elements["Markings"] = {
+            "items": [
+                {
+                    "elements": {
+                        "TypeOfConformityRegulation": {"value": "Test marking"},
+                        "MarkingFile": svg_reference("test-marking.svg"),
+                    }
+                }
+            ]
+        }
+
+    form_data = {
+        "elements": elements,
+        "metadata": {"submodelId": "urn:example:submodel:digital-nameplate-filled"},
+    }
+    objects, files = hydrator.hydrate_to_stores(aasx_bytes, form_data)
+    for part, image in images.items():
+        with image.open("rb") as stream:
+            if files.add_file(part, stream, SVG_MEDIA_TYPE) != part:
+                raise ValueError(f"Nameplate fixture part already exists: {part}")
+
+    hydrated_aasx = hydrator.serialize_stores_to_aasx(objects, files)
     aasx_path = OUTPUT_AASX / "digital-nameplate-filled.aasx"
     aasx_path.write_bytes(hydrated_aasx)
 
     json_path = OUTPUT_JSON / "digital-nameplate-filled.json"
     write_normalized_fixture_json(
-        hydrator.hydrate_to_json(aasx_bytes, form_data),
+        hydrator.serialize_stores_to_json(objects),
         json_path,
     )
 
