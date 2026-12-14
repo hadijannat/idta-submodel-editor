@@ -80,6 +80,7 @@ export default function Studio() {
   const [failure, setFailed] = useState('');
   const [conflicts, setConflicts] = useState<Record<string, string>>({});
   const [deleting, setDeleting] = useState(false);
+  const [deleteWarnings, setDeleteWarnings] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [startup, setStartup] = useState('');
   const [busy, setBusy] = useState('');
@@ -385,13 +386,8 @@ export default function Studio() {
     try {
       const result = await save([], [item]);
       if (result === 'conflict') {
-        // The user may now be viewing a different draft, with its own save status.
-        setError(
-          t(
-            'Could not delete “' + item.label + '”. Reload before trying again.',
-            '„' + item.label + '“ konnte nicht gelöscht werden. Vor dem nächsten Versuch neu laden.'
-          )
-        );
+        // A rejected delete outlives the dialog, even if the user has switched products.
+        setDeleteWarnings((current) => ({ ...current, [item.id]: item.label }));
       }
       if (result === 'saved') {
         const list = current.current.filter((d) => d.id !== item.id);
@@ -636,6 +632,33 @@ export default function Studio() {
             )}
           </div>
         </header>
+        {Object.entries(deleteWarnings).map(([id, label]) => (
+          <div className="container mainAlert" key={id}>
+            <div className="feedback error" role="alert">
+              <Icon name="alert" size={17} />
+              <span className="flex">
+                {t(
+                  'Could not delete “' + label + '”. Reload before trying again.',
+                  '„' +
+                    label +
+                    '“ konnte nicht gelöscht werden. Vor dem nächsten Versuch neu laden.'
+                )}
+              </span>
+              <Control
+                icon="close"
+                title={t('Dismiss deletion warning for ', 'Löschwarnung ausblenden für ') + label}
+                onClick={() => {
+                  setDeleteWarnings((current) => {
+                    const remaining = { ...current };
+                    delete remaining[id];
+                    return remaining;
+                  });
+                  document.getElementById('studio-heading')?.focus();
+                }}
+              />
+            </div>
+          </div>
+        ))}
         {(failed || error) && (
           <div className="container mainAlert">
             <Feedback message={failed} />

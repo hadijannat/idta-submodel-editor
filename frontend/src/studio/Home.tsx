@@ -79,7 +79,9 @@ export default function Home({
       <div className="pageHeading">
         <div>
           <div className="overline">{t('Workspace', 'Arbeitsbereich')}</div>
-          <h1>{t('Products', 'Produkte')}</h1>
+          <h1 id="studio-heading" tabIndex={-1}>
+            {t('Products', 'Produkte')}
+          </h1>
         </div>
         <div className="row gap-sm wrap">
           <button className="button light" onClick={dialogTrigger(onOpen)}>

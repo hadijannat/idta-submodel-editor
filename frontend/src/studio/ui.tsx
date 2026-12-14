@@ -130,8 +130,11 @@ export function Modal({
     return () => {
       el.close();
       document.body.style.overflow = old;
-      if (opener instanceof HTMLElement && opener.isConnected)
+      if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body)
         opener.focus({ preventScroll: true });
+      // Deleting a row or adding the last template can remove the invoking button.
+      if (document.activeElement === document.body)
+        document.getElementById('studio-heading')?.focus();
     };
   }, []);
   return (

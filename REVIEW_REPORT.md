@@ -41,6 +41,9 @@ The review covers `feat/supplier-studio` against `1e5d8c2`.
 | P2 | ST-024 | A deletion conflict with another tab could be invisible after Back landed on a different product. | The conflict message names the affected product independently of the visible draft’s save state. A two-tab test verifies the other tab’s saved change survives. |
 | P2 | ST-025 | A late buyer save could open product creation over a newer spreadsheet after Back and Forward. | `Studio.tsx` detects navigation even when the URL returns to the original location. It keeps saved settings without replacing the current dialog. The browser test completes the import and reloads both records. |
 | P2 | ST-026 | After closing a dialog in WebKit, keyboard users could lose their place. | `dialogTrigger.ts` focuses the invoking button before the dialog opens. The browser tests check focus after closing a datasheet, cancelling New product, closing History and dismissing a keyboard-opened review. |
+| P2 | ST-027 | The mobile browser tests looked for desktop-only navigation and review controls. At tablet widths the save status and Products button also lost their accessible text. | `studio.spec.ts` uses the Studio home action, the visible file picker and the header review action. `studio.css` keeps compact labels in the accessibility tree. |
+| P2 | ST-028 | Deleting a draft or adding the last available template removed the button needed for focus return. | `ui.tsx` puts focus on the resulting page heading when focus would otherwise return to the body. The browser tests exercise both operations and a surviving button. |
+| P2 | ST-029 | Switching products cleared a deletion warning while its revision conflict persisted. | `Studio.tsx` retains dismissible deletion warnings by product, independently of dialog errors. The test switches products, dismisses the notice and checks that the affected product still reports its conflict. |
 
 #### Verification
 

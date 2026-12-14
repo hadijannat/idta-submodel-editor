@@ -1885,7 +1885,14 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
     grid-template-columns: minmax(0, 1.63fr) minmax(280px, 1fr);
   }
   .saveLabel span,
-  .topInner .backHome span,
+  .topInner .backHome span {
+    position: absolute;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    overflow: hidden;
+    height: 1px;
+    width: 1px;
+  }
   .topInner > .separator {
     display: none;
   }
@@ -2062,15 +2069,6 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
   }
   .topInner .backHome {
     display: none;
-  }
-  .saveLabel span {
-    position: absolute;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    overflow: hidden;
-    height: 1px;
-    width: 1px;
-    display: inline;
   }
   .saveLabel {
     gap: 0;

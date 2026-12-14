@@ -30,9 +30,9 @@ Example products and test marks are fictional. Start from **New product** for re
 | Prepare for a particular customer | Open **Buyer requirements**. Choose the versioned request, languages, format and required fields. Review the customer requirements separately from template checks. |
 | Inspect changes or move work between devices | **History** → **Back up draft**. Open the private `.studio.json` file to restore a copy with the same product identifiers. Review the restored product again. |
 
-Use the language switch for English or German navigation. Technical terms, upstream labels and some validation messages remain in English. A change to the interface language leaves product language values unchanged.
+On a narrow screen, select **Supplier Studio** to return to **Products** and use **Open file** there. Use the language switch for English or German navigation. Technical terms, upstream labels and some validation messages remain in English. A change to the interface language leaves product language values unchanged.
 
-When you cancel **New product** or close **History** or **Use a datasheet**, focus returns to the button that opened the dialog. You can press Escape to dismiss the dialog and continue with the keyboard.
+When you cancel **New product** or close **History** or **Use a datasheet**, focus returns to the button that opened the dialog. You can press Escape to dismiss the dialog and continue with the keyboard. If you delete a draft or add the last available submodel, focus moves to the heading of the resulting page.
 
 ## Check a catalogue
 
@@ -40,7 +40,7 @@ Choose **Import a catalogue** on an empty workspace, or go to **Products** → *
 
 On a repeat order, Studio offers an update when the shell and global asset IDs match a single existing product and the row can be applied safely. Inspect the proposed changes before selecting that draft. Empty cells preserve existing values. Unselected rows become separate drafts. Resolve any resulting duplicate IDs before delivery.
 
-If you use the browser’s Back or Forward button while Studio saves a spreadsheet or deletes a draft, the dialog stays open until the write finishes. Wait for it to close before editing. If an import fails, the preview stays open with the error and the original draft stays unchanged. If another tab changed the draft, the deletion warning names that product even after you switch drafts. If local storage is unavailable, Studio reports a storage error.
+If you use the browser’s Back or Forward button while Studio saves a spreadsheet or deletes a draft, the dialog stays open until the write finishes. Wait for it to close before editing. If an import fails, the preview stays open with the error and the original draft stays unchanged. If another tab changed the draft, the deletion warning names that product until you dismiss it or reload. Dismissing the warning leaves the save conflict in place. Back up unsaved work before reloading. If local storage is unavailable, Studio reports a storage error.
 
 A buyer request that finishes saving after you leave its dialog remains available in the request list. Select it again to apply it to a product.
 

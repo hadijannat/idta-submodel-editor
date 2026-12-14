@@ -24,8 +24,17 @@ async function openSample(page: Page) {
 async function saved(page: Page) {
   await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
 }
+function reviewTrigger(page: Page) {
+  return page.getByRole('banner').getByRole('button', { name: /^Review(?: package)?$/ });
+}
+async function openFileFromProduct(page: Page) {
+  // On compact screens the file picker is on the home page.
+  if (!(await button(page, 'Open file').isVisible()))
+    await button(page, 'Supplier Studio home').click();
+  await button(page, 'Open file').click();
+}
 async function review(page: Page) {
-  await button(page, 'Review package').click();
+  await reviewTrigger(page).click();
   await expect(page.getByRole('dialog')).toBeVisible();
 }
 
@@ -59,7 +68,7 @@ test('confirms a supplier value, recovers the draft and reopens the exact checke
     expect.objectContaining({ key: 'PostalCode.en', row: 2, value: '52062' })
   );
   await saved(page);
-  await button(page, 'Open file').click();
+  await openFileFromProduct(page);
   await page
     .getByRole('dialog')
     .locator('input[type=file]')
@@ -222,7 +231,7 @@ for (const action of ['Download AASX', 'Buyer ZIP', 'Download ZIP', 'Save report
       const backup = await download(second, 'Back up draft');
       await button(second, 'Close').click();
       if (action === 'Download ZIP') {
-        await button(page, 'Products').click();
+        await button(page, 'Supplier Studio home').click();
         await button(page, 'Check catalogue').click();
         await button(page, 'Run checks').click();
       } else await review(page);
@@ -230,7 +239,7 @@ for (const action of ['Download AASX', 'Buyer ZIP', 'Download ZIP', 'Save report
       const attempts = await trackDownloads(page);
       await download(page, 'Save report');
       expect(await attempts()).toBe(1);
-      await button(second, 'Open file').click();
+      await openFileFromProduct(second);
       await second.getByRole('dialog').locator('input[type=file]').setInputFiles({
         name: 'duplicate.studio.json',
         mimeType: 'application/json',
@@ -326,7 +335,7 @@ test('moves an unfinished product to another workspace and checks the restored c
     expect(report.report.reader.attachments).toBe(2);
     expect(report.restoredFrom.sha256).toBe(createHash('sha256').update(copy).digest('hex'));
     await button(fresh, 'Close').click();
-    await button(fresh, 'Open file').click();
+    await openFileFromProduct(fresh);
     await input.setInputFiles({
       name: 'Second.studio.json',
       mimeType: 'application/json',
@@ -396,7 +405,7 @@ test('protects a matched draft when Back is used while an import is saving', asy
   const field = page.getByLabel('Postal code', { exact: true });
   await expect(field).toHaveValue('10115');
   const product = page.url();
-  await button(page, 'Products').click();
+  await button(page, 'Supplier Studio home').click();
   await button(page, 'Import data').click();
   await preview('10117');
   await page.getByRole('checkbox', { name: /Update existing draft · Pump/ }).check();
@@ -548,7 +557,7 @@ test('finishes a pending deletion before Back can expose the deleted draft for e
   await openSample(page);
   await saved(page);
   const product = page.url();
-  await button(page, 'Products').click();
+  await button(page, 'Supplier Studio home').click();
   const home = page.url();
   await button(page, 'Remove Pump P-402').click();
   const release = await holdDraftWrites(page);
@@ -583,7 +592,7 @@ test('shows a rejected deletion after Back lands on a different product', async 
   await other.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
   await other.getByLabel('City', { exact: true }).fill('Dresden');
   await saved(other);
-  await button(page, 'Products').click();
+  await button(page, 'Supplier Studio home').click();
   await button(page, 'Remove Pump P-403').click();
   const release = await holdDraftWrites(page);
   try {
@@ -596,15 +605,24 @@ test('shows a rejected deletion after Back lands on a different product', async 
     await release();
   }
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(
-    page.getByRole('alert').filter({ hasText: 'Could not delete “Pump P-403”' })
-  ).toBeVisible();
+  const warning = page.getByRole('alert').filter({ hasText: 'Could not delete “Pump P-403”' });
+  await expect(warning).toBeVisible();
   await expect(page.getByLabel('Switch product').locator('option:checked')).toHaveText(
     'Pump P-402'
   );
   await saved(page);
-  await button(page, 'Products').click();
+  await button(page, 'Supplier Studio home').click();
   await expect(button(page, 'Remove Pump P-403')).toBeVisible();
+  await expect(warning).toBeVisible();
+  await page.getByRole('button', { name: /^Pump P-402 / }).click();
+  await saved(page);
+  await expect(warning).toBeVisible();
+  await button(page, 'Dismiss deletion warning for Pump P-403').click();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Digital Nameplate' })).toBeFocused();
+  await page.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Another tab changed this product/)).toBeVisible();
   await other.reload();
   await expect(other.getByLabel('City', { exact: true })).toHaveValue('Dresden');
   await other.close();
@@ -614,7 +632,7 @@ test('a late buyer save cannot replace a newer import after Back and Forward', a
   await openSample(page);
   await saved(page);
   const product = page.url();
-  await button(page, 'Products').click();
+  await button(page, 'Supplier Studio home').click();
   const home = page.url();
   await button(page, 'Respond to a request').click();
   await button(page, 'Customize').click();
@@ -686,12 +704,51 @@ test('returns focus to the dialog trigger after a click or Escape', async ({ pag
   await history.click();
   await button(page, 'Close').click();
   await expect(history).toBeFocused();
-  const reviewButton = button(page, 'Review package');
+  const reviewButton = reviewTrigger(page);
   await reviewButton.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(reviewButton).toBeFocused();
+});
+
+test('keeps the home action and save status accessible at tablet widths', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await openSample(page);
+  const header = page.getByRole('banner');
+  await expect(header.getByRole('status')).toMatchAriaSnapshot('- status: Saved on this device');
+  await header.getByRole('button', { name: 'Products', exact: true }).click();
+  await expect(button(page, 'Open file')).toBeVisible();
+});
+
+test('focuses Products after removing the draft that opened the dialog', async ({ page }) => {
+  await openSample(page);
+  await saved(page);
+  await button(page, 'Supplier Studio home').click();
+  const remove = button(page, 'Remove Pump P-402');
+  await remove.click();
+  await button(page, 'Delete draft').click();
+  await expect(remove).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Products' })).toBeFocused();
+});
+
+test('focuses the added submodel when the last template removes the Add button', async ({
+  page,
+}) => {
+  await openSample(page);
+  const add = button(page, 'Add submodel');
+  for (const code of ['02003', '02004']) {
+    await add.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('searchbox').fill(code);
+    await dialog.getByRole('button', { name: 'Add submodel' }).click();
+    await expect(dialog).toHaveCount(0);
+    if (code === '02003') await expect(add).toBeFocused();
+  }
+  await expect(add).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Handover Documentation' })
+  ).toBeFocused();
 });
 
 test('rejects crossed source types and asks which separator to use when the CSV is ambiguous', async ({
@@ -766,7 +823,7 @@ test('searches German field names from English and keeps Print report available 
   await expect(postal).toBeVisible();
   await expect(postal).toHaveValue('52062');
   await page.setViewportSize({ width: 390, height: 844 });
-  await button(page, 'Review').first().click();
+  await reviewTrigger(page).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(button(page, 'Print report')).toBeVisible();
   await page.evaluate(() => {
@@ -795,7 +852,7 @@ test('saves one shared logo for 100 products and reloads a smaller review after 
 }) => {
   await openSample(page);
   await saved(page);
-  await button(page, 'Products').click();
+  await button(page, 'Supplier Studio home').click();
   await button(page, 'Import data').click();
   const csv = [
     'unit,manufacturer_en,city_en,postal_code,country_code,logo',
@@ -1000,7 +1057,7 @@ for (const version of [1, 2]) {
           backup.files.map((part: { sha256: string }) => part.sha256).sort()
         );
         await button(next, 'Close').click();
-        await button(next, 'Products').click();
+        await button(next, 'Supplier Studio home').click();
         await button(next, 'Remove Pump P-402').click();
         await button(next, 'Delete draft').click();
         await expect(button(next, 'Remove Pump P-402')).toHaveCount(0);
@@ -1072,7 +1129,7 @@ test('keeps a conflicting mapping in preview and commits the renamed import with
   await saved(other);
   await other.reload();
   await expect(other.getByLabel('City', { exact: true })).toHaveValue('Dresden');
-  await button(other, 'Products').click();
+  await button(other, 'Supplier Studio home').click();
   await expect(other.locator('.productOpen')).toHaveCount(2);
   await expect(button(other, 'Remove P-401')).toBeVisible();
   await button(other, 'Import data').click();

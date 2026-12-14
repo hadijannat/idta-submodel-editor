@@ -455,7 +455,9 @@ export default function Editor(props: Props) {
               ? 'IDTA ' + code + '  ·  ' + t('Version ', 'Version ') + catalogue[code].version
               : t('Imported model', 'Importiertes Modell')}
           </div>
-          <h1>{title}</h1>
+          <h1 id="studio-heading" tabIndex={-1}>
+            {title}
+          </h1>
         </div>
         <div className="row wrap gap-sm">
           {otherArrays.length > 1 && (
