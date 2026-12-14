@@ -470,6 +470,10 @@ def test_large_identifier_limit_rejects_the_entire_request_with_recovery_advice(
     rejected = client.post(REVIEW, json=product | {"otherIds": peers})
     assert rejected.status_code == 422
     assert "fewer products" in rejected.json()["message"]
+    # Oversized input must stop at the size guard even if the first entry is invalid.
+    mixed = client.post(REVIEW, json=product | {"otherIds": [None, *peers[1:]]})
+    assert mixed.status_code == 422
+    assert mixed.json()["message"] == rejected.json()["message"]
     for malformed in ("urn:peer", [None]):
         invalid = client.post(REVIEW, json=product | {"otherIds": malformed})
         assert invalid.status_code == 422
