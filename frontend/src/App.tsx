@@ -1010,8 +1010,9 @@ function App() {
               Universal metamodel-driven editor for Asset Administration Shell submodels
             </p>
           </div>
-          {publicSettings?.mnestix_enabled && (
-            <div className="app-header-actions">
+          <div className="app-header-actions">
+            <a className="app-header-btn" href="/studio">Supplier Studio</a>
+            {publicSettings?.mnestix_enabled && (
               <button
                 type="button"
                 className="app-header-btn"
@@ -1019,8 +1020,8 @@ function App() {
               >
                 AAS Browser
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </header>
 

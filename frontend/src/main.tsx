@@ -6,10 +6,23 @@
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
+const studio = /^\/studio\/?$/.test(window.location.pathname);
+// Separate lazy boundaries keep each production entry paired with its own stylesheet.
+const App =
+  import.meta.env.VITE_STUDIO_STANDALONE === '1' || studio
+    ? React.lazy(() => import('./studio/Studio'))
+    : React.lazy(() => import('./App'));
+
+if (studio) {
+  document.title = 'Supplier Studio · IDTA Submodel Editor';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#102f42');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href', '/studio-assets/mark.svg');
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <React.Suspense fallback={<div role="status">Opening editor…</div>}>
+      <App />
+    </React.Suspense>
   </React.StrictMode>
 );

@@ -1,0 +1,90 @@
+# Supplier Studio
+
+Open [Supplier Studio](http://localhost:8080/studio) with the editor services running. The original template editor remains at [the root of the site](http://localhost:8080/). The standalone Mac app includes the same workspace and its own local checker.
+
+![Pump P-402 with an unconfirmed postal code and the corresponding supplier row](supplier-studio-workspace.png)
+
+Use HTTPS when hosting the browser workspace outside localhost or a loopback address. The browser needs a secure context to generate product identifiers and verify downloaded bytes.
+
+## Try a complete delivery
+
+1. Select **Open example**. Pump P-402 has a missing postal code. **View source row** shows the fictional supplier record that contains it.
+2. Select **Use 52062**. Check **Files** for the example logo and test marking. **Identifiers** shows which shell, asset and submodel the file will describe.
+3. Choose **Review package**. Check the target model and format, inspect the buyer rules and look at the results for the reopened file.
+4. Choose **Buyer ZIP** to package the checked product with its review. **Download AASX** saves just the product. **Print report** produces a human-readable review with the file hashes.
+5. On another device, use **Open file** on the buyer ZIP. Inspect the results and decide whether to apply the enclosed buyer request. A second draft of the same product in the same catalogue can legitimately trigger an identifier collision.
+
+Example products and test marks are fictional. Start from **New product** for real equipment.
+
+![Package review with model, buyer, file and independent reader results](supplier-studio-review.png)
+
+## Prepare a product
+
+| Task | Where to start |
+| --- | --- |
+| Build a digital nameplate | **New product** → Digital Nameplate 4.0 (IDTA 02006). Choose identifiers from your own system when available. |
+| Add technical properties or a manual | **Add submodel** → Technical Data 2.0.4 (IDTA 02003) or Handover Documentation 2.0.3 (IDTA 02004). |
+| Find a value in a PDF | **Use a datasheet**. Select a passage and target field, verify the value, then confirm. Scanned pages need selectable text first. |
+| Inspect an existing product | **Open file** accepts AASX, JSON or XML. Inspect the IDs, files and supported fields. Use **Compare with report** to check an existing file against its receipt. |
+| Work with a second instance | **Duplicate** assigns fresh identifiers. Check the serial number and other instance-specific values. |
+| Prepare for a particular customer | Open **Buyer requirements**. Choose the versioned request, languages, format and required fields. Review the customer requirements separately from template checks. |
+| Inspect changes or move work between devices | **History** → **Back up draft**. Open the private `.studio.json` file to restore a copy with the same product identifiers. Review the restored product again. |
+
+On a narrow screen, select **Supplier Studio** to return to **Products** and use **Open file** there. Use the language switch for English or German navigation. Technical terms, upstream labels and some validation messages remain in English. A change to the interface language leaves product language values unchanged.
+
+When you cancel **New product** or close **History** or **Use a datasheet**, focus returns to the button that opened the dialog. You can press Escape to dismiss the dialog and continue with the keyboard. If you delete a draft or add the last available submodel, focus moves to the heading of the resulting page.
+
+## Check a catalogue
+
+Choose **Import a catalogue** on an empty workspace, or go to **Products** → **Import data** when drafts already exist. Use UTF-8 CSV or a single-sheet XLSX with headings in the first row and one product per row. Check the column preview. You can choose comma, semicolon or tab even after Studio detects a CSV separator. Changing the separator reads the original file again and resets the column mapping. Convert formulas to values. Use text cells for identifiers with significant leading zeroes. Choose the source columns, attach any referenced files and review the preview. Save the mapping to reuse it with the same headings. Studio saves the mapping and products together. If another tab has already used the mapping name for different columns, choose **Edit mapping**, rename it or turn off saving, and preview the rows again.
+
+On a repeat order, Studio offers an update when the shell and global asset IDs match a single existing product and the row can be applied safely. Inspect the proposed changes before selecting that draft. Empty cells preserve existing values. Unselected rows become separate drafts. Resolve any resulting duplicate IDs before delivery.
+
+If you use the browser’s Back or Forward button while Studio saves a spreadsheet or deletes a draft, the dialog stays open until the write finishes. Wait for it to close before editing. If an import fails, the preview stays open with the error and the original draft stays unchanged. If another tab changed the draft, the deletion warning names that product until you dismiss it or reload. Dismissing the warning leaves the save conflict in place. Back up unsaved work before reloading. If local storage is unavailable, Studio reports a storage error.
+
+A buyer request that finishes saving after you leave its dialog remains available in the request list. Select it again to apply it to a product.
+
+**Check catalogue** checks up to 100 selected products. Its ZIP contains the successful files and a `manifest.json` entry for every selected row. Inspect **Exceptions** to open the corresponding products. A batch ZIP is a catalogue export. To open one of its products, extract its AASX, JSON or XML first.
+
+## What to share
+
+| File | Contents | Intended recipient |
+| --- | --- | --- |
+| AASX | The checked model and included package files | AAS consumers |
+| JSON or XML | The checked model without embedded files | Consumers that request standalone data |
+| Buyer ZIP | One checked product, `checks.json`, a text summary and the buyer request if used | Buyer or importer |
+| Printed review | File digest, product IDs, checks and attachment details | Reviewer |
+| **Save report** | Detailed receipt, changes and source notes | Internal team |
+| **Back up draft** | Working copy, history, source material, buyer rules and attachments | Private recovery or transfer |
+
+Review product data and all attached documents before sharing. Keep the editable backup and internal report private. The buyer ZIP excludes Studio's private editing history and source notes. Any content deliberately added to the product or its attachments remains part of the delivery. SHA-256 compares bytes. Sender identity requires separate verification.
+
+For files in an imported package, Studio checks recognized PNG, JPEG, SVG and PDF declarations even if the package path has no extension. Other supplementary formats with unknown extensions can be preserved with a warning. A buyer who requires a logo or marking must receive a supported file for Studio to verify an embedded attachment. These checks cover file readability and references. The supplier remains responsible for confirming the artwork and the right to use it.
+
+## How to read the checks
+
+- For XML, Studio reads the model version from the namespace. JSON has no equivalent namespace, so Studio initially selects 3.1 for JSON and JSON-based AASX imports. Confirm the target with the recipient before review.
+- The target selects `aas-core3.1` or `aas-core3.0`. Studio applies its supported template fields, file checks, local catalogue identity checks and selected buyer rules. Each export is serialized, reopened and compared before download.
+- AASX files also go through BaSyx Python. Its result is shown separately. If the buyer requires this reader, an unsuccessful or missing second read blocks delivery. Otherwise, inspect any reader warning before sending. Standalone JSON and XML have no second AASX read.
+- [AAS 3.1](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/changelog.html#_changes_v3_1_vs_v3_0_2) allows an unpopulated File to omit `contentType`. A 3.0 target can require the media type. Supply a real file and its matching media type, or omit the optional empty element when that action is available. Studio does not fabricate a media type.
+- A 3.1 review lists older IEC 61360 data specification references separately. **Review references** shows the affected concept descriptions and the proposed identifier. **Update references** changes only recognized references in the draft and is unavailable if the buyer requires the originals. **Technical details** → **Definitions** → **Restore original references** reverses the change for otherwise identical pinned definitions. Custom definitions remain untouched by restoration. [IDTA 01003-a v3.1.1](https://industrialdigitaltwin.io/aas-specifications/IDTA-01003-a/v3.1.1/specification.html) lists the current ID and four deprecated aliases.
+- A successful review covers the file and rules shown. It does not establish a successful customer import, global identifier uniqueness, legal compliance, the accuracy of source data or certification.
+
+## Data handling and limits
+
+Before reviewing or downloading a product or batch, Studio checks saved revisions for the whole catalogue. If another tab has saved changes, back up any unsaved work, reload this tab and run the checks again. The identity check covers this browser profile and origin only. Studio sends only matching identifiers from outside the selection for duplicate checks. If more than 5,000 identifiers match, check smaller groups or resolve duplicates first.
+
+Browser drafts, history, mappings and preferences use IndexedDB in the current origin and profile. Close other Studio tabs before upgrading. Existing drafts keep their inline files until the next edit. After that, products with identical attachments share one copy on this device. Deleting the last saved reference removes the shared copy. Opening Studio loads the saved drafts and all distinct attachments into memory. For large catalogues with many different files, archive finished work in private backups before removing it from the workspace. Clearing site data can remove all local drafts. Browser uploads and checks use the configured editor service. The standalone Mac app uses its own local service and separate storage. Back up important drafts before changing profiles, moving devices or clearing data.
+
+| Input | Limit |
+| --- | --- |
+| AASX | One supported environment, 20 MiB package and expanded content limits, up to 256 entries. Multiple shells are inspection-only. Unsupported package parts can prevent editing. |
+| Model | 6 MiB. Some elements are inspection-only. |
+| New file or data source | 8 MiB each. Supported attachments include PNG, JPEG, restricted SVG and PDF. Studio enforces [Pillow’s PNG text limits](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html#png) on compressed text and profiles even if another renderer permits truncated images. |
+| Spreadsheet | 100 data rows, 60 columns, 250,000 characters, one worksheet. Up to 36 MiB of base64-encoded attachments per import. A shared file counts once here. |
+| Text PDF | 40 pages |
+| Batch | Up to 100 products. Split selections larger than 36 MiB including encoded attachments, or 20 MiB of combined product downloads. A shared file counts once per selected product. |
+
+Each server process accepts two batch reviews at a time. If both are busy, try again shortly. Cancelling a batch stops further products after the current check finishes. Server configuration may impose smaller limits. Keep the original file when working with an unfamiliar package.
+
+The [IDTA submodel templates](https://github.com/admin-shell-io/submodel-templates) and adapted field guidance are credited to the Industrial Digital Twin Association and contributors under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The repository records upstream blob IDs, hashes and adaptations in `backend/app/services/studio/resources/NOTICE.md`. See the [AAS metamodel](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/index.html) and the [AASX package specification](https://industrialdigitaltwin.io/aas-specifications/IDTA-01005/v3.1/aasx.html) for the source rules.

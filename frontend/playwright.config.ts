@@ -61,6 +61,7 @@ function getTestMatch(): string | string[] {
         '**/suite-05-semantic-lookup/**/*.spec.ts',
         '**/suite-07-pcf-calculator/**/*.spec.ts',
         '**/suite-08-passport-mode/**/*.spec.ts',
+        '**/suite-11-supplier-studio/**/*.spec.ts',
       ];
   }
 }

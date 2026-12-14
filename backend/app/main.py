@@ -29,7 +29,7 @@ from app.config import get_settings
 from app.errors import APIError, ErrorCode, ErrorResponse
 from app.metrics import set_app_info
 from app.middleware.correlation import CorrelationIdMiddleware, get_correlation_id
-from app.routers import editor, knowledge, templates, tools
+from app.routers import editor, knowledge, studio, templates, tools
 from app.routers import conformance
 from app.routers import settings as settings_router
 from app.services import settings_service
@@ -153,6 +153,7 @@ def create_application() -> FastAPI:
 
     # Include routers
     app.include_router(templates.router)
+    app.include_router(studio.router)
     app.include_router(editor.router)
     app.include_router(conformance.router)
     app.include_router(tools.router)
@@ -264,7 +265,7 @@ def create_application() -> FastAPI:
         return JSONResponse(
             status_code=exc.status_code,
             content=response.model_dump(mode="json"),
-            headers={"X-Correlation-ID": correlation_id},
+            headers={**(exc.headers or {}), "X-Correlation-ID": correlation_id},
         )
 
     # Global exception handler for uncaught exceptions

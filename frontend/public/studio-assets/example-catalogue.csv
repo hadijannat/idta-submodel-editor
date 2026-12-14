@@ -1,0 +1,3 @@
+﻿unit,manufacturer_en,city_en,postal_code,country_code,product_name_en,serial_number,product_link,shell_id,global_asset_id,submodel_id,asset_kind,logo,marking_description,marking_image
+P-402,Example Pumps GmbH,Aachen,52062,DE,Centrifugal pump,SN-00402,https://example.com/products/pump-P402,https://example.com/shells/pump-402,https://example.com/assets/pump-402,https://example.com/submodels/pump-402/nameplate,Instance,company-logo.svg,Test marking,test-marking.svg
+P-403,Example Pumps GmbH,Aachen,52062,DE,Centrifugal pump,SN-00403,https://example.com/products/pump-P403,https://example.com/shells/pump-403,https://example.com/assets/pump-403,https://example.com/submodels/pump-403/nameplate,Instance,company-logo.svg,Test marking,test-marking.svg

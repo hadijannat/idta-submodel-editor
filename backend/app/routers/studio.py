@@ -1,0 +1,207 @@
+"""Local, stateless Supplier Studio. No persistence or third-party requests."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from pathlib import Path
+from threading import BoundedSemaphore
+from typing import Literal
+
+from anyio import from_thread
+from fastapi import APIRouter, HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
+
+from app.config import get_settings
+from app.services.studio.backup import restore
+from app.services.studio.delivery import batch, inspect, read_buyer, review
+from app.services.studio.handoff import deliver, open_delivery
+from app.services.studio.models import catalogue
+from app.services.studio.package import Part
+from app.services.studio.safety import (
+    MAX_FILE,
+    MAX_TOTAL,
+    MIB,
+    StudioError,
+    read_json,
+    safe_path,
+    verify_media,
+)
+from app.services.studio.sources import source
+
+router = APIRouter(prefix="/api/studio", tags=["supplier-studio"])
+# Leave workers available for interactive checks even while bulk reviews run.
+_batch_slots = BoundedSemaphore(2)
+
+
+@router.get("/templates")
+def templates():
+    return catalogue()
+
+
+def _upload(name: str, data: bytes, purpose: str, separator: str | None) -> dict:
+    fmt = Path(name).suffix.lower().removeprefix(".")
+    if purpose == "delivery" and fmt == "zip":
+        return open_delivery(data)
+    if purpose == "draft" and fmt == "json":
+        return restore(data)
+    if purpose == "source" and fmt in ("csv", "xlsx", "pdf"):
+        return source(data, fmt, separator=separator)
+    if purpose == "attachment":
+        media = verify_media(data, name)
+        if not media or "/" in name or "\\" in name:
+            raise StudioError("Choose a file with a plain filename.")
+        return Part(safe_path("/aasx/files/" + name), media, data).as_json()
+    if purpose == "request" and fmt == "json":
+        profile = read_buyer(read_json(data))
+        if profile:
+            return profile.model_dump()
+    if purpose == "open" and fmt in ("aasx", "json", "xml"):
+        return inspect(data, fmt)
+    raise StudioError("Select a supported file for this action.")
+
+
+async def _limited_stream(request: Request, limit: int) -> AsyncGenerator[bytes, None]:
+    # The envelope has its own small allowance for boundaries and part headers.
+    remaining = limit + 16 * 1024
+    size = request.headers.get("content-length")
+    if size is not None:
+        if not size.isascii() or not size.isdecimal() or len(size) > 20:
+            raise HTTPException(400, "Invalid upload length.")
+        if int(size) > remaining:
+            raise HTTPException(413, "The upload exceeds the size limit.")
+    async for chunk in request.stream():
+        remaining -= len(chunk)
+        if remaining < 0:
+            raise HTTPException(413, "The upload exceeds the size limit.")
+        yield chunk
+
+
+@router.post(
+    "/open",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
+)
+async def open_file(
+    request: Request,
+    response: Response,
+    separator: Literal["comma", "semicolon", "tab"] | None = None,
+    purpose: Literal[
+        "open", "source", "attachment", "request", "draft", "delivery"
+    ] = "open",
+):
+    response.headers["Cache-Control"] = "no-store"
+    limit = {
+        "open": MAX_TOTAL,
+        "draft": 35 * MIB,
+        "delivery": MAX_TOTAL + 2 * MIB,
+        "source": MAX_FILE,
+        "attachment": MAX_FILE,
+        "request": 64 * 1024,
+    }[purpose]
+    limit = min(limit, get_settings().max_upload_size_mb * MIB)
+    if (
+        request.headers.get("content-type", "").split(";")[0].lower()
+        != "multipart/form-data"
+    ):
+        raise HTTPException(415, "Choose one file to upload.")
+    # FastAPI File parameters spool before the endpoint runs. Limit incoming
+    # bytes first, including chunked uploads, then enforce the exact file limit.
+    try:
+        form = await MultiPartParser(
+            request.headers, _limited_stream(request, limit), max_files=1, max_fields=0
+        ).parse()
+    except MultiPartException as exc:
+        raise HTTPException(
+            400, "Submit one file in a valid multipart request."
+        ) from exc
+    try:
+        file = form.get("file")
+        if not isinstance(file, UploadFile):
+            raise HTTPException(422, "Choose one file to upload.")
+        name = file.filename or ""
+        data = await file.read(limit + 1)
+        if len(data) > limit:
+            raise HTTPException(413, "The file exceeds the size limit.")
+    finally:
+        await form.close()
+    try:
+        return await run_in_threadpool(_upload, name, data, purpose, separator)
+    except StudioError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _submit(data: bytes, kind: str, request: Request) -> dict:
+    def check_connection() -> None:
+        if from_thread.run(request.is_disconnected):
+            raise HTTPException(499, "Catalogue review cancelled.")
+
+    payload = read_json(data)
+    peers = payload.get("otherIds", [])
+    if isinstance(peers, list) and len(peers) > 5000:
+        raise StudioError(
+            "More than 5,000 catalogue identifiers were submitted. "
+            "Check fewer products together or resolve duplicate identifiers."
+        )
+    if not isinstance(peers, list) or any(not isinstance(item, str) for item in peers):
+        raise StudioError("Use a list of existing catalogue identifiers.")
+    try:
+        if kind == "delivery":
+            return deliver(payload, set(peers))
+        if kind == "batch":
+            return batch(payload, set(peers), check_connection)
+        return review(payload, set(peers))[0]
+    except (KeyError, TypeError, AttributeError, UnicodeError, IndexError) as exc:
+        raise StudioError(
+            "The submitted model or buyer request has an unexpected structure."
+        ) from exc
+
+
+@router.post("/review")
+async def check(
+    request: Request,
+    response: Response,
+    kind: Literal["product", "batch", "delivery"] = "product",
+):
+    response.headers["Cache-Control"] = "no-store"
+    if request.headers.get("content-type", "").split(";")[0] != "application/json":
+        raise HTTPException(415, "Submit the draft as JSON.")
+    if kind == "batch" and not _batch_slots.acquire(blocking=False):
+        raise HTTPException(
+            429,
+            "Other catalogue reviews are still running. Try again shortly.",
+            headers={"Retry-After": "5"},
+        )
+    try:
+        return await _review_request(request, kind)
+    finally:
+        if kind == "batch":
+            _batch_slots.release()
+
+
+async def _review_request(request: Request, kind: str) -> dict:
+    limit = min(36 * MIB, get_settings().max_upload_size_mb * MIB)
+    buffer = bytearray()
+    async for chunk in request.stream():
+        if len(buffer) + len(chunk) > limit:
+            raise HTTPException(
+                413, "Request too large. Select fewer products or smaller files."
+            )
+        buffer.extend(chunk)
+    try:
+        return await run_in_threadpool(_submit, bytes(buffer), kind, request)
+    except StudioError as exc:
+        raise HTTPException(422, str(exc)) from exc

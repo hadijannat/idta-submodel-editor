@@ -30,6 +30,7 @@ Then open `http://localhost:8080`.
 | Service | URL | Notes |
 |---|---|---|
 | Frontend | http://localhost:8080 | Main UI |
+| [Supplier Studio](docs/features/supplier-studio.md) | http://localhost:8080/studio | Prepare, check and share product packages or a whole catalogue |
 | Backend API | http://localhost:8000 | REST API |
 | Swagger UI | http://localhost:8000/api/docs | Available when `ENV != production` |
 | Health | http://localhost:8000/health | Basic health/liveness indicator |

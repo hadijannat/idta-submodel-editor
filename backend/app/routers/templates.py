@@ -109,12 +109,14 @@ async def list_templates(
 
         # Apply filters
         if search:
-            search_lower = search.lower()
+            search_lower = search.strip().lower()
             templates = [
                 t
                 for t in templates
                 if search_lower in t["name"].lower()
                 or search_lower in (t.get("title") or "").lower()
+                or search_lower in f"idta {t.get('idta_number') or ''}".strip().lower()
+                or search_lower in (t.get("semantic_id") or "").lower()
             ]
 
         if idta_number:

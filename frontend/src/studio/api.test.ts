@@ -1,0 +1,134 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buyerArchive, check, checkBatch } from './api';
+import type { Draft, FilePart } from './types';
+
+const draft = (id: string, files: FilePart[] = []): Draft => ({
+  id,
+  files,
+  rev: 1,
+  label: id,
+  environment: {},
+  format: 'aasx-json',
+  buyer: null,
+  target: '3.1',
+  history: [],
+  citations: [],
+  updated: 1,
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('bounded catalogue checks', () => {
+  it('rejects repeated attachment bytes before serializing a row and permits a smaller retry', async () => {
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      Response.json({
+        data: '',
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      })
+    );
+    vi.stubGlobal('fetch', fetch);
+    const file = {
+      data: 'A'.repeat(400 * 1024),
+      size: 300 * 1024,
+      media: 'image/png',
+      path: '/logo.png',
+      role: 'file',
+      sha256: 'x',
+    } as const;
+    const rows = Array.from({ length: 100 }, (_, i) => draft('pump-' + i, [file]));
+    const stringifyModel = vi.fn(() => ({}));
+    Object.defineProperty(rows[0].environment, 'toJSON', { value: stringifyModel });
+    await expect(checkBatch(rows, rows)).rejects.toThrow(/36 MiB/);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(stringifyModel).not.toHaveBeenCalled();
+    rows[1].environment.submodels = [
+      { id: 'outside', modelType: 'Submodel' },
+      { id: 'unique-selected', modelType: 'Submodel' },
+    ];
+    const outside = draft('peer');
+    outside.environment.submodels = [{ id: 'outside', modelType: 'Submodel' }];
+    await checkBatch(rows.slice(0, 2), [...rows, outside]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(fetch.mock.calls[0][1].body));
+    expect(body.rows).toHaveLength(2);
+    expect(body.rows[1].files[0].data.length).toBe(file.data.length);
+    expect(body.otherIds).toEqual(['outside']);
+  });
+  it('checks a large catalogue without disclosing unrelated IDs or losing collisions', async () => {
+    const sha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      Response.json({ data: '', sha256, fileSha256: sha256 })
+    );
+    vi.stubGlobal('fetch', fetch);
+    const all = Array.from({ length: 1768 }, (_, i) => {
+      const row = draft('draft-' + i);
+      row.environment.assetAdministrationShells = [
+        {
+          id: 'shell-' + i,
+          modelType: 'AssetAdministrationShell',
+          assetInformation: { assetKind: 'Instance', globalAssetId: 'asset-' + i },
+        },
+      ];
+      row.environment.submodels = [{ id: 'submodel-' + i, modelType: 'Submodel' }];
+      return row;
+    });
+    const selection = all.slice(0, 100);
+    await checkBatch(selection, all);
+    // A shell on a different product can also collide with an asset or submodel.
+    all[1700].environment.assetAdministrationShells![0].id = 'asset-0';
+    all[1701].environment.submodels![0].id = 'asset-0';
+    all[1702].environment.submodels![0].id = 'shell-99';
+    await checkBatch(selection, all);
+    await check(all[0], all);
+    await buyerArchive(all[0], all, sha256);
+    const peers = fetch.mock.calls.map(
+      ([, init]) => JSON.parse(String(init.body)).otherIds as string[]
+    );
+    expect(peers.map((ids) => ids.slice().sort())).toEqual([
+      [],
+      ['asset-0', 'shell-99'],
+      ['asset-0'],
+      ['asset-0'],
+    ]);
+  });
+  it('counts UTF-8 bytes for models and labels before submitting a batch', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const text = '型'.repeat(150 * 1024);
+    const rows = Array.from({ length: 100 }, (_, i) => draft(String(i)));
+    for (const row of rows) row.environment = { submodels: [{ id: text, modelType: 'Submodel' }] };
+    await expect(checkBatch(rows, rows)).rejects.toThrow(/36 MiB/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each(['timeout', 'cancel'])(
+    'keeps the request deadline and supports user cancellation (%s)',
+    async (mode) => {
+      vi.useFakeTimers();
+      vi.stubGlobal(
+        'fetch',
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal!.addEventListener('abort', () => reject(init.signal!.reason), {
+              once: true,
+            });
+          })
+      );
+      const controller = new AbortController();
+      const pending = check(draft('pump'), [], controller.signal);
+      if (mode === 'cancel') {
+        controller.abort();
+        await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      } else {
+        const result = expect(pending).rejects.toThrow(/timed out/);
+        await vi.advanceTimersByTimeAsync(90000);
+        await result;
+        expect(controller.signal.aborted).toBe(false);
+      }
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  );
+});

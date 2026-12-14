@@ -1,0 +1,220 @@
+export type Code = '02006' | '02003' | '02004';
+export type Locale = 'en' | 'de';
+export type Format = 'aasx-json' | 'aasx-xml' | 'json' | 'xml';
+export type Target = '3.1' | '3.0';
+export type Rule =
+  | 'serial'
+  | 'link'
+  | 'logo'
+  | 'marking'
+  | 'embedded'
+  | 'definitions'
+  | 'technical'
+  | 'handover'
+  | 'reader';
+export interface Buyer {
+  schemaVersion: 1;
+  name: string;
+  version: string;
+  template: '02006-4.0' | 'any';
+  target: Target;
+  format: Format;
+  languages: string[];
+  require: Rule[];
+}
+
+export interface LangString {
+  language: string;
+  text: string;
+}
+export interface Reference {
+  type: string;
+  keys: { type: string; value: string }[];
+}
+export interface Element {
+  modelType: string;
+  idShort?: string;
+  displayName?: LangString[];
+  description?: LangString[];
+  semanticId?: Reference;
+  qualifiers?: { type: string; value?: string; kind?: string }[];
+  valueType?: string;
+  value?: string | Element[] | LangString[] | Reference;
+  min?: string;
+  max?: string;
+  contentType?: string;
+  statements?: Element[];
+  embeddedDataSpecifications?: {
+    dataSpecification: Reference & { referredSemanticId?: Reference };
+    dataSpecificationContent: { modelType: string; [key: string]: unknown };
+  }[];
+  [key: string]: unknown;
+}
+export interface Submodel extends Element {
+  id: string;
+  kind?: string;
+  submodelElements?: Element[];
+  administration?: { templateId?: string; version?: string; revision?: string };
+}
+export interface Shell {
+  id: string;
+  idShort?: string;
+  assetInformation: {
+    assetKind: string;
+    globalAssetId?: string;
+    defaultThumbnail?: { path: string; contentType?: string };
+  };
+  modelType: 'AssetAdministrationShell';
+  submodels?: Reference[];
+}
+export interface Environment {
+  assetAdministrationShells?: Shell[];
+  submodels?: Submodel[];
+  conceptDescriptions?: (Element & { id: string })[];
+}
+export interface Template {
+  title: string;
+  version: string;
+  number: Code;
+  sha256: string;
+  semanticId: string;
+  environment: Environment;
+}
+export type Catalogue = Record<Code, Template>;
+export interface FilePart {
+  path: string;
+  data: string;
+  sha256: string;
+  size: number;
+  media: string;
+  role: 'file' | 'metadata' | 'thumbnail';
+}
+export interface Issue {
+  path: string;
+  message: string;
+  group: 'identity' | 'files' | 'buyer' | 'model' | 'template' | 'reader' | 'input';
+  severity: 'warning' | 'error';
+}
+export interface SourceCheck {
+  sha256: string;
+  size: number;
+  format: Format;
+  target: Target;
+  targetBasis?: 'default' | 'xml-namespace' | 'delivery-report';
+  engine: string;
+  issues: Issue[];
+  legacyIec61360?: number;
+}
+export interface Delivery {
+  file: string;
+  archiveSha256: string;
+  buyer: Buyer | null;
+}
+export interface Opened {
+  delivery?: Delivery;
+  environment: Environment;
+  files: FilePart[];
+  source: SourceCheck;
+}
+export interface SourceRow {
+  name: string;
+  sha256: string;
+  row: number;
+  columns: string[];
+  cells: string[];
+}
+export interface Citation {
+  key: string;
+  value: string;
+  text: string;
+  file: string;
+  page?: number;
+  row?: number;
+  sha256: string;
+  restored?: boolean;
+}
+export interface Draft {
+  id: string;
+  rev: number;
+  label: string;
+  updated: number;
+  environment: Environment;
+  files: FilePart[];
+  buyer: Buyer | null;
+  format: Format;
+  target: Target;
+  example?: boolean;
+  restoredFrom?: { name: string; sha256: string };
+  origin?: SourceCheck & { name: string; archiveSha256?: string };
+  sourceRow?: SourceRow;
+  citations: Citation[];
+  importIssues?: string[];
+  history: { at: number; action: string }[];
+  baseline?: { sha256: string; fields: Record<string, string>; at: number; name: string };
+}
+export type RestoredDraft = Pick<
+  Draft,
+  | 'environment'
+  | 'buyer'
+  | 'label'
+  | 'format'
+  | 'target'
+  | 'example'
+  | 'sourceRow'
+  | 'files'
+  | 'citations'
+  | 'importIssues'
+  | 'history'
+> & { backupSha256: string };
+export interface Report {
+  ready: boolean;
+  format: Format;
+  target: Target;
+  buyer: Buyer | null;
+  engine: string;
+  issues: Issue[];
+  legacyIec61360?: number;
+  ids?: string[];
+  parts: Omit<FilePart, 'data'>[];
+  definitions?: number;
+  templates?: (Code | null)[];
+  templateSources?: Pick<Template, 'number' | 'title' | 'version' | 'semanticId' | 'sha256'>[];
+  roundtrip: boolean;
+  reader: {
+    engine?: string;
+    status: 'passed' | 'not-tested' | 'unreadable' | 'different';
+    identifiables?: number;
+    attachments?: number;
+    reason?: string;
+    modelMatches?: boolean;
+    firstDifference?: string | null;
+    identifiersMatch?: boolean;
+    attachmentsMatch?: boolean;
+  };
+  sha256?: string;
+  size?: number;
+  data?: string;
+}
+export interface BatchReport {
+  products: { index: number; label: string; sourceRow?: number; report: Report; file?: string }[];
+  count: number;
+  sha256: string;
+  data: string;
+}
+export interface Sheet {
+  sha256: string;
+  columns: string[];
+  rows: string[][];
+}
+export interface TextSource {
+  sha256: string;
+  pages: { page: number; text: string }[];
+}
+export type Mapping = Record<string, number>;
+export type Mutate = (change: (draft: Draft) => void, action: string) => boolean;
+export type Screen = 'maker' | 'product' | 'files' | 'identity' | 'fields';
+export type Preferences = {
+  buyers: Buyer[];
+  mappings: { name: string; columns: string[]; mapping: Mapping }[];
+  locale: Locale;
+};
