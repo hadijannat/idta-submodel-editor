@@ -49,6 +49,10 @@ RUN echo 'server { \
     } \
     \
     location /api { \
+        location /api/studio/ { \
+            client_max_body_size 36m; \
+            proxy_pass http://backend:8000; \
+        } \
         proxy_pass http://backend:8000; \
         proxy_http_version 1.1; \
         proxy_set_header Host $host; \

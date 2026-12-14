@@ -6,6 +6,7 @@ This directory contains detailed documentation for each major feature of the IDT
 
 | Feature | Description |
 |---------|-------------|
+| [Supplier Studio](supplier-studio.md) | Edit and reopen product packages, import a catalogue and check buyer requirements |
 | [Template Requirements](template-requirements.md) | How forms are generated from the template package, JSON and specification PDF: releases, constraints, format standards, example values |
 | [Semantic Lookup](semantic-lookup.md) | Search ECLASS/IEC CDD dictionaries and attach semantic identifiers |
 | [Smart Mapper](smart-mapper.md) | CSV/XLSX bulk import with column profiling and recipe management |

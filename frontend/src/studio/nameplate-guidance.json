@@ -1,0 +1,78 @@
+{
+  "pages": {
+    "Nameplate": 8,
+    "UniqueProductIdentifier": 9,
+    "ProductBatchOrLotId": 9,
+    "ProductTypeId": 9,
+    "ManufacturerName": 9,
+    "ManufacturerId": 10,
+    "AddressInformation": 10,
+    "TypeNameOfProduct": 10,
+    "FamilyNameOfProduct": 11,
+    "ModelNameOfProduct": 11,
+    "CodeOfProduct": 11,
+    "OrderCodeOfProduct": 12,
+    "ArticleNumber": 12,
+    "SerialNumber": 12,
+    "DateOfManufacture": 12,
+    "HardwareVersion": 13,
+    "FirmwareVersion": 13,
+    "SoftwareVersion": 13,
+    "CountryOfOrigin": 13,
+    "FacilityId": 14,
+    "CompanyLogo": 14,
+    "StreetName": 16,
+    "StreetNo": 16,
+    "PostalCode": 16,
+    "CityName": 16,
+    "CountryCode": 17,
+    "Markings": 17,
+    "Marking__00__": 18,
+    "TypeOfConformityRegulation": 18,
+    "IdentifierOfCertificate": 19,
+    "CertificateSupplement": 19,
+    "DateOfIssue": 19,
+    "EndOfValidity": 20,
+    "MarkingFile": 20,
+    "AdditionalMarkingText": 20
+  },
+  "notes": {
+    "ManufacturerId": [
+      "The URI comprises the URL and the URN"
+    ],
+    "AddressInformation": [
+      "The manufacturer contact information of the type plate, if defined by regulations."
+    ],
+    "ModelNameOfProduct": [
+      "If there are more or fewer levels in the product description hierarchy, this property is used for the lowest level."
+    ],
+    "CodeOfProduct": [
+      "CodeOfProduct may complement the property ModelNameOfProduct"
+    ],
+    "DateOfManufacture": [
+      "The format for date is the lexical representation according to ISO 8601, i.e. \"YYYY-MM-DD\" with optional time zone"
+    ],
+    "CountryOfOrigin": [
+      "two-letter country code in accordance with ISO 3166-1 (alpha-2 code) to be used; a value list with all country codes is available in IEC CDD, IRDI 0112//2///61360_7#CEA008#001"
+    ],
+    "FacilityId": [
+      "Typically, this should be the same identifier as used in the DPP metadata submodel template."
+    ],
+    "CompanyLogo": [
+      "The use of common image file formats (e.g. JPG, PNG) is recommended."
+    ],
+    "CountryCode": [
+      "a value list with all country codes is available in IEC CDD, IRDI 0112//2///61360_7#CEA008#001"
+    ],
+    "IdentifierOfCertificate": [
+      "to be entered without spaces synonym: DesignationOfCertificateOrApproval"
+    ],
+    "DateOfIssue": [
+      "The format for date is the lexical representation allowed by ISO 8601, i. e. \"YYYY-MM-DD\" with optional time zone.",
+      "The date of issue is normally the date, when the document becomes valid. synonym: IssueDate"
+    ],
+    "EndOfValidity": [
+      "The format for date is the lexical representation allowed by ISO 8601, i. e. \"YYYY-MM-DD\" with optional time zone. synonym: ExpiryDate"
+    ]
+  }
+}

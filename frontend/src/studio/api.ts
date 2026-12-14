@@ -1,0 +1,209 @@
+import { API_BASE_URL } from '../services/api';
+import type { BatchReport, Catalogue, Draft, FilePart, Report } from './types';
+import { identities } from './model';
+
+export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
+const api =
+  (standalone || (import.meta.env.PROD && !import.meta.env.VITE_API_URL)
+    ? ''
+    : API_BASE_URL.replace(/\/$/, '')) + '/api/studio';
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(api + path, {
+      ...init,
+      credentials: standalone ? 'same-origin' : 'omit',
+      signal: init?.signal ?? AbortSignal.timeout(90000),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw Object.assign(
+      new Error(
+        'The editor service is unavailable. Check your connection and try again. Your draft is unchanged.'
+      ),
+      { cause: error }
+    );
+  }
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(
+      error.message || error.detail || 'The editor could not complete this request. Try a smaller file.'
+    );
+  }
+  return response.json();
+}
+
+export const getCatalogue = () => request<Catalogue>('/templates');
+
+export async function upload<T>(
+  file: File,
+  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery'
+): Promise<T> {
+  const max =
+    purpose === 'delivery'
+      ? 22
+      : purpose === 'draft'
+        ? 35
+        : purpose === 'open'
+          ? 20
+          : purpose === 'request'
+            ? 1 / 16
+            : 8;
+  if (!file.size || file.size > max * 1024 * 1024)
+    throw new Error('Choose a non-empty file under ' + (max < 1 ? '64 KiB.' : max + ' MiB.'));
+  const body = new FormData();
+  body.set('file', file);
+  return request<T>('/open?purpose=' + purpose, { method: 'POST', body });
+}
+
+export async function exampleFile(name: string) {
+  const r = await fetch('/studio-assets/' + name);
+  if (!r.ok) throw new Error('Could not load the example file.');
+  return new File([await r.blob()], name);
+}
+
+export const attachment = (file: File) => upload<FilePart>(file, 'attachment');
+
+function payload(d: Draft) {
+  return {
+    label: d.label,
+    sourceRow: d.sourceRow?.row,
+    unresolvedInput: !!d.importIssues?.length,
+    environment: d.environment,
+    files: d.files,
+    buyer: d.buyer,
+    format: d.format,
+    target: d.target,
+  };
+}
+
+export async function check(d: Draft, others: Draft[], signal?: AbortSignal): Promise<Report> {
+  const report = await request<Report>('/review', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...payload(d),
+      otherIds: others.filter((o) => o.id !== d.id).flatMap(identities),
+    }),
+    signal,
+  });
+  if (report.ready && (!report.data || (await hash(bytes(report.data))) !== report.sha256)) {
+    throw new Error('The downloaded bytes differ from the checked file. Run the checks again.');
+  }
+  return report;
+}
+
+export async function buyerArchive(d: Draft, drafts: Draft[], expectedSha256: string) {
+  const archive = await request<{ sha256: string; fileSha256: string; data: string }>(
+    '/review?kind=delivery',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload(d),
+        otherIds: drafts.filter((o) => o.id !== d.id).flatMap(identities),
+        expectedSha256,
+      }),
+    }
+  );
+  const content = bytes(archive.data);
+  if (archive.fileSha256 !== expectedSha256 || (await hash(content)) !== archive.sha256)
+    throw new Error('The ZIP differs from the checked file. Reopen the review.');
+  return content;
+}
+
+export async function checkBatch(selected: Draft[], all: Draft[], signal?: AbortSignal) {
+  const ids = new Set(selected.map((d) => d.id));
+  const result = await request<BatchReport>('/review?kind=batch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      rows: selected.map(payload),
+      otherIds: all.filter((o) => !ids.has(o.id)).flatMap(identities),
+    }),
+    signal,
+  });
+  if ((await hash(bytes(result.data))) !== result.sha256)
+    throw new Error('The catalogue download changed in transit.');
+  return result;
+}
+
+export function bytes(data: string): Uint8Array<ArrayBuffer> {
+  const decoded = atob(data);
+  const buffer = new Uint8Array(decoded.length);
+  for (let i = 0; i < decoded.length; i++) buffer[i] = decoded.charCodeAt(i);
+  return buffer;
+}
+
+async function hash(data: Uint8Array<ArrayBuffer>) {
+  if (!globalThis.crypto?.subtle) throw new Error('Use HTTPS or localhost for verified downloads.');
+  const result = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(result), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function filename(label: string) {
+  return (
+    label
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
+      .replace(/^[.-]+|[.-]+$/g, '')
+      .slice(0, 100) || 'product'
+  );
+}
+
+interface NativeShell {
+  webkit?: {
+    messageHandlers?: {
+      saveFile?: { postMessage: (body: { name: string; data: string }) => Promise<boolean> };
+      persistence?: { postMessage: (body: string) => void };
+      printReport?: { postMessage: (body: string) => void };
+    };
+  };
+}
+const native = standalone ? (window as Window & NativeShell).webkit?.messageHandlers : undefined;
+export function persistenceStatus(state: 'saved' | 'saving' | 'error') {
+  native?.persistence?.postMessage(state);
+}
+export function printReport() {
+  if (native?.printReport) native.printReport.postMessage('report');
+  else window.print();
+}
+
+export async function download(
+  name: string,
+  content: BlobPart,
+  type = 'application/octet-stream'
+): Promise<boolean> {
+  if (native?.saveFile) {
+    const reader = new FileReader();
+    const data = await new Promise<string>((resolve, reject) => {
+      reader.onload = () => resolve(String(reader.result).split(',')[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([content], { type }));
+    });
+    try {
+      return await native.saveFile.postMessage({ name, data });
+    } catch {
+      return false;
+    }
+  }
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  return true;
+}
+export const saveJson = (name: string, data: unknown) =>
+  download(name, JSON.stringify(data, null, 2), 'application/json');
+
+export function size(bytes: number) {
+  return bytes < 1024
+    ? bytes + ' B'
+    : bytes < 1048576
+      ? (bytes / 1024).toFixed(1) + ' KB'
+      : (bytes / 1048576).toFixed(1) + ' MB';
+}

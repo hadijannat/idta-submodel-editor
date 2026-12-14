@@ -10,6 +10,9 @@ pydantic-settings>=2.15.0,<3.0.0
 # Eclipse BaSyx Python SDK for AAS handling. SafeAASXReader adapts the 2.1
 # namespace/traversal changes so existing AAS 3.0 fixtures remain readable.
 basyx-python-sdk>=2.1.0,<2.2.0
+# Preserve and verify the AAS 3.1 model directly in Supplier Studio.
+aas-core3.1==1.0.0
+aas-core3.0==1.1.4
 
 # HTTP client for GitHub API
 httpx>=0.28.1,<0.29.0

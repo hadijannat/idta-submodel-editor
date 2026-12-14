@@ -65,6 +65,10 @@ def test_list_templates_excludes_local_entries(client: TestClient):
     assert len(data["templates"]) == 1
     assert data["templates"][0]["name"] == "Digital nameplate"
     assert fetcher.calls[0]["include_local"] is False
+    for term in ("02006", " IDTA 02006 ", "nameplate"):
+        found = client.get("/api/templates", params={"search": term})
+        assert found.status_code == 200
+        assert [item["idta_number"] for item in found.json()["templates"]] == ["02006"]
 
 
 def test_invalidate_template_cache_uses_canonical_path(client: TestClient):

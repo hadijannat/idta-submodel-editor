@@ -1,0 +1,30 @@
+# Supplier Studio for macOS
+
+This Apple Silicon build runs on macOS 14 or newer. It includes a local web workspace, three pinned IDTA templates, the AAS checkers and a native file and print interface. Opening the finished app requires no Python installation, Node.js, Docker or remote account.
+
+## Build from the repository root
+
+Use an Apple Silicon Mac with Xcode Command Line Tools, a Node.js release supported by `frontend/package.json` and `uv`. Downloading the build dependencies needs network access. The build directory below is new and separate from the checkout.
+
+```sh
+work="$(mktemp -d)"
+uv venv --python 3.11 "$work/env"
+source "$work/env/bin/activate"
+uv pip install --python "$work/env/bin/python" -r desktop/macos/requirements-build.txt
+(cd frontend && npm ci && npm run type-check)
+bash desktop/macos/build.sh "$work/out"
+app="$(cat "$work/out/last-build.txt")"
+codesign --verify --deep --strict --verbose=2 "$app"
+open "$app"
+```
+
+`build.sh` takes an absolute, dedicated output directory. It replaces the intermediate web and service builds under that directory. The optional second argument `--reuse-validator` requires an existing service build in the same directory. Rebuild the service after any change to the Python code, dependencies or template resources.
+
+## Use and verify
+
+- Follow the [product walkthrough](../../docs/features/supplier-studio.md). Test **Open example** → **Use 52062** → **Review package** → **Buyer ZIP**. Reopen the ZIP through **Open file** and check the reported file digest.
+- The app starts a companion process on `127.0.0.1:49174` for its private window. If that port is in use, close the other instance and try again. A new session credential is generated on each launch. The companion serves the packaged assets and Studio endpoints only.
+- Drafts use the app's local WebKit storage. Use **History** → **Back up draft** for important work. The separate browser editor uses its own storage.
+- The package is ad hoc signed for local use. Distribution outside the development machine requires a suitable signing and notarization process. Bundled acknowledgements are in `Contents/Resources/Acknowledgements.txt`.
+
+The service entry point is `server.py`. `Studio.swift` handles the window, startup handshake, local navigation, open and save panels and printing. The application uses the same Studio UI and Python checkers as the browser editor.

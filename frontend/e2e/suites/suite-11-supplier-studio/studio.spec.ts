@@ -1,0 +1,366 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Page } from '@playwright/test';
+
+function button(page: Page, name: string) {
+  return page.getByRole('button', { name, exact: true });
+}
+function section(page: Page, name: string) {
+  return page
+    .getByRole('navigation', { name: 'Editing sections' })
+    .getByRole('button', { name: new RegExp('^' + name) });
+}
+async function download(page: Page, name: string) {
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
+  return readFile(await file.path());
+}
+async function openSample(page: Page) {
+  await page.goto('/studio');
+  await button(page, 'Open example').click();
+  await expect(page.getByRole('heading', { name: 'Digital Nameplate' })).toBeVisible();
+  await expect(page.getByText('IDTA 02006 · Version 4.0')).toBeVisible();
+}
+async function saved(page: Page) {
+  await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+}
+async function review(page: Page) {
+  await button(page, 'Review package').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+test('confirms a supplier value, recovers the draft and reopens the exact checked download', async ({
+  page,
+}) => {
+  await openSample(page);
+  await review(page);
+  await expect(page.getByText('1 issue to fix')).toBeVisible();
+  await expect(button(page, 'Download AASX')).toHaveCount(0);
+  await button(page, 'Fix').click();
+  await expect(page.getByLabel('Postal code', { exact: true })).toBeFocused();
+  await button(page, 'Use 52062').click();
+  await saved(page);
+  await page.reload();
+  await expect(page.getByLabel('Postal code', { exact: true })).toHaveValue('52062');
+  await review(page);
+  await expect(page.getByText('Ready to download')).toBeVisible();
+  const receipt = await download(page, 'Save report');
+  const report = JSON.parse(receipt.toString());
+  const file = await download(page, 'Download AASX');
+  expect(report.report.sha256).toBe(createHash('sha256').update(file).digest('hex'));
+  expect(report.report.reader).toMatchObject({
+    status: 'passed',
+    modelMatches: true,
+    attachments: 2,
+    identifiables: 37,
+  });
+  expect(report.report.definitions).toBe(35);
+  expect(report.acceptedValues).toContainEqual(
+    expect.objectContaining({ key: 'PostalCode.en', row: 2, value: '52062' })
+  );
+  await saved(page);
+  await button(page, 'Open file').click();
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'pump.aasx', mimeType: 'application/octet-stream', buffer: file });
+  await expect(page.getByText('Model check passed', { exact: false })).toBeVisible();
+  const compare = page.getByRole('dialog').locator('input[type=file]');
+  await compare.setInputFiles({ name: 'report.json', mimeType: 'application/json', buffer: receipt });
+  await expect(page.getByText(/Exact match. File size and SHA-256/)).toBeVisible();
+  report.report.sha256 = 'f'.repeat(64);
+  await compare.setInputFiles({
+    name: 'changed.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(report)),
+  });
+  await expect(page.getByText(/This file differs from the checked download/)).toBeVisible();
+  await page.getByRole('checkbox', { name: /Replace this local draft/ }).check();
+  await button(page, 'Replace draft').click();
+  await saved(page);
+  await review(page);
+  expect((await download(page, 'Download AASX')).equals(file)).toBe(true);
+});
+
+test('directs a collision and a buyer-specific language requirement to the right fields', async ({
+  page,
+}) => {
+  await openSample(page);
+  await section(page, 'Identifiers').click();
+  const id = page.getByLabel('Shell ID', { exact: true });
+  const first = await id.inputValue();
+  await page.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
+  await section(page, 'Identifiers').click();
+  const other = await id.inputValue();
+  expect(other).not.toEqual(first);
+  await id.fill(first);
+  await saved(page);
+  await review(page);
+  await button(page, 'Fix').click();
+  await expect(id).toBeFocused();
+  await button(page, 'Undo').click();
+  await expect(id).toHaveValue(other);
+  await button(page, 'Buyer requirements').click();
+  await page
+    .getByRole('combobox', { name: 'Request', exact: true })
+    .selectOption({ label: 'Buyer B · v1.0 (example)' });
+  await button(page, 'Apply request').click();
+  await review(page);
+  await expect(page.getByText('1 issue to fix')).toBeVisible();
+  await button(page, 'Fix').click();
+  const german = page.getByLabel('Product name · DE', { exact: true });
+  await expect(german).toBeFocused();
+  await german.fill('Kreiselpumpe');
+  await review(page);
+  await expect(page.getByText('Ready to download')).toBeVisible();
+  const receipt = JSON.parse((await download(page, 'Save report')).toString());
+  expect(receipt.report.ids[0]).toBe(other);
+  expect(receipt.report.buyer.languages).toEqual(['en', 'de']);
+});
+
+test('starts with a blank nameplate and explicitly omits an empty optional File for a 3.0 target', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await button(page, 'New product').click();
+  await page.getByRole('dialog').getByRole('searchbox').fill('02006');
+  await page.getByLabel('Product label').fill('New motor');
+  await button(page, 'Create product').click();
+  const manufacturer = page.getByLabel('Manufacturer name', { exact: true });
+  await expect(manufacturer).toHaveValue('');
+  await manufacturer.fill('Example Motors');
+  await page.getByLabel('Postal code', { exact: true }).fill('07743');
+  await page.getByLabel('City', { exact: true }).fill('Jena');
+  await page.getByLabel('Country', { exact: true }).selectOption('DE');
+  await review(page);
+  await expect(page.getByText('Ready to download')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Target model' }).selectOption('3.0');
+  await expect(page.getByText(/AAS 3.0 requires a media type here/)).toBeVisible();
+  await expect(button(page, 'Download AASX')).toHaveCount(0);
+  await button(page, 'Fix').click();
+  await button(page, 'Omit empty logo').click();
+  await review(page);
+  await expect(page.getByText('Ready to download')).toBeVisible();
+  const result = JSON.parse((await download(page, 'Save report')).toString());
+  expect(result.report.target).toBe('3.0');
+  expect(result.report.parts).toEqual([]);
+  expect(result.report.reader.status).toBe('passed');
+});
+
+test('accounts for every CSV row and refuses duplicate catalogue IDs', async ({ page }) => {
+  await page.goto('/studio');
+  await page.getByRole('button', { name: /Import a catalogue/ }).click();
+  const csv = [
+    'unit,manufacturer_en,city_en,postal_code,country_code,shell_id',
+    'Good,Test,Bonn,00943,DE,urn:unique',
+    'Duplicate1,Test,Bonn,00945,DE,urn:same',
+    'Duplicate2,Test,Bonn,00944,DE,urn:same',
+    'Missing,Test,Bonn,,DE,urn:other',
+  ].join('\n');
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'units.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await button(page, 'Preview rows').click();
+  await expect(page.getByText('1 ready for checks · 3 need attention')).toBeVisible();
+  await button(page, 'Create drafts (4)').click();
+  await button(page, 'Check catalogue').click();
+  await button(page, 'Run checks').click();
+  await expect(page.getByText('1 ready · 3 exceptions')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/already in use/)).toHaveCount(2);
+  await expect(page.getByRole('dialog').getByText('Enter postal code.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Exceptions (3)' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(page.getByRole('dialog').getByText(/Row 2 · Good/)).toHaveCount(0);
+  await button(page, 'Ready (1)').click();
+  await expect(page.getByRole('dialog').getByText(/Row 2 · Good/)).toBeVisible();
+  await button(page, 'All (4)').click();
+  const zip = await download(page, 'Download ZIP');
+  await expect(
+    page.getByRole('dialog').getByText(createHash('sha256').update(zip).digest('hex'), { exact: false })
+  ).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Open product' }).first().click();
+  await expect(page.getByLabel('Switch product').locator('option:checked')).toHaveText('Duplicate1');
+});
+
+test('protects a newer draft when a second tab edits an outdated revision', async ({
+  page,
+  context,
+}) => {
+  await openSample(page);
+  await saved(page);
+  const stale = await context.newPage();
+  await stale.goto(page.url());
+  await expect(stale.getByLabel('City', { exact: true })).toHaveValue('Aachen');
+  await page.getByLabel('City', { exact: true }).fill('Bonn');
+  await saved(page);
+  await stale.getByLabel('City', { exact: true }).fill('Berlin');
+  await expect(stale.getByText(/Another tab changed this product/)).toBeVisible();
+  const copy = JSON.parse((await download(stale, 'Back up draft')).toString());
+  expect(copy.studioDraft).toBe(1);
+  expect(copy.citations.map((c: { key: string }) => c.key)).not.toContain('CityName.en');
+  await page.reload();
+  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Bonn');
+  await stale.close();
+});
+
+test('moves an unfinished product to another workspace and checks the restored copy from scratch', async ({
+  page,
+  browser,
+}) => {
+  await openSample(page);
+  await saved(page);
+  await button(page, 'History').click();
+  const copy = await download(page, 'Back up draft');
+  const backup = JSON.parse(copy.toString());
+  expect(backup).toMatchObject({ studioDraft: 1, label: 'Pump P-402', buyer: { name: 'Buyer A' } });
+  expect(backup.files).toHaveLength(2);
+  expect(backup.id).toBeUndefined();
+  expect(backup.baseline).toBeUndefined();
+  const fresh = await browser.newPage();
+  try {
+    await fresh.goto(new URL('/studio', page.url()).href);
+    await button(fresh, 'Open file').click();
+    const input = fresh.getByRole('dialog').locator('input[type=file]');
+    await input.setInputFiles({ name: 'Pump.studio.json', mimeType: 'application/json', buffer: copy });
+    await button(fresh, 'Restore as new draft').click();
+    await saved(fresh);
+    await expect(fresh.getByLabel('Postal code', { exact: true })).toHaveValue('');
+    await review(fresh);
+    await expect(fresh.getByText('1 issue to fix')).toBeVisible();
+    await button(fresh, 'Fix').click();
+    await button(fresh, 'Use 52062').click();
+    await review(fresh);
+    const report = JSON.parse((await download(fresh, 'Save report')).toString());
+    expect(report.acceptedValues.map((c: { key: string }) => c.key)).toEqual(['PostalCode.en']);
+    expect(report.restoredNotes.length).toBe(backup.citations.length);
+    expect(report.report.ids[0]).toBe(backup.environment.assetAdministrationShells[0].id);
+    expect(report.report.ready).toBe(true);
+    expect(report.report.reader.attachments).toBe(2);
+    expect(report.restoredFrom.sha256).toBe(createHash('sha256').update(copy).digest('hex'));
+    await button(fresh, 'Close').click();
+    await button(fresh, 'Open file').click();
+    await input.setInputFiles({
+      name: 'Second.studio.json',
+      mimeType: 'application/json',
+      buffer: copy,
+    });
+    await expect(fresh.getByText(/Another local product uses these IDs/)).toBeVisible();
+    await expect(button(fresh, 'Replace draft')).toHaveCount(0);
+  } finally {
+    await fresh.close();
+  }
+});
+
+test('updates a matched unit only after review without clearing blank fields or changing its IDs', async ({
+  page,
+}) => {
+  const headers =
+    'unit,manufacturer_en,city_en,postal_code,country_code,shell_id,global_asset_id,submodel_id';
+  async function load(row: string) {
+    await page
+      .getByRole('dialog')
+      .locator('input[type=file]')
+      .setInputFiles({
+        name: 'order.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(headers + '\n' + row),
+      });
+    await button(page, 'Preview rows').click();
+  }
+  await page.goto('/studio');
+  await page.getByRole('button', { name: /Import a catalogue/ }).click();
+  await load('Unit 9,Example AG,Berlin,10115,DE,urn:shell,urn:asset,urn:sub');
+  await button(page, 'Create drafts (1)').click();
+  await button(page, 'Import data').click();
+  await load(',,,10117,,urn:shell,urn:asset,');
+  const update = page.getByRole('checkbox', { name: /Update existing draft · Unit 9/ });
+  await expect(update).not.toBeChecked();
+  const changes = page.getByRole('dialog').locator('summary');
+  await changes.click();
+  await expect(page.getByRole('dialog').getByText('10115', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('10117', { exact: true })).toBeVisible();
+  await update.check();
+  await button(page, 'Update 1').click();
+  await expect(page.locator('.productOpen')).toHaveCount(1);
+  await page.locator('.productOpen').click();
+  await saved(page);
+  await page.reload();
+  await expect(page.getByLabel('Postal code', { exact: true })).toHaveValue('10117');
+  await expect(page.getByLabel('Manufacturer name', { exact: true })).toHaveValue('Example AG');
+  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Berlin');
+  await review(page);
+  const record = JSON.parse((await download(page, 'Save report')).toString());
+  expect(record.report.ids).toEqual(['urn:shell', 'urn:asset', 'urn:sub']);
+  expect(record.report.ready).toBe(true);
+});
+
+test('a recipient can inspect the buyer ZIP and explicitly apply its request', async ({
+  page,
+  browser,
+}) => {
+  await openSample(page);
+  await button(page, 'Use 52062').click();
+  await review(page);
+  const local = JSON.parse((await download(page, 'Save report')).toString());
+  const zip = await download(page, 'Buyer ZIP');
+  const recipient = await browser.newPage();
+  try {
+    await recipient.goto(new URL('/studio', page.url()).href);
+    await button(recipient, 'Open file').click();
+    await recipient
+      .getByRole('dialog')
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'delivery.zip', mimeType: 'application/zip', buffer: zip });
+    await expect(recipient.getByText(/Buyer ZIP matched/)).toBeVisible();
+    const apply = recipient.getByRole('checkbox', { name: /Apply the enclosed request/ });
+    await expect(apply).not.toBeChecked();
+    await apply.check();
+    await button(recipient, 'Open as new draft').click();
+    await saved(recipient);
+    await review(recipient);
+    const fresh = JSON.parse((await download(recipient, 'Save report')).toString());
+    expect(fresh.source.archiveSha256).toBe(createHash('sha256').update(zip).digest('hex'));
+    expect(fresh.report.sha256).toBe(local.report.sha256);
+    expect(fresh.report.buyer).toEqual(local.report.buyer);
+    expect(fresh.acceptedValues).toHaveLength(0);
+  } finally {
+    await recipient.close();
+  }
+});
+
+test('keeps the original IEC 61360 reference until an explicit, reversible update', async ({ page }) => {
+  await openSample(page);
+  await button(page, 'Use 52062').click();
+  await review(page);
+  await expect(page.getByText('Ready to download')).toBeVisible();
+  const original = JSON.parse((await download(page, 'Save report')).toString());
+  expect(original.report.legacyIec61360).toBe(1);
+  await button(page, 'Review references').click();
+  await page.getByText('Review affected definitions').click();
+  await expect(page.locator('.referenceEntry')).toHaveCount(1);
+  await expect(page.locator('.referenceEntry')).toContainText('CertificateSupplement');
+  await button(page, 'Update references').click();
+  await expect(button(page, 'Restore original references')).toBeVisible();
+  await button(page, 'Close').click();
+  await saved(page);
+  await page.reload();
+  await review(page);
+  await expect(page.getByText('Ready to download')).toBeVisible();
+  const current = JSON.parse((await download(page, 'Save report')).toString());
+  expect(current.report.legacyIec61360).toBe(0);
+  expect(current.report.sha256).not.toBe(original.report.sha256);
+  expect(current.report.ids).toEqual(original.report.ids);
+  expect(current.report.parts).toEqual(original.report.parts);
+  expect(current.report.reader.modelMatches).toBe(true);
+  await button(page, 'Close').click();
+  await button(page, 'Technical details').click();
+  await button(page, 'Definitions').click();
+  await button(page, 'Restore original references').click();
+  await button(page, 'Close').click();
+  await saved(page);
+  await review(page);
+  const restored = JSON.parse((await download(page, 'Save report')).toString());
+  expect(restored.report.sha256).toBe(original.report.sha256);
+});

@@ -1,0 +1,294 @@
+"""Bounds and media checks shared by import, inspection and packaging."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import io
+import json
+import math
+import re
+import stat
+import zipfile
+import zlib
+from pathlib import PurePosixPath
+from typing import Any
+from urllib.parse import unquote
+from xml.etree import ElementTree as ET
+
+import pdfplumber
+from PIL import Image, UnidentifiedImageError
+
+MIB = 1024 * 1024
+MAX_MODEL = 6 * MIB
+MAX_FILE = 8 * MIB
+MAX_TOTAL = 20 * MIB
+MAX_PARTS = 256
+MAX_DEPTH = 64
+MEDIA = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".pdf": "application/pdf",
+}
+
+
+class StudioError(ValueError):
+    """Safe, actionable feedback for data that the workspace cannot process."""
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def unb64(value: str) -> bytes:
+    try:
+        if len(value) > (MAX_FILE + 2) * 4 // 3:
+            raise StudioError("An embedded file is over 8 MiB.")
+        return base64.b64decode(value, validate=True)
+    except (binascii.Error, UnicodeError) as exc:
+        raise StudioError("An attachment has invalid base64 data.") from exc
+
+
+def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise StudioError("JSON has repeated keys. Resolve the duplicates first.")
+        obj[key] = value
+    return obj
+
+
+def read_json(data: bytes) -> dict[str, Any]:
+    def reject_constant(_: str) -> None:
+        raise StudioError("The JSON contains a non-finite number.")
+
+    def finite_float(value: str) -> float:
+        result = float(value)
+        if not math.isfinite(result):
+            raise StudioError("The JSON contains a non-finite number.")
+        return result
+
+    try:
+        obj = json.loads(
+            data.decode("utf-8-sig"),
+            object_pairs_hook=_unique_pairs,
+            parse_constant=reject_constant,
+            parse_float=finite_float,
+        )
+        if not isinstance(obj, dict):
+            raise StudioError("Expected one JSON object.")
+        stack: list[tuple[dict | list, int]] = [(obj, 0)]
+        while stack:
+            item, depth = stack.pop()
+            if depth > MAX_DEPTH:
+                raise StudioError("This JSON is nested too deeply to edit safely.")
+            if isinstance(item, (list, dict)):
+                if isinstance(item, dict):
+                    for key in item:
+                        key.encode("utf-8")
+                children = item.values() if isinstance(item, dict) else item
+                for child in children:
+                    if isinstance(child, str):
+                        child.encode("utf-8")
+                    elif isinstance(child, (list, dict)):
+                        stack.append((child, depth + 1))
+        return obj
+    except StudioError:
+        raise
+    except (ValueError, RecursionError) as exc:
+        raise StudioError(
+            "Use valid UTF-8 JSON with a single AAS environment."
+        ) from exc
+
+
+def xml_root(data: bytes) -> ET.Element:
+    # Validate exactly the same Unicode string that is passed to the SDK.
+    try:
+        text = data.decode("utf-8-sig")
+        if "\0" in text or re.search(r"<!\s*(DOCTYPE|ENTITY)\b", text, re.I):
+            raise StudioError("XML with DTDs or entity declarations is unsupported.")
+        root = ET.fromstring(text)
+        stack = [(root, 0)]
+        while stack:
+            node, depth = stack.pop()
+            if depth > MAX_DEPTH:
+                raise StudioError("The XML is nested too deeply to edit safely.")
+            stack.extend((child, depth + 1) for child in node)
+        return root
+    except (ET.ParseError, UnicodeError) as exc:
+        raise StudioError("Use well-formed UTF-8 XML.") from exc
+
+
+def safe_path(path: str) -> str:
+    """Return a decoded absolute part name, never a path on the host."""
+    try:
+        decoded = unquote(path, errors="strict")
+    except UnicodeError as exc:
+        raise StudioError("The package uses an invalid UTF-8 path.") from exc
+    if (
+        len(decoded) > 512
+        or not decoded.startswith("/")
+        or re.search(r"%(2f|5c)", path, flags=re.I)
+        or any(part in {"", ".", ".."} for part in decoded[1:].split("/"))
+        or re.search(r"[\x00-\x1f\x7f\\:?#%]", decoded)
+    ):
+        raise StudioError("The file contains an ambiguous or unsafe package path.")
+    return decoded
+
+
+def read_zip(
+    data: bytes, *, spreadsheet: bool = False, delivery: bool = False
+) -> dict[str, bytes]:
+    limit = MAX_TOTAL + 2 * MIB if delivery else MAX_TOTAL
+    entry_limit = MAX_TOTAL if delivery else MAX_FILE
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if len(archive.infolist()) > MAX_PARTS:
+                raise StudioError("This archive has more than 256 entries.")
+            seen: set[str] = set()
+            output: dict[str, bytes] = {}
+            for entry in archive.infolist():
+                if entry.is_dir():
+                    continue
+                path = safe_path("/" + entry.orig_filename)
+                if (
+                    path.casefold() in seen
+                    or entry.flag_bits & 1
+                    or stat.S_ISLNK(entry.external_attr >> 16)
+                    or entry.compress_type
+                    not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                ):
+                    raise StudioError(
+                        "Duplicate, linked, encrypted or unsupported archive entries."
+                    )
+                if entry.file_size > min(entry_limit, limit):
+                    if delivery:
+                        raise StudioError("The buyer ZIP exceeds the supported size.")
+                    raise StudioError(
+                        "Archive exceeds 8 MiB per file or 20 MiB in total."
+                    )
+                seen.add(path.casefold())
+                with archive.open(entry) as part:
+                    content = part.read(min(limit, entry_limit) + 1)
+                if len(content) != entry.file_size:
+                    raise StudioError(
+                        "An archive entry does not match its stated size."
+                    )
+                limit -= len(content)
+                if spreadsheet and path.lower().endswith((".xml", ".rels")):
+                    xml_root(content)
+                output[path] = content
+            return output
+    except (
+        zlib.error,
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        EOFError,
+        UnicodeError,
+        NotImplementedError,
+        RuntimeError,
+    ) as exc:
+        raise StudioError(
+            "The archive is damaged or unsupported. Select an intact file."
+        ) from exc
+
+
+def _check_svg(data: bytes) -> None:
+    root = xml_root(data)
+    if root.tag != "{http://www.w3.org/2000/svg}svg":
+        raise StudioError("Choose an SVG image with a valid SVG namespace.")
+    allowed = {
+        "svg",
+        "g",
+        "path",
+        "line",
+        "circle",
+        "rect",
+        "polyline",
+        "polygon",
+        "ellipse",
+        "title",
+        "desc",
+        "text",
+        "tspan",
+        "defs",
+        "linearGradient",
+        "radialGradient",
+        "stop",
+        "clipPath",
+        "mask",
+        "pattern",
+    }
+    for node in root.iter():
+        if (
+            not node.tag.startswith("{http://www.w3.org/2000/svg}")
+            or node.tag.rsplit("}", 1)[-1] not in allowed
+        ):
+            raise StudioError(
+                "Use a static SVG without scripts, links, styles or embedded objects."
+            )
+        for raw, value in node.attrib.items():
+            name = raw.rsplit("}", 1)[-1].lower()
+            if (
+                name.startswith("on")
+                or name in {"href", "src", "style", "base"}
+                or re.search(r"javascript\s*:|data\s*:|url\s*\(\s*[^#]|\\", value, re.I)
+            ):
+                raise StudioError(
+                    "Use a static SVG with no external resources or event handlers."
+                )
+
+
+def verify_media(
+    data: bytes, filename: str, *, allow_opaque: bool = False
+) -> str | None:
+    """Identify supported files from their bytes. Never infer a missing AAS value."""
+    if not data or len(data) > MAX_FILE:
+        raise StudioError("Select a non-empty attachment up to 8 MiB.")
+    expected = MEDIA.get(PurePosixPath(filename).suffix.lower())
+    if not expected:
+        if allow_opaque:
+            return None
+        raise StudioError("Choose a PNG, JPEG, static SVG or PDF.")
+    if expected == "application/pdf":
+        if not data.startswith(b"%PDF-") or b"%%EOF" not in data[-2048:]:
+            raise StudioError("This file is not a complete PDF.")
+        try:
+            # Read the page tree, without rendering, resolving links or running actions.
+            with pdfplumber.open(io.BytesIO(data)) as doc:
+                if not doc.doc.catalog.get("Pages"):
+                    raise StudioError("The PDF has no page tree.")
+        except Exception as exc:
+            raise StudioError(
+                "The PDF could not be opened. Select a readable PDF."
+            ) from exc
+    elif expected == "image/svg+xml":
+        _check_svg(data)
+    else:
+        try:
+            with Image.open(io.BytesIO(data), formats=["PNG", "JPEG"]) as image:
+                if (
+                    image.width * image.height > 25_000_000
+                    or image.get_format_mimetype() != expected
+                ):
+                    raise StudioError(
+                        "Image exceeds 25 megapixels or does not match its filename."
+                    )
+                image.verify()
+        except (
+            OSError,
+            UnidentifiedImageError,
+            SyntaxError,
+            Image.DecompressionBombError,
+        ) as exc:
+            raise StudioError(
+                "The image could not be verified. Select a valid PNG or JPEG."
+            ) from exc
+    return expected

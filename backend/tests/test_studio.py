@@ -1,0 +1,703 @@
+"""Supplier Studio contracts exercised through the stateless FastAPI boundary."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
+import json
+from copy import deepcopy
+from urllib.parse import quote
+from zipfile import ZipFile
+
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+from PIL import Image
+
+from app.main import app
+from app.services.studio import delivery
+from app.services.studio.models import (
+    IEC61360_ALIASES,
+    IEC61360_ID,
+    catalogue,
+    legacy_iec_count,
+    field,
+    nodes,
+    parse_model,
+    verify_model,
+)
+from app.services.studio.package import archive, unpack
+from app.services.studio.safety import StudioError, read_json
+from app.services.studio.sources import source
+
+OPEN = "/api/studio/open"
+REVIEW = "/api/studio/review"
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><rect height="2" width="2"/></svg>'
+
+
+@pytest.fixture
+def client():
+    # The templates are pinned in the repository. No server, worker or network needed.
+    return TestClient(app)
+
+
+def unit(suffix: str = "01") -> dict:
+    obj = deepcopy(catalogue()["02006"]["environment"])
+    shell = obj["assetAdministrationShells"][0]
+    sub = obj["submodels"][0]
+    shell["id"] = f"urn:example:shell:{suffix}"
+    shell["assetInformation"]["globalAssetId"] = f"urn:example:asset:{suffix}"
+    sub["id"] = f"urn:example:submodel:{suffix}"
+    shell["submodels"][0]["keys"][0]["value"] = sub["id"]
+    sub["kind"] = "Instance"
+    sub["submodelElements"].remove(field(sub, "Markings"))
+    for _, item in nodes(sub):
+        item.pop("qualifiers", None)
+    for name, value in (("ManufacturerName", "Test"), ("CityName", "Jena")):
+        field(sub, name)["value"] = [{"language": "en", "text": value}]
+    field(sub, "PostalCode")["value"] = "07743"
+    field(sub, "CountryCode")["value"] = "DE"
+    return {"label": "Motor " + suffix, "environment": obj, "files": []}
+
+
+def buyer(*rules: str) -> dict:
+    return {
+        "schemaVersion": 1,
+        "name": "Fictional buyer",
+        "version": "2",
+        "template": "02006-4.0",
+        "target": "3.1",
+        "format": "aasx-json",
+        "languages": [],
+        "require": list(rules),
+    }
+
+
+def upload(client, filename, data, purpose="open"):
+    return client.post(
+        OPEN, params={"purpose": purpose}, files={"file": (filename, data)}
+    )
+
+
+def submit(client: TestClient, payload: dict) -> dict:
+    result = client.post(REVIEW, json=payload)
+    assert result.status_code == 200, result.text[:300]
+    assert result.headers["cache-control"] == "no-store"
+    return result.json()
+
+
+def test_templates_are_pinned_to_original_source_bytes(client):
+    templates = client.get("/api/studio/templates").json()
+    assert {k: v["sha256"] for k, v in templates.items()} == {
+        "02006": "92e1f46a36d37ed6393ee882700b6d3163c61031d8d28097ba046db3b7f2dd3d",
+        "02003": "e4b08344b587053dff4dc5095966b1d32ba91b5f97a0769d4cb59e8f48631327",
+        "02004": "ddf667485194f4e1bc5acb1ff53beee93de823c73a97ff7f717a0d14277c10ef",
+    }
+    template = templates["02006"]["environment"]
+    files = [node for _, node in nodes(template) if node["modelType"] == "File"]
+    assert {item["idShort"] for item in files} == {"CompanyLogo", "MarkingFile"}
+    assert all("contentType" not in item and "value" not in item for item in files)
+    report = submit(client, {"environment": template})
+    assert not report["ready"]
+    assert {"shell", "asset", "submodels[0].id"} <= {
+        i["path"] for i in report["issues"] if i["group"] == "identity"
+    }
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml", "json", "xml"])
+def test_delivery_reopens_the_exact_model_with_all_35_definitions(client, fmt):
+    payload = {**unit(), "format": fmt}
+    result = submit(client, payload)
+    assert result["ready"] and result["roundtrip"] and result["issues"] == []
+    data = base64.b64decode(result["data"])
+    assert hashlib.sha256(data).hexdigest() == result["sha256"]
+    assert result["templateSources"][0]["version"] == "4.0"
+    assert result["templateSources"][0]["sha256"] == catalogue()["02006"]["sha256"]
+    assert result["size"] == len(data)
+    reopened = upload(client, "sample." + fmt.split("-")[0], data)
+    assert reopened.status_code == 200
+    assert reopened.json()["environment"] == payload["environment"]
+    assert reopened.json()["source"]["issues"] == []
+    assert reopened.json()["source"]["legacyIec61360"] == result["legacyIec61360"] == 1
+    definitions = reopened.json()["environment"]["conceptDescriptions"]
+    assert len(definitions) == 35
+    assert (
+        max(
+            len(name["text"])
+            for cd in definitions
+            for name in cd.get("displayName", [])
+        )
+        == 74
+    )
+    if fmt.startswith("aasx"):
+        assert result["reader"]["status"] == "passed"
+        assert result["reader"]["modelMatches"]
+        assert result["reader"]["identifiables"] == 37
+        assert submit(client, payload)["data"] == result["data"]
+    else:
+        assert result["reader"]["status"] == "not-tested"
+
+
+def test_empty_file_respects_selected_metamodel_without_inventing_a_mime_type(client):
+    payload = unit()
+    result = submit(client, payload)
+    model, fmt, _, _ = unpack(base64.b64decode(result["data"]))
+    env, _ = parse_model(model, fmt)
+    assert "contentType" not in field(env["submodels"][0], "CompanyLogo")
+    payload["target"] = "3.0"
+    refused = submit(client, payload)
+    assert not refused["ready"] and "data" not in refused
+    assert refused["issues"][0]["path"].endswith("submodelElements[19]")
+    assert "AAS 3.0" in refused["issues"][0]["message"]
+    sub = payload["environment"]["submodels"][0]
+    sub["submodelElements"].remove(field(sub, "CompanyLogo"))
+    accepted = submit(client, payload)
+    assert accepted["ready"] and accepted["reader"]["modelMatches"]
+    assert accepted["target"] == "3.0"
+    xml = submit(client, {**payload, "format": "xml"})
+    legacy = upload(client, "legacy.xml", base64.b64decode(xml["data"])).json()
+    assert legacy["source"]["target"] == "3.0"
+    assert legacy["environment"] == payload["environment"]
+
+
+def test_file_hashes_paths_and_media_types_are_bound_to_actual_bytes(client):
+    payload = unit()
+    item = upload(client, "Prüf Bild.svg", SVG, "attachment").json()
+    assert item["media"] == "image/svg+xml"
+    assert item["sha256"] == hashlib.sha256(SVG).hexdigest()
+    logo = field(payload["environment"]["submodels"][0], "CompanyLogo")
+    logo.update(value=quote(item["path"]), contentType=item["media"])
+    assert not submit(client, payload)["ready"]
+    payload["files"] = [item]
+    result = submit(client, payload)
+    assert result["ready"] and result["reader"]["attachmentsMatch"]
+    assert result["reader"]["attachments"] == 1
+    reopened = upload(client, "test.aasx", base64.b64decode(result["data"])).json()
+    assert reopened["files"] == [item]
+    assert reopened["environment"] == payload["environment"]
+    assert not submit(client, {**payload, "format": "json"})["ready"]
+    logo["contentType"] = "image/png"
+    assert not submit(client, payload)["ready"]
+    item["sha256"] = "0" * 64
+    assert client.post(REVIEW, json=payload).status_code == 422
+
+
+def test_link_is_never_fetched_and_embedded_rule_is_enforced(client):
+    payload = unit()
+    logo = field(payload["environment"]["submodels"][0], "CompanyLogo")
+    logo["value"] = "https://example.invalid/logo.png"
+    report = submit(client, payload)
+    assert report["ready"]
+    assert report["issues"][0]["severity"] == "warning"
+    assert "not retrieved" in report["issues"][0]["message"]
+    strict = submit(client, {**payload, "buyer": buyer("embedded")})
+    assert not strict["ready"] and strict["issues"][0]["group"] == "buyer"
+    logo["value"] = "file:///logo.png"
+    assert not submit(client, payload)["ready"]
+
+
+def test_buyer_rules_apply_only_to_the_requested_product_and_revision(client):
+    payload = unit()
+    sub = payload["environment"]["submodels"][0]
+    field(sub, "TypeNameOfProduct")["value"] = [{"language": "en", "text": "Motor"}]
+    a = {**buyer("reader"), "languages": ["en"]}
+    b = {**a, "version": "3", "languages": ["en", "de"]}
+    assert submit(client, {**payload, "buyer": a})["ready"]
+    fail = submit(client, {**payload, "buyer": b})
+    assert [i["path"] for i in fail["issues"]] == ["TypeNameOfProduct.de"]
+    assert fail["buyer"] == b and not fail["ready"]
+    assert submit(client, {**payload, "buyer": a})["ready"]
+    assert upload(client, "request.json", json.dumps(b).encode(), "request").json() == b
+    assert (
+        upload(
+            client,
+            "request.json",
+            json.dumps({**b, "hiddenRule": True}).encode(),
+            "request",
+        ).status_code
+        == 422
+    )
+
+
+def test_strict_definitions_and_required_submodels_do_not_overwrite_data(client):
+    payload = unit()
+    payload["environment"]["conceptDescriptions"].pop()
+    assert submit(client, payload)["ready"]
+    report = submit(
+        client, {**payload, "buyer": buyer("definitions", "technical", "handover")}
+    )
+    assert {i["path"] for i in report["issues"]} == {"definitions", "02003", "02004"}
+    assert not report["ready"]
+
+
+def test_reader_mismatch_blocks_a_strict_profile_and_is_visible_otherwise(
+    client, monkeypatch
+):
+    def altered(*args):
+        return {
+            "status": "different",
+            "firstDifference": "environment.submodels[0].idShort",
+        }
+
+    monkeypatch.setattr(delivery, "_independent", altered)
+    warn = submit(client, unit())
+    assert warn["ready"] and warn["issues"][0]["severity"] == "warning"
+    assert warn["issues"][0]["path"].endswith(".idShort")
+    fail = submit(client, {**unit(), "buyer": buyer("reader")})
+    assert not fail["ready"] and "data" not in fail and fail["roundtrip"]
+
+
+def test_comparison_preserves_value_order_and_all_reference_keys():
+    left = {
+        "modelType": "SubmodelElementList",
+        "value": [{"value": "A"}, {"value": "B"}],
+    }
+    assert delivery._comparison_view(left) == delivery._comparison_view(
+        {**left, "orderRelevant": True}
+    )
+    right = {**left, "value": list(reversed(left["value"]))}
+    assert delivery._comparison_view(left) != delivery._comparison_view(right)
+    different = delivery._first_change(left, right)
+    assert different == "environment.value[0].value"
+    refs = {"keys": [{"value": "urn:a"}, {"value": "urn:b"}]}
+    assert delivery._comparison_view(refs) != delivery._comparison_view(
+        {"keys": list(reversed(refs["keys"]))}
+    )
+
+
+def test_each_submodel_requires_one_matching_reference_and_distinct_id(client):
+    product = unit()
+    env = product["environment"]
+    shell = env["assetAdministrationShells"][0]
+    result = submit(client, {**product, "otherIds": [shell["id"]]})
+    assert not result["ready"] and result["issues"][0]["path"] == "shell"
+    shell["submodels"][0]["keys"][0]["value"] = "urn:elsewhere"
+    assert any(
+        "matching shell reference" in i["message"]
+        for i in submit(client, product)["issues"]
+    )
+    assert not submit(client, {**unit(), "unresolvedInput": True})["ready"]
+
+
+def test_catalogue_manifest_accounts_for_both_sides_of_collisions_and_invalid_rows(
+    client,
+):
+    rows = [unit(str(i)) for i in range(5)]
+    for i, row in enumerate(rows):
+        row["sourceRow"] = i + 2
+    rows[2]["environment"]["assetAdministrationShells"][0]["id"] = rows[1][
+        "environment"
+    ]["assetAdministrationShells"][0]["id"]
+    del field(rows[3]["environment"]["submodels"][0], "PostalCode")["value"]
+    rows[4]["unresolvedInput"] = True
+    result = client.post(REVIEW + "?kind=batch", json={"rows": rows}).json()
+    assert result["count"] == 1
+    assert [v["sourceRow"] for v in result["products"]] == [2, 3, 4, 5, 6]
+    assert [r["report"]["issues"][0]["group"] for r in result["products"][1:]] == [
+        "identity",
+        "identity",
+        "template",
+        "input",
+    ]
+    package = base64.b64decode(result["data"])
+    assert hashlib.sha256(package).hexdigest() == result["sha256"]
+    with ZipFile(io.BytesIO(package)) as archive_file:
+        assert len(archive_file.namelist()) == 2
+        manifest = json.loads(archive_file.read("manifest.json"))
+        assert manifest["products"] == result["products"]
+        entry = result["products"][0]
+        model_file = archive_file.read(entry["file"])
+        assert hashlib.sha256(model_file).hexdigest() == entry["report"]["sha256"]
+        obj, _ = parse_model(*unpack(model_file)[:2])
+        assert verify_model(obj, "3.1") == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        b'{"k":1,"k":2}',
+        b'{"a":1e999}',
+        b'{"b":NaN}',
+        rb'{"v":"\ud800"}',
+        b'{"n":' + b"8" * 5000 + b"}",
+        b'{"x":' + b"[" * 67 + b"]" * 67 + b"}",
+    ],
+)
+def test_json_ambiguity_and_unrepresentable_values_are_rejected(value):
+    with pytest.raises(StudioError):
+        read_json(value)
+
+
+@pytest.mark.parametrize(
+    "name,data",
+    [
+        ("unsupported.aasx", archive({"../file": b"bad"})),
+        ("broken.aasx", b"not an archive"),
+        ("duplicate.aasx", archive({"A": b"1", "a": b"2"})),
+        ("ambiguous.aasx", archive({"aasx%2Ffiles/a.png": b"1"})),
+        ("unknown.json", b'{"notAModel":true}'),
+        ("unsupported.xml", b"<!DOCTYPE test><test/>"),
+        ("wrong.xml", b"<environment/>"),
+    ],
+)
+def test_bad_files_return_validation_errors(client, name, data):
+    r = upload(client, name, data)
+    assert r.status_code == 422 and r.json()["message"]
+
+
+def test_unsupported_or_external_relationships_are_never_silently_discarded(client):
+    data = base64.b64decode(submit(client, unit())["data"])
+    with ZipFile(io.BytesIO(data)) as original:
+        parts = {name: original.read(name) for name in original.namelist()}
+    bad = archive({**parts, "other.txt": b"would get lost"})
+    assert upload(client, "unlinked.aasx", bad).status_code == 422
+    parts["_rels/.rels"] = parts["_rels/.rels"].replace(
+        b'Id="r0"', b'Id="r0" TargetMode="External"'
+    )
+    assert upload(client, "external.aasx", archive(parts)).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "filename,content",
+    [
+        ("logo.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>'),
+        ("logo.png", SVG),
+        ("empty.pdf", b"%PDF-1.6"),
+        ("unsupported.txt", b"sample"),
+    ],
+)
+def test_media_must_be_supported_and_match_its_name(client, filename, content):
+    assert upload(client, filename, content, "attachment").status_code == 422
+
+
+def test_valid_image_and_pdf_are_processed_locally(client):
+    image = Image.new("RGB", (5, 5), "white")
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    assert (
+        upload(client, "logo.png", buf.getvalue(), "attachment").json()["media"]
+        == "image/png"
+    )
+    import pymupdf
+
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((50, 50), "Serial: 00341")
+        raw = pdf.tobytes()
+    result = upload(client, "input.pdf", raw, "source").json()
+    assert result["pages"] == [{"page": 1, "text": "Serial: 00341"}]
+    assert result["sha256"] == hashlib.sha256(raw).hexdigest()
+
+
+def workbook(change=None):
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["Product", "PostalCode"])
+    sheet.append(["Motor", 123])
+    sheet["B2"].number_format = "00000"
+    if change:
+        change(book, sheet)
+    buf = io.BytesIO()
+    book.save(buf)
+    return buf.getvalue()
+
+
+def test_spreadsheet_import_preserves_leading_zeroes_line_numbers_and_blank_rows():
+    assert source(workbook(), "xlsx")["rows"] == [["Motor", "00123"]]
+    result = source(b"\xef\xbb\xbfProduct;Code\nMotor;0123\n\nPump;0010\n", "csv")
+    assert result["columns"] == ["Product", "Code"]
+    assert result["rows"] == [["Motor", "0123"], ["", ""], ["Pump", "0010"]]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda book, sheet: sheet.cell(row=2, column=3, value="=1+1"),
+        lambda book, sheet: book.create_sheet("hidden"),
+        lambda book, sheet: sheet.cell(row=2, column=100, value="distant data"),
+        lambda book, sheet: sheet.cell(row=500, column=1, value="distant row"),
+    ],
+)
+def test_workbook_limits_fail_closed_instead_of_truncating(change):
+    with pytest.raises(StudioError):
+        source(workbook(change), "xlsx")
+
+
+@pytest.mark.parametrize(
+    "data", [b"\nA,B", b"SKU,sku\n1,2", b"one,two\n1,2,3", b"X,Y\n" + b"A,B\n" * 101]
+)
+def test_invalid_csv_is_actionable(data):
+    with pytest.raises(StudioError):
+        source(data, "csv")
+
+
+def test_working_copy_can_restore_incomplete_values_but_not_a_verdict(client):
+    data = unit()
+    sub = data["environment"]["submodels"][0]
+    field(sub, "PostalCode").pop("value")
+    img = upload(client, "pump.svg", SVG, "attachment").json()
+    field(sub, "CompanyLogo").update(value=img["path"], contentType=img["media"])
+    data.update(
+        studioDraft=1,
+        files=[img],
+        buyer=buyer("reader"),
+        target="3.0",
+        format="xml",
+        citations=[
+            {
+                "key": "CityName.en",
+                "value": "Jena",
+                "file": "supplier.csv",
+                "text": "City · Jena",
+                "sha256": "a" * 64,
+                "row": 3,
+                "restored": False,
+            }
+        ],
+        sourceRow={
+            "name": "supplier.csv",
+            "row": 3,
+            "columns": ["City"],
+            "cells": ["Jena"],
+            "sha256": "a" * 64,
+        },
+        history=[{"at": 1700000000000, "action": "Imported"}],
+        importIssues=["Check the source data."],
+    )
+
+    def restore(d):
+        return upload(client, "unit.studio.json", json.dumps(d).encode(), "draft")
+
+    restored = restore(data)
+    assert restored.status_code == 200, restored.text[:300]
+    copy = restored.json()
+    assert copy["backupSha256"] == hashlib.sha256(json.dumps(data).encode()).hexdigest()
+    assert copy["citations"][0]["restored"] is True
+    assert all(
+        copy[key] == data[key]
+        for key in (
+            "environment",
+            "files",
+            "history",
+            "label",
+            "buyer",
+            "sourceRow",
+            "importIssues",
+            "format",
+            "target",
+        )
+    )
+    assert not submit(client, copy)["ready"]
+    assert restore({**data, "ready": True}).status_code == 422
+    assert restore({**data, "files": [{**img, "sha256": "0" * 64}]}).status_code == 422
+    assert restore({**data, "files": [{**img, "size": 2}]}).status_code == 422
+    assert restore({**data, "id": "existing product"}).status_code == 422
+    assert (
+        restore({**data, "sourceRow": {**data["sourceRow"], "cells": []}}).status_code
+        == 422
+    )
+    assert (
+        restore(
+            {**data, "buyer": {**data["buyer"], "require": ["unsupported"]}}
+        ).status_code
+        == 422
+    )
+    assert (
+        restore(
+            {**data, "environment": catalogue()["02006"]["environment"]}
+        ).status_code
+        == 422
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://user@site.test/part",
+        "https://site.test:bad",
+        "https://site.test:99999",
+        "https://site.test/a b",
+        "https://site.test\\other",
+    ],
+)
+def test_delivery_flags_malformed_links_without_fetching_anything(client, value):
+    data = unit()
+    data["buyer"] = buyer("link")
+    sub = data["environment"]["submodels"][0]
+    field(sub, "UniqueProductIdentifier")["value"] = value
+    field(sub, "CompanyLogo")["value"] = value
+    result = submit(client, data)
+    assert not result["ready"]
+    assert {"buyer", "files"} <= {i["group"] for i in result["issues"]}
+
+
+def test_rejects_mismatched_declarations_and_full_semantic_key_paths(client):
+    data = unit()
+    sub = data["environment"]["submodels"][0]
+    sub["administration"]["templateId"] = "https://admin-shell.io/idta-02006-3-0"
+    field(sub, "CountryCode")["semanticId"]["keys"].append(
+        {"type": "FragmentReference", "value": "different"}
+    )
+    result = submit(client, data)
+    assert not result["ready"]
+    assert {
+        "submodels[0].administration.templateId",
+        "submodels[0].AddressInformation.CountryCode",
+    } <= {p["path"] for p in result["issues"] if p["group"] == "template"}
+
+
+def test_wrong_product_field_shapes_get_a_useful_issue_instead_of_a_server_error(
+    client,
+):
+    data = unit()
+    sub = data["environment"]["submodels"][0]
+    country = field(sub, "CountryCode")
+    country.pop("valueType")
+    country.update(
+        modelType="MultiLanguageProperty",
+        value=[{"language": "en", "text": "DE"}, {"language": "de", "text": "DE"}],
+    )
+    name = field(sub, "TypeNameOfProduct")
+    name.update(modelType="Property", valueType="xs:string", value="Test")
+    link = field(sub, "UniqueProductIdentifier")
+    link.pop("valueType")
+    link.update(
+        modelType="MultiLanguageProperty",
+        value=[{"language": "en", "text": "https://example.com"}],
+    )
+    result = submit(client, {**data, "buyer": {**buyer("link"), "languages": ["en"]}})
+    assert not result["ready"]
+    assert {"buyer", "template"} <= {p["group"] for p in result["issues"]}
+    opened = upload(client, "incomplete.json", json.dumps(data["environment"]).encode())
+    assert opened.status_code == 200
+    assert any(p["group"] == "template" for p in opened.json()["source"]["issues"])
+
+
+def test_one_nameplate_required_when_the_buyer_requests_it(client):
+    data = unit()
+    second = unit("02")["environment"]
+    data["environment"]["submodels"].extend(second["submodels"])
+    data["environment"]["assetAdministrationShells"][0]["submodels"].extend(
+        second["assetAdministrationShells"][0]["submodels"]
+    )
+    result = submit(client, {**data, "buyer": buyer()})
+    assert not result["ready"]
+    assert any(
+        p["group"] == "buyer" and "expects one" in p["message"]
+        for p in result["issues"]
+    )
+
+
+def test_pdf_signature_alone_does_not_count_as_a_valid_attachment(client):
+    assert (
+        upload(
+            client, "bad.pdf", b"%PDF-1.6\nno document\n%%EOF", "attachment"
+        ).status_code
+        == 422
+    )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml", "json", "xml"])
+def test_buyer_zip_contains_only_the_checked_model_and_shareable_review(client, fmt):
+    data = unit()
+    data.update(
+        buyer={**buyer(), "format": fmt},
+        label="Private internal label",
+        sourceRow=43,
+        history=["Private draft edit"],
+        citations=["Private PDF note"],
+        otherIds=["urn:private:peer"],
+    )
+    expected = submit(client, data)
+    result = client.post(
+        REVIEW + "?kind=delivery", json={**data, "expectedSha256": expected["sha256"]}
+    )
+    assert result.status_code == 200, result.text[:180]
+    record = result.json()
+    raw = base64.b64decode(record["data"])
+    assert hashlib.sha256(raw).hexdigest() == record["sha256"]
+    name = "product." + fmt.split("-")[0]
+    with ZipFile(io.BytesIO(raw)) as z:
+        assert set(z.namelist()) == {
+            name,
+            "checks.json",
+            "Review.txt",
+            "buyer.request.json",
+        }
+        content = {key: z.read(key) for key in z.namelist()}
+    assert content[name] == base64.b64decode(expected["data"])
+    assert record["fileSha256"] == expected["sha256"]
+    receipt = json.loads(content["checks.json"])
+    assert receipt["report"]["sha256"] == expected["sha256"]
+    assert receipt["report"]["buyer"] == json.loads(content["buyer.request.json"])
+    for private in [
+        b"Private internal label",
+        b"Private draft edit",
+        b"Private PDF note",
+        b"urn:private:peer",
+        b"sourceRow",
+    ]:
+        assert private not in b"".join(content.values())
+    reopened = upload(client, "unit-delivery.zip", raw, "delivery")
+    assert reopened.status_code == 200
+    assert reopened.json()["environment"] == data["environment"]
+    assert reopened.json()["delivery"]["archiveSha256"] == record["sha256"]
+    assert reopened.json()["delivery"]["buyer"] == data["buyer"]
+    for change in [
+        {name: content[name] + b" "},
+        {"buyer.request.json": b"{}"},
+        {"unlisted.txt": b"extra"},
+        {"checks.json": b"{}"},
+    ]:
+        bad = archive({**content, **change})
+        assert upload(client, "unit-delivery.zip", bad, "delivery").status_code == 422
+
+
+def test_delivery_zip_requires_an_unchanged_review_and_rechecks_ids(client):
+    data = unit()
+    expected = submit(client, data)
+    payload = {**data, "expectedSha256": expected["sha256"]}
+    link = REVIEW + "?kind=delivery"
+    assert (
+        client.post(
+            link, json={**payload, "otherIds": [expected["ids"][0]]}
+        ).status_code
+        == 422
+    )
+    result = client.post(link, json=payload)
+    assert result.status_code == 200
+    with ZipFile(io.BytesIO(base64.b64decode(result.json()["data"]))) as z:
+        assert "buyer.request.json" not in z.namelist()
+    field(data["environment"]["submodels"][0], "PostalCode")["value"] = "10115"
+    assert client.post(link, json=payload).status_code == 422
+
+
+def test_legacy_references_are_not_rewritten_and_original_buyer_rules_still_apply(
+    client,
+):
+    payload = unit()
+    env = payload["environment"]
+    payload["buyer"] = buyer("definitions")
+    result = submit(client, payload)
+    assert result["ready"] and result["legacyIec61360"] == 1
+    assert legacy_iec_count(env, "3.0") == 0
+    assert legacy_iec_count(catalogue()["02003"]["environment"], "3.1") == 28
+    assert legacy_iec_count(catalogue()["02004"]["environment"], "3.1") == 34
+    entry = env["conceptDescriptions"][34]["embeddedDataSpecifications"][0]
+    key = entry["dataSpecification"]["keys"][0]
+    assert key["value"] == IEC61360_ID + "/0"
+    assert len(IEC61360_ALIASES) == 4
+    for alias in IEC61360_ALIASES:
+        key["value"] = alias
+        assert legacy_iec_count(env, "3.1") == 1
+    key["value"] = IEC61360_ID + "/0/other"
+    assert legacy_iec_count(env, "3.1") == 0
+    key["value"] = IEC61360_ID
+    result = submit(client, payload)
+    assert not result["ready"] and result["legacyIec61360"] == 0
+    assert result["issues"][0]["path"] == "definitions"
+    payload["buyer"] = None
+    result = submit(client, payload)
+    assert result["ready"] and result["reader"]["modelMatches"]
+    assert result["legacyIec61360"] == 0

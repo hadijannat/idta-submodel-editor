@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Smoke Test Manufacturer</title>
+  <circle cx="16" cy="16" r="15" fill="#175369"/>
+  <path d="M7 10h18M16 10v14" fill="none" stroke="white" stroke-width="4"/>
+</svg>

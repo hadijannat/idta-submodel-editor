@@ -6,10 +6,21 @@
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import App from './App';
+const studio = /^\/studio\/?$/.test(window.location.pathname);
+const App = React.lazy(() =>
+  import.meta.env.VITE_STUDIO_STANDALONE === '1' || studio ? import('./studio/Studio') : import('./App')
+);
+
+if (studio) {
+  document.title = 'Supplier Studio · IDTA Submodel Editor';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#102f42');
+  document.querySelector('link[rel="icon"]')?.setAttribute('href', '/studio-assets/mark.svg');
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <React.Suspense fallback={<div role="status">Opening editor…</div>}>
+      <App />
+    </React.Suspense>
   </React.StrictMode>
 );
