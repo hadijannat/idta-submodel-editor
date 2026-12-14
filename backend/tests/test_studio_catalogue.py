@@ -1,0 +1,307 @@
+"""Offline release records and end-to-end contracts for both guided 1.0.1 pins."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+from collections import Counter
+from copy import deepcopy
+from pathlib import PurePosixPath
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services.studio.models import catalogue, nodes
+from scripts.build_studio_catalogue import UPSTREAM, release_table
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+def test_manifest_covers_parts_history_and_exact_guided_sources(client):
+    response = client.get("/api/studio/catalogue")
+    assert response.status_code == 200 and len(response.content) < 400_000
+    manifest = response.json()
+    assert manifest["commit"] == UPSTREAM
+    lines = manifest["entries"]
+    assert Counter(entry["status"] for entry in lines) == {
+        "published": 75,
+        "deprecated": 9,
+    }
+    assert len({(e["status"], e["name"]) for e in lines}) == 78
+    assert len({e["name"] for e in lines if e["number"] == "02011"}) == 2
+    assert any(e["number"] == "02099-1" for e in lines)
+    assert sum(e["number"].startswith("02035-") for e in lines) == 7
+    folders = set()
+    formats = Counter()
+    pins = Counter()
+    for entry in lines:
+        assert entry["releases"]
+        versions = [tuple(map(int, r["version"].split("."))) for r in entry["releases"]]
+        assert versions == sorted(set(versions), reverse=True)
+        assert len({v[:2] for v in versions}) == 1
+        for release in entry["releases"]:
+            folder = release["path"]
+            assert folder not in folders
+            folders.add(folder)
+            assert folder == "/".join(
+                [
+                    entry["status"],
+                    entry["name"].replace("~", "/"),
+                    release["version"].replace(".", "/"),
+                ]
+            )
+            files = release["files"]
+            assert release["primary"] in {f["name"] for f in files}
+            assert release["checks"]["transfer"] in {
+                "blocked",
+                "reopened",
+                "ineligible",
+            }
+            assert bool(release["checks"]["blockers"]) == (
+                release["checks"]["transfer"] == "blocked"
+            )
+            if release["checks"]["transfer"] == "reopened":
+                assert release["checks"]["exported"]
+            for f in files:
+                assert 0 < f["bytes"] and len(bytes.fromhex(f["sha256"])) == 32
+                assert PurePosixPath(f["name"]).name == f["name"]
+                formats[PurePosixPath(f["name"]).suffix.lower()] += 1
+            pin = catalogue().get(entry["number"])
+            if (
+                pin
+                and pin["version"] == release["version"]
+                and entry["status"] == "published"
+            ):
+                assert any(
+                    f["opens"] and not f["sample"] and f["sha256"] == pin["sha256"]
+                    for f in files
+                )
+                assert pin["semanticId"] == release["checks"]["semanticId"]
+                pins[pin["number"]] += 1
+    assert len(folders) == 235
+    assert formats == {".json": 344, ".aasx": 394}
+    assert pins == {code: 1 for code in catalogue()}
+
+
+def test_release_table_does_not_merge_part_numbers_or_versions():
+    sample = b"""
+| Published | IDTA 02011 | [BOM (Version 1.1.4)](https://github.com/admin-shell-io/submodel-templates/tree/main/published/BOM/1/1/4) | 1 | 1 | 4 |
+| Published | IDTA 02011 | [IEC (Version 1.0.3)](https://github.com/admin-shell-io/submodel-templates/tree/main/published/BOM/Part%20IEC/1/0/3) | 1 | 0 | 3 |
+"""
+    assert release_table(sample) == {
+        "published/BOM/1/1/4": ("02011", "BOM"),
+        "published/BOM/Part IEC/1/0/3": ("02011", "IEC"),
+    }
+
+
+def product(number: str, *requirements: str) -> dict:
+    obj = deepcopy(catalogue()[number]["environment"])
+    sub = obj["submodels"][0]
+    sub["kind"] = "Instance"
+    sub["id"] = "urn:example:sub:" + number
+    obj["assetAdministrationShells"] = [
+        {
+            "modelType": "AssetAdministrationShell",
+            "id": "urn:example:product",
+            "assetInformation": {
+                "assetKind": "Instance",
+                "globalAssetId": "urn:example:asset",
+            },
+            "submodels": [
+                {
+                    "type": "ModelReference",
+                    "keys": [{"type": "Submodel", "value": sub["id"]}],
+                }
+            ],
+        }
+    ]
+    for _, node in nodes(sub):
+        node.pop("qualifiers", None)
+        if (
+            node["modelType"] in {"Property", "MultiLanguageProperty"}
+            and node["idShort"] != "key"
+        ):
+            node.pop("value", None)
+    if number == "02066":
+        units = iter(("NUM", "KiloGM", "M2", "M", "L", "M3"))
+        for group in sub["submodelElements"]:
+            _, current, comment = group["value"]
+            current["value"] = (
+                "PT1H30M" if current["valueType"] == "xs:duration" else "0"
+            )
+            if current["valueType"] == "xs:decimal":
+                current["supplementalSemanticIds"] = [
+                    {
+                        "type": "ExternalReference",
+                        "keys": [
+                            {
+                                "type": "GlobalReference",
+                                "value": "http://qudt.org/vocab/unit/" + next(units),
+                            }
+                        ],
+                    }
+                ]
+            comment["value"] = [{"language": "de", "text": "Schicht 2"}]
+    else:
+        props = sub["submodelElements"][0]["value"]
+        next(f for f in props if f["idShort"] == "MaterialNumber")["value"] = "000704"
+    return dict(
+        environment=obj,
+        files=[],
+        buyer=dict(
+            schemaVersion=1,
+            name="Review",
+            version="1",
+            template="any",
+            target="3.1",
+            format="aasx-json",
+            languages=[],
+            require=list(requirements),
+        ),
+    )
+
+
+def review(client, payload):
+    response = client.post("/api/studio/review", json=payload)
+    assert response.status_code == 200, response.text[:300]
+    return response.json()
+
+
+@pytest.mark.parametrize(
+    "number,rule", [("02034", "materials"), ("02066", "manufacturing")]
+)
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_accepts_complete_guides_with_strict_buyer_zip(client, number, rule, fmt):
+    payload = product(number, rule, "reader", "definitions")
+    payload["buyer"]["format"] = fmt
+    result = review(client, payload)
+    assert result["ready"] and result["roundtrip"], result["issues"][:4]
+    assert result["reader"]["status"] == "passed"
+    assert result["templates"] == [number]
+    assert result["templateSources"][0]["sha256"] == catalogue()[number]["sha256"]
+    assert (
+        result["sha256"] == hashlib.sha256(base64.b64decode(result["data"])).hexdigest()
+    )
+    archive = client.post(
+        "/api/studio/review?kind=delivery",
+        json=dict(payload, expectedSha256=result["sha256"]),
+    )
+    assert archive.status_code == 200, archive.text[:160]
+    raw = base64.b64decode(archive.json()["data"])
+    opened = client.post(
+        "/api/studio/open?purpose=delivery", files={"file": ("sample.zip", raw)}
+    )
+    assert opened.status_code == 200, opened.text[:180]
+    assert opened.json()["environment"] == payload["environment"]
+    assert opened.json()["delivery"]["buyer"] == payload["buyer"]
+
+
+@pytest.mark.parametrize(
+    "number,rule", [("02034", "materials"), ("02066", "manufacturing")]
+)
+def test_unpopulated_is_advisory_unless_buyer_requires_data(client, number, rule):
+    payload = product(number)
+    sm = payload["environment"]["submodels"][0]
+    if number == "02034":
+        del sm["submodelElements"][0]["value"]
+    else:
+        del sm["submodelElements"]
+    result = review(client, payload)
+    assert result["ready"], result["issues"][:2]
+    assert any(
+        x["severity"] == "warning" and x["group"] == "template"
+        for x in result["issues"]
+    )
+    payload["buyer"]["require"] = [rule]
+    result = review(client, payload)
+    assert not result["ready"] and "data" not in result
+    assert any(
+        x["group"] == "buyer" and x["path"] == "submodels[0]" for x in result["issues"]
+    )
+    if number == "02034":
+        del sm["submodelElements"]
+        assert any(
+            x["path"].endswith("MaterialSystemProperties") and x["severity"] == "error"
+            for x in review(client, payload)["issues"]
+        )
+
+
+def test_material_root_keeps_required_name(client):
+    payload = product("02034")
+    payload["environment"]["submodels"][0]["idShort"] = "Misnamed"
+    result = review(client, payload)
+    assert not result["ready"] and "data" not in result
+    assert any(
+        item["group"] == "template" and item["path"] == "submodels[0].idShort"
+        for item in result["issues"]
+    )
+
+
+def test_unrelated_values_do_not_satisfy_material_request(client):
+    payload = product("02034", "materials", "manufacturing")
+    sm = payload["environment"]["submodels"][0]
+    group = sm["submodelElements"][0]
+    for el in group["value"]:
+        el.pop("value", None)
+    group["value"].append(
+        {
+            "modelType": "Property",
+            "idShort": "Other",
+            "valueType": "xs:string",
+            "value": "0",
+        }
+    )
+    result = review(client, payload)
+    assert not result["ready"]
+    assert {x["path"] for x in result["issues"] if x["group"] == "buyer"} == {
+        "02066",
+        "submodels[0]",
+    }
+
+
+@pytest.mark.parametrize(
+    "variable,field,bad,reason",
+    [
+        ("ActualProductionTime", "key", "PQ", "template"),
+        ("ActualProductionTime", "currentValue", "90 minutes", "model"),
+        ("ProducedQuantity", "currentValue", "12,5", "model"),
+        ("ProducedQuantity", "comment", [{"language": "en", "text": "  "}], "template"),
+        ("ProducedQuantity", "key", None, "template"),
+    ],
+)
+def test_variable_errors_do_not_get_repaired_silently(
+    client, variable, field, bad, reason
+):
+    payload = product("02066", "manufacturing")
+    groups = payload["environment"]["submodels"][0]["submodelElements"]
+    members = next(g for g in groups if g["idShort"] == variable)["value"]
+    item = next(f for f in members if f["idShort"] == field)
+    if bad is None:
+        members.remove(item)
+    else:
+        item["value"] = bad
+    result = review(client, payload)
+    assert not result["ready"] and "data" not in result
+    errors = [x for x in result["issues"] if x["group"] == reason]
+    assert errors, result["issues"][:2]
+    if reason == "template":
+        assert errors[0]["path"] == f"submodels[0].{variable}.{field}"
+    if bad == "PQ":
+        assert "APT" in errors[0]["message"]
+        assert item["value"] == "PQ"
+
+
+def test_field_type_and_semantic_identity_remain_strict(client):
+    payload = product("02066")
+    groups = payload["environment"]["submodels"][0]["submodelElements"]
+    groups[0]["value"][1]["valueType"] = "xs:string"
+    groups[1]["semanticId"]["keys"][0]["value"] = "urn:example:wrong"
+    issues = review(client, payload)["issues"]
+    assert {i["path"] for i in issues if i["group"] == "template"} >= {
+        "submodels[0].ActualPersonnelWorkTime.currentValue",
+        "submodels[0].ActualUnitProcessingTime",
+    }

@@ -2,13 +2,13 @@
  * TemplateSelector component for browsing and selecting IDTA templates.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { TemplateInfo } from '../../types/ui-schema';
 import { useTemplateList } from '../../hooks/useTemplateList';
 
 interface TemplateSelectorProps {
   /** Called when a template is selected */
-  onSelect: (template: TemplateInfo) => void;
+  onSelect: (template: TemplateInfo, version?: string) => void;
   /** Currently selected template name */
   selectedTemplate?: string;
 }
@@ -20,7 +20,17 @@ export const TemplateSelector: React.FC<TemplateSelectorProps> = ({
   onSelect,
   selectedTemplate,
 }) => {
-  const [showDeprecated, setShowDeprecated] = useState(false);
+  // Only accept a link on first entry. Returning to step one must stay on step one.
+  const [request, setRequest] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    if (selectedTemplate || !params.has('template')) return null;
+    return {
+      name: params.get('template'),
+      status: params.get('status'),
+      version: params.get('version'),
+    };
+  });
+  const [showDeprecated, setShowDeprecated] = useState(request?.status === 'deprecated');
   const statusFilter = showDeprecated ? 'all' : 'published';
   const {
     templates,
@@ -32,8 +42,24 @@ export const TemplateSelector: React.FC<TemplateSelectorProps> = ({
     cached,
   } = useTemplateList({ status: statusFilter });
 
+  const linked = request && templates.find(item =>
+    item.name === request.name && item.status === request.status &&
+    !!request.version && item.versions?.includes(request.version)
+  );
+  useEffect(() => {
+    if (linked && request?.version && !loading && !error) {
+      onSelect(linked, request.version);
+    }
+  }, [linked, request, onSelect, loading, error]);
+
   return (
     <div className="template-selector">
+      {request && !linked && !loading && !error && (
+        <div className="template-selector-error" role="alert">
+          <p>The requested release is unavailable in this editor. Choose a template below.</p>
+          <button type="button" onClick={() => setRequest(null)}>Dismiss</button>
+        </div>
+      )}
       <div className="template-selector-header">
         <h2>IDTA Submodel Templates</h2>
         <div className="template-selector-actions">
@@ -41,7 +67,10 @@ export const TemplateSelector: React.FC<TemplateSelectorProps> = ({
             <input
               type="checkbox"
               checked={showDeprecated}
-              onChange={(e) => setShowDeprecated(e.target.checked)}
+              onChange={(e) => {
+                setRequest(null);
+                setShowDeprecated(e.target.checked);
+              }}
             />
             Show deprecated
           </label>
@@ -62,7 +91,10 @@ export const TemplateSelector: React.FC<TemplateSelectorProps> = ({
           type="search"
           placeholder="Search templates..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setRequest(null);
+            setSearch(e.target.value);
+          }}
           className="search-input"
           aria-label="Search templates"
         />

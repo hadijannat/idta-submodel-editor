@@ -9,6 +9,20 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio catalogue review on 2026-12-15
+
+Scope covers `feat/studio-idta-catalogue` against `f7f6445`. The [walkthrough](docs/features/supplier-studio.md) describes the two guided releases and how to reproduce both inventories.
+
+| Severity | ID | Finding | Resolution |
+|---|---|---|---|
+| P1 | CAT-001 | Selecting a release could drop the patch on transition to the classic editor. A production build without a URL also tried the development service. | `frontend/src/components/TemplateSelector/index.tsx` and `hooks/useSubmodelForm.ts` require matching name, status and version. `services/api.ts` defaults to same-origin in production. A local deployment verified 233 exact schema links and disabled two unreadable releases. A mismatched response and an absent release are covered in `catalogue.spec.ts`. |
+| P1 | CAT-002 | A blank optional group, an unrelated property or a different standard key could be mistaken for buyer data. | `backend/app/services/studio/models.py` and `delivery.py` check the specific template groups, cardinalities, values, names and semantic references. Empty data is advisory unless explicitly requested. `backend/tests/test_studio_catalogue.py` reopens JSON and XML packages, including zero and all six unit choices. |
+| P2 | CAT-003 | Repeated process fields made a corrective action ambiguous. The upstream quantity examples leave units unspecified. | `frontend/src/studio/guided.ts` translates both model and template paths to the exact field. `Fields.tsx` adds a unit reference only after selection and preserves unfamiliar supplemental data. Chromium verified repeat focus, leading zeros, translations, 19 variables, reload and a matching buyer ZIP. |
+| P2 | CAT-004 | Family names, website states, sample files and earlier patches can lead to incorrect support claims. | `backend/scripts/build_studio_catalogue.py` checks pinned file hashes and records independent inspection, classic and ZIP results. `libraryIndex.ts` and `TemplateLibrary.tsx` distinguish release lines and sources, restrict guided choices to exact matches and verify local file bytes without uploading. |
+| P2 | CAT-005 | A partial rollout could supply the older three-guide API or fail to load the release list. | `frontend/src/studio/api.ts` detects a mismatched service before loading drafts. The release list loads separately with retry and a return path to the guides. Browser tests simulate both conditions. |
+
+Verification from the isolated Compose project and the packaged Mac service used the same pinned upstream snapshot. Python 3.11 and 3.14 each passed 1,878 checks with 23 skips. Frontend lint, type check, 675 unit tests, production build and strict documentation build passed. The full default Chromium run passed 171 tests with 14 skips and no retries, including all 42 Studio cases. Additional browser walkthroughs covered Chromium, WebKit and Firefox. The guided samples establish local reader agreement for those cases. Customer import and certification remain separate checks.
+
 ### Supplier Studio review on 2026-12-14
 
 The review covers `feat/supplier-studio` against `1e5d8c2`.

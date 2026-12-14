@@ -1,19 +1,33 @@
-import { useContext, useMemo, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { standalone } from './api';
 import { indexIdentities, quickIssues } from './catalogue';
 import { Language, useText } from './locale';
-import { codeOf, identities, lookup, nameplate, textOf, titleFor } from './model';
+import {
+  children,
+  codeOf,
+  identities,
+  langValues,
+  lookup,
+  nameplate,
+  textOf,
+  titleFor,
+} from './model';
 import { templateTitles } from './language';
 import { dialogTrigger } from './dialogTrigger';
-import { Control, Icon, Modal, Feedback } from './ui';
+import { Control, Icon, Modal, Feedback, Loading } from './ui';
 import type { Buyer, Catalogue, Code, Draft, Locale } from './types';
 import pump from './pump.svg';
+
+import { quickSearch } from './libraryIndex';
+
+const TemplateLibrary = lazy(() => import('./TemplateLibrary'));
 
 interface Props {
   drafts: Draft[];
   catalogue: Catalogue;
   onEdit: (d: Draft) => void;
   onNew: () => void;
+  onBrowse: () => void;
   onExample: () => void;
   onOpen: () => void;
   onImport: () => void;
@@ -36,6 +50,7 @@ export default function Home({
   catalogue,
   onEdit,
   onNew,
+  onBrowse,
   onExample,
   onOpen,
   onImport,
@@ -52,8 +67,8 @@ export default function Home({
     return drafts
       .slice()
       .sort((a, b) => b.updated - a.updated)
-      .map((d) => ({ d, issues: quickIssues(d, owners) }));
-  }, [drafts]);
+      .map((d) => ({ d, issues: quickIssues(d, owners, catalogue) }));
+  }, [drafts, catalogue]);
   const filtered = list.filter(({ d, issues }) => {
     if (scope === 'errors' && !issues.length) return false;
     if (scope === 'own' && d.example) return false;
@@ -66,7 +81,18 @@ export default function Home({
       textOf(lookup(nameplate(d), 'ManufacturerName')),
       ...(d.environment.submodels?.flatMap((sm) => {
         const code = codeOf(catalogue, sm);
-        return code ? templateTitles[code] : [titleFor(catalogue, sm)];
+        if (!code) return [titleFor(catalogue, sm)];
+        const terms = ['IDTA ' + code, ...templateTitles[code]];
+        if (code === '02034') {
+          const material = lookup(sm, 'MaterialSystemProperties');
+          terms.push(
+            textOf(lookup(material, 'MaterialNumber')),
+            ...langValues(lookup(material, 'ProductName')).map((v) => v.text)
+          );
+        }
+        if (code === '02066')
+          terms.push(...children(sm).map((group) => textOf(lookup(group, 'key'))));
+        return terms;
       }) ?? []),
     ]
       .join(' ')
@@ -84,6 +110,10 @@ export default function Home({
           </h1>
         </div>
         <div className="row gap-sm wrap">
+          <button className="button light browseIdta" onClick={dialogTrigger(onBrowse)}>
+            <Icon name="layers" />
+            {t('IDTA catalogue', 'IDTA-Katalog')}
+          </button>
           <button className="button light" onClick={dialogTrigger(onOpen)}>
             <Icon name="folder" />
             {t('Open file', 'Datei öffnen')}
@@ -298,6 +328,8 @@ export function CreateDialog({
   submit,
   original,
   addTo,
+  browse = false,
+  preferred,
   buyer,
 }: {
   catalogue: Catalogue;
@@ -305,6 +337,8 @@ export function CreateDialog({
   submit: (code: Code, label: string, kind: string) => void;
   original?: Draft;
   addTo?: Draft;
+  browse?: boolean;
+  preferred?: Code;
   buyer: Buyer | null;
 }) {
   const t = useText();
@@ -313,168 +347,201 @@ export function CreateDialog({
   const choices = (Object.keys(catalogue) as Code[])
     .sort((a, b) => (a === '02006' ? -1 : b === '02006' ? 1 : a.localeCompare(b)))
     .filter((code) => !addTo?.environment.submodels?.some((sm) => codeOf(catalogue, sm) === code));
-  const [code, setCode] = useState<Code>(choices[0] ?? '02006');
+  const [code, setCode] = useState<Code>(
+    preferred && choices.includes(preferred) ? preferred : (choices[0] ?? '02006')
+  );
+  const [browsing, setBrowsing] = useState(browse);
+  const form = useRef<HTMLFormElement>(null);
+  const returning = useRef(false);
+  useEffect(() => {
+    if (browsing) returning.current = true;
+    if (!browsing && returning.current) {
+      const field = form.current?.querySelector<HTMLElement>(
+        addTo ? 'button.choice[aria-pressed="true"]' : 'input'
+      );
+      field?.focus();
+      field?.scrollIntoView({ block: 'center' });
+      returning.current = false;
+    }
+  }, [browsing, addTo]);
   const [kind, setKind] = useState('Instance');
   const [name, setName] = useState(original ? original.label + t(' copy', ' Kopie') : '');
-  const visible = choices.filter((key) => {
-    const temp = catalogue[key];
-    return [
-      'IDTA ' + key,
-      ...templateTitles[key],
-      temp.version,
-      temp.semanticId,
-      temp.environment.submodels?.[0].administration?.templateId,
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(query.trim().toLowerCase());
-  });
+  const visible = choices.filter((key) => quickSearch(catalogue, key, query));
   const selected = visible.includes(code) ? code : visible[0];
   return (
     <Modal
+      wide={browsing}
       title={
-        addTo
-          ? t('Add a submodel', 'Teilmodell hinzufügen')
-          : original
-            ? t('Duplicate product', 'Produkt duplizieren')
-            : t('New product', 'Neues Produkt')
+        browsing
+          ? t('IDTA catalogue', 'IDTA-Katalog')
+          : addTo
+            ? t('Add a submodel', 'Teilmodell hinzufügen')
+            : original
+              ? t('Duplicate product', 'Produkt duplizieren')
+              : t('New product', 'Neues Produkt')
       }
       eyebrow={buyer ? buyer.name + ' · v' + buyer.version : undefined}
       onClose={close}
     >
-      <form
-        className="stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (selected && (addTo || name.trim())) submit(selected, name.trim(), kind);
-        }}
-      >
-        {!addTo && (
-          <>
-            <label className="field">
-              <span>{t('Product label', 'Produktbezeichnung')}</span>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                maxLength={100}
-                required
-                placeholder={t('e.g. Drive unit 17', 'z. B. Antrieb 17')}
-              />
-            </label>
-            <div className="cols2">
-              {(['Instance', 'Type'] as const).map((k) => (
-                <button
-                  type="button"
-                  key={k}
-                  className={'choice ' + (kind === k ? 'selected' : '')}
-                  aria-pressed={kind === k}
-                  onClick={() => setKind(k)}
-                >
-                  <Icon name={k === 'Instance' ? 'cube' : 'layers'} />
-                  <span>
-                    {k === 'Instance'
-                      ? t('Individual unit', 'Einzelprodukt')
-                      : t('Product type', 'Produkttyp')}
-                    <small>
-                      {k === 'Instance'
-                        ? t('One physical asset', 'Ein physisches Objekt')
-                        : t('A shared design', 'Gemeinsame Bauart')}
-                    </small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-        {original ? (
-          <Feedback
-            kind="hint"
-            message={t(
-              'The copy gets new IDs and keeps shared values and files. Review any product-specific attachments before delivery.',
-              'Die Kopie erhält neue IDs und behält gemeinsame Werte und Dateien. Produktspezifische Anhänge prüfen.'
-            )}
+      {browsing ? (
+        <Suspense fallback={<Loading label={t('Opening catalogue…', 'Katalog wird geöffnet…')} />}>
+          <TemplateLibrary
+            catalogue={catalogue}
+            choices={choices}
+            initialQuery={query}
+            onBack={() => setBrowsing(false)}
+            onChoose={(choice) => {
+              setCode(choice);
+              setQuery('');
+              setBrowsing(false);
+            }}
           />
-        ) : (
-          <>
-            <label className="field">
-              <span>{t('Choose a template', 'Vorlage auswählen')}</span>
-              <span className="search">
-                <Icon name="search" />
+        </Suspense>
+      ) : (
+        <form
+          ref={form}
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (selected && (addTo || name.trim())) submit(selected, name.trim(), kind);
+          }}
+        >
+          {!addTo && (
+            <>
+              <label className="field">
+                <span>{t('Product label', 'Produktbezeichnung')}</span>
                 <input
-                  type="search"
-                  placeholder={t(
-                    'Search title, 02006 or semantic ID',
-                    'Titel, 02006 oder semantische ID'
-                  )}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={100}
+                  required
+                  placeholder={t('e.g. Drive unit 17', 'z. B. Antrieb 17')}
                 />
-              </span>
-            </label>
-            <div className="templateChoices">
-              {visible.map((key) => {
-                const item = catalogue[key];
-                return (
+              </label>
+              <div className="cols2">
+                {(['Instance', 'Type'] as const).map((k) => (
                   <button
-                    key={key}
                     type="button"
-                    aria-pressed={selected === key}
-                    className={'choice ' + (selected === key ? 'selected' : '')}
-                    onClick={() => setCode(key)}
+                    key={k}
+                    className={'choice ' + (kind === k ? 'selected' : '')}
+                    aria-pressed={kind === k}
+                    onClick={() => setKind(k)}
                   >
-                    <Icon
-                      name={key === '02006' ? 'cube' : key === '02003' ? 'filters' : 'file'}
-                      size={20}
-                    />
-                    <span className="flex">
-                      {templateTitles[key][lang === 'en' ? 0 : 1]}
+                    <Icon name={k === 'Instance' ? 'cube' : 'layers'} />
+                    <span>
+                      {k === 'Instance'
+                        ? t('Individual unit', 'Einzelprodukt')
+                        : t('Product type', 'Produkttyp')}
                       <small>
-                        IDTA {key} · v{item.version}
+                        {k === 'Instance'
+                          ? t('One physical asset', 'Ein physisches Objekt')
+                          : t('A shared design', 'Gemeinsame Bauart')}
                       </small>
                     </span>
-                    {selected === key && <Icon name="check" />}
                   </button>
-                );
-              })}
-            </div>
-            {!visible.length && (
-              <Feedback
-                kind="hint"
-                message={
-                  choices.length
-                    ? t(
-                        'No matching local templates. Try another ID.',
-                        'Keine lokale Vorlage gefunden. Andere ID versuchen.'
-                      )
-                    : t(
-                        'All three local templates are already included.',
-                        'Alle drei lokalen Vorlagen sind bereits enthalten.'
-                      )
-                }
-              />
-            )}
-            {!standalone && (
-              <a className="textButton" href="/" target="_blank" rel="noreferrer">
-                {t('More templates in the full editor', 'Weitere Vorlagen im vollständigen Editor')}
-                <Icon name="external" size={15} />
-              </a>
-            )}
-          </>
-        )}
-        <div className="actions">
-          <button type="button" className="button light" onClick={close}>
-            {t('Cancel', 'Abbrechen')}
-          </button>
-          <button className="button primary" disabled={!selected || (!addTo && !name.trim())}>
-            {addTo
-              ? t('Add submodel', 'Hinzufügen')
-              : original
-                ? t('Create copy', 'Kopie erstellen')
-                : t('Create product', 'Produkt erstellen')}
-            <Icon name="arrow" />
-          </button>
-        </div>
-      </form>
+                ))}
+              </div>
+            </>
+          )}
+          {original ? (
+            <Feedback
+              kind="hint"
+              message={t(
+                'The copy gets new IDs and keeps shared values and files. Review any product-specific attachments before delivery.',
+                'Die Kopie erhält neue IDs und behält gemeinsame Werte und Dateien. Produktspezifische Anhänge prüfen.'
+              )}
+            />
+          ) : (
+            <>
+              <label className="field">
+                <span>{t('Choose a template', 'Vorlage auswählen')}</span>
+                <span className="search">
+                  <Icon name="search" />
+                  <input
+                    type="search"
+                    placeholder={t(
+                      'Search title, 02006 or semantic ID',
+                      'Titel, 02006 oder semantische ID'
+                    )}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </span>
+              </label>
+              <div className="templateChoices">
+                {visible.map((key) => {
+                  const item = catalogue[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={selected === key}
+                      className={'choice ' + (selected === key ? 'selected' : '')}
+                      onClick={() => setCode(key)}
+                    >
+                      <Icon
+                        name={
+                          key === '02006'
+                            ? 'cube'
+                            : key === '02003'
+                              ? 'filters'
+                              : key === '02034'
+                                ? 'layers'
+                                : key === '02066'
+                                  ? 'table'
+                                  : 'file'
+                        }
+                        size={20}
+                      />
+                      <span className="flex">
+                        {templateTitles[key][lang === 'en' ? 0 : 1]}
+                        <small>
+                          IDTA {key} · v{item.version}
+                        </small>
+                      </span>
+                      {selected === key && <Icon name="check" />}
+                    </button>
+                  );
+                })}
+              </div>
+              {!visible.length && (
+                <Feedback
+                  kind="hint"
+                  message={
+                    choices.length
+                      ? t(
+                          'No matching local templates. Try another ID.',
+                          'Keine lokale Vorlage gefunden. Andere ID versuchen.'
+                        )
+                      : t(
+                          'All guided templates are already included.',
+                          'Alle geführten Vorlagen sind bereits enthalten.'
+                        )
+                  }
+                />
+              )}
+              <button type="button" className="textButton" onClick={() => setBrowsing(true)}>
+                <Icon name="layers" size={16} />
+                {t('Browse all IDTA templates', 'Alle IDTA-Vorlagen ansehen')}
+                <Icon name="right" size={15} />
+              </button>
+            </>
+          )}
+          <div className="actions">
+            <button type="button" className="button light" onClick={close}>
+              {t('Cancel', 'Abbrechen')}
+            </button>
+            <button className="button primary" disabled={!selected || (!addTo && !name.trim())}>
+              {addTo
+                ? t('Add submodel', 'Hinzufügen')
+                : original
+                  ? t('Create copy', 'Kopie erstellen')
+                  : t('Create product', 'Produkt erstellen')}
+              <Icon name="arrow" />
+            </button>
+          </div>
+        </form>
+      )}
     </Modal>
   );
 }

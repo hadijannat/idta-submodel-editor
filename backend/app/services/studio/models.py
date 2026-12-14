@@ -23,6 +23,16 @@ TEMPLATES = {
     "02006": ("Digital Nameplate", "4.0", "02006-4.0.aasx"),
     "02003": ("Technical Data", "2.0.4", "02003-2.0.4.json.gz"),
     "02004": ("Handover Documentation", "2.0.3", "02004-2.0.3.json.gz"),
+    "02034": (
+        "Creation and Classification of Materials",
+        "1.0.1",
+        "02034-1.0.1.json.gz",
+    ),
+    "02066": (
+        "Process Variables for Manufacturing KPIs",
+        "1.0.1",
+        "02066-1.0.1.json.gz",
+    ),
 }
 ENGINES = {
     "3.1": f"aas-core3.1 {aas_core3_1.__version__}",
@@ -296,7 +306,7 @@ def _required(el: dict) -> bool:
 
 
 def _compare_fields(
-    expected: list, actual: list, prefix: str, is_list: bool = False
+    expected: list, actual: list, prefix: str, is_list: bool = False, *, number: str
 ) -> Iterator[dict]:
     if is_list and expected:
         # A list template gives one example of its element type, not a fixed item count.
@@ -312,7 +322,13 @@ def _compare_fields(
     for el, value, path in pairs:
         name = el.get("idShort") or prefix.split(".")[-1]
         label = FIELD_NAMES.get(name, name)
-        if _required(el) and (not value or not present(value)):
+        if number == "02066" and name in {"key", "currentValue", "comment"}:
+            group = prefix.rsplit(".", 1)[-1]
+            label = {"key": "the key", "currentValue": "a value", "comment": "a comment"}[name]
+            label += f" for {group}"
+        # 02034 requires the collection itself. Its eight properties are optional.
+        container = number == "02034" and name == "MaterialSystemProperties"
+        if _required(el) and (not value or (not container and not present(value))):
             yield issue("template", f"Enter {label}.", path)
             continue
         if not value:
@@ -326,6 +342,12 @@ def _compare_fields(
                 path,
             )
             continue
+        if number == "02066" and name == "key" and value.get("value") != el["value"]:
+            yield issue(
+                "template",
+                f"Use the key {el['value']} for {prefix.rsplit('.', 1)[-1]}.",
+                path,
+            )
         if el.get("valueType") and el["valueType"] != value.get("valueType"):
             yield issue(
                 "template", f"{label} needs the value type {el['valueType']}.", path
@@ -336,7 +358,31 @@ def _compare_fields(
                 value.get("value", []),
                 path,
                 el["modelType"] == "SubmodelElementList",
+                number=number,
             )
+
+
+def has_guided_values(sm: dict, number: str) -> bool:
+    """Check only the declared fields in their own collection, including zero values."""
+    expected = catalogue()[number]["environment"]["submodels"][0]
+    for group in expected["submodelElements"]:
+        item = field(sm, group["idShort"])
+        if item.get("modelType") != group["modelType"] or item.get(
+            "semanticId"
+        ) != group.get("semanticId"):
+            continue
+        members = {child.get("idShort"): child for child in item.get("value", [])}
+        for spec in group["value"]:
+            if number == "02066" and spec["idShort"] != "currentValue":
+                continue
+            actual = members.get(spec["idShort"], {})
+            if (
+                actual.get("modelType") == spec["modelType"]
+                and actual.get("semanticId") == spec.get("semanticId")
+                and present(actual)
+            ):
+                return True
+    return False
 
 
 def template_checks(obj: dict) -> list[dict]:
@@ -355,6 +401,15 @@ def template_checks(obj: dict) -> list[dict]:
             )
             continue
         template = catalogue()[number]["environment"]["submodels"][0]
+        # Table 1 of IDTA 02034 fixes this idShort in addition to the semantic ID.
+        if number == "02034" and sm.get("idShort") != template["idShort"]:
+            result.append(
+                issue(
+                    "template",
+                    f"Use the IDTA 02034 submodel name {template['idShort']}.",
+                    f"{path}.idShort",
+                )
+            )
         declared = sm.get("administration", {}).get("templateId")
         expected_id = template.get("administration", {}).get("templateId")
         if sm.get("semanticId") != template.get("semanticId") or (
@@ -369,9 +424,23 @@ def template_checks(obj: dict) -> list[dict]:
             )
         result.extend(
             _compare_fields(
-                template["submodelElements"], sm.get("submodelElements", []), path
+                template["submodelElements"],
+                sm.get("submodelElements", []),
+                path,
+                number=number,
             )
         )
+        if number in {"02034", "02066"} and not has_guided_values(sm, number):
+            result.append(
+                issue(
+                    "template",
+                    "No material values entered."
+                    if number == "02034"
+                    else "No process values entered.",
+                    path,
+                    warning=True,
+                )
+            )
         if number == "02006":
             for key in ("CountryCode", "CountryOfOrigin"):
                 value = field(sm, key).get("value", "")

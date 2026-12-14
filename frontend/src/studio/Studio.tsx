@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogue, persistenceStatus, standalone } from './api';
 import BuyerDialog from './BuyerDialog';
+import { fieldTarget } from './guided';
 import { makeExamples } from './catalogue';
 import Editor from './Editor';
 import Home, { CreateDialog } from './Home';
@@ -30,11 +31,12 @@ import {
 } from './storage';
 import { dialogTrigger } from './dialogTrigger';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
-import type { Buyer, Catalogue, Draft, Issue, Mutate, Preferences, Screen } from './types';
+import type { Buyer, Catalogue, Code, Draft, Issue, Mutate, Preferences, Screen } from './types';
 import './studio.css';
 
 type Dialog =
   | 'new'
+  | 'catalogue'
   | 'open'
   | 'sheet'
   | 'buyer'
@@ -71,11 +73,12 @@ export default function Studio() {
   const [prefs, setPrefs] = useState<Preferences>(defaults);
   const [active, setActive] = useState(urlId);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [preferred, setPreferred] = useState<Code>();
   const [pendingBuyer, setPendingBuyer] = useState<Buyer | null>(null);
   const [removing, setRemoving] = useState<Draft>();
   const [index, setIndex] = useState(0);
   const [screen, setScreen] = useState<Screen>('maker');
-  const [focus, setFocus] = useState('');
+  const [focus, setFocus] = useState({ key: '' });
   const [writeStatus, setStatus] = useState<SaveState>('saved');
   const [failure, setFailed] = useState('');
   const [conflicts, setConflicts] = useState<Record<string, string>>({});
@@ -151,7 +154,7 @@ export default function Studio() {
       if (!reserved.current.size) setDialog(null);
       setIndex(0);
       setScreen('maker');
-      setFocus('');
+      setFocus({ key: '' });
       setBack([]);
       setForward([]);
     };
@@ -226,7 +229,8 @@ export default function Studio() {
     setDialog(null);
     setError('');
   }
-  function open(next: Dialog) {
+  function open(next: Dialog, code?: Code) {
+    setPreferred(code);
     setError('');
     setDialog(next);
   }
@@ -241,7 +245,7 @@ export default function Studio() {
       );
     setActive(id);
     setIndex(0);
-    setFocus('');
+    setFocus({ key: '' });
     setScreen('maker');
     setPendingBuyer(null);
     setBack([]);
@@ -251,7 +255,7 @@ export default function Studio() {
   }
   function go(next: Screen, key = '') {
     setScreen(next);
-    setFocus(key);
+    setFocus({ key });
     if (window.innerWidth < 900)
       document.querySelector('.workspaceGrid')?.scrollIntoView({ block: 'start' });
   }
@@ -454,8 +458,9 @@ export default function Studio() {
   function fix(item: Issue) {
     close();
     if (!draft || !catalogue) return;
-    if (['02003', '02004', '02006'].includes(item.path)) {
-      open('add');
+    const missing = Object.values(catalogue).find((template) => template.number === item.path);
+    if (missing) {
+      open('add', missing.number);
       return;
     }
     if (item.path === 'definitions') {
@@ -488,6 +493,11 @@ export default function Studio() {
     const i = Math.max(0, idx);
     setIndex(i);
     const sm = draft.environment.submodels?.[i];
+    const code = codeOf(catalogue, sm);
+    if (sm && (code === '02034' || code === '02066')) {
+      go('fields', fieldTarget(sm, i, item.path));
+      return;
+    }
     const indices = Array.from(
       item.path.matchAll(/(?:submodelElements|submodel_elements|value)\[(\d+)\]/g),
       (match) => Number(match[1])
@@ -548,7 +558,8 @@ export default function Studio() {
         )}
       </div>
     );
-  const isCreate = dialog === 'new' || dialog === 'copy' || dialog === 'add';
+  const isCreate =
+    dialog === 'catalogue' || dialog === 'new' || dialog === 'copy' || dialog === 'add';
   return (
     <Language.Provider value={prefs.locale}>
       <div className="studio">
@@ -680,7 +691,7 @@ export default function Studio() {
             screen={screen}
             go={go}
             focus={focus}
-            onAdd={() => open('add')}
+            onAdd={(code) => open('add', code)}
             onBuyer={() => open('buyer')}
             onSource={() => open('datasheet')}
             onInspect={() => open('inspect')}
@@ -696,6 +707,10 @@ export default function Studio() {
             catalogue={catalogue}
             drafts={drafts}
             onEdit={(d) => visit(d)}
+            onBrowse={() => {
+              setPendingBuyer(null);
+              open('catalogue');
+            }}
             onNew={() => {
               setPendingBuyer(null);
               open('new');
@@ -715,6 +730,8 @@ export default function Studio() {
           <CreateDialog
             catalogue={catalogue}
             close={close}
+            browse={dialog === 'catalogue'}
+            preferred={preferred}
             original={dialog === 'copy' ? draft : undefined}
             addTo={dialog === 'add' ? draft : undefined}
             buyer={pendingBuyer}

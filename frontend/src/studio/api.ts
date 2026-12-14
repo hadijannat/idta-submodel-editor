@@ -1,12 +1,10 @@
 import { API_BASE_URL } from '../services/api';
 import type { BatchReport, Catalogue, Draft, FilePart, Report } from './types';
 import { identities } from './model';
+import type { Library } from './libraryIndex';
 
 export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
-const api =
-  (standalone || (import.meta.env.PROD && !import.meta.env.VITE_API_URL)
-    ? ''
-    : API_BASE_URL.replace(/\/$/, '')) + '/api/studio';
+const api = (standalone ? '' : API_BASE_URL) + '/api/studio';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
@@ -51,7 +49,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
-export const getCatalogue = () => request<Catalogue>('/templates');
+export async function getCatalogue() {
+  const catalogue = await request<Catalogue>('/templates');
+  for (const key of ['02006', '02003', '02004', '02034', '02066'] as const) {
+    const t = catalogue?.[key];
+    if (t?.number !== key || !t.environment?.submodels?.[0]?.submodelElements?.length) {
+      throw new Error(
+        'Supplier Studio needs matching editor services. Update the service and reload the workspace.'
+      );
+    }
+  }
+  return catalogue;
+}
+export const getTemplateLibrary = (signal: AbortSignal) =>
+  request<Library>('/catalogue', { signal });
 
 export type Separator = 'comma' | 'semicolon' | 'tab';
 
@@ -207,6 +218,17 @@ async function hash(data: Uint8Array<ArrayBuffer>) {
   if (!globalThis.crypto?.subtle) throw new Error('Use HTTPS or localhost for verified downloads.');
   const result = await crypto.subtle.digest('SHA-256', data);
   return Array.from(new Uint8Array(result), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Reject unrelated sizes before reading. Only the digest is compared, entirely on-device.
+export async function matchSource<T extends { bytes: number; sha256: string }>(
+  file: Blob,
+  files: T[]
+) {
+  const candidates = files.filter((f) => f.bytes === file.size);
+  if (!candidates.length) return;
+  const sha256 = await hash(new Uint8Array(await file.arrayBuffer()));
+  return candidates.find((f) => f.sha256 === sha256);
 }
 
 export function filename(label: string) {

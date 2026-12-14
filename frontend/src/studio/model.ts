@@ -139,8 +139,10 @@ export function setText(e: Element, value: string, language = 'en') {
 }
 
 function setChildren(e: Element, values: Element[]) {
-  if (e.modelType === 'Submodel') (e as Submodel).submodelElements = values;
-  else if (e.modelType === 'Entity') e.statements = values;
+  if (e.modelType === 'Submodel') {
+    if (values.length) (e as Submodel).submodelElements = values;
+    else delete (e as Submodel).submodelElements;
+  } else if (e.modelType === 'Entity') e.statements = values;
   else if (values.length) e.value = values;
   else delete e.value;
 }

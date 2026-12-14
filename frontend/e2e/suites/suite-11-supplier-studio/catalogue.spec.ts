@@ -1,0 +1,396 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { gunzipSync } from 'node:zlib';
+import { expect, test, type Page } from '@playwright/test';
+import type { Catalogue, Element as Field, Environment, Report } from '../../../src/studio/types';
+
+const dialog = (page: Page) => page.getByRole('dialog');
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const choose = (page: Page, code: string) =>
+  dialog(page)
+    .getByRole('button', { name: new RegExp('^IDTA ' + code + ' ·') })
+    .click();
+async function save(page: Page, name: string) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
+  return readFile(await download.path());
+}
+async function review(page: Page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().endsWith('/api/studio/review') && r.request().method() === 'POST'
+    ),
+    page
+      .getByRole('banner')
+      .getByRole('button', { name: /^Review(?: package)?$/ })
+      .click(),
+  ]);
+  expect(response.ok()).toBe(true);
+  return {
+    api: response.url(),
+    report: (await response.json()) as Report,
+    sent: response.request().postDataJSON(),
+  };
+}
+
+test('loads on demand, compares both inventories, exports only results and recovers from a catalogue outage', async ({
+  page,
+}) => {
+  let requests = 0;
+  let available = false;
+  await page.route('**/api/studio/catalogue', async (route) => {
+    requests++;
+    if (!available) await route.abort();
+    else await route.continue();
+  });
+  await page.goto('/studio');
+  const browse = button(page, 'IDTA catalogue');
+  await expect(browse).toBeVisible();
+  expect(requests).toBe(0);
+  await browse.click();
+  const view = dialog(page);
+  await expect(view.getByText(/catalogue could not be loaded/i)).toBeVisible();
+  available = true;
+  await button(page, 'Retry').click();
+  const rows = view.getByRole('listitem');
+  const search = view.getByRole('searchbox');
+  await expect(rows).toHaveCount(75);
+  await expect(search).toBeFocused();
+  await view.getByRole('combobox', { name: 'Status' }).selectOption('all');
+  await expect(rows).toHaveCount(84);
+  await view.getByLabel('Include older patches').check();
+  await expect(rows).toHaveCount(235);
+  await button(page, 'Reset').click();
+  const coverage = view.getByRole('combobox', { name: 'Coverage' });
+  for (const [code, n] of [
+    ['inspect', 74],
+    ['blocked', 1],
+    ['classic', 61],
+    ['zip', 46],
+    ['guided', 5],
+  ] as const) {
+    await coverage.selectOption(code);
+    await expect(rows).toHaveCount(n);
+  }
+  await search.fill('IDTA02034 MaterialNumber');
+  await expect(rows).toHaveCount(1);
+  const csv = (await save(page, 'Save CSV')).toString().trim().split('\r\n');
+  expect(csv).toHaveLength(2);
+  expect(csv[1]).toContain('"IDTA 02034"');
+  expect(csv[1]).toContain('"v1.0.1","Yes"');
+  await search.fill('unknown-template');
+  await expect(button(page, 'Save CSV')).toBeDisabled();
+  await button(page, 'Clear filters').click();
+  await button(page, 'Compare IDTA website').click();
+  await expect(rows).toHaveCount(118);
+  for (const [code, n] of [
+    ['matched', 65],
+    ['identifier', 2],
+    ['status', 10],
+    ['unmatched', 41],
+  ] as const) {
+    await view.getByRole('combobox', { name: 'Comparison' }).selectOption(code);
+    await expect(rows).toHaveCount(n);
+  }
+  await expect(rows.getByRole('button')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(browse).toBeFocused();
+});
+
+test('opens a specific earlier patch in classic and checks source bytes locally', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await button(page, 'IDTA catalogue').click();
+  const view = dialog(page);
+  const search = view.getByRole('searchbox');
+  await search.fill('02004');
+  await choose(page, '02004');
+  await expect(button(page, 'Use guided template')).toHaveCount(0);
+  await button(page, 'View guided v2.0.3').click();
+  await expect(view.getByRole('combobox')).toHaveValue('2.0.3');
+  const [classic] = await Promise.all([
+    page.waitForEvent('popup'),
+    view.getByRole('link', { name: 'Open in classic editor' }).click(),
+  ]);
+  try {
+    await expect(classic.locator('#template-version')).toHaveValue('2.0.3');
+    await expect(classic.locator('.template-version').first()).toHaveText('v2.0.3');
+  } finally {
+    await classic.close();
+  }
+  await button(page, 'Back to results').click();
+  await expect(view.getByRole('button', { name: /^IDTA 02004/ })).toBeFocused();
+  await search.fill('IDTA 02004 v2.0.3');
+  await expect(view.getByRole('listitem')).toHaveCount(1);
+  await search.fill('02034');
+  await choose(page, '02034');
+  await expect(view.getByText(/ZIP blocked by/)).toContainText('Product identifiers');
+  const file = gunzipSync(
+    await readFile('../backend/app/services/studio/resources/02034-1.0.1.json.gz')
+  );
+  const traffic: string[] = [];
+  page.on('request', (req) => traffic.push(req.url()));
+  const input = view.locator('input[type=file]');
+  await input.setInputFiles({ name: 'renamed.json', mimeType: 'application/json', buffer: file });
+  await expect(view.getByRole('status')).toContainText('Exact SHA-256 match');
+  const changed = Buffer.from(file);
+  changed[0] ^= 1;
+  await input.setInputFiles({
+    name: 'renamed.json',
+    mimeType: 'application/json',
+    buffer: changed,
+  });
+  await expect(view.getByRole('status')).toContainText('No exact match');
+  expect(traffic.filter((url) => url.includes('/api/'))).toEqual([]);
+  await view.getByRole('combobox').selectOption('1.0');
+  await expect(view.getByRole('status')).toBeEmpty();
+});
+
+test('an unavailable or mismatched release never substitutes the latest schema', async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  await page.route('**/api/editor/templates/*/schema*', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    calls.push(new URL(route.request().url()).searchParams.get('version') || '');
+    const response = await route.fetch();
+    const data = await response.json();
+    data.template.version = '2.0.4';
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto('/?template=Handover+Documentation&status=published&version=8.9.9');
+  await expect(page.getByText(/requested release is unavailable/)).toBeVisible();
+  expect(calls).toEqual([]);
+  await page.goto('/?template=Handover+Documentation&status=published&version=2.0.3');
+  await expect(page.getByText(/could not confirm the requested release/).first()).toBeVisible();
+  expect([...new Set(calls)]).toEqual(['2.0.3']);
+  await expect(page.locator('.template-version')).toHaveCount(0);
+});
+
+test('fulfils a buyer request with all eight material fields, all 19 variables and a verified buyer ZIP', async ({
+  page,
+}) => {
+  const catalog = page.waitForResponse(
+    (r) => r.url().endsWith('/api/studio/templates') && r.request().method() === 'GET'
+  );
+  await page.goto('/studio');
+  const guides: Catalogue = await (await catalog).json();
+  const buyer = {
+    schemaVersion: 1,
+    name: 'Line 8',
+    version: '1',
+    template: 'any',
+    target: '3.1',
+    format: 'aasx-json',
+    languages: [],
+    require: ['materials', 'manufacturing', 'reader', 'definitions'],
+  };
+  await page.getByRole('button', { name: /^Respond to a request/ }).click();
+  const view = dialog(page);
+  await view.locator('input[type=file]').setInputFiles({
+    name: 'order.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(buyer)),
+  });
+  await expect(view.getByLabel('Buyer name', { exact: true })).toHaveValue(buyer.name);
+  await expect(view.getByLabel('At least one material value')).toBeChecked();
+  await expect(view.getByLabel('At least one process variable')).toBeChecked();
+  await button(page, 'Choose product').click();
+  const search = view.getByRole('searchbox');
+  await view.getByLabel('Product label').fill('Assembly 42');
+  const type = view.getByRole('button', { name: /Product type/ });
+  await type.click();
+  await button(page, 'Browse all IDTA templates').click();
+  await search.fill('ERP 02034');
+  await choose(page, '02034');
+  await button(page, 'Use guided template').click();
+  await expect(view.getByLabel('Product label')).toHaveValue('Assembly 42');
+  await expect(type).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Create product').click();
+
+  const materials: Record<string, string> = {
+    MaterialType: 'FERT',
+    BaseUnitOfMeasure: 'Piece',
+    MaterialStatus: 'A',
+    Industry: 'M',
+    ProductName: 'Process pump',
+    MaterialNumber: '00008402',
+    Description: 'Pump for line 8',
+    Plant: 'AC01',
+  };
+  const translations: Record<string, string> = {
+    ProductName: 'Prozesspumpe',
+    BaseUnitOfMeasure: 'Stück',
+    Description: 'Pumpe für Linie 8',
+  };
+  await expect(page.locator('.guidedPanel')).toContainText('0 / 8');
+  for (const [key, value] of Object.entries(materials)) {
+    const input = page.locator(`[data-key="${key}"] input`);
+    await expect(input).toHaveValue('');
+    await input.fill(value);
+    if (translations[key]) {
+      const group = page.locator('.treeField').filter({ has: input });
+      await group.getByRole('textbox', { name: /Language code/ }).fill('de');
+      await group.getByRole('button', { name: 'Add language' }).click();
+      await group.locator('input[id$="-de"]').fill(translations[key]);
+    }
+  }
+  await expect(page.locator('.guidedPanel')).toContainText('8 / 8');
+  await expect(page.locator('.guidedPreview')).toContainText('00008402');
+  const incomplete = await review(page);
+  expect(incomplete.report.ready).toBe(false);
+  expect(incomplete.report.issues.filter((i) => i.severity === 'error').map((i) => i.path)).toEqual(
+    ['02066']
+  );
+  await button(page, 'Fix').click();
+  await expect(view.locator('.choice[aria-pressed=true]')).toContainText('02066');
+  await button(page, 'Browse all IDTA templates').click();
+  await search.fill('02034');
+  await choose(page, '02034');
+  await expect(button(page, 'Already in product')).toBeDisabled();
+  await button(page, 'Back to results').click();
+  await search.fill('PVM APWT');
+  await choose(page, '02066');
+  await button(page, 'Use guided template').click();
+  await view.getByRole('button', { name: 'Add submodel', exact: true }).click();
+  const groups = guides['02066'].environment.submodels![0].submodelElements!;
+  expect(groups).toHaveLength(19);
+  const picker = page.getByRole('searchbox', { name: 'Find a process variable' });
+  const categories = page.getByRole('combobox', { name: 'Value type' });
+  await categories.selectOption('xs:duration');
+  await expect(page.locator('.variableOptions button')).toHaveCount(13);
+  await categories.selectOption('xs:decimal');
+  await expect(page.locator('.variableOptions button')).toHaveCount(6);
+  await categories.selectOption('all');
+  const units = ['NUM', 'KiloGM', 'M2', 'M', 'L', 'M3'];
+  let qty = 0;
+  for (const [index, group] of groups.entries()) {
+    if (index) await page.locator('.variablePicker summary').click();
+    const [key, current] = group.value as Field[];
+    await picker.fill(String(key.value));
+    await page
+      .locator('.variableOptions')
+      .getByRole('button', { name: new RegExp('^' + key.value + ' ') })
+      .click();
+    const field = page.locator(`[data-tree="element-1-${index}-1"] input`);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('');
+    await expect(page.locator(`[data-tree="element-1-${index}-0"] input`)).toHaveValue(
+      String(key.value)
+    );
+    if (current.valueType === 'xs:decimal') {
+      await field.fill(qty === 0 ? '0' : '458.5');
+      const select = page.getByRole('combobox', {
+        name: 'Quantity unit · ' + key.value,
+        exact: true,
+      });
+      await expect(select).toHaveValue('');
+      await select.selectOption(units[qty++]);
+    } else await field.fill('PT8H30M');
+    const comment = page.locator(`[data-tree="element-1-${index}-2"] input[id$="-en"]`);
+    if (index === 1) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { report } = await review(page);
+        expect(report.ready).toBe(false);
+        expect(report.issues.find((i) => i.severity === 'error')?.path).toMatch(
+          /ActualUnitProcessingTime\.comment$/
+        );
+        await button(page, 'Fix').click();
+        await expect(comment).toBeFocused();
+      }
+    }
+    await comment.fill('Shift 2 · ' + key.value);
+  }
+  await expect(page.locator('.guidedPanel')).toContainText('19 / 19');
+  await expect(page.locator('.guidedPreview')).toContainText('0 Pieces');
+  await expect(page.locator('.guidedPreview')).toContainText('458.5 kg');
+  await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+  await page.reload();
+  const { report, api, sent } = await review(page);
+  expect(report.ready, JSON.stringify(report.issues)).toBe(true);
+  expect(report.templates).toEqual(['02034', '02066']);
+  expect(report.buyer).toEqual(buyer);
+  expect(report.reader.status).toBe('passed');
+  const archive = await save(page, 'Buyer ZIP');
+  const result = await page.request.post(new URL('/api/studio/open?purpose=delivery', api).href, {
+    multipart: { file: { name: 'example.zip', mimeType: 'application/zip', buffer: archive } },
+  });
+  expect(result.ok()).toBe(true);
+  const reopened = await result.json();
+  expect(reopened.delivery.buyer).toEqual(buyer);
+  expect(reopened.source.sha256).toBe(report.sha256);
+  expect(reopened.delivery.archiveSha256).toEqual(
+    createHash('sha256').update(archive).digest('hex')
+  );
+  const env: Environment = reopened.environment;
+  expect(env).toEqual(sent.environment);
+  expect(env.assetAdministrationShells![0].assetInformation.assetKind).toBe('Type');
+  const [record, variables] = env.submodels!;
+  const fields = record.submodelElements![0].value as Field[];
+  expect(fields).toHaveLength(8);
+  expect(fields.find((f) => f.idShort === 'MaterialNumber')?.value).toBe('00008402');
+  for (const [idShort, text] of Object.entries(translations)) {
+    expect(fields.find((f) => f.idShort === idShort)?.value).toContainEqual({
+      language: 'de',
+      text,
+    });
+  }
+  const numbers = variables
+    .submodelElements!.map((g) => (g.value as Field[])[1])
+    .filter((v) => v.valueType === 'xs:decimal');
+  expect(numbers[0].value).toBe('0');
+  expect(numbers.map((v) => v.supplementalSemanticIds?.[0].keys[0].value)).toEqual(
+    units.map((code) => 'http://qudt.org/vocab/unit/' + code)
+  );
+});
+
+test('keeps older services from corrupting an existing workspace and retries with the five guides', async ({
+  page,
+}) => {
+  let stale = true;
+  await page.route('**/api/studio/templates', async (route) => {
+    if (!stale || route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const data = await response.json();
+    delete data['02066'];
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto('/studio');
+  await expect(page.getByText(/needs matching editor services/)).toBeVisible();
+  stale = false;
+  await button(page, 'Retry').click();
+  await button(page, 'New product').click();
+  await expect(dialog(page).locator('.templateChoices button')).toHaveCount(5);
+});
+
+test('supports the German catalogue and keyboard at 320px with no horizontal scrolling', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/studio');
+  await button(page, 'Switch to German').click();
+  const browse = button(page, 'IDTA-Katalog');
+  await browse.focus();
+  await page.keyboard.press('Enter');
+  const view = dialog(page);
+  const search = view.getByRole('searchbox');
+  await expect(search).toBeFocused();
+  await search.fill('Prozessvariablen 02066');
+  const row = view.getByRole('button', { name: /^IDTA 02066/ });
+  await expect(row).toBeVisible();
+  await expect(view.getByRole('listitem')).toHaveCount(1);
+  expect(await view.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Zurück zu den Ergebnissen')).toBeFocused();
+  expect(await view.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await button(page, 'Geführte Vorlage verwenden').click();
+  await expect(view.getByLabel('Produktbezeichnung')).toBeFocused();
+  await view.getByLabel('Produktbezeichnung').fill('Pumpe A');
+  await button(page, 'Produkt erstellen').click();
+  await page.getByRole('searchbox', { name: 'Prozessvariable suchen' }).fill('Menge');
+  await expect(page.locator('.variableOptions button').first()).toBeVisible();
+  expect(
+    await page.locator('html').evaluate((el) => el.scrollWidth - el.clientWidth)
+  ).toBeLessThanOrEqual(1);
+});

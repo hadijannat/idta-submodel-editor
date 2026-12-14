@@ -20,6 +20,7 @@ from .models import (
     catalogue,
     compact,
     field,
+    has_guided_values,
     issue,
     legacy_iec_count,
     nodes,
@@ -66,9 +67,11 @@ class Buyer(BaseModel):
             "definitions",
             "technical",
             "handover",
+            "materials",
+            "manufacturing",
             "reader",
         ]
-    ] = Field(max_length=9)
+    ] = Field(max_length=11)
 
     @field_validator("languages")
     @classmethod
@@ -359,9 +362,32 @@ def _buyer_checks(obj: dict, buyer: Buyer, parts: list[Part]) -> list[dict]:
                         "TypeNameOfProduct." + locale,
                     )
                 )
-    for flag, code in (("technical", "02003"), ("handover", "02004")):
-        if flag in buyer.require and code not in templates:
+    for flag, code in (
+        ("technical", "02003"),
+        ("handover", "02004"),
+        ("materials", "02034"),
+        ("manufacturing", "02066"),
+    ):
+        if flag not in buyer.require:
+            continue
+        if code not in templates:
             result.append(issue("buyer", f"Add {catalogue()[code]['title']}.", code))
+        elif code in {"02034", "02066"}:
+            matches = [
+                (i, sm)
+                for i, sm in enumerate(obj.get("submodels", []))
+                if template_of(sm) == code
+            ]
+            if not any(has_guided_values(sm, code) for _, sm in matches):
+                result.append(
+                    issue(
+                        "buyer",
+                        "Enter at least one material value."
+                        if code == "02034"
+                        else "Add at least one process variable with a value.",
+                        f"submodels[{matches[0][0]}]",
+                    )
+                )
     if "definitions" in buyer.require:
         supplied = {cd["id"]: cd for cd in obj.get("conceptDescriptions", [])}
         for number in templates:

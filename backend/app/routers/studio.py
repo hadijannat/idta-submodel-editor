@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.services.studio.backup import restore
 from app.services.studio.delivery import batch, inspect, read_buyer, review
 from app.services.studio.handoff import deliver, open_delivery
-from app.services.studio.models import catalogue
+from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
 from app.services.studio.safety import (
     MAX_FILE,
@@ -38,6 +38,15 @@ _batch_slots = BoundedSemaphore(2)
 @router.get("/templates")
 def templates():
     return catalogue()
+
+
+@router.get("/catalogue", response_class=Response)
+def template_catalogue() -> Response:
+    """Static release metadata, loaded only when the user opens the catalogue."""
+    return Response(
+        content=(RESOURCES / "idta-catalogue.json").read_bytes(),
+        media_type="application/json",
+    )
 
 
 def _upload(name: str, data: bytes, purpose: str, separator: str | None) -> dict:

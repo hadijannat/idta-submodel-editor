@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
+import { fieldTarget, quantityUnit, quantityUnits } from './guided';
 import { indexIdentities, quickIssues } from './catalogue';
 import { AllFields, FieldGuide, FileField, ValueInput } from './Fields';
 import { countryName, label, templateTitles } from './language';
@@ -26,7 +27,7 @@ import {
 import { dialogTrigger } from './dialogTrigger';
 import { Control, Icon, Modal } from './ui';
 import pump from './pump.svg';
-import type { Catalogue, Draft, Mutate, Screen } from './types';
+import type { Catalogue, Code, Draft, Element, Mutate, Screen, Submodel } from './types';
 
 interface Props {
   draft: Draft;
@@ -37,8 +38,8 @@ interface Props {
   setIndex: (value: number) => void;
   screen: Screen;
   go: (screen: Screen, key?: string) => void;
-  focus: string;
-  onAdd: () => void;
+  focus: { key: string };
+  onAdd: (code?: Code) => void;
   onBuyer: () => void;
   onSource: () => void;
   onInspect: () => void;
@@ -89,9 +90,69 @@ function destination(key: string): Screen {
       .pop() || key;
   if (key.startsWith('Markings[')) return 'fields';
   if (key.startsWith('TypeNameOfProduct')) return 'product';
-  if (/submodels\[\d+\]\.id/.test(key)) return 'identity';
+  if (/submodels\[\d+\]\.id$/.test(key)) return 'identity';
   return (
     (Object.entries(groups).find(([, ids]) => ids.includes(normalized))?.[0] as Screen) ?? 'fields'
+  );
+}
+
+function GuidedPreview({ sm, code, d }: { sm: Submodel; code: '02034' | '02066'; d: Draft }) {
+  const locale = useContext(Language);
+  const t = useText();
+  const read = (field?: Element) =>
+    textOf(field, locale) ||
+    textOf(field) ||
+    langValues(field).find((v) => v.text.trim())?.text ||
+    '';
+  const measurement = (field?: Element) => {
+    const value = read(field);
+    if (!field || !value) return t('No value yet', 'Noch kein Wert');
+    const unit = quantityUnits.find(([unit]) => unit === quantityUnit(field));
+    return unit ? value + ' ' + t(unit[1], unit[2]) : value;
+  };
+  const materials = code === '02034';
+  const group = lookup(sm, 'MaterialSystemProperties');
+  const rows = materials
+    ? (group ? children(group) : [])
+        .map((field) => [label(field.idShort || '', locale), read(field)])
+        .filter(([, value]) => value.trim())
+    : children(sm)
+        .filter((field) => field.modelType === 'SubmodelElementCollection')
+        .map((field) => [
+          read(lookup(field, 'key')) || label(field.idShort || '', locale),
+          measurement(lookup(field, 'currentValue')),
+        ]);
+  return (
+    <section className="preview guidedPreview">
+      <div className="previewTop">
+        <div className="overline">
+          <span className="tealDot" />
+          {t('Live preview', 'Vorschau')}
+        </div>
+        <span className="miniTag">IDTA {code}</span>
+      </div>
+      <h2>{d.label}</h2>
+      {d.example && <span className="micro">{t('Example', 'Beispiel')}</span>}
+      {rows.length ? (
+        <dl>
+          {rows.map(([name, value], i) => (
+            <div key={i}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p>
+          {materials
+            ? t('Entered material values appear here.', 'Hier erscheinen Ihre Materialangaben.')
+            : t(
+                'Selected variables and readings appear here.',
+                'Hier erscheinen ausgewählte Variablen und Messwerte.'
+              )}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -190,7 +251,7 @@ export default function Editor(props: Props) {
     setIndex,
     screen,
     go,
-    focus,
+    focus: focusRequest,
     onAdd,
     onBuyer,
     onSource,
@@ -209,6 +270,7 @@ export default function Editor(props: Props) {
   const [langs, setLangs] = useState<string[]>([]);
   const [askRemove, setAskRemove] = useState(false);
   const [showExtra, setShowExtra] = useState(false);
+  const focus = focusRequest.key;
   const sm = d.environment.submodels?.[index];
   const np = nameplate(d);
   const code = codeOf(catalogue, sm);
@@ -229,7 +291,7 @@ export default function Editor(props: Props) {
       ];
   const selected = tabs.some(([id]) => id === screen) ? screen : 'fields';
   const owners = useMemo(() => indexIdentities(drafts), [drafts]);
-  const issues = useMemo(() => quickIssues(d, owners), [d, owners]);
+  const issues = useMemo(() => quickIssues(d, owners, catalogue), [d, owners, catalogue]);
   const issue = (id: string) => issues.find((item) => item.key === id);
   const count = (id: Screen) => issues.filter((item) => destination(item.key) === id).length;
   const shell = shellOf(d);
@@ -260,7 +322,8 @@ export default function Editor(props: Props) {
   const hasMarkings = !!lookup(np, 'Markings');
   const phase = tabs.findIndex(([id]) => id === selected);
   function issueAction(key: string) {
-    if (['02006', '02003', '02004'].includes(key)) return dialogTrigger(onAdd);
+    const missing = templates.find((template) => template.number === key);
+    if (missing) return dialogTrigger(() => onAdd(missing.number));
     if (key === 'source') return dialogTrigger(() => setSourceOpen(true));
     return () => jump(key);
   }
@@ -268,6 +331,14 @@ export default function Editor(props: Props) {
     if (key.startsWith('Markings[')) {
       if (np) setIndex(d.environment.submodels!.indexOf(np));
       go('fields', 'Markings');
+      return;
+    }
+    const sub = /^submodels\[(\d+)\]/.exec(key);
+    const target = sub && d.environment.submodels?.[Number(sub[1])];
+    if (sub && target && destination(key) === 'fields') {
+      const i = Number(sub[1]);
+      setIndex(i);
+      go('fields', fieldTarget(target, i, key));
       return;
     }
     const dest = destination(key);
@@ -280,8 +351,11 @@ export default function Editor(props: Props) {
       .replace(/^submodels\[\d+\]\.(?!id$)/, '')
       .split('.')
       .pop();
-    const input =
-      document.getElementById('studio-' + focus) || document.getElementById('studio-' + id);
+    const input = /^element-\d+(?:-\d+)+$/.test(focus)
+      ? document.querySelector<HTMLElement>(
+          '[data-tree="' + focus + '"] input, [data-tree="' + focus + '"] select'
+        ) || document.getElementById(focus)
+      : document.getElementById('studio-' + focus) || document.getElementById('studio-' + id);
     if (input) {
       for (
         let group = input.closest('details');
@@ -292,7 +366,7 @@ export default function Editor(props: Props) {
       input.focus({ preventScroll: true });
       input.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
-  }, [focus, selected, hasMarkings]);
+  }, [focus, focusRequest, selected, hasMarkings]);
   function updateField(key: string, value: string, language = 'en') {
     if (key === 'TypeNameOfProduct' && !value && !langs.includes(language))
       setLangs([...langs, language]);
@@ -906,7 +980,11 @@ export default function Editor(props: Props) {
             {selected === 'fields' && (
               <AllFields
                 key={index + focus}
-                initialSearch={focus && !focus.startsWith('submodels[') ? focus : ''}
+                initialSearch={
+                  focus && !focus.startsWith('submodels[') && !focus.startsWith('element-')
+                    ? focus
+                    : ''
+                }
                 draft={d}
                 catalogue={catalogue}
                 index={index}
@@ -926,7 +1004,11 @@ export default function Editor(props: Props) {
           </div>
         </section>
         <aside className="side">
-          <Preview d={d} />
+          {sm && (code === '02034' || code === '02066') ? (
+            <GuidedPreview sm={sm} code={code} d={d} />
+          ) : (
+            <Preview d={d} />
+          )}
           <section className="card checks">
             <div className="row spread">
               <h3>{t('Delivery checks', 'Lieferprüfung')}</h3>

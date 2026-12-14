@@ -50,11 +50,45 @@ const labels: Record<string, [string, string]> = {
   ProductClassifications: ['Classifications', 'Klassifikationen'],
   TechnicalPropertyAreas: ['Technical properties', 'Technische Eigenschaften'],
   FurtherInformation: ['Further information', 'Weitere Informationen'],
+  MaterialSystemProperties: ['Material master data', 'Materialstammdaten'],
+  MaterialType: ['Material type', 'Materialart'],
+  BaseUnitOfMeasure: ['Base unit of measure', 'Basismengeneinheit'],
+  MaterialStatus: ['Material status', 'Materialstatus'],
+  Industry: ['Industry sector', 'Branche'],
+  ProductName: ['Product name', 'Produktname'],
+  MaterialNumber: ['Material number', 'Materialnummer'],
+  Plant: ['Plant', 'Werk'],
+  key: ['Variable key', 'Variablenkürzel'],
+  currentValue: ['Current value', 'Aktueller Wert'],
+  comment: ['Comment', 'Kommentar'],
+  ActualPersonnelWorkTime: ['Actual personnel work time', 'Tatsächliche Personal-Arbeitszeit'],
+  ActualUnitProcessingTime: ['Actual unit processing time', 'Tatsächliche Bearbeitungszeit'],
+  ActualUnitBusyTime: ['Actual unit busy time', 'Tatsächliche Belegungszeit'],
+  ActualOrderExecutionTime: ['Actual order execution time', 'Tatsächliche Auftragsdurchlaufzeit'],
+  ActualPersonnelAttendanceTime: [
+    'Actual personnel attendance time',
+    'Tatsächliche Anwesenheitszeit',
+  ],
+  ActualProductionTime: ['Actual production time', 'Tatsächliche Produktionszeit'],
+  ActualQueuingTime: ['Actual queuing time', 'Tatsächliche Wartezeit'],
+  ActualUnitDownTime: ['Actual unit downtime', 'Tatsächliche Ausfallzeit'],
+  ActualUnitDelayTime: ['Actual unit delay time', 'Tatsächliche Verzögerungszeit'],
+  ActualUnitSetupTime: ['Actual unit setup time', 'Tatsächliche Rüstzeit'],
+  ActualTransportTime: ['Actual transport time', 'Tatsächliche Transportzeit'],
+  GoodPart: ['Good part', 'Gutteil'],
+  InspectedPart: ['Inspected part', 'Geprüftes Teil'],
+  ScrapQuantity: ['Scrap quantity', 'Ausschussmenge'],
+  GoodQuantity: ['Good quantity', 'Gutmenge'],
+  ReworkQuantity: ['Rework quantity', 'Nacharbeitsmenge'],
+  ProducedQuantity: ['Produced quantity', 'Produzierte Menge'],
+  PlannedBusyTime: ['Planned busy time', 'Geplante Belegungszeit'],
+  PlannedRuntimePerItem: ['Planned runtime per item', 'Geplante Laufzeit pro Stück'],
   SpecificDescriptions: ['Specific descriptions', 'Spezifische Beschreibungen'],
 };
 export function label(id: string, lang: Locale) {
   return (
-    labels[id]?.[lang === 'de' ? 1 : 0] ?? id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/__\d+__$/, '')
+    labels[id]?.[lang === 'de' ? 1 : 0] ??
+    id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/__\d+__$/, '')
   );
 }
 
@@ -92,6 +126,8 @@ export const requirementLabels: Record<Rule, [string, string]> = {
   definitions: ['Original concept descriptions', 'Originale Begriffsdefinitionen'],
   technical: ['Technical Data', 'Technische Daten'],
   handover: ['Handover Documentation', 'Übergabedokumentation'],
+  materials: ['At least one material value', 'Mindestens eine Materialangabe'],
+  manufacturing: ['At least one process variable', 'Mindestens eine Prozessvariable'],
   reader: ['Independent BaSyx read-back', 'Unabhängige BaSyx-Prüfung'],
 };
 
@@ -105,4 +141,9 @@ export const templateTitles = {
   '02006': ['Digital Nameplate', 'Digitales Typenschild'],
   '02003': ['Technical Data', 'Technische Daten'],
   '02004': ['Handover Documentation', 'Übergabedokumentation'],
+  '02034': ['Creation and Classification of Materials', 'Materialanlage und Klassifizierung'],
+  '02066': [
+    'Process Variables for Manufacturing KPIs',
+    'Prozessvariablen für Produktionskennzahlen',
+  ],
 };
