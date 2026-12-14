@@ -36,7 +36,7 @@ upper-case letters in their names and an entity without specific asset IDs.
 Regenerate instructions (local):
 
 ```bash
-SECRET_KEY=0123456789abcdef0123456789abcdef PYTHONPATH=backend \\
+SECRET_KEY=0123456789abcdef0123456789abcdef PYTHONPATH=backend \
   python backend/tests/fixtures/generate_fixtures.py
 ```
 

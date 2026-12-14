@@ -88,8 +88,9 @@ async def test_nameplate_v4_fills_both_empty_files_with_packaged_svgs(tmp_path, 
         id_="urn:example:nameplate-template",
         id_short="Nameplate",
         kind=model.ModellingKind.TEMPLATE,
-        semantic_id=model.ExternalReference(
-            (model.Key(model.KeyTypes.GLOBAL_REFERENCE, "https://admin-shell.io/idta/cds/nameplate/4"),)
+        semantic_id=model.ModelReference(
+            (model.Key(model.KeyTypes.SUBMODEL, "https://admin-shell.io/idta/cds/nameplate/4"),),
+            model.Submodel,
         ),
         submodel_element=[
             model.File("CompanyLogo"),
@@ -99,7 +100,7 @@ async def test_nameplate_v4_fills_both_empty_files_with_packaged_svgs(tmp_path, 
     template = BytesIO()
     with aasx.AASXWriter(template) as writer:
         writer.write_all_aas_objects(
-            "/aasx/data.xml", model.DictObjectStore([nameplate]),
+            "/aasx/data.xml", model.DictIdentifiableStore([nameplate]),
             aasx.DictSupplementaryFileContainer(),
         )
     fetcher = AsyncMock()
