@@ -206,12 +206,14 @@ export function ValueInput({
 }
 
 export function FileField({
+  id,
   el,
   draft,
   title,
   onChange,
   message,
 }: {
+  id?: string;
   el: Element;
   draft: Draft;
   title: string;
@@ -244,8 +246,8 @@ export function FileField({
       if (!onChange(item)) {
         setError(
           t(
-            'The draft did not accept this file. Check its size and try again.',
-            'Die Datei konnte nicht übernommen werden. Größe prüfen und erneut versuchen.'
+            'The draft did not accept this file. Check the current product and try again.',
+            'Die Datei konnte nicht übernommen werden. Produkt prüfen und erneut versuchen.'
           )
         );
         return;
@@ -296,6 +298,7 @@ export function FileField({
           </div>
           <div className="row gap-xs">
             <FilePicker
+              id={id}
               accept=".jpg,.jpeg,.svg,.png,.pdf"
               label={
                 loading
@@ -318,8 +321,10 @@ export function FileField({
               <Control
                 icon="close"
                 title={t('Remove ', 'Entfernen ') + title}
+                disabled={loading}
                 onClick={() => {
                   if (!onChange()) return;
+                  setError('');
                   setEditing(false);
                   setUrl('');
                   setMedia('');
@@ -333,6 +338,7 @@ export function FileField({
       {!editing ? (
         <button
           className="textButton small"
+          disabled={loading}
           onClick={() => {
             setUrl(attached ? '' : value);
             setMedia(attached ? '' : el.contentType || '');
@@ -370,6 +376,7 @@ export function FileField({
             </button>
             <button
               className="button teal"
+              disabled={loading}
               onClick={() => {
                 if (!/^https?:\/\/[^\s]+$/i.test(url)) {
                   setError(t('Use an absolute web link.', 'Vollständigen Weblink angeben.'));
@@ -418,6 +425,7 @@ function fieldMatches(node: Element, needle: string) {
     node.idShort,
     semantic(node),
     textOf(node),
+    ...(node.modelType === 'Range' ? [node.min, node.max] : []),
     node.modelType,
     ...langValues(node).map((v) => v.text),
     ...(['en', 'de'] as const).map((lang) => label(node.idShort || '', lang)),

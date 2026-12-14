@@ -18,7 +18,15 @@ import {
   resolve,
 } from './model';
 import Review, { BatchDialog } from './Review';
-import { assertCurrent, createWriteQueue, defaults, recover, RevisionConflict } from './storage';
+import {
+  assertCurrent,
+  createWriteQueue,
+  defaults,
+  recover,
+  RevisionConflict,
+  PreferenceConflict,
+  UpgradeBlocked,
+} from './storage';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import type { Buyer, Catalogue, Draft, Issue, Mutate, Preferences, Screen } from './types';
 import './studio.css';
@@ -97,12 +105,14 @@ export default function Studio() {
       try {
         const [templates, recovered] = await Promise.all([
           getCatalogue(),
-          recover().catch(() => {
+          recover().catch((e: unknown) => {
             storageFailed.current = true;
             if (!cancelled) {
               persistenceStatus('error');
               setFailed(
-                'Browser storage is unavailable. Work is temporary. Download before leaving.'
+                e instanceof UpgradeBlocked
+                  ? e.message + ' This workspace is temporary. Back up any changes before leaving.'
+                  : 'Browser storage is unavailable. Work is temporary. Download before leaving.'
               );
               setStatus('error');
             }
@@ -150,29 +160,36 @@ export default function Studio() {
     return () => window.removeEventListener('beforeunload', guard);
   }, [writes]);
   const save = useCallback(
-    async (products: Draft[], remove?: Draft[], preferences?: Preferences) => {
-      if (storageFailed.current) return false;
+    async (
+      products: Draft[],
+      remove?: Draft[],
+      preferences?: Preferences
+    ): Promise<'saved' | 'conflict' | 'settings' | 'unavailable'> => {
+      if (storageFailed.current) return 'unavailable';
       if (!queued.current) persistenceStatus('saving');
       setStatus('saving');
       queued.current++;
       try {
         await writes.enqueue({ save: products, remove, prefs: preferences, previous: prefs });
-        return true;
+        return 'saved';
       } catch (e) {
+        if (e instanceof PreferenceConflict) return 'settings';
         if (e instanceof RevisionConflict) {
-          const affected = [...products, ...(remove ?? [])];
+          const affected = [...products, ...(remove ?? [])].filter(
+            (d) => !e.productId || d.id === e.productId
+          );
           setConflicts((old) => ({
             ...old,
             ...Object.fromEntries(affected.map((d) => [d.id, e.message])),
           }));
           if (!affected.length) setError(e.message);
-        } else {
-          storageFailed.current = true;
-          persistenceStatus('error');
-          setStatus('error');
-          setFailed((e as Error).message);
+          return 'conflict';
         }
-        return false;
+        storageFailed.current = true;
+        persistenceStatus('error');
+        setStatus('error');
+        setFailed((e as Error).message);
+        return 'unavailable';
       } finally {
         queued.current--;
         if (!queued.current && !storageFailed.current) {
@@ -292,15 +309,49 @@ export default function Studio() {
       undo ? t('Undid edit', 'Änderung rückgängig') : t('Redid edit', 'Änderung wiederholt')
     );
   }
-  function insert(items: Draft[], reason: string, show = true, preferences?: Preferences) {
-    const saved = items.map((d) => stamp(d, reason));
+  function publish(saved: Draft[]) {
     const ids = new Set(saved.map((item) => item.id));
     const merged = [...saved, ...current.current.filter((item) => !ids.has(item.id))];
     current.current = merged;
     setDrafts(merged);
+  }
+  function insert(items: Draft[], reason: string) {
+    const saved = items.map((d) => stamp(d, reason));
+    publish(saved);
+    save(saved);
+    visit(saved[0]);
+  }
+  async function importProducts(items: Draft[], mapping?: Preferences['mappings'][number]) {
+    const saved = items.map((d) =>
+      stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'))
+    );
+    const preferences = mapping ? { ...prefs, mappings: [...prefs.mappings, mapping] } : undefined;
+    // The preview owns these edits until the products and optional mapping commit together.
+    const result = await save(saved, undefined, preferences);
+    if (result === 'settings')
+      throw new Error(
+        t(
+          'Another tab saved a different mapping with this name. Edit the mapping to rename it or turn off saving, then try again.',
+          'Ein anderer Tab hat eine andere Zuordnung mit diesem Namen gespeichert. Namen bearbeiten oder Speichern abwählen und erneut versuchen.'
+        )
+      );
+    if (result === 'conflict')
+      throw new Error(
+        t(
+          'A product changed in another tab. No rows were imported. Reload before updating that product.',
+          'Ein Produkt wurde in einem anderen Tab geändert. Keine Zeilen importiert. Vor dem Aktualisieren neu laden.'
+        )
+      );
+    if (result !== 'saved')
+      throw new Error(
+        t(
+          'No rows were imported. Check browser storage and back up your work before reloading.',
+          'Keine Zeilen importiert. Browserspeicher prüfen und die Arbeit vor dem Neuladen sichern.'
+        )
+      );
+    publish(saved);
     if (preferences) setPrefs(preferences);
-    save(saved, undefined, preferences);
-    visit(show ? saved[0] : undefined);
+    if (urlId() === active) visit();
   }
   async function examples() {
     if (!catalogue || busy) return;
@@ -319,7 +370,7 @@ export default function Studio() {
       // A concurrent tab may already have reserved this name and version.
       // Keep both the selector and the product unchanged until the transaction commits.
       const next = { ...prefs, buyers: [...prefs.buyers, profile] };
-      if (!(await save([], undefined, next)))
+      if ((await save([], undefined, next)) !== 'saved')
         throw new Error(
           t(
             'Could not save this buyer request. Check browser storage or reload to see requests saved in another tab.',
@@ -642,14 +693,7 @@ export default function Studio() {
             drafts={drafts}
             prefs={prefs}
             close={close}
-            apply={(products, mapping) => {
-              insert(
-                products,
-                t('Imported from spreadsheet', 'Aus Tabelle importiert'),
-                false,
-                mapping ? { ...prefs, mappings: [...prefs.mappings, mapping] } : undefined
-              );
-            }}
+            apply={importProducts}
           />
         )}
         {dialog === 'batch' && (
@@ -684,7 +728,7 @@ export default function Studio() {
                 onClick={async () => {
                   setDeleting(true);
                   const committed = await save([], [removing]);
-                  if (committed) {
+                  if (committed === 'saved') {
                     const list = current.current.filter((d) => d.id !== removing.id);
                     current.current = list;
                     setDrafts(list);

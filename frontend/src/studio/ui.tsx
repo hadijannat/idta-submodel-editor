@@ -168,6 +168,7 @@ export function Modal({
   );
 }
 export function FilePicker({
+  id,
   accept,
   label,
   onFiles,
@@ -176,6 +177,7 @@ export function FilePicker({
   className = 'button light',
   disabled = false,
 }: {
+  id?: string;
   accept: string;
   label: string;
   onFiles: (files: File[]) => void;
@@ -189,6 +191,7 @@ export function FilePicker({
     <>
       <button
         type="button"
+        id={id}
         className={className}
         disabled={disabled}
         onClick={() => ref.current?.click()}

@@ -293,7 +293,7 @@ export default function Editor(props: Props) {
       input.focus({ preventScroll: true });
       input.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
-  }, [focus, selected]);
+  }, [focus, selected, hasMarkings]);
   function updateField(key: string, value: string, language = 'en') {
     if (key === 'TypeNameOfProduct' && !value && !langs.includes(language))
       setLangs([...langs, language]);
@@ -334,6 +334,7 @@ export default function Editor(props: Props) {
     const el = lookup(np, key) ?? lookup(pin(catalogue, '02006'), key)!;
     return (
       <FileField
+        id={'studio-' + key}
         title={label(key, locale)}
         el={el}
         draft={d}
@@ -741,6 +742,7 @@ export default function Editor(props: Props) {
                   ) : (
                     <button
                       className="textButton"
+                      id="studio-MarkingFile"
                       onClick={() =>
                         mutate(
                           (next) => {

@@ -141,10 +141,13 @@ export default function Review({
   const name = filename(draft.label) + '.' + fmt.split('-')[0];
   const modelError = errors.some((e) => e.group === 'model');
   async function currentReview() {
+    const controller = reviewRequest.current;
+    if (!controller || controller.signal.aborted) return false;
     try {
       await verifyCatalogue(drafts);
-      return reviewRequest.current?.signal.aborted === false;
+      return controller === reviewRequest.current && !controller.signal.aborted;
     } catch (e) {
+      if (controller !== reviewRequest.current || controller.signal.aborted) return false;
       setChecked(undefined);
       setError((e as Error).message);
       return false;
@@ -194,7 +197,8 @@ export default function Review({
     if (!report || !(await currentReview())) return;
     const record = { ...report };
     delete record.data;
-    saveJson(filename(draft.label) + '-checks.json', {
+    setBundleError('');
+    await saveJson(filename(draft.label) + '-checks.json', {
       checkedAt: checked?.at,
       file: report.ready ? name : null,
       product: draft.label,
@@ -205,7 +209,7 @@ export default function Review({
       restoredNotes: draft.citations.filter((note) => note.restored),
       changes,
       scope: 'Local review. No customer import, certification or regulatory assessment.',
-    });
+    }).catch((e: Error) => setBundleError(e.message));
   }
   return (
     <Modal
@@ -571,12 +575,13 @@ export function BatchDialog({
   open: (d: Draft) => void;
 }) {
   const t = useText();
-  const [ids, setIds] = useState(() =>
-    drafts
-      .filter((d) => !d.example || drafts.every((o) => o.example))
+  const [ids, setIds] = useState(() => {
+    const examplesOnly = drafts.every((d) => d.example);
+    return drafts
+      .filter((d) => examplesOnly || !d.example)
       .slice(0, 100)
-      .map((d) => d.id)
-  );
+      .map((d) => d.id);
+  });
   const [results, setResults] = useState<BatchReport>();
   const [filter, setFilter] = useState<'all' | 'blocked' | 'ready'>('all');
   const exceptions = results?.products.filter((p) => !p.file) ?? [];
@@ -617,9 +622,12 @@ export function BatchDialog({
     const signal = new AbortController();
     operation.current = signal;
     setBusy(true);
+    setError('');
+    let verified = false;
     try {
       await verifyCatalogue(drafts);
       if (signal.signal.aborted) return;
+      verified = true;
       if (reportOnly) {
         await saveJson('catalogue-review.json', {
           products: results.products,
@@ -629,7 +637,8 @@ export function BatchDialog({
         await download('supplier-catalogue.zip', bytes(results.data), 'application/zip');
       }
     } catch (e) {
-      setResults(undefined);
+      if (signal.signal.aborted) return;
+      if (!verified) setResults(undefined);
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -783,8 +792,16 @@ export function BatchDialog({
             ))}
           </div>
           <div className="mono digest">SHA-256 · {results.sha256}</div>
+          <Feedback message={error} />
           <div className="actions">
-            <button className="button light" disabled={busy} onClick={() => setResults(undefined)}>
+            <button
+              className="button light"
+              disabled={busy}
+              onClick={() => {
+                setError('');
+                setResults(undefined);
+              }}
+            >
               {t('Change selection', 'Auswahl ändern')}
             </button>
             <button

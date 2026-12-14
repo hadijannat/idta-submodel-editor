@@ -11,6 +11,12 @@ type SavedDraft = Omit<Draft, 'files'> & {
 let session: Promise<IDBDatabase> | undefined;
 export const defaults: Preferences = { buyers: [], mappings: [], locale: 'en' };
 
+export class UpgradeBlocked extends Error {
+  constructor() {
+    super('Close other Supplier Studio tabs and reload.');
+  }
+}
+
 function open() {
   if (!session)
     session = new Promise<IDBDatabase>((resolve, reject) => {
@@ -25,9 +31,18 @@ function open() {
           req.transaction!.objectStore(drafts).createIndex('revision', ['id', 'rev']);
         req.result.createObjectStore(attachments, { keyPath: 'sha256' });
       };
-      req.onblocked = () => reject(new Error('Close other Supplier Studio tabs and reload.'));
+      let blocked = false;
+      req.onblocked = () => {
+        blocked = true;
+        reject(new UpgradeBlocked());
+      };
       req.onerror = () => reject(req.error);
       req.onsuccess = () => {
+        // The rejected startup cannot use a connection which arrived after onblocked.
+        if (blocked) {
+          req.result.close();
+          return;
+        }
         req.result.onversionchange = () => {
           req.result.close();
           session = undefined;
@@ -86,10 +101,15 @@ export async function assertCurrent(products: Draft[]) {
 }
 
 export class RevisionConflict extends Error {
-  constructor(message = 'Another tab changed this product. Download your work before reloading.') {
+  constructor(
+    message = 'Another tab changed this product. Download your work before reloading.',
+    readonly productId?: string
+  ) {
     super(message);
   }
 }
+
+export class PreferenceConflict extends RevisionConflict {}
 
 type Write = {
   save: Draft[];
@@ -111,8 +131,8 @@ export function mergePreferences(
     for (const entry of incoming.slice(old.length)) {
       const match = merged.get(key(entry));
       if (match && JSON.stringify(match) !== JSON.stringify(entry))
-        throw new RevisionConflict(
-          'Another tab saved different settings under this name. Reload before trying again.'
+        throw new PreferenceConflict(
+          'Another tab saved different settings under this name. Choose a different name or reload.'
         );
       merged.set(key(entry), entry);
     }
@@ -153,14 +173,17 @@ export function createWriteQueue(write = persist) {
       const affected = [...change.save, ...(change.remove ?? [])].map((item) => item.id);
       previousResult = tail.then(() => {
         if (pending === next) pending = undefined;
-        if (affected.some((id) => conflicts.has(id))) throw new RevisionConflict();
+        const stale = affected.find((id) => conflicts.has(id));
+        if (stale) throw new RevisionConflict(undefined, stale);
         return write(next);
       });
       // Keep later edits to a conflicted draft quarantined even if its local
       // revision eventually equals the revision that the other tab committed.
       tail = previousResult.catch((error) => {
         if (!(error instanceof RevisionConflict)) throw error;
-        for (const id of affected) conflicts.add(id);
+        // A rejected mapping rolls back the transaction without making any draft stale.
+        if (error instanceof PreferenceConflict) return;
+        for (const id of error.productId ? [error.productId] : affected) conflicts.add(id);
       });
       // A storage failure stops the queue. Each caller handles its own result.
       void tail.catch(() => {});
@@ -240,7 +263,7 @@ async function persist({ save, remove = [], prefs, previous, expectedRev }: Writ
       req.onsuccess = () => {
         if (conflict) return;
         if (expected === 0 ? req.result !== undefined : req.result !== d.id) {
-          conflict = new RevisionConflict();
+          conflict = new RevisionConflict(undefined, d.id);
           tx.abort();
           return;
         }

@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWriteQueue, defaults, mergePreferences, RevisionConflict } from './storage';
+import {
+  createWriteQueue,
+  defaults,
+  mergePreferences,
+  RevisionConflict,
+  PreferenceConflict,
+} from './storage';
 import type { Draft } from './types';
 
 const edit = (rev: number, id = 'pump') => ({ id, rev }) as Draft;
@@ -56,6 +62,24 @@ describe('draft write queue', () => {
     expect(queue.hasConflict('motor')).toBe(false);
   });
 
+  it('keeps rolled-back imports retryable, isolating only the outdated revision', async () => {
+    const write = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new PreferenceConflict())
+      .mockRejectedValueOnce(new RevisionConflict(undefined, 'pump'))
+      .mockResolvedValue(undefined);
+    const queue = createWriteQueue(write);
+    const rows = { save: [edit(2), edit(1, 'motor')], prefs: defaults };
+    await expect(queue.enqueue(rows)).rejects.toThrow(PreferenceConflict);
+    expect(queue.hasConflict()).toBe(false);
+    await expect(queue.enqueue(rows)).rejects.toThrow(RevisionConflict);
+    expect(queue.hasConflict('pump')).toBe(true);
+    expect(queue.hasConflict('motor')).toBe(false);
+    await queue.enqueue({ save: [edit(1, 'motor')] });
+    await expect(queue.enqueue({ save: [edit(3)] })).rejects.toThrow(RevisionConflict);
+    expect(write).toHaveBeenCalledTimes(3);
+  });
+
   it('retains independently saved mappings and locale in two tabs', () => {
     const mapping = (name: string) => ({ name, columns: ['Label'], mapping: { label: 0 } });
     const first = { ...defaults, locale: 'de' as const, mappings: [mapping('one')] };
@@ -67,7 +91,7 @@ describe('draft write queue', () => {
         ...defaults,
         mappings: [{ ...mapping('one'), columns: ['Changed'] }],
       })
-    ).toThrow(RevisionConflict);
+    ).toThrow(PreferenceConflict);
   });
 
   it('never applies a later edit on top of a failed transaction', async () => {

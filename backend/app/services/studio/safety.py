@@ -386,7 +386,10 @@ def verify_media(
                     _check_png_rows(data, image.width, image.height)
                     with Image.open(io.BytesIO(data), formats=["PNG"]) as png:
                         png.load()
+        except StudioError:
+            raise
         except (
+            ValueError,  # Pillow's text and metadata size limits
             OSError,
             zlib.error,
             UnidentifiedImageError,

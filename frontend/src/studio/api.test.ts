@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { check, checkBatch } from './api';
+import { buyerArchive, check, checkBatch } from './api';
 import type { Draft, FilePart } from './types';
 
 const draft = (id: string, files: FilePart[] = []): Draft => ({
@@ -45,6 +45,10 @@ describe('bounded catalogue checks', () => {
     await expect(checkBatch(rows, rows)).rejects.toThrow(/36 MiB/);
     expect(fetch).not.toHaveBeenCalled();
     expect(stringifyModel).not.toHaveBeenCalled();
+    rows[1].environment.submodels = [
+      { id: 'outside', modelType: 'Submodel' },
+      { id: 'unique-selected', modelType: 'Submodel' },
+    ];
     const outside = draft('peer');
     outside.environment.submodels = [{ id: 'outside', modelType: 'Submodel' }];
     await checkBatch(rows.slice(0, 2), [...rows, outside]);
@@ -53,6 +57,40 @@ describe('bounded catalogue checks', () => {
     expect(body.rows).toHaveLength(2);
     expect(body.rows[1].files[0].data.length).toBe(file.data.length);
     expect(body.otherIds).toEqual(['outside']);
+  });
+  it('checks a large catalogue without disclosing unrelated IDs or losing collisions', async () => {
+    const sha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+      Response.json({ data: '', sha256, fileSha256: sha256 })
+    );
+    vi.stubGlobal('fetch', fetch);
+    const all = Array.from({ length: 1768 }, (_, i) => {
+      const row = draft('draft-' + i);
+      row.environment.assetAdministrationShells = [
+        {
+          id: 'shell-' + i,
+          modelType: 'AssetAdministrationShell',
+          assetInformation: { assetKind: 'Instance', globalAssetId: 'asset-' + i },
+        },
+      ];
+      row.environment.submodels = [{ id: 'submodel-' + i, modelType: 'Submodel' }];
+      return row;
+    });
+    const selection = all.slice(0, 100);
+    await checkBatch(selection, all);
+    // A shell on a different product can also collide with an asset or submodel.
+    all[1700].environment.assetAdministrationShells![0].id = 'asset-0';
+    all[1701].environment.submodels![0].id = 'asset-0';
+    all[1702].environment.submodels![0].id = 'shell-99';
+    await checkBatch(selection, all);
+    await check(all[0], all);
+    await buyerArchive(all[0], all, sha256);
+    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)).otherIds)).toEqual([
+      [],
+      ['asset-0', 'shell-99'],
+      ['asset-0'],
+      ['asset-0'],
+    ]);
   });
   it('counts UTF-8 bytes for models and labels before submitting a batch', async () => {
     const fetch = vi.fn();

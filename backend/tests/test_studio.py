@@ -14,7 +14,7 @@ from zipfile import ZipFile
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
-from PIL import Image, ImageFile
+from PIL import Image, ImageFile, PngImagePlugin
 
 from app.main import app
 from app.services.studio import delivery
@@ -241,6 +241,52 @@ def test_extensionless_logo_is_verified_on_import_review_and_delivery(client):
         blocked = client.post(REVIEW + "?kind=delivery", json=release)
         assert blocked.status_code == 422
         assert blocked.json()["message"] == rejected.json()["message"]
+
+
+def test_png_metadata_limit_rejects_one_product_without_losing_the_batch(
+    client, monkeypatch
+):
+    # Exercise Pillow's own metadata guard with a small limit for this test only.
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
+    monkeypatch.setattr(PngImagePlugin, "MAX_TEXT_CHUNK", 64)
+
+    def logo(length: int) -> Part:
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Description", "x" * length, zip=True)
+        buffer = io.BytesIO()
+        Image.new("RGB", (1, 1)).save(buffer, "PNG", pnginfo=info)
+        return Part("/aasx/files/logo", "image/png", buffer.getvalue())
+
+    valid, excessive = logo(32), logo(128)
+    payload = unit()
+    field(payload["environment"]["submodels"][0], "CompanyLogo").update(
+        value=valid.path, contentType=valid.media
+    )
+    report = submit(client, payload | {"files": [valid.as_json()]})
+    assert report["ready"]
+    body, fmt, _, _ = unpack(base64.b64decode(report["data"]))
+    rejected = payload | {
+        "files": [excessive.as_json()],
+        "expectedSha256": report["sha256"],
+    }
+    for response in (
+        upload(client, "logo.aasx", pack(body, fmt, [excessive])),
+        client.post(REVIEW, json=rejected),
+        client.post(REVIEW + "?kind=delivery", json=rejected),
+    ):
+        assert response.status_code == 422
+        assert "image could not be verified" in response.json()["message"]
+
+    batch = client.post(
+        REVIEW + "?kind=batch", json={"rows": [unit("02"), rejected]}
+    ).json()
+    assert batch["count"] == 1
+    assert batch["products"][0]["report"]["ready"]
+    bad = batch["products"][1]["report"]
+    assert (
+        not bad["ready"]
+        and "image could not be verified" in bad["issues"][0]["message"]
+    )
 
 
 def test_opaque_supplement_is_preserved_but_cannot_prove_a_required_logo(client):

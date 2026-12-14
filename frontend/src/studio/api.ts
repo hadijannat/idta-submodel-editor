@@ -99,13 +99,26 @@ function payload(d: Draft) {
   };
 }
 
+// The server checks identities within the selection. Only exact matches
+// outside it can add a collision, irrespective of the size of the catalogue.
+function collisions(selected: Draft[], all: Draft[]) {
+  const local = new Set(selected.map((d) => d.id));
+  const checked = new Set(selected.flatMap(identities));
+  const matches = new Set<string>();
+  for (const draft of all) {
+    if (local.has(draft.id)) continue;
+    for (const id of identities(draft)) if (checked.has(id)) matches.add(id);
+  }
+  return [...matches];
+}
+
 export async function check(d: Draft, others: Draft[], signal?: AbortSignal): Promise<Report> {
   const report = await request<Report>('/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...payload(d),
-      otherIds: others.filter((o) => o.id !== d.id).flatMap(identities),
+      otherIds: collisions([d], others),
     }),
     signal,
   });
@@ -128,7 +141,7 @@ export async function buyerArchive(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...payload(d),
-        otherIds: drafts.filter((o) => o.id !== d.id).flatMap(identities),
+        otherIds: collisions([d], drafts),
         expectedSha256,
       }),
       signal,
@@ -156,8 +169,7 @@ function batchBody(selected: Draft[], all: Draft[]) {
       if (attachments > limit) throw new Error(message);
     }
 
-  const ids = new Set(selected.map((d) => d.id));
-  const otherIds = all.filter((o) => !ids.has(o.id)).flatMap(identities);
+  const otherIds = collisions(selected, all);
   const parts = ['{"otherIds":', JSON.stringify(otherIds), ',"rows":['];
   const encoder = new TextEncoder();
   let total = encoder.encode(parts.join('')).byteLength + 2;

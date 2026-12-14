@@ -193,6 +193,22 @@ test('accounts for every CSV row and refuses duplicate catalogue IDs', async ({ 
   );
 });
 
+async function trackDownloads(page: Page) {
+  await page.evaluate(() => {
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (event.target instanceof HTMLAnchorElement && event.target.hasAttribute('download')) {
+          const { dataset } = document.documentElement;
+          dataset.downloads = String(Number(dataset.downloads || 0) + 1);
+        }
+      },
+      true
+    );
+  });
+  return () => page.evaluate(() => Number(document.documentElement.dataset.downloads || 0));
+}
+
 for (const action of ['Download AASX', 'Buyer ZIP', 'Download ZIP', 'Save report']) {
   test(
     'withdraws ' + action + ' when another tab adds a duplicate after review',
@@ -211,6 +227,9 @@ for (const action of ['Download AASX', 'Buyer ZIP', 'Download ZIP', 'Save report
         await button(page, 'Run checks').click();
       } else await review(page);
       await expect(button(page, action)).toBeVisible();
+      const attempts = await trackDownloads(page);
+      await download(page, 'Save report');
+      expect(await attempts()).toBe(1);
       await button(second, 'Open file').click();
       await second.getByRole('dialog').locator('input[type=file]').setInputFiles({
         name: 'duplicate.studio.json',
@@ -220,12 +239,10 @@ for (const action of ['Download AASX', 'Buyer ZIP', 'Download ZIP', 'Save report
       await button(second, 'Restore as new draft').click();
       await expect(second.getByRole('dialog')).toHaveCount(0);
       await saved(second);
-      const downloads: string[] = [];
-      page.on('download', (file) => downloads.push(file.suggestedFilename()));
       await button(page, action).click();
       await expect(page.getByText(/catalogue changed in another tab/)).toBeVisible();
       await expect(button(page, action)).toHaveCount(0);
-      expect(downloads).toEqual([]);
+      expect(await attempts()).toBe(1);
       if (action !== 'Download ZIP') {
         await button(page, 'Try again').click();
         await expect(page.getByText(/catalogue changed in another tab/)).toBeVisible();
@@ -504,11 +521,13 @@ test('round-trips an 80-character buyer name through Customize and Save request'
   await expect(name).toHaveValue(expected);
   const copy = await download(page, 'Save request');
   expect(JSON.parse(copy.toString()).name).toBe(expected);
+  await name.fill('Different buyer');
   await page.getByRole('dialog').locator('input[type=file]').setInputFiles({
     name: 'long.request.json',
     mimeType: 'application/json',
     buffer: copy,
   });
+  await expect(name).toHaveValue(expected);
   await expect(button(page, 'Apply request')).toBeEnabled();
   await button(page, 'Apply request').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -528,6 +547,13 @@ test('searches German field names from English and keeps Print report available 
   await button(page, 'Review').first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(button(page, 'Print report')).toBeVisible();
+  await page.evaluate(() => {
+    window.print = () => {
+      document.documentElement.dataset.printed = 'yes';
+    };
+  });
+  await button(page, 'Print report').click();
+  await expect(page.locator('html')).toHaveAttribute('data-printed', 'yes');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true
   );
@@ -709,6 +735,30 @@ for (const version of [1, 2]) {
         await next.getByRole('button', { name: /^Pump P-402/ }).click();
         await button(next, 'Use 52062').click();
         await saved(next);
+        const stored = await next.evaluate(async () => {
+          const read = <T>(request: IDBRequest<T>) =>
+            new Promise<T>((resolve, reject) => {
+              request.onsuccess = () => resolve(request.result);
+              request.onerror = () => reject(request.error);
+            });
+          const db = await read(indexedDB.open('idta-supplier-studio'));
+          try {
+            const tx = db.transaction(['drafts', 'attachments']);
+            const [draft, files] = await Promise.all([
+              read(tx.objectStore('drafts').get('legacy-pump')),
+              read(tx.objectStore('attachments').getAll()),
+            ]);
+            return {
+              refs: draft.files.map((file: { sha256: string }) => file.sha256).sort(),
+              inline: draft.files.some((file: object) => 'data' in file),
+              blobs: files.map((file) => file.sha256).sort(),
+            };
+          } finally {
+            db.close();
+          }
+        });
+        const hashes = backup.files.map((part: { sha256: string }) => part.sha256).sort();
+        expect(stored).toEqual({ refs: hashes, inline: false, blobs: hashes });
         await next.reload();
         await review(next);
         const report = JSON.parse((await download(next, 'Save report')).toString()).report;
@@ -747,3 +797,257 @@ for (const version of [1, 2]) {
     }
   );
 }
+
+test('keeps a conflicting mapping in preview and commits the renamed import with its drafts', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  async function prepare(tab: Page, heading: string, unit: string) {
+    await tab.goto('/studio');
+    await tab.getByRole('button', { name: /Import a catalogue/ }).click();
+    const modal = tab.getByRole('dialog');
+    await modal.locator('input[type=file]').setInputFiles({
+      name: 'order.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('unit,' + heading + '\n' + unit + ',Bonn'),
+    });
+    await modal.getByLabel('Save this mapping for repeat orders').check();
+    await modal.getByLabel('Mapping name').fill('Pumps');
+    await button(tab, 'Preview rows').click();
+    await expect(button(tab, 'Create drafts (1)')).toBeVisible();
+  }
+  await prepare(page, 'city_en', 'P-401');
+  await prepare(other, 'manufacturer_en', 'P-402');
+  await button(page, 'Create drafts (1)').click();
+  await expect(button(page, 'Remove P-401')).toBeVisible();
+  await button(other, 'Create drafts (1)').click();
+  await expect(
+    other.getByRole('dialog').getByText(/different mapping with this name/)
+  ).toBeVisible();
+  await expect(button(other, 'Remove P-402')).toHaveCount(0);
+  await button(other, 'Edit mapping').click();
+  await expect(
+    other.getByLabel('Saved mapping').getByRole('option', { name: 'Pumps' })
+  ).toHaveCount(0);
+  await expect(other.getByLabel('Mapping name')).toHaveValue('Pumps');
+  await other.getByLabel('Mapping name').fill('Other pumps');
+  await button(other, 'Preview rows').click();
+  await button(other, 'Create drafts (1)').click();
+  await expect(button(other, 'Remove P-402')).toBeVisible();
+  await other.getByRole('button', { name: /^P-402/ }).click();
+  await other.getByLabel('City', { exact: true }).fill('Dresden');
+  await saved(other);
+  await other.reload();
+  await expect(other.getByLabel('City', { exact: true })).toHaveValue('Dresden');
+  await button(other, 'Products').click();
+  await expect(other.locator('.productOpen')).toHaveCount(2);
+  await expect(button(other, 'Remove P-401')).toBeVisible();
+  await button(other, 'Import data').click();
+  await other
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'order.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('unit,city_en\nP-403,Bonn'),
+    });
+  const mappings = other.getByLabel('Saved mapping');
+  await expect(mappings.locator('option:checked')).toHaveText('Pumps');
+  await expect(mappings.locator('option')).toHaveCount(3);
+  await expect(mappings.getByRole('option', { name: 'Other pumps' })).toHaveJSProperty(
+    'disabled',
+    true
+  );
+  await other.close();
+});
+
+test('allows an explicit separator after auto-detection and reloads a large mapping', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await page.getByRole('button', { name: /Import a catalogue/ }).click();
+  const dialog = page.getByRole('dialog');
+  const sheet = dialog.locator('input[accept*=".csv"]');
+  await sheet.setInputFiles({
+    name: 'one.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('unit,remarks\nPump,blue'),
+  });
+  await expect(dialog.getByText('1 product · 2 columns')).toBeVisible();
+  await button(page, 'Semicolon').click();
+  await expect(dialog.getByText('1 product · 1 column')).toBeVisible();
+  await expect(dialog.locator('#mapping-unit option', { hasText: 'unit,remarks' })).toHaveCount(1);
+  await button(page, 'Change sheet').click();
+  const headings = [
+    'unit',
+    ...Array.from({ length: 17 }, (_, i) => 'X'.repeat(3998) + String(i).padStart(2, '0')),
+  ];
+  await sheet.setInputFiles({
+    name: 'large.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(headings.join(',') + '\nPump'),
+  });
+  await dialog.getByLabel('Save this mapping for repeat orders').check();
+  const name = dialog.getByLabel('Mapping name');
+  await name.fill('Wide sheet');
+  const copy = await download(page, 'Save JSON');
+  expect(copy.length).toBeGreaterThan(64000);
+  await name.fill('Changed');
+  await dialog.locator('#mapping-unit').selectOption('');
+  await dialog
+    .locator('input[accept=".json"]')
+    .setInputFiles({ name: 'mapping.json', mimeType: 'application/json', buffer: copy });
+  await expect(name).toHaveValue('Wide sheet');
+  await expect(dialog.locator('#mapping-unit')).toHaveValue('0');
+  await button(page, 'Preview rows').click();
+  await expect(button(page, 'Create drafts (1)')).toBeEnabled();
+});
+
+test('shows how to recover from an upgrade blocked by another tab', async ({ page, context }) => {
+  const previous = await context.newPage();
+  await previous.goto('/studio-assets/mark.svg');
+  await previous.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('idta-supplier-studio', 1);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore('drafts', { keyPath: 'id' });
+          req.result.createObjectStore('preferences');
+        };
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          Object.assign(window, { previousStudio: req.result });
+          resolve();
+        };
+      })
+  );
+  await page.goto('/studio');
+  await expect(page.getByText(/Close other Supplier Studio tabs and reload/)).toBeVisible();
+  await previous.close();
+  await page.reload();
+  await button(page, 'Open example').click();
+  await saved(page);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Digital Nameplate' })).toBeVisible();
+});
+
+test('directs file requirements to the picker and keeps pending replacements separate from link edits', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Use 52062').click();
+  await button(page, 'Buyer requirements').click();
+  await button(page, 'Customize').click();
+  await page.getByLabel('Buyer name', { exact: true }).fill('Logo required');
+  await page.getByRole('checkbox', { name: 'Company logo', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Marking with file', exact: true }).check();
+  await button(page, 'Apply request').click();
+  await section(page, 'Files').click();
+  await button(page, 'Remove Company logo').click();
+  const logo = page.locator('[data-key="CompanyLogo"]');
+  await section(page, 'Manufacturer').click();
+  await page.locator('.checkLine.problem').filter({ hasText: 'Logo required' }).click();
+  await expect(logo.getByRole('button', { name: 'Choose file' })).toBeFocused();
+  await button(page, 'Undo').click();
+  await button(page, 'Remove Marking file').click();
+  await section(page, 'Manufacturer').click();
+  await page.locator('.checkLine.problem').filter({ hasText: 'Logo required' }).click();
+  await expect(
+    page.locator('[data-key="MarkingFile"]').getByRole('button', { name: 'Choose file' })
+  ).toBeFocused();
+  await button(page, 'Undo').click();
+  await logo.getByRole('button', { name: 'Use an external link' }).click();
+  await logo.getByLabel('URL').fill('https://example.invalid/logo.png');
+  let finish!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route('**/studio/open?purpose=attachment', async (route) => {
+    await pause;
+    await route.continue();
+  });
+  const input = logo.locator('input[type=file]');
+  await input.setInputFiles({
+    name: 'logo.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect height="2" width="2"/></svg>'
+    ),
+  });
+  try {
+    await expect(button(page, 'Remove Company logo')).toBeDisabled();
+    await expect(button(page, 'Apply link')).toBeDisabled();
+  } finally {
+    finish();
+  }
+  await expect(logo.getByText('logo.svg', { exact: true })).toBeVisible();
+  await expect(button(page, 'Apply link')).toHaveCount(0);
+  await input.setInputFiles({
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('Unreadable'),
+  });
+  await expect(logo.getByRole('alert')).toContainText('image could not be verified');
+  await expect(logo.getByText('logo.svg', { exact: true })).toBeVisible();
+});
+
+test('discards an unfinished URL when the first of two markings is removed', async ({ page }) => {
+  await openSample(page);
+  await section(page, 'All fields').click();
+  await page.getByLabel('Search fields').fill('Marking');
+  await button(page, 'Add item').click();
+  await button(page, 'Use an external link').first().click();
+  await page
+    .getByRole('textbox', { name: 'URL', exact: true })
+    .fill('https://example.invalid/first.svg');
+  await button(page, 'Remove Marking').first().click();
+  await expect(button(page, 'Apply link')).toHaveCount(0);
+  await button(page, 'Use an external link').click();
+  await expect(page.getByRole('textbox', { name: 'URL', exact: true })).toHaveValue('');
+});
+
+test('finds either bound of a range in an imported model', async ({ page }) => {
+  await page.goto('/studio');
+  await button(page, 'Open file').click();
+  const environment = {
+    submodels: [
+      {
+        modelType: 'Submodel',
+        id: 'urn:example:submodel:limits',
+        idShort: 'Limits',
+        kind: 'Instance',
+        submodelElements: [
+          {
+            modelType: 'Range',
+            idShort: 'SpeedRange',
+            valueType: 'xs:integer',
+            min: '12345',
+            max: '56789',
+          },
+        ],
+      },
+    ],
+  };
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'range.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(environment)),
+    });
+  await button(page, 'Open as new draft').click();
+  await section(page, 'All fields').click();
+  for (const [label, bound] of [
+    ['min', '12345'],
+    ['max', '56789'],
+  ]) {
+    await page.getByLabel('Search fields').fill(bound);
+    const input = page.getByRole('textbox', { name: 'Speed Range · ' + label });
+    await expect(input).toBeVisible();
+    await expect(input).toHaveValue(bound);
+  }
+  await page.getByLabel('Search fields').fill('12349');
+  await expect(page.getByText('No matching fields in this submodel.')).toBeVisible();
+});

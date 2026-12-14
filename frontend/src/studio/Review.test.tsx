@@ -1,0 +1,160 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Review, { BatchDialog } from './Review';
+import { check, checkBatch, download, printReport, saveJson } from './api';
+import type { Draft, Report } from './types';
+
+vi.mock('./api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api')>()),
+  check: vi.fn(),
+  checkBatch: vi.fn(),
+  download: vi.fn(),
+  printReport: vi.fn(),
+  saveJson: vi.fn(),
+}));
+
+const draft: Draft = {
+  id: 'local',
+  rev: 1,
+  label: 'Pump',
+  updated: 1,
+  format: 'json',
+  target: '3.1',
+  buyer: null,
+  files: [],
+  environment: {},
+  history: [],
+  citations: [],
+};
+const report: Report = {
+  ready: true,
+  format: 'json',
+  target: '3.1',
+  buyer: null,
+  engine: 'test reader',
+  issues: [],
+  parts: [],
+  reader: { status: 'not-tested' },
+  roundtrip: true,
+  sha256: 'test digest',
+  data: 'e30=',
+  size: 2,
+};
+
+const modalMethods = (['showModal', 'close'] as const).map((name) => ({
+  name,
+  original: Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name),
+}));
+
+beforeEach(() => {
+  // jsdom does not implement native modal dialogs in every supported runtime.
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+  vi.mocked(check).mockImplementation(async (d) => ({ ...report, format: d.format }));
+  vi.mocked(checkBatch).mockResolvedValue({
+    count: 1,
+    sha256: 'catalogue digest',
+    data: 'e30=',
+    products: [{ index: 1, label: 'Pump', report, file: 'pump.json' }],
+  });
+  vi.mocked(download).mockResolvedValue(true);
+  vi.mocked(saveJson).mockResolvedValue(true);
+});
+afterEach(() => {
+  cleanup();
+  for (const { name, original } of modalMethods) {
+    if (original) Object.defineProperty(HTMLDialogElement.prototype, name, original);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  }
+  vi.resetAllMocks();
+});
+
+const button = (name: string) => screen.findByRole('button', { name });
+
+describe('review actions', () => {
+  it.each(['Save report', 'Print report'])(
+    'cancels a pending %s when a new format supersedes it',
+    async (action) => {
+      const verifyCatalogue = vi.fn(async () => {});
+      const renderReview = (product: Draft) => (
+        <Review
+          draft={product}
+          drafts={[product]}
+          verifyCatalogue={verifyCatalogue}
+          close={vi.fn()}
+          fix={vi.fn()}
+          buyer={vi.fn()}
+          definitions={vi.fn()}
+          mutate={vi.fn()}
+        />
+      );
+      const view = render(renderReview(draft));
+      const first = await button(action);
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      verifyCatalogue.mockImplementationOnce(() => pending);
+      fireEvent.click(first);
+      view.rerender(renderReview({ ...draft, format: 'xml', rev: 2 }));
+      await screen.findByText('Pump.xml');
+      await act(async () => {
+        release();
+        await pending;
+      });
+      expect(printReport).not.toHaveBeenCalled();
+      expect(saveJson).not.toHaveBeenCalled();
+      fireEvent.click(await button(action));
+      if (action === 'Print report')
+        await waitFor(() => expect(printReport).toHaveBeenCalledOnce());
+      else
+        await waitFor(() =>
+          expect(saveJson).toHaveBeenCalledWith(
+            'Pump-checks.json',
+            expect.objectContaining({ file: 'Pump.xml' })
+          )
+        );
+    }
+  );
+
+  it.each(['Save report', 'Download ZIP'])(
+    'allows %s to retry a local write failure without repeating the batch',
+    async (action) => {
+      const verifyCatalogue = vi.fn(async () => {});
+      const write = action === 'Save report' ? vi.mocked(saveJson) : vi.mocked(download);
+      write.mockRejectedValueOnce(new Error('File write failed'));
+      render(
+        <BatchDialog
+          drafts={[draft]}
+          verifyCatalogue={verifyCatalogue}
+          close={vi.fn()}
+          open={vi.fn()}
+        />
+      );
+      fireEvent.click(await button('Run checks'));
+      fireEvent.click(await button(action));
+      await screen.findByText('File write failed');
+      fireEvent.click(await button(action));
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+      expect(checkBatch).toHaveBeenCalledOnce();
+      expect(screen.queryByText('File write failed')).not.toBeInTheDocument();
+      verifyCatalogue.mockRejectedValueOnce(new Error('Catalogue changed'));
+      fireEvent.click(await button(action));
+      await screen.findByText('Catalogue changed');
+      expect(screen.queryByRole('button', { name: action })).not.toBeInTheDocument();
+      expect(write).toHaveBeenCalledTimes(2);
+    }
+  );
+});

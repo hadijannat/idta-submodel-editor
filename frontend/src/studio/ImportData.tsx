@@ -18,12 +18,16 @@ import type {
   TextSource,
 } from './types';
 
+// At most 60 headings of 4,000 code points. A JSON escape takes up to
+// six bytes, with room for the name, mapping keys and indentation.
+const mappingByteLimit = 60 * 4000 * 6 + 16 * 1024;
+
 interface Props {
   catalogue: Catalogue;
   drafts: Draft[];
   prefs: Preferences;
   close: () => void;
-  apply: (rows: Draft[], mapping?: Preferences['mappings'][number]) => void;
+  apply: (rows: Draft[], mapping?: Preferences['mappings'][number]) => Promise<void>;
 }
 
 export default function ImportData({ catalogue, drafts, prefs, close, apply }: Props) {
@@ -31,6 +35,8 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
   const [sheet, setSheet] = useState<Sheet>();
   const latest = useRef(0);
   const [csv, setCsv] = useState<File>();
+  const [separatorChoice, setSeparatorChoice] = useState<Separator>();
+  const [committing, setCommitting] = useState(false);
   const [sourceName, setSourceName] = useState('');
   const [mapping, setMapping] = useState<Mapping>({});
   const [mapName, setMapName] = useState('');
@@ -89,8 +95,9 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
     const example = !input;
     setBusy(true);
     setError('');
-    setFiles([]);
-    setCsv(undefined);
+    if (!separator) setFiles([]);
+    setCsv(input && /\.csv$/i.test(input.name) ? input : undefined);
+    setSeparatorChoice(separator);
     try {
       const file = input ?? (await exampleFile('example-catalogue.csv'));
       if (generation !== latest.current) return;
@@ -109,7 +116,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
       setSheet(data);
       setMapping(saved?.mapping ?? guess(data.columns));
       setSourceName(file.name);
-      setMapName(saved?.name ?? file.name.replace(/\.[^.]+$/, ''));
+      setMapName(saved?.name ?? file.name.replace(/\.[^.]+$/, '').slice(0, 100));
       setKeep(false);
       if (example) {
         const samples = await Promise.all(
@@ -121,7 +128,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
       }
     } catch (e) {
       if (generation !== latest.current) return;
-      if (input && /\.csv$/i.test(input.name)) setCsv(input);
+      setSheet(undefined);
       setError((e as Error).message);
     } finally {
       if (generation === latest.current) setBusy(false);
@@ -189,13 +196,15 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
     const generation = latest.current;
     setBusy(true);
     try {
-      if (!sheet || file.size > 64000) throw new Error();
+      if (!sheet || file.size > mappingByteLimit) throw new Error();
       const m = JSON.parse(await file.text());
       if (generation !== latest.current) return;
       if (
         !m ||
         typeof m.name !== 'string' ||
         !m.mapping ||
+        typeof m.mapping !== 'object' ||
+        Array.isArray(m.mapping) ||
         !m.columns ||
         JSON.stringify(m.columns) !== JSON.stringify(sheet.columns) ||
         !Object.entries(m.mapping).every(
@@ -223,6 +232,41 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
       if (generation === latest.current) setBusy(false);
     }
   }
+  const separators = csv && (
+    <div className="row wrap">
+      <strong>{t('CSV separator', 'CSV-Trennzeichen')}</strong>
+      {(['comma', 'semicolon', 'tab'] as const).map((sep) => (
+        <button
+          key={sep}
+          className={separatorChoice === sep ? 'button teal' : 'button light'}
+          disabled={busy}
+          aria-pressed={separatorChoice === sep}
+          onClick={() => void load(csv, sep)}
+        >
+          {sep === 'comma'
+            ? t('Comma', 'Komma')
+            : sep === 'semicolon'
+              ? t('Semicolon', 'Semikolon')
+              : t('Tab', 'Tabulator')}
+        </button>
+      ))}
+    </div>
+  );
+  async function commit() {
+    if (committing || !sheet) return;
+    setCommitting(true);
+    setError('');
+    try {
+      await apply(
+        products,
+        keep ? { name: mapName.trim(), mapping, columns: sheet.columns } : undefined
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setCommitting(false);
+    }
+  }
   return (
     <Modal
       title={
@@ -233,7 +277,9 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             : t('Import a catalogue', 'Katalog importieren')
       }
       eyebrow={sheet ? sourceName : 'IDTA 02006 · v4.0'}
-      onClose={close}
+      onClose={() => {
+        if (!committing) close();
+      }}
       wide={!!sheet}
     >
       {!sheet ? (
@@ -257,25 +303,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               />
             </div>
           </Drop>
-          {csv && (
-            <div className="row wrap">
-              <strong>{t('CSV separator', 'CSV-Trennzeichen')}</strong>
-              {(['comma', 'semicolon', 'tab'] as const).map((sep) => (
-                <button
-                  key={sep}
-                  className="button light"
-                  disabled={busy}
-                  onClick={() => void load(csv, sep)}
-                >
-                  {sep === 'comma'
-                    ? t('Comma', 'Komma')
-                    : sep === 'semicolon'
-                      ? t('Semicolon', 'Semikolon')
-                      : t('Tab', 'Tabulator')}
-                </button>
-              ))}
-            </div>
-          )}
+          {separators}
           <div className="row wrap spread">
             <button className="textButton" disabled={busy} onClick={() => void load()}>
               {t('Try two example rows', 'Zwei Beispielzeilen testen')}
@@ -317,12 +345,15 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               onClick={() => {
                 latest.current++;
                 setSheet(undefined);
+                setCsv(undefined);
+                setFiles([]);
                 setError('');
               }}
             >
               {t('Change sheet', 'Tabelle wechseln')}
             </button>
           </div>
+          {separators}
           <div className="row wrap gap-sm">
             <label className="field flex">
               <span>{t('Column mapping', 'Spaltenzuordnung')}</span>
@@ -362,6 +393,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             />
             <button
               className="button light"
+              disabled={busy}
               onClick={() =>
                 saveJson('nameplate-mapping.json', {
                   name: mapName,
@@ -406,13 +438,23 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             ))}
           </div>
           <label className="check">
-            <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={keep}
+              onChange={(e) => setKeep(e.target.checked)}
+            />
             {t('Save this mapping for repeat orders', 'Zuordnung für weitere Aufträge speichern')}
           </label>
           {keep && (
             <label className="field">
               <span>{t('Mapping name', 'Name der Zuordnung')}</span>
-              <input value={mapName} maxLength={100} onChange={(e) => setMapName(e.target.value)} />
+              <input
+                disabled={busy}
+                value={mapName}
+                maxLength={100}
+                onChange={(e) => setMapName(e.target.value)}
+              />
             </label>
           )}
           <div className="row wrap spread">
@@ -453,6 +495,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
           <label className="field">
             <span>{t('Buyer request', 'Kundenanfrage')}</span>
             <select
+              disabled={busy}
               value={buyers.findIndex((b) => b === buyer)}
               onChange={(e) => setBuyer(buyers[Number(e.target.value)] ?? null)}
             >
@@ -492,7 +535,14 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               {ready} {t('ready for checks', 'prüfbereit')} · {products.length - ready}{' '}
               {t('need attention', 'zu bearbeiten')}
             </strong>
-            <button className="textButton" onClick={() => setPreview(false)}>
+            <button
+              className="textButton"
+              disabled={committing}
+              onClick={() => {
+                setError('');
+                setPreview(false);
+              }}
+            >
               {t('Edit mapping', 'Zuordnung bearbeiten')}
             </button>
           </div>
@@ -523,6 +573,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
                     <label className="check">
                       <input
                         type="checkbox"
+                        disabled={committing}
                         checked={selected.has(incoming[i].id)}
                         onChange={(event) => {
                           const next = new Set(selected);
@@ -545,18 +596,10 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             ))}
           </div>
           <div className="actions">
-            <button className="button light" onClick={close}>
+            <button className="button light" disabled={committing} onClick={close}>
               {t('Cancel', 'Abbrechen')}
             </button>
-            <button
-              className="button primary"
-              onClick={() =>
-                apply(
-                  products,
-                  keep ? { name: mapName.trim(), mapping, columns: sheet.columns } : undefined
-                )
-              }
-            >
+            <button className="button primary" disabled={committing} onClick={() => void commit()}>
               {selected.size
                 ? t('Update ', 'Aktualisieren ') +
                   selected.size +
@@ -569,6 +612,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
           </div>
         </>
       )}
+      {committing && <Loading label={t('Saving drafts…', 'Entwürfe speichern…')} />}
       {busy && <Loading label={t('Reading files…', 'Dateien lesen…')} />}
       <Feedback message={error} />
     </Modal>
