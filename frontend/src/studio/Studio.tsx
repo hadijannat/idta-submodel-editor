@@ -28,6 +28,7 @@ import {
   PreferenceConflict,
   UpgradeBlocked,
 } from './storage';
+import { dialogTrigger } from './dialogTrigger';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import type { Buyer, Catalogue, Draft, Issue, Mutate, Preferences, Screen } from './types';
 import './studio.css';
@@ -602,15 +603,21 @@ export default function Studio() {
             <Control
               icon="help"
               title={t('Help and sources', 'Hilfe und Quellen')}
-              onClick={() => open('help')}
+              onClick={dialogTrigger(() => open('help'))}
             />
             {draft ? (
               <>
-                <button className="button light openTop" onClick={() => open('open')}>
+                <button
+                  className="button light openTop"
+                  onClick={dialogTrigger(() => open('open'))}
+                >
                   <Icon name="folder" />
                   {t('Open file', 'Datei öffnen')}
                 </button>
-                <button className="button primary reviewTop" onClick={() => open('review')}>
+                <button
+                  className="button primary reviewTop"
+                  onClick={dialogTrigger(() => open('review'))}
+                >
                   <span className="wideLabel">{t('Review package', 'Paket prüfen')}</span>
                   <span className="tinyLabel">{t('Review', 'Prüfen')}</span>
                   <Icon name="arrow" size={17} />

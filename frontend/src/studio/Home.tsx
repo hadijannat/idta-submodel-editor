@@ -4,6 +4,7 @@ import { indexIdentities, quickIssues } from './catalogue';
 import { Language, useText } from './locale';
 import { codeOf, identities, lookup, nameplate, textOf, titleFor } from './model';
 import { templateTitles } from './language';
+import { dialogTrigger } from './dialogTrigger';
 import { Control, Icon, Modal, Feedback } from './ui';
 import type { Buyer, Catalogue, Code, Draft, Locale } from './types';
 import pump from './pump.svg';
@@ -81,11 +82,11 @@ export default function Home({
           <h1>{t('Products', 'Produkte')}</h1>
         </div>
         <div className="row gap-sm wrap">
-          <button className="button light" onClick={onOpen}>
+          <button className="button light" onClick={dialogTrigger(onOpen)}>
             <Icon name="folder" />
             {t('Open file', 'Datei öffnen')}
           </button>
-          <button className="button primary" onClick={onNew}>
+          <button className="button primary" onClick={dialogTrigger(onNew)}>
             <Icon name="plus" />
             {t('New product', 'Neues Produkt')}
           </button>
@@ -147,7 +148,7 @@ export default function Home({
                 ],
               ] as const
             ).map(([icon, title, sub, fn]) => (
-              <button key={icon} className="task" onClick={fn}>
+              <button key={icon} className="task" onClick={dialogTrigger(fn)}>
                 <span className="taskIcon">
                   <Icon name={icon} size={21} />
                 </span>
@@ -188,11 +189,11 @@ export default function Home({
               <option value="own">{t('Hide examples', 'Beispiele ausblenden')}</option>
             </select>
             <div className="spacer" />
-            <button className="button light" onClick={onImport}>
+            <button className="button light" onClick={dialogTrigger(onImport)}>
               <Icon name="table" />
               {t('Import data', 'Daten importieren')}
             </button>
-            <button className="button teal" onClick={onBatch}>
+            <button className="button teal" onClick={dialogTrigger(onBatch)}>
               <Icon name="layers" />
               {t('Check catalogue', 'Katalog prüfen')}
             </button>
@@ -243,7 +244,7 @@ export default function Home({
                   <Control
                     icon="delete"
                     title={t('Remove ', 'Entfernen ') + d.label}
-                    onClick={() => onDelete(d)}
+                    onClick={dialogTrigger(() => onDelete(d))}
                   />
                 </div>
               );
@@ -274,7 +275,7 @@ export default function Home({
         </span>
         {drafts.length > 0 && (
           <div className="row wrap gap-md">
-            <button className="textButton" onClick={onBuyer}>
+            <button className="textButton" onClick={dialogTrigger(onBuyer)}>
               <Icon name="inbox" size={16} />
               {t('Respond to a request', 'Anfrage bearbeiten')}
             </button>

@@ -20,6 +20,7 @@ import {
   setText,
   textOf,
 } from './model';
+import { dialogTrigger } from './dialogTrigger';
 import { Control, Drop, Feedback, FilePicker, Icon, Modal } from './ui';
 import guidance from './nameplate-guidance.json';
 import type { Catalogue, Draft, Element, FilePart, Mutate, Submodel } from './types';
@@ -153,7 +154,7 @@ export function ValueInput({
             className="fieldHelp"
             title={t('Field guide', 'Feldhilfe')}
             aria-label={t('About ', 'Über ') + title}
-            onClick={onHelp}
+            onClick={dialogTrigger(onHelp)}
           >
             <Icon name="info" size={14} />
           </button>
@@ -558,7 +559,7 @@ function TreeRow(props: RowProps) {
           <div className="stack gap-md treeBranch">
             {content}
             <div className="row spread">
-              <button className="textButton small" onClick={() => setGuide(true)}>
+              <button className="textButton small" onClick={dialogTrigger(() => setGuide(true))}>
                 <Icon name="info" size={15} />
                 {t('Field guide', 'Feldhilfe')}
               </button>

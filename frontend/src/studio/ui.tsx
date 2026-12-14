@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { useText } from './locale';
 
 const icons = {
@@ -74,7 +74,7 @@ export function Control({
 }: {
   title: string;
   icon: IconName;
-  onClick: () => void;
+  onClick: MouseEventHandler<HTMLButtonElement>;
   disabled?: boolean;
   children?: ReactNode;
 }) {

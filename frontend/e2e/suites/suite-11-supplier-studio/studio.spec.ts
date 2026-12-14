@@ -674,6 +674,26 @@ test('keeps a stale deletion visible and retains the other tab’s saved product
   await stale.close();
 });
 
+test('returns focus to the dialog trigger after a click or Escape', async ({ page }) => {
+  await page.goto('/studio');
+  const start = button(page, 'New product');
+  await start.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(start).toBeFocused();
+  await button(page, 'Open example').click();
+  const history = button(page, 'History');
+  await history.click();
+  await button(page, 'Close').click();
+  await expect(history).toBeFocused();
+  const reviewButton = button(page, 'Review package');
+  await reviewButton.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(reviewButton).toBeFocused();
+});
+
 test('rejects crossed source types and asks which separator to use when the CSV is ambiguous', async ({
   page,
 }) => {

@@ -40,6 +40,7 @@ The review covers `feat/supplier-studio` against `1e5d8c2`.
 | P2 | ST-023 | The marking removal test could pass after deleting the wrong row. | The browser test checks that the original file disappears, one marking remains and its URL field starts empty. |
 | P2 | ST-024 | A deletion conflict with another tab could be invisible after Back landed on a different product. | The conflict message names the affected product independently of the visible draft’s save state. A two-tab test verifies the other tab’s saved change survives. |
 | P2 | ST-025 | A late buyer save could open product creation over a newer spreadsheet after Back and Forward. | `Studio.tsx` detects navigation even when the URL returns to the original location. It keeps saved settings without replacing the current dialog. The browser test completes the import and reloads both records. |
+| P2 | ST-026 | After closing a dialog in WebKit, keyboard users could lose their place. | `dialogTrigger.ts` focuses the invoking button before the dialog opens. The browser tests check focus after closing a datasheet, cancelling New product, closing History and dismissing a keyboard-opened review. |
 
 #### Verification
 

@@ -23,6 +23,7 @@ import {
   titleFor,
   uuid,
 } from './model';
+import { dialogTrigger } from './dialogTrigger';
 import { Control, Icon, Modal } from './ui';
 import pump from './pump.svg';
 import type { Catalogue, Draft, Mutate, Screen } from './types';
@@ -258,15 +259,12 @@ export default function Editor(props: Props) {
   );
   const hasMarkings = !!lookup(np, 'Markings');
   const phase = tabs.findIndex(([id]) => id === selected);
+  function issueAction(key: string) {
+    if (['02006', '02003', '02004'].includes(key)) return dialogTrigger(onAdd);
+    if (key === 'source') return dialogTrigger(() => setSourceOpen(true));
+    return () => jump(key);
+  }
   function jump(key: string) {
-    if (['02006', '02003', '02004'].includes(key)) {
-      onAdd();
-      return;
-    }
-    if (key === 'source') {
-      setSourceOpen(true);
-      return;
-    }
     if (key.startsWith('Markings[')) {
       if (np) setIndex(d.environment.submodels!.indexOf(np));
       go('fields', 'Markings');
@@ -390,7 +388,7 @@ export default function Editor(props: Props) {
     {
       name: d.buyer ? d.buyer.name + ' · v' + d.buyer.version : t('Buyer request', 'Kundenanfrage'),
       group: 'buyer',
-      action: onBuyer,
+      action: dialogTrigger(onBuyer),
     },
     { name: t('Product IDs', 'Produkt-IDs'), group: 'identity', action: () => go('identity') },
     {
@@ -398,13 +396,15 @@ export default function Editor(props: Props) {
       group: 'files',
       action: () => go(isNameplate ? 'files' : 'fields'),
     },
-    { name: t('Package contents', 'Paketinhalt'), group: 'inspect', action: onInspect },
+    {
+      name: t('Package contents', 'Paketinhalt'),
+      group: 'inspect',
+      action: dialogTrigger(onInspect),
+    },
   ];
   const otherArrays = d.environment.submodels ?? [];
-  function nextTab() {
-    if (selected === 'identity' || selected === 'fields') onReview();
-    else go(tabs[phase + 1][0]);
-  }
+  const reviewNext = selected === 'identity' || selected === 'fields';
+  const nextTab = reviewNext ? dialogTrigger(onReview) : () => go(tabs[phase + 1][0]);
   return (
     <main className="container editor">
       <nav className="crumbs" aria-label={t('Product controls', 'Produktaktionen')}>
@@ -437,10 +437,14 @@ export default function Editor(props: Props) {
           onClick={() => redo?.()}
         />
         <span className="separator" />
-        <Control title={t('History', 'Verlauf')} icon="history" onClick={onHistory}>
+        <Control title={t('History', 'Verlauf')} icon="history" onClick={dialogTrigger(onHistory)}>
           <span className="desktopOnly">{t('History', 'Verlauf')}</span>
         </Control>
-        <Control title={t('Duplicate product', 'Produkt duplizieren')} icon="copy" onClick={onCopy}>
+        <Control
+          title={t('Duplicate product', 'Produkt duplizieren')}
+          icon="copy"
+          onClick={dialogTrigger(onCopy)}
+        >
           <span className="desktopOnly">{t('Duplicate', 'Duplizieren')}</span>
         </Control>
       </nav>
@@ -475,13 +479,13 @@ export default function Editor(props: Props) {
           {templates.some(
             (temp) => !otherArrays.some((item) => codeOf(catalogue, item) === temp.number)
           ) && (
-            <button className="button light" onClick={onAdd}>
+            <button className="button light" onClick={dialogTrigger(onAdd)}>
               <Icon name="plus" size={16} />
               {t('Add submodel', 'Teilmodell ergänzen')}
             </button>
           )}
           {isNameplate && (
-            <button className="button light" onClick={onSource}>
+            <button className="button light" onClick={dialogTrigger(onSource)}>
               <Icon name="file" size={16} />
               {t('Use a datasheet', 'Datenblatt nutzen')}
             </button>
@@ -592,7 +596,10 @@ export default function Editor(props: Props) {
                               {suggested}
                               <Icon name="arrow" size={15} />
                             </button>
-                            <button className="textButton" onClick={() => setSourceOpen(true)}>
+                            <button
+                              className="textButton"
+                              onClick={dialogTrigger(() => setSourceOpen(true))}
+                            >
                               {t('View source row', 'Quellzeile ansehen')}
                             </button>
                           </div>
@@ -600,7 +607,10 @@ export default function Editor(props: Props) {
                       ) : (
                         <div className="row wrap">
                           <p>{row.name}</p>
-                          <button className="textButton" onClick={() => setSourceOpen(true)}>
+                          <button
+                            className="textButton"
+                            onClick={dialogTrigger(() => setSourceOpen(true))}
+                          >
                             {t('View source row', 'Quellzeile ansehen')}
                             <Icon name="right" size={15} />
                           </button>
@@ -639,7 +649,7 @@ export default function Editor(props: Props) {
                     )}
                   </p>
                 </div>
-                <button className="buyerCard" onClick={onBuyer}>
+                <button className="buyerCard" onClick={dialogTrigger(onBuyer)}>
                   <Icon name="inbox" size={19} />
                   <span className="flex">
                     <small>{t('Buyer request', 'Kundenanfrage')}</small>
@@ -737,7 +747,10 @@ export default function Editor(props: Props) {
                 <div className="row spread sectionLine">
                   <strong>{t('Product marking', 'Produktkennzeichnung')}</strong>
                   {hasMarkings ? (
-                    <button className="textButton danger" onClick={() => setAskRemove(true)}>
+                    <button
+                      className="textButton danger"
+                      onClick={dialogTrigger(() => setAskRemove(true))}
+                    >
                       {t('Remove group', 'Gruppe entfernen')}
                     </button>
                   ) : (
@@ -900,14 +913,12 @@ export default function Editor(props: Props) {
             )}
           </div>
           <div className="formFoot">
-            <button className="textButton muted" onClick={onInspect}>
+            <button className="textButton muted" onClick={dialogTrigger(onInspect)}>
               <Icon name="code" size={17} />
               {t('Technical details', 'Technische Details')}
             </button>
             <button className="button teal" onClick={nextTab}>
-              {selected === 'identity' || selected === 'fields'
-                ? t('Review', 'Prüfen')
-                : tabs[phase + 1]?.[1]}
+              {reviewNext ? t('Review', 'Prüfen') : tabs[phase + 1]?.[1]}
               <Icon name="arrow" size={16} />
             </button>
           </div>
@@ -917,7 +928,11 @@ export default function Editor(props: Props) {
           <section className="card checks">
             <div className="row spread">
               <h3>{t('Delivery checks', 'Lieferprüfung')}</h3>
-              <Control icon="info" title={t('Check details', 'Prüfdetails')} onClick={onReview} />
+              <Control
+                icon="info"
+                title={t('Check details', 'Prüfdetails')}
+                onClick={dialogTrigger(onReview)}
+              />
             </div>
             {checks.map((item) => {
               const errors = issues.filter((q) => q.group === item.group);
@@ -942,12 +957,12 @@ export default function Editor(props: Props) {
                 <button
                   key={item.group}
                   className={'checkLine ' + (errors.length ? 'problem' : skip ? 'neutralLine' : '')}
-                  onClick={() =>
+                  onClick={
                     errors.length
-                      ? jump(errors[0].key)
+                      ? issueAction(errors[0].key)
                       : item.group === 'template' && skip
-                        ? onReview()
-                        : item.action()
+                        ? dialogTrigger(onReview)
+                        : item.action
                   }
                 >
                   <span className="dotStatus">
@@ -961,7 +976,7 @@ export default function Editor(props: Props) {
             })}
           </section>
           {!!d.citations.filter((c) => c.page).length && (
-            <button className="textButton" onClick={onHistory}>
+            <button className="textButton" onClick={dialogTrigger(onHistory)}>
               <Icon name="file" size={16} />
               {t('View confirmed sources', 'Bestätigte Quellen anzeigen')}
             </button>
@@ -980,7 +995,7 @@ export default function Editor(props: Props) {
                 'Lokaler Entwurf · Vor Auslieferung das Paket prüfen.'
               )}
         </span>
-        <button className="textButton" onClick={onBuyer}>
+        <button className="textButton" onClick={dialogTrigger(onBuyer)}>
           <Icon name="inbox" size={16} />
           {t('Buyer requirements', 'Kundenanforderungen')}
         </button>
