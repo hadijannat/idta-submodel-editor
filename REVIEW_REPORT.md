@@ -79,6 +79,24 @@ Use this file to record prioritized review findings and remediation status for e
 - TR-017: let the user choose the submodel of a multi-submodel package.
 - Specification PDFs generated from Word are read less completely than the AsciiDoc-generated ones; extraction quality per template is reported by the `specification-notes` endpoint (`matched` / `total`).
 
+### Review of the cross-spawn security update on 2026-12-14
+
+Security, performance, test coverage and deployment reviewers checked `fix/cross-spawn-security-7-1-2` against `5d8ca46`.
+
+| Severity | ID | Area | File/Path | Description | Fix | Status |
+|---|---|---|---|---|---|---|
+| P2 | CS-001 | Development tooling | `frontend/package-lock.json` | ESLint used cross-spawn 7.0.6, affected by three Windows command and argument handling advisories. | Update the single transitive copy to 7.1.2 within ESLint's existing range. | Verified locally |
+
+#### Verification
+
+- A clean install resolved one copy of cross-spawn 7.1.2. The registry tarball matched the lockfile integrity hash. `npm audit` no longer reported GHSA-w3gc-668g-rf8f, GHSA-m6qr-m48x-3xhh or GHSA-ghv9-86vm-4v8m. Windows execution was not tested.
+- Lint, type checking, 606 unit tests and 11 Chromium smoke tests passed. Node 25 produced byte-identical frontend builds before and after the update. The Compose services started and the production nginx image contained no cross-spawn package.
+
+#### Follow-ups
+
+- The high-severity audit gate still reports brace-expansion, source-map-js, undici, vite and zod on both lockfiles. Track these updates separately.
+- The full Chromium run had the same 81 passes, 28 skips and 34 failures on both revisions with retries disabled. The failing tests use older Digital Nameplate fields or incomplete address data. Keep those fixture changes separate.
+
 ## Template
 
 ### Review: <YYYY-MM-DD> - <Scope/PR>
