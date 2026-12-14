@@ -11,16 +11,55 @@
  * These tests run on every PR and should complete in < 2 minutes.
  */
 
-import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { test, expect, type Page } from '@playwright/test';
 import { TemplateSelectorPage } from '../../pages/template-selector.page';
 import { FormEditorPage } from '../../pages/form-editor.page';
 import { APIClient } from '../../helpers/api-client';
 import { isConformanceToolAvailable, validateAasx } from '../../helpers/conformance-runner';
-import { createMinimalNameplateFormData } from '../../helpers/test-data-factory';
+import { resolveFixturePath } from '../../helpers/fixtures-loader';
 
 // Test configuration
 const TEST_TEMPLATE = 'Digital Nameplate';
+const NAMEPLATE_V4 = { status: 'published', version: '4.0' } as const;
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+const ZIP_HEADER = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+
+const nameplateData = {
+  UniqueProductIdentifier: 'https://example.com/products/smoke-test-001',
+  ManufacturerName: { en: 'Smoke Test Manufacturer' },
+  AddressInformation: {
+    PostalCode: '1010',
+    CityName: { en: 'Vienna' },
+    CountryCode: 'AT',
+  },
+  TypeNameOfProduct: { en: 'Smoke Test Product' },
+};
+
+// AAS 3.1 permits empty Files. Give the 3.0 checker real, typed file references.
+function svgFile(name: string) {
+  return {
+    value: pathToFileURL(resolveFixturePath(`nameplate-v4/${name}.svg`)).href,
+    contentType: 'image/svg+xml',
+  };
+}
+
+async function selectNameplateV4(page: Page) {
+  const templateSelector = new TemplateSelectorPage(page);
+  const main = page.getByRole('main');
+  await templateSelector.goto();
+  await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
+  await expect(main.locator('.template-summary-subtitle')).toHaveText(TEST_TEMPLATE, {
+    ignoreCase: true,
+  });
+  const version = main.getByRole('combobox', { name: 'Template version' });
+  await version.selectOption(NAMEPLATE_V4.version);
+  await expect(version).toHaveValue(NAMEPLATE_V4.version);
+  await expect(main.locator('.template-source .template-version')).toHaveText(
+    `v${NAMEPLATE_V4.version}`
+  );
+}
 
 test.describe('Smoke Tests', () => {
   test.describe.configure({ mode: 'serial' });
@@ -40,40 +79,17 @@ test.describe('Smoke Tests', () => {
   });
 
   test('can select a template and see form editor', async ({ page }) => {
-    const templateSelector = new TemplateSelectorPage(page);
-    const formEditor = new FormEditorPage(page);
-
-    // Navigate and select template
-    await templateSelector.goto();
-    await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-
-    // Wait for form to be ready
-    await formEditor.waitForFormReady();
-
-    // Verify we're in the form editor
-    const templateName = await formEditor.getCurrentTemplateName();
-    expect(templateName.toLowerCase()).toContain('nameplate');
+    await selectNameplateV4(page);
+    await expect(page.getByRole('heading', { name: 'Configure Instance' })).toBeVisible();
   });
 
   test('can fill a basic property field', async ({ page }) => {
-    const templateSelector = new TemplateSelectorPage(page);
     const formEditor = new FormEditorPage(page);
-
-    // Navigate and select template
-    await templateSelector.goto();
-    await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-    await formEditor.waitForFormReady();
-
-    // Navigate to fill fields step
+    await selectNameplateV4(page);
     await formEditor.goToStep('fill-fields');
-
-    // Fill a basic property (URIOfTheProduct is typically a required field)
-    const testUri = 'https://example.com/products/smoke-test-001';
-    await formEditor.fillProperty('URIOfTheProduct', testUri);
-
-    // Verify the value was set
-    const value = await formEditor.getPropertyValue('URIOfTheProduct');
-    expect(value).toBe(testUri);
+    const testUri = nameplateData.UniqueProductIdentifier;
+    await formEditor.fillProperty('UniqueProductIdentifier', testUri);
+    expect(await formEditor.getPropertyValue('UniqueProductIdentifier')).toBe(testUri);
   });
 
   test('API health check returns OK', async ({ request }) => {
@@ -97,7 +113,7 @@ test.describe('Smoke Tests', () => {
 
     // Verify Digital Nameplate is in the list
     const nameplate = response.templates.find(
-      (t) => t.name.toLowerCase().includes('nameplate')
+      (t) => t.name.toLowerCase() === TEST_TEMPLATE.toLowerCase()
     );
     expect(nameplate).toBeDefined();
   });
@@ -105,89 +121,28 @@ test.describe('Smoke Tests', () => {
   test('can fetch template schema via API', async ({ request }) => {
     const api = new APIClient(request, API_BASE_URL);
 
-    // Fetch schema - may fail if GitHub API is rate-limited or unavailable
-    let schema: Awaited<ReturnType<typeof api.getTemplateSchema>>;
-    try {
-      schema = await api.getTemplateSchema(TEST_TEMPLATE);
-    } catch (error) {
-      // Skip test if GitHub API is unavailable
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('404') || message.includes('rate limit') || message.includes('INTERNAL_ERROR')) {
-        test.skip(true, `GitHub API unavailable: ${message}`);
-        return;
-      }
-      throw error;
-    }
-
-    // Verify schema structure
-    expect(schema.submodelId).toBeDefined();
-    expect(schema.idShort).toBeDefined();
-    expect(schema.elements).toBeDefined();
-    expect(Array.isArray(schema.elements)).toBe(true);
-    expect(schema.elements.length).toBeGreaterThan(0);
+    const schema = await api.getTemplateSchema(TEST_TEMPLATE, NAMEPLATE_V4);
+    expect(schema.submodelId).toBe('https://admin-shell.io/idta/SubmodelTemplate/DigitalNameplate/4/0');
+    expect(schema.idShort).toBe('Nameplate');
+    expect(schema.elements).toContainEqual(
+      expect.objectContaining({ idShort: 'UniqueProductIdentifier', modelType: 'Property' })
+    );
   });
 
   test('can validate form data via API', async ({ request }) => {
     const api = new APIClient(request, API_BASE_URL);
 
-    // Minimal valid form data
-    const formData = {
-      ...createMinimalNameplateFormData(),
-      URIOfTheProduct: 'https://example.com/products/test-001',
-      ManufacturerName: { en: 'Test Manufacturer' },
-    };
-
-    // Validate - may fail if template schema unavailable
-    let result: Awaited<ReturnType<typeof api.validateFormData>>;
-    try {
-      result = await api.validateFormData(TEST_TEMPLATE, formData);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('404') || message.includes('INTERNAL_ERROR')) {
-        test.skip(true, `Template unavailable: ${message}`);
-        return;
-      }
-      throw error;
-    }
-
-    // Should have validation result
-    expect(result).toBeDefined();
-    expect(typeof result.valid).toBe('boolean');
+    const result = await api.validateFormData(TEST_TEMPLATE, nameplateData, NAMEPLATE_V4);
+    expect(result.errors).toHaveLength(0);
+    expect(result.valid).toBe(true);
   });
 
   test('can export AASX via API', async ({ request }) => {
     const api = new APIClient(request, API_BASE_URL);
 
-    // Form data for export
-    const formData = {
-      ...createMinimalNameplateFormData(),
-      URIOfTheProduct: 'https://example.com/products/smoke-test-001',
-      ManufacturerName: { en: 'Smoke Test Manufacturer' },
-      ManufacturerProductDesignation: { en: 'Smoke Test Product' },
-    };
+    const aasxBuffer = await api.exportAasx(TEST_TEMPLATE, nameplateData, NAMEPLATE_V4);
 
-    // Export - may fail if template schema unavailable or validation fails
-    let aasxBuffer: Awaited<ReturnType<typeof api.exportAasx>>;
-    try {
-      aasxBuffer = await api.exportAasx(TEST_TEMPLATE, formData);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      // Skip if GitHub API unavailable or validation fails (usually means schema couldn't be loaded)
-      if (message.includes('404') || message.includes('INTERNAL_ERROR') || message.includes('VALIDATION_FAILED')) {
-        test.skip(true, `Export unavailable (GitHub API or validation issue): ${message.slice(0, 200)}`);
-        return;
-      }
-      throw error;
-    }
-
-    // Verify we got a buffer back
-    expect(aasxBuffer).toBeDefined();
-    expect(aasxBuffer.length).toBeGreaterThan(0);
-
-    // Verify it's a valid ZIP file (AASX is a ZIP)
-    // ZIP files start with PK (0x50 0x4B)
-    expect(aasxBuffer[0]).toBe(0x50);
-    expect(aasxBuffer[1]).toBe(0x4b);
+    expect(aasxBuffer.subarray(0, ZIP_HEADER.length)).toEqual(ZIP_HEADER);
   });
 
   test('exported AASX passes conformance check', async ({ request }) => {
@@ -200,16 +155,18 @@ test.describe('Smoke Tests', () => {
 
     const api = new APIClient(request, API_BASE_URL);
 
-    // Form data for export
     const formData = {
-      ...createMinimalNameplateFormData(),
-      URIOfTheProduct: 'https://example.com/products/conformance-test-001',
-      ManufacturerName: { en: 'Conformance Test Manufacturer' },
-      ManufacturerProductDesignation: { en: 'Conformance Test Product' },
+      ...nameplateData,
+      CompanyLogo: svgFile('company-logo'),
+      Markings: [
+        {
+          TypeOfConformityRegulation: 'Test marking',
+          MarkingFile: svgFile('test-marking'),
+        },
+      ],
     };
 
-    // Export
-    const aasxBuffer = await api.exportAasx(TEST_TEMPLATE, formData);
+    const aasxBuffer = await api.exportAasx(TEST_TEMPLATE, formData, NAMEPLATE_V4);
 
     // Run conformance check
     const result = await validateAasx(aasxBuffer);
@@ -229,40 +186,39 @@ test.describe('Smoke Tests', () => {
   });
 
   test('can complete full flow: select template, fill form, export', async ({ page }) => {
-    const templateSelector = new TemplateSelectorPage(page);
     const formEditor = new FormEditorPage(page);
-
-    // 1. Navigate to app
-    await templateSelector.goto();
-
-    // 2. Search and select template
-    await templateSelector.searchTemplates('Nameplate');
-    await expect(templateSelector.getTemplateCard(TEST_TEMPLATE)).toBeVisible();
-    await templateSelector.selectTemplate(TEST_TEMPLATE);
-
-    // 3. Wait for form
-    await formEditor.waitForFormReady();
-
-    // 4. Go to fill fields step
+    await selectNameplateV4(page);
     await formEditor.goToStep('fill-fields');
 
-    // 5. Fill required fields
-    await formEditor.fillProperty('URIOfTheProduct', 'https://example.com/products/full-flow-001');
+    const address = nameplateData.AddressInformation;
+    await formEditor.fillProperty('UniqueProductIdentifier', nameplateData.UniqueProductIdentifier);
+    await formEditor.fillMultiLangProperty(
+      'ManufacturerName', 'en', nameplateData.ManufacturerName.en
+    );
+    await formEditor.fillProperty('PostalCode', address.PostalCode);
+    await formEditor.fillMultiLangProperty('CityName', 'en', address.CityName.en);
+    await formEditor.fillProperty('CountryCode', address.CountryCode);
 
-    // Fill multi-language property
-    await formEditor.fillMultiLangProperty('ManufacturerName', 'en', 'Full Flow Test Manufacturer');
+    // The v4 template starts with one marking whose type and file are required.
+    const marking = svgFile('test-marking');
+    await formEditor.fillProperty('TypeOfConformityRegulation', 'Test marking');
+    await formEditor.setFileUrl('MarkingFile', marking.value);
+    await formEditor.setFileContentType('MarkingFile', marking.contentType);
 
-    // 6. Validate form doesn't have blocking errors
-    // Note: Some warnings may be present for optional fields
-    const hasBlockingErrors = await formEditor.hasValidationErrors();
-    expect(hasBlockingErrors).toBe(false);
-
-    // 7. Navigate to export step
     await formEditor.goToStep('export');
-
-    // 8. Verify export buttons are visible
+    await page.getByRole('button', { name: 'Run validation' }).click();
+    await expect(page.getByText(/^No blocking errors/)).toBeVisible();
     await expect(formEditor.exportAasxButton).toBeVisible();
     await expect(formEditor.exportJsonButton).toBeVisible();
+
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      formEditor.exportAasxButton.click(),
+    ]);
+    expect(await download.failure()).toBeNull();
+    expect(download.suggestedFilename()).toMatch(/\.aasx$/i);
+    const aasx = await readFile(await download.path());
+    expect(aasx.subarray(0, ZIP_HEADER.length)).toEqual(ZIP_HEADER);
   });
 });
 
