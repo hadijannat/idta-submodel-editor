@@ -5,7 +5,7 @@
  * for various template types.
  */
 
-import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { resolveFixturePath } from './fixtures-loader';
 
 // ============================================================================
@@ -61,10 +61,12 @@ export interface CarbonFootprintFormData {
 export const NAMEPLATE_V4 = { status: 'published', version: '4.0' } as const;
 
 export function createNameplateMarking(type: string) {
+  // Keep the fixture portable when the API runs on a different host.
+  const svg = readFileSync(resolveFixturePath('nameplate-v4/test-marking.svg'), 'base64');
   return {
     TypeOfConformityRegulation: type,
     MarkingFile: {
-      value: pathToFileURL(resolveFixturePath('nameplate-v4/test-marking.svg')).href,
+      value: `data:image/svg+xml;base64,${svg}`,
       contentType: 'image/svg+xml',
     },
   };

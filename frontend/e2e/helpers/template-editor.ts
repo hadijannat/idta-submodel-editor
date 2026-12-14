@@ -31,7 +31,7 @@ export function openCarbonFootprint(page: Page) {
   return openTemplate(page, 'Carbon Footprint', CARBON_FOOTPRINT.version);
 }
 
-// Digital Nameplate 4.0 has no integer property. Exercise a real xs:int in an activity.
+// Nameplate 4.0 has no integer property. The editor adds an xs:int in its PCF activity list.
 export async function openIntegerProperty(page: Page) {
   const editor = await openCarbonFootprint(page);
   await editor.addListItem('PCFActivities');

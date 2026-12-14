@@ -107,8 +107,24 @@ test.describe('Nameplate Passport Card', () => {
     expect(download.suggestedFilename()).toMatch(/\.png$/i);
     const png = await readFile(await download.path());
     expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-    // The PNG header stores the width and height in pixels. The card exports at 2x.
-    expect(png.readUInt32BE(16)).toBeGreaterThanOrEqual(2 * bounds.width);
-    expect(png.readUInt32BE(20)).toBeGreaterThanOrEqual(2 * bounds.height);
+    // Decode the actual download. A blank canvas can have a valid PNG header and size.
+    const image = await page.evaluate(async (dataUrl) => {
+      const img = new Image();
+      img.src = dataUrl;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, 64, 64);
+      const pixels = new Uint32Array(ctx.getImageData(0, 0, 64, 64).data.buffer);
+      return {
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+        hasContent: pixels.some((pixel) => pixel !== pixels[0]),
+      };
+    }, `data:image/png;base64,${png.toString('base64')}`);
+    expect(image.hasContent).toBe(true);
+    expect(image.width).toBeGreaterThanOrEqual(2 * bounds.width);
+    expect(image.height).toBeGreaterThanOrEqual(2 * bounds.height);
   });
 });

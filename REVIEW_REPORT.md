@@ -15,8 +15,8 @@ The review covers `fix/digital-nameplate-v4-regressions` against `5d8ca46`.
 
 | Severity | ID | Finding | Resolution |
 |---|---|---|---|
-| P1 | NP-001 | The tests in `frontend/e2e/suites/suite-01-core-editing`, `suite-02-validation` and `suite-08-passport-mode` used obsolete fields or incomplete addresses. The Chromium suite reported 34 failures. | Select published Nameplate 4.0 explicitly, validate the required address, and check exported values and specific validation errors. Use Carbon Footprint 1.0.3 for integer, required list and value list coverage. |
-| P2 | NP-002 | The wrapper in `frontend/src/components/PassportMode/PassportMode.css` measured zero by zero, so a rendered passport produced a zero-byte PNG. The old browser check only verified its filename. | Give the wrapper a measurable box. Reserve padding in the image dimensions in `utils/exportImage.ts` and reject empty captures. Verify the downloaded signature and dimensions in Chromium. |
+| P1 | NP-001 | The tests in `frontend/e2e/suites/suite-01-core-editing`, `suite-02-validation` and `suite-08-passport-mode` used obsolete fields or incomplete addresses. The Chromium suite reported 34 failures. | Select published Nameplate 4.0 explicitly, validate the required address, and check exported values and specific validation errors. Use Carbon Footprint 1.0.3 for required lists and value lists, and the editor's PCF activity extension for integer input. |
+| P2 | NP-002 | The wrapper in `frontend/src/components/PassportMode/PassportMode.css` measured zero by zero, so a rendered passport produced a zero-byte PNG. The old browser check only verified its filename. | Give the wrapper a measurable box. Reserve padding in the image dimensions in `utils/exportImage.ts` and reject empty captures. Decode the download in Chromium and verify its dimensions and content. |
 
 #### Verification
 

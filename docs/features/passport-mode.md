@@ -49,4 +49,4 @@ Detection is case-insensitive and supports ECLASS IDs.
 
 - **Unit tests** cover registry detection, schema indexing, value extraction, and pie chart math
 - **Integration tests** verify toggle behavior and live form updates
-- **Chromium tests** check the downloaded Nameplate PNG signature and dimensions against the rendered card.
+- **Chromium tests** decode a downloaded Nameplate PNG, compare its size with the rendered card and check that the image contains visible detail.
