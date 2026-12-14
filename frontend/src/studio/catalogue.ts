@@ -137,13 +137,24 @@ export function toDrafts(
   });
 }
 
+// A missing entry is unused, a draft owns a unique identifier, and null marks
+// an ambiguity, including collisions across shell, asset and submodel roles.
+type IdentityIndex = ReadonlyMap<string, Draft | null>;
+export function indexIdentities(drafts: Draft[]): IdentityIndex {
+  const owners = new Map<string, Draft | null>();
+  for (const draft of drafts) {
+    for (const id of identities(draft)) owners.set(id, owners.has(id) ? null : draft);
+  }
+  return owners;
+}
+
 // Two supplier-provided identifiers are needed to propose an update. A missing
 // ID that was generated for a new record can never turn it into a match.
 export function proposeUpdate(
   catalogue: Catalogue,
   fresh: Draft,
-  drafts: Draft[],
-  incoming: Draft[],
+  drafts: IdentityIndex,
+  incoming: IdentityIndex,
   mapping: Mapping
 ): Draft | undefined {
   const row = fresh.sourceRow;
@@ -153,11 +164,14 @@ export function proposeUpdate(
     shell = supplied('shell_id'),
     sub = supplied('submodel_id');
   if (!asset || !shell) return;
-  const lookupById = (items: Draft[]) =>
-    items.filter((d) => identities(d).some((id) => id === asset || id === shell));
-  const matches = lookupById(drafts);
-  if (matches.length !== 1 || lookupById(incoming).length !== 1) return;
-  const existing = matches[0];
+  const existing = drafts.get(shell);
+  if (
+    !existing ||
+    drafts.get(asset) !== existing ||
+    incoming.get(shell) !== fresh ||
+    incoming.get(asset) !== fresh
+  )
+    return;
   const currentShell = shellOf(existing);
   const currentNameplate = nameplate(existing);
   const multiple =
@@ -213,7 +227,7 @@ export function proposeUpdate(
   }
 }
 
-export function quickIssues(d: Draft, drafts: Draft[]) {
+export function quickIssues(d: Draft, owners: IdentityIndex) {
   const np = nameplate(d);
   const items: {
     key: string;
@@ -320,8 +334,8 @@ export function quickIssues(d: Draft, drafts: Draft[]) {
         });
     }
   }
-  const peers = new Set(drafts.filter((o) => o.id !== d.id).flatMap(identities));
-  const all = identities(d);
+  // A product being edited can be newer than its entry in the saved catalogue.
+  const local = indexIdentities([d]);
   const s = shellOf(d);
   const ids = [
     s?.id,
@@ -332,7 +346,7 @@ export function quickIssues(d: Draft, drafts: Draft[]) {
     const key = i === 0 ? 'shell' : i === 1 ? 'asset' : 'submodels[' + (i - 2) + '].id';
     if (!value?.trim())
       items.push({ key, group: 'identity', message: 'Provide a unique identifier.' });
-    else if (peers.has(value) || all.filter((id) => id === value).length > 1)
+    else if (local.get(value) === null || (owners.has(value) && owners.get(value)?.id !== d.id))
       items.push({ key, group: 'identity', message: 'This ID is already in use.' });
     else if (
       value.includes('admin-shell.io/idta/SubmodelTemplate/') ||

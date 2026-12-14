@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { quickIssues } from './catalogue';
+import { indexIdentities, quickIssues } from './catalogue';
 import { AllFields, FieldGuide, FileField, ValueInput } from './Fields';
 import { countryName, label, templateTitles } from './language';
 import { Language, useText } from './locale';
@@ -227,7 +227,8 @@ export default function Editor(props: Props) {
         ['identity', t('Identifiers', 'Kennungen')],
       ];
   const selected = tabs.some(([id]) => id === screen) ? screen : 'fields';
-  const issues = useMemo(() => quickIssues(d, drafts), [d, drafts]);
+  const owners = useMemo(() => indexIdentities(drafts), [drafts]);
+  const issues = useMemo(() => quickIssues(d, owners), [d, owners]);
   const issue = (id: string) => issues.find((item) => item.key === id);
   const count = (id: Screen) => issues.filter((item) => destination(item.key) === id).length;
   const shell = shellOf(d);

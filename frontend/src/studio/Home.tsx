@@ -1,6 +1,6 @@
 import { useContext, useMemo, useState } from 'react';
 import { standalone } from './api';
-import { quickIssues } from './catalogue';
+import { indexIdentities, quickIssues } from './catalogue';
 import { Language, useText } from './locale';
 import { codeOf, identities, lookup, nameplate, textOf, titleFor } from './model';
 import { templateTitles } from './language';
@@ -46,14 +46,13 @@ export default function Home({
   const locale = useContext(Language);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('all');
-  const list = useMemo(
-    () =>
-      drafts
-        .slice()
-        .sort((a, b) => b.updated - a.updated)
-        .map((d) => ({ d, issues: quickIssues(d, drafts) })),
-    [drafts]
-  );
+  const list = useMemo(() => {
+    const owners = indexIdentities(drafts);
+    return drafts
+      .slice()
+      .sort((a, b) => b.updated - a.updated)
+      .map((d) => ({ d, issues: quickIssues(d, owners) }));
+  }, [drafts]);
   const filtered = list.filter(({ d, issues }) => {
     if (scope === 'errors' && !issues.length) return false;
     if (scope === 'own' && d.example) return false;

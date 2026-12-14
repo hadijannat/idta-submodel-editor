@@ -33,6 +33,9 @@ The review covers `feat/supplier-studio` against `1e5d8c2`.
 | P2 | ST-016 | Pending reports could outlive their review, while a failed file write could discard verified batch results. | `Review.tsx` checks the active request before saving or printing. Component tests exercise a format change during verification, write failures and retry after a stale catalogue. |
 | P2 | ST-017 | Pillow could raise an uncaught metadata error and cancel other rows in a batch. | `safety.py` turns decoder size errors into input feedback. An API test exercises valid and oversized metadata in the same workflow. |
 | P2 | ST-018 | Suppliers could lose an explicit separator choice and have trouble reopening a large mapping or finding a file issue. | `ImportData.tsx` offers a new parse after detection and accepts its own bounded JSON. `Fields.tsx` matches range bounds and protects in-flight file replacements. Browser tests check keyboard focus, pending links, stale downloads, mobile printing, storage upgrades and mapping recovery. |
+| P2 | ST-019 | Disabled controls left a scrollable import list unreachable from the keyboard. | Mapping and preview regions now have names and keyboard focus. Chromium verifies Page Down on both and tests the controls during a delayed mapping read. |
+| P2 | ST-020 | A PDF renderer can enable permissive image decoding for the process. | PNG metadata limits apply independently of decoder mode, with tests for compressed text, international text and profiles. |
+| P2 | ST-021 | Product checks and update previews repeatedly scanned the entire catalogue. | Each view indexes identifiers once while preserving duplicate and cross-role checks. Oversized conflict lists return recovery advice. |
 
 #### Verification
 

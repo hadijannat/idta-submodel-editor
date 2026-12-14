@@ -1,6 +1,6 @@
 import { useContext, useMemo, useRef, useState } from 'react';
 import { attachment, download, exampleFile, saveJson, upload, type Separator } from './api';
-import { columns, guess, proposeUpdate, quickIssues, toDrafts } from './catalogue';
+import { columns, guess, indexIdentities, proposeUpdate, quickIssues, toDrafts } from './catalogue';
 import { label } from './language';
 import { Language, useText } from './locale';
 import { assureField, diff, examples, lookup, nameplate, setText, snapshot, textOf } from './model';
@@ -59,24 +59,25 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
           })),
     [preview, sheet, buyer, mapping, files, sourceName, catalogue, examplesOnly]
   );
-  const proposals = useMemo(
-    () =>
-      incoming.map((d) => {
-        if (examplesOnly) return;
-        const update = proposeUpdate(catalogue, d, drafts, incoming, mapping);
-        if (!update) return;
-        const original = drafts.find((p) => p.id === update.id)!;
-        const changes = diff(snapshot(original), snapshot(update));
-        if (original.label !== update.label)
-          changes.unshift({
-            key: t('Draft label', 'Entwurfsname'),
-            from: original.label,
-            to: update.label,
-          });
-        return { update, original, changes };
-      }),
-    [incoming, drafts, catalogue, mapping, examplesOnly, t]
-  );
+  const proposals = useMemo(() => {
+    if (!incoming.length || examplesOnly) return [];
+    const existing = indexIdentities(drafts);
+    const imported = indexIdentities(incoming);
+    const byId = new Map(drafts.map((draft) => [draft.id, draft]));
+    return incoming.map((d) => {
+      const update = proposeUpdate(catalogue, d, existing, imported, mapping);
+      if (!update) return;
+      const original = byId.get(update.id)!;
+      const changes = diff(snapshot(original), snapshot(update));
+      if (original.label !== update.label)
+        changes.unshift({
+          key: t('Draft label', 'Entwurfsname'),
+          from: original.label,
+          to: update.label,
+        });
+      return { update, original, changes };
+    });
+  }, [incoming, drafts, catalogue, mapping, examplesOnly, t]);
   const products = useMemo(
     () =>
       incoming.map((item, i) =>
@@ -85,9 +86,11 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
     [incoming, proposals, selected]
   );
   const scan = useMemo(() => {
+    if (!products.length) return [];
     const replacing = new Set(products.map((d) => d.id));
     const all = [...products, ...drafts.filter((d) => !replacing.has(d.id))];
-    return products.map((d) => quickIssues(d, all));
+    const owners = indexIdentities(all);
+    return products.map((d) => quickIssues(d, owners));
   }, [products, drafts]);
   const ready = scan.filter((issues) => !issues.length).length;
   async function load(input?: File, separator?: Separator) {
@@ -406,7 +409,12 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               {t('Save JSON', 'JSON speichern')}
             </button>
           </div>
-          <div className="scrollList bordered mappingTable">
+          <div
+            className="scrollList bordered mappingTable"
+            role="region"
+            aria-label={t('Column mapping', 'Spaltenzuordnung')}
+            tabIndex={0}
+          >
             <div className="mappingHeading">
               <span>{t('Nameplate field', 'Zielfeld')}</span>
               <span>{t('Source column', 'Quellspalte')}</span>
@@ -546,7 +554,12 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               {t('Edit mapping', 'Zuordnung bearbeiten')}
             </button>
           </div>
-          <div className="scrollList bordered">
+          <div
+            className="scrollList bordered"
+            role="region"
+            aria-label={t('Product preview', 'Produktvorschau')}
+            tabIndex={0}
+          >
             {products.map((draft, i) => (
               <div key={incoming[i].id} className="batchLine">
                 <div className="row spread">

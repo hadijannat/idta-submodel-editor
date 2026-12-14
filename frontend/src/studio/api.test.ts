@@ -85,7 +85,10 @@ describe('bounded catalogue checks', () => {
     await checkBatch(selection, all);
     await check(all[0], all);
     await buyerArchive(all[0], all, sha256);
-    expect(fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)).otherIds)).toEqual([
+    const peers = fetch.mock.calls.map(
+      ([, init]) => JSON.parse(String(init.body)).otherIds as string[]
+    );
+    expect(peers.map((ids) => ids.slice().sort())).toEqual([
       [],
       ['asset-0', 'shell-99'],
       ['asset-0'],

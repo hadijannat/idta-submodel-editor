@@ -17,7 +17,7 @@ from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
 import pdfplumber
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, PngImagePlugin, UnidentifiedImageError
 
 MIB = 1024 * 1024
 MAX_MODEL = 6 * MIB
@@ -250,6 +250,40 @@ def _check_svg(data: bytes) -> None:
                 )
 
 
+def _png_metadata_size(kind: bytes, payload: bytes) -> int:
+    """Bound text and profiles even when a PDF renderer enabled truncated images.
+
+    See PNG sections 11.3.2 and 11.3.3. Never change process-wide Pillow flags.
+    """
+    keyword, separator, body = payload.partition(b"\x00")
+    if not separator or not 1 <= len(keyword) <= 79:
+        raise ValueError("Invalid PNG metadata keyword.")
+    if kind == b"tEXt":
+        return len(body)
+    if kind == b"iTXt":
+        if len(body) < 2 or body[0] > 1:
+            raise ValueError("Invalid international text header.")
+        compressed, method = body[:2]
+        _, _, translated = body[2:].partition(b"\x00")
+        _, separator, body = translated.partition(b"\x00")
+        if not separator:
+            raise ValueError("Invalid international text fields.")
+        if not compressed:
+            return len(body)
+    else:
+        if not body:
+            raise ValueError("Missing PNG compression method.")
+        method, body = body[0], body[1:]
+    if method:
+        raise ValueError("Unknown PNG compression method.")
+    decoder = zlib.decompressobj()
+    limit = PngImagePlugin.MAX_TEXT_CHUNK
+    size = len(decoder.decompress(body, limit + 1))
+    if size > limit or not decoder.eof or decoder.unused_data:
+        raise ValueError("Invalid or oversized PNG metadata.")
+    return size
+
+
 def _check_png_rows(data: bytes, width: int, height: int) -> None:
     """Check IDAT contents independently of Pillow's global truncated-image mode.
 
@@ -282,12 +316,17 @@ def _check_png_rows(data: bytes, width: int, height: int) -> None:
     # The caller already checked the PNG signature and chunk boundaries.
     offset = 8
     compressed = bytearray()
+    metadata = 0
     while offset + 12 <= len(data):
         size = int.from_bytes(data[offset : offset + 4], "big")
         kind = data[offset + 4 : offset + 8]
         if kind == b"IDAT":
             compressed.extend(memoryview(data)[offset + 8 : offset + 8 + size])
-        if kind == b"IEND":
+        elif kind in (b"tEXt", b"zTXt", b"iTXt", b"iCCP"):
+            metadata += _png_metadata_size(kind, data[offset + 8 : offset + 8 + size])
+            if metadata > PngImagePlugin.MAX_TEXT_MEMORY:
+                raise ValueError("Too much PNG metadata.")
+        elif kind == b"IEND":
             break
         offset += size + 12
     if data[offset:] != b"\x00\x00\x00\x00IEND\xaeB\x60\x82":
@@ -390,6 +429,7 @@ def verify_media(
             raise
         except (
             ValueError,  # Pillow's text and metadata size limits
+            IndexError,  # malformed or empty profile metadata
             OSError,
             zlib.error,
             UnidentifiedImageError,

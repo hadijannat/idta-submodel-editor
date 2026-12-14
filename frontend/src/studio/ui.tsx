@@ -203,6 +203,7 @@ export function FilePicker({
         ref={ref}
         type="file"
         hidden
+        disabled={disabled}
         tabIndex={-1}
         aria-label={label}
         accept={accept}

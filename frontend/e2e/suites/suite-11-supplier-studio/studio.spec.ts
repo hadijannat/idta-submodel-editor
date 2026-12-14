@@ -598,7 +598,17 @@ test('saves one shared logo for 100 products and reloads a smaller review after 
     buffer: image,
   });
   await expect(button(page, 'motor.svg')).toBeVisible();
+  async function scrollByKeyboard(name: string) {
+    const region = page.getByRole('region', { name, exact: true });
+    await expect(region).toHaveAttribute('tabindex', '0');
+    await region.focus();
+    await expect(region).toBeFocused();
+    await region.press('PageDown');
+    await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  }
+  await scrollByKeyboard('Column mapping');
   await button(page, 'Preview rows').click();
+  await scrollByKeyboard('Product preview');
   await button(page, 'Create drafts (100)').click();
   await expect(button(page, 'Remove Motor-100')).toBeVisible();
   // One persisted blob and 100 references, independent of browser quota or compression.
@@ -895,9 +905,38 @@ test('allows an explicit separator after auto-detection and reloads a large mapp
   expect(copy.length).toBeGreaterThan(64000);
   await name.fill('Changed');
   await dialog.locator('#mapping-unit').selectOption('');
-  await dialog
-    .locator('input[accept=".json"]')
-    .setInputFiles({ name: 'mapping.json', mimeType: 'application/json', buffer: copy });
+  const picker = dialog.locator('input[accept=".json"]');
+  // Delay only this file's read so an in-flight mapping cannot be edited or replaced.
+  await picker.evaluate((input: HTMLInputElement) => {
+    input.addEventListener(
+      'change',
+      () => {
+        const file = input.files![0];
+        const read = file.text.bind(file);
+        const resume = new Promise<void>((resolve) =>
+          input.addEventListener('resume-mapping', () => resolve(), { once: true })
+        );
+        file.text = async () => {
+          await resume;
+          return read();
+        };
+      },
+      { once: true }
+    );
+  });
+  await picker.setInputFiles({ name: 'mapping.json', mimeType: 'application/json', buffer: copy });
+  try {
+    await expect(name).toBeDisabled();
+    await expect(dialog.getByLabel('Save this mapping for repeat orders')).toBeDisabled();
+    await expect(dialog.locator('#mapping-unit')).toBeDisabled();
+    await expect(button(page, 'Change sheet')).toBeDisabled();
+    await expect(button(page, 'Preview rows')).toBeDisabled();
+    await expect(button(page, 'Load mapping')).toBeDisabled();
+    await expect(picker).toBeDisabled();
+  } finally {
+    await picker.dispatchEvent('resume-mapping');
+  }
+  await expect(name).toBeEnabled();
   await expect(name).toHaveValue('Wide sheet');
   await expect(dialog.locator('#mapping-unit')).toHaveValue('0');
   await button(page, 'Preview rows').click();

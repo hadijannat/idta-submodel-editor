@@ -243,11 +243,12 @@ def test_extensionless_logo_is_verified_on_import_review_and_delivery(client):
         assert blocked.json()["message"] == rejected.json()["message"]
 
 
+@pytest.mark.parametrize("permissive_decoder", [False, True])
 def test_png_metadata_limit_rejects_one_product_without_losing_the_batch(
-    client, monkeypatch
+    client, monkeypatch, permissive_decoder
 ):
     # Exercise Pillow's own metadata guard with a small limit for this test only.
-    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", False)
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", permissive_decoder)
     monkeypatch.setattr(PngImagePlugin, "MAX_TEXT_CHUNK", 64)
 
     def logo(length: int) -> Part:
@@ -287,6 +288,43 @@ def test_png_metadata_limit_rejects_one_product_without_losing_the_batch(
         not bad["ready"]
         and "image could not be verified" in bad["issues"][0]["message"]
     )
+
+
+@pytest.mark.parametrize("metadata", ["international", "profile"])
+def test_png_metadata_has_the_same_limit_in_permissive_mode(
+    client, monkeypatch, metadata
+):
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)
+    monkeypatch.setattr(PngImagePlugin, "MAX_TEXT_CHUNK", 64)
+    for length, expected in ((64, 200), (65, 422)):
+        info = PngImagePlugin.PngInfo()
+        options = {}
+        if metadata == "international":
+            info.add_itxt("Notes", "x" * length, lang="de", tkey="Notizen", zip=True)
+        else:
+            options["icc_profile"] = b"x" * length
+        buffer = io.BytesIO()
+        Image.new("RGB", (1, 1)).save(buffer, "PNG", pnginfo=info, **options)
+        assert (
+            upload(client, "logo.png", buffer.getvalue(), "attachment").status_code
+            == expected
+        )
+        assert ImageFile.LOAD_TRUNCATED_IMAGES is True
+
+
+def test_png_metadata_aggregate_and_plain_text_boundaries(client, monkeypatch):
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)
+    monkeypatch.setattr(PngImagePlugin, "MAX_TEXT_MEMORY", 64)
+    for count, expected in ((32, 200), (33, 422)):
+        info = PngImagePlugin.PngInfo()
+        info.add_itxt("Notes", "z" * 32)
+        info.add_text("Description", "y" * count)
+        buffer = io.BytesIO()
+        Image.new("RGB", (1, 1)).save(buffer, "PNG", pnginfo=info)
+        assert (
+            upload(client, "logo.png", buffer.getvalue(), "attachment").status_code
+            == expected
+        )
 
 
 def test_opaque_supplement_is_preserved_but_cannot_prove_a_required_logo(client):
@@ -422,6 +460,16 @@ def test_comparison_preserves_value_order_and_all_reference_keys():
     assert delivery._comparison_view(refs) != delivery._comparison_view(
         {"keys": list(reversed(refs["keys"]))}
     )
+
+
+def test_large_identifier_limit_rejects_the_entire_request_with_recovery_advice(client):
+    product = unit()
+    peers = [f"urn:peer:{i}" for i in range(5000)]
+    assert submit(client, {**product, "otherIds": peers})["ready"]
+    peers.append(product["environment"]["assetAdministrationShells"][0]["id"])
+    rejected = client.post(REVIEW, json=product | {"otherIds": peers})
+    assert rejected.status_code == 422
+    assert "fewer products" in rejected.json()["message"]
 
 
 def test_each_submodel_requires_one_matching_reference_and_distinct_id(client):
