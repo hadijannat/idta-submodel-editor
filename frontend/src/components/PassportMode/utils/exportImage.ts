@@ -73,13 +73,22 @@ export async function exportToPng(
   const filename = generateExportFilename(mergedOptions.filename);
 
   try {
-    // Configure html-to-image options
+    // Reserve padding in the image itself. A margin moves the cloned card
+    // outside the measured canvas and clips the bottom and right edges.
+    const { width, height } = element.getBoundingClientRect();
+    if (width <= 0 || height <= 0) {
+      return { success: false, error: 'The passport card has no visible area' };
+    }
+    const { padding } = mergedOptions;
     const exportConfig = {
       pixelRatio: mergedOptions.scale,
       backgroundColor: mergedOptions.backgroundColor,
-      // Add padding by expanding the capture area
+      width: Math.ceil(width) + 2 * padding,
+      height: Math.ceil(height) + 2 * padding,
       style: {
-        margin: `${mergedOptions.padding}px`,
+        boxSizing: 'border-box',
+        margin: '0',
+        padding: `${padding}px`,
       },
       // Filter out elements that shouldn't be in the export
       filter: (node: HTMLElement): boolean => {
@@ -97,6 +106,9 @@ export async function exportToPng(
 
     // Generate PNG data URL
     const dataUrl = await toPng(element, exportConfig);
+    if (!dataUrl.startsWith('data:image/png;base64,') || dataUrl.endsWith(',')) {
+      return { success: false, error: 'Could not render the passport card as a PNG' };
+    }
 
     // Create download link
     const link = document.createElement('a');

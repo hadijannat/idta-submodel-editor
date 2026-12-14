@@ -6,23 +6,18 @@
  */
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { TemplateSelectorPage } from '../../pages/template-selector.page';
-import { FormEditorPage } from '../../pages/form-editor.page';
+import { openCarbonFootprint, openNameplateV4 } from '../../helpers/template-editor';
+import type { FormEditorPage } from '../../pages/form-editor.page';
 import { APIClient } from '../../helpers/api-client';
-import { createMinimalNameplateFormData } from '../../helpers/test-data-factory';
+import {
+  NAMEPLATE_V4,
+  createMinimalNameplateFormData,
+  createNameplateMarking,
+} from '../../helpers/test-data-factory';
 
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
 const TEST_TEMPLATE = 'Digital Nameplate';
-const VIRTUALIZATION_TEMPLATE = 'Carbon Footprint';
-const LIST_FIELD_SELECTOR =
-  '.aas-list, .list-field, [data-testid*="list-"], [data-modeltype="SubmodelElementList"]';
-const REQUIRED_LIST_FIELD_SELECTOR =
-  '.aas-list[data-required="true"], .aas-list[data-cardinality*="[1"], .list-field[data-required="true"]';
-const LIST_ITEM_SELECTOR = '.aas-list-item, .list-item, [data-testid="list-item"]';
 const VIRTUAL_ROW_SELECTOR = ':scope > div > [data-index]';
-const ADD_ITEM_BUTTON_SELECTOR = 'button.aas-btn-add[aria-label="Add item"], button[aria-label="Add item"]';
-const REMOVE_ITEM_BUTTON_SELECTOR =
-  'button[aria-label="Remove item"], .remove-item, [data-testid="remove-item"], button[aria-label*="remove"], button[aria-label*="delete"]';
 
 /** Rows the virtualizer mounted for a list (not items of nested lists). */
 function virtualRows(listField: Locator): Locator {
@@ -37,38 +32,20 @@ function virtualRow(listField: Locator, index: number): Locator {
     .locator(`:scope > div > [data-index="${index}"]`);
 }
 
-async function openExpandableListTemplate(
-  page: Page,
-  formEditor: FormEditorPage
-): Promise<Locator | null> {
-  const templateSelector = new TemplateSelectorPage(page);
-  await templateSelector.goto();
-  await templateSelector.searchAndSelectTemplate(VIRTUALIZATION_TEMPLATE);
-  await formEditor.waitForFormReady();
-  await formEditor.goToStep('fill-fields');
-
-  const editorToggle = page.getByRole('button', { name: /^Editor$/ });
-  if (await editorToggle.isVisible().catch(() => false)) {
-    await editorToggle.click();
+async function openVirtualizedList(page: Page) {
+  const editor = await openCarbonFootprint(page);
+  const listField = editor.getListField('ProductCarbonFootprints');
+  // The rows have nested lists, each with its own add button.
+  const header = listField.locator(':scope > .aas-list-header');
+  const addButton = header.getByRole('button', { name: 'Add item' });
+  const totalItems = 23;
+  await expect(listField.locator(':scope > .aas-list-items > .aas-list-item')).toHaveCount(1);
+  for (let i = 1; i < totalItems; i++) {
+    await addButton.click();
   }
-
-  const listFields = page.locator(LIST_FIELD_SELECTOR);
-  const listFieldCount = await listFields.count();
-
-  for (let i = 0; i < listFieldCount; i++) {
-    const candidate = listFields.nth(i);
-    const addButton = candidate.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-    const isVisible = await candidate.isVisible().catch(() => false);
-    const canAdd =
-      (await addButton.isVisible().catch(() => false)) &&
-      !(await addButton.isDisabled().catch(() => true));
-
-    if (isVisible && canAdd) {
-      return candidate;
-    }
-  }
-
-  return null;
+  await expect(header.locator('.aas-list-count')).toHaveText(`(${totalItems} items)`);
+  await expect(listField.locator('.virtualized-list-container')).toBeVisible();
+  return { listField, addButton, totalItems };
 }
 
 async function findLastVisibleEditableListItem(
@@ -114,233 +91,74 @@ async function getVisibleTextControlValueAtIndex(
 }
 
 test.describe('List Fields', () => {
-  let formEditor: FormEditorPage;
+  test.describe('Nameplate markings', () => {
+    let editor: FormEditorPage;
+    let list: Locator;
+    let items: Locator;
 
-  test.beforeEach(async ({ page }) => {
-    const templateSelector = new TemplateSelectorPage(page);
-    formEditor = new FormEditorPage(page);
-
-    await templateSelector.goto();
-    await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-    await formEditor.waitForFormReady();
-    await formEditor.goToStep('fill-fields');
-  });
-
-  test.describe('Add Items', () => {
-    test('can add item to list field', async ({ page }) => {
-      // Find a list field in the form
-      const listField = page.locator(LIST_FIELD_SELECTOR).first();
-
-      const isVisible = await listField.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      const initialCount = await listField.locator(LIST_ITEM_SELECTOR).count();
-
-      // Click add button
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (!(await addButton.isVisible()) || (await addButton.isDisabled())) {
-        test.skip();
-        return;
-      }
-
-      await addButton.click();
-
-      const newCount = await listField.locator(LIST_ITEM_SELECTOR).count();
-      expect(newCount).toBe(initialCount + 1);
+    test.beforeEach(async ({ page }) => {
+      editor = await openNameplateV4(page);
+      list = editor.getListField('Markings');
+      items = list.locator('.aas-list-item');
+      await expect(items).toHaveCount(1);
     });
 
-    test('can add multiple items to list', async ({ page }) => {
-      const listField = page.locator(LIST_FIELD_SELECTOR).first();
-
-      const isVisible = await listField.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (!(await addButton.isVisible()) || (await addButton.isDisabled())) {
-        test.skip();
-        return;
-      }
-
-      // Add 3 items
-      await addButton.click();
-      await addButton.click();
-      await addButton.click();
-
-      const count = await listField.locator(LIST_ITEM_SELECTOR).count();
-      expect(count).toBeGreaterThanOrEqual(3);
-    });
-  });
-
-  test.describe('Remove Items', () => {
-    test('can remove item from list field', async ({ page }) => {
-      const listField = page.locator(LIST_FIELD_SELECTOR).first();
-
-      const isVisible = await listField.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      // First add an item
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (!(await addButton.isVisible()) || (await addButton.isDisabled())) {
-        test.skip();
-        return;
-      }
-
-      await addButton.click();
-
-      const initialCount = await listField.locator(LIST_ITEM_SELECTOR).count();
-
-      // Find and click remove button on first item
-      const removeButton = listField.locator(REMOVE_ITEM_BUTTON_SELECTOR).first();
-
-      if (await removeButton.isVisible()) {
-        await removeButton.click();
-
-        const newCount = await listField.locator(LIST_ITEM_SELECTOR).count();
-        expect(newCount).toBe(initialCount - 1);
-      }
+    test('can add item to list field', async () => {
+      await editor.addListItem('Markings');
+      await expect(items).toHaveCount(2);
+      await expect(items.last().locator('[data-id-short="MarkingFile"]')).toBeVisible();
     });
 
-    test('confirm dialog appears for item removal', async ({ page }) => {
-      const listField = page.locator(LIST_FIELD_SELECTOR).first();
-
-      const isVisible = await listField.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
+    test('can add multiple items to list', async () => {
+      for (let i = 0; i < 3; i++) {
+        await editor.addListItem('Markings');
       }
+      await expect(items).toHaveCount(4);
+    });
 
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (!(await addButton.isVisible()) || (await addButton.isDisabled())) {
-        test.skip();
-        return;
-      }
+    test('can remove item from list field', async () => {
+      await items.first().getByRole('button', { name: 'Remove item' }).click();
+      await expect(items).toHaveCount(0);
+      await expect(list.locator('.aas-list-empty')).toBeVisible();
+    });
 
-      await addButton.click();
+    test('removing a marking preserves the other marking', async () => {
+      await editor.addListItem('Markings');
+      const types = list.locator('[data-id-short="TypeOfConformityRegulation"] input');
+      await types.first().fill('First');
+      await types.last().fill('Second');
+      await items.first().getByRole('button', { name: 'Remove item' }).click();
+      await expect(items).toHaveCount(1);
+      await expect(types).toHaveValue('Second');
+    });
 
-      const removeButton = listField.locator(REMOVE_ITEM_BUTTON_SELECTOR).first();
+    test('can edit values in list items', async () => {
+      await editor.addListItem('Markings');
+      const types = list.locator('[data-id-short="TypeOfConformityRegulation"] input');
+      await types.last().fill('Test marking');
+      await expect(types.last()).toHaveValue('Test marking');
+      await expect(types.first()).toHaveValue('');
+    });
 
-      if (await removeButton.isVisible()) {
-        await removeButton.click();
+    test('list item values persist', async () => {
+      await editor.fillProperty('TypeOfConformityRegulation', 'Persistent marking');
+      await editor.goToStep('export');
+      await editor.goToStep('fill-fields');
+      await expect(editor.getFieldInput('TypeOfConformityRegulation')).toHaveValue('Persistent marking');
+    });
 
-        // Check if confirmation dialog appears (implementation dependent)
-        const confirmDialog = page.getByRole('dialog');
-        const hasDialog = await confirmDialog.isVisible({ timeout: 1000 }).catch(() => false);
-
-        if (hasDialog) {
-          const confirmButton = confirmDialog.getByRole('button', { name: /confirm|yes|delete/i });
-          await confirmButton.click();
-        }
-      }
+    test('an empty optional list can receive a new marking', async () => {
+      await items.first().getByRole('button', { name: 'Remove item' }).click();
+      await expect(items).toHaveCount(0);
+      await editor.addListItem('Markings');
+      await expect(items).toHaveCount(1);
+      await expect(editor.getFieldInput('TypeOfConformityRegulation')).toBeEditable();
     });
   });
 
-  test.describe('Item Editing', () => {
-    test('can edit values in list items', async ({ page }) => {
-      const listField = page.locator(LIST_FIELD_SELECTOR).first();
-
-      const isVisible = await listField.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (!(await addButton.isVisible()) || (await addButton.isDisabled())) {
-        test.skip();
-        return;
-      }
-
-      await addButton.click();
-
-      // Find input in the new list item
-      const listItem = listField.locator(LIST_ITEM_SELECTOR).last();
-      const input = listItem.locator('input, textarea').first();
-
-      if (await input.isVisible()) {
-        await input.fill('List Item Value');
-        const value = await input.inputValue();
-        expect(value).toBe('List Item Value');
-      }
-    });
-
-    test('list item values persist', async ({ page }) => {
-      const listField = page.locator(LIST_FIELD_SELECTOR).first();
-
-      const isVisible = await listField.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (!(await addButton.isVisible()) || (await addButton.isDisabled())) {
-        test.skip();
-        return;
-      }
-
-      await addButton.click();
-
-      const listItem = listField.locator(LIST_ITEM_SELECTOR).last();
-      const input = listItem.locator('input, textarea').first();
-
-      if (await input.isVisible()) {
-        await input.fill('Persistent Value');
-
-        // Navigate away and back
-        await formEditor.goToStep('export');
-        await formEditor.goToStep('fill-fields');
-
-        // Re-find the input (DOM may have changed)
-        const newListField = page.locator(LIST_FIELD_SELECTOR).first();
-        const newListItem = newListField.locator(LIST_ITEM_SELECTOR).last();
-        const newInput = newListItem.locator('input, textarea').first();
-
-        if (await newInput.isVisible()) {
-          const value = await newInput.inputValue();
-          expect(value).toBe('Persistent Value');
-        }
-      }
-    });
-
+  test.describe('Virtualized lists', () => {
     test('uses virtualized rendering when item count exceeds threshold', async ({ page }) => {
-      const listField = await openExpandableListTemplate(page, formEditor);
-      if (!listField) {
-        test.skip();
-        return;
-      }
-
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (!(await addButton.isVisible())) {
-        test.skip();
-        return;
-      }
-
-      for (let i = 0; i < 22; i++) {
-        if (await addButton.isDisabled()) {
-          break;
-        }
-        await addButton.click();
-      }
-
-      const listCountText = (await listField.locator('.aas-list-count').first().textContent()) ?? '';
-      const totalItems = Number(listCountText.match(/\d+/)?.[0] ?? '0');
-
-      if (totalItems <= 20) {
-        test.skip();
-        return;
-      }
-
-      const virtualizedContainer = listField.locator('.virtualized-list-container');
-      await expect(virtualizedContainer).toBeVisible();
+      const { listField, totalItems } = await openVirtualizedList(page);
 
       // Count the rows the virtualizer mounted for this list. Items of lists
       // nested inside a row carry the same class and must not be counted.
@@ -356,39 +174,12 @@ test.describe('List Fields', () => {
     });
 
     test('preserves tail item state when scrolling and appending in a virtualized list', async ({ page }) => {
-      const listField = await openExpandableListTemplate(page, formEditor);
-      if (!listField) {
-        test.skip();
-        return;
-      }
-
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (!(await addButton.isVisible())) {
-        test.skip();
-        return;
-      }
-
-      for (let i = 0; i < 22; i++) {
-        if (await addButton.isDisabled()) {
-          break;
-        }
-        await addButton.click();
-      }
-
-      const listCountText = (await listField.locator('.aas-list-count').first().textContent()) ?? '';
-      const totalItems = Number(listCountText.match(/\d+/)?.[0] ?? '0');
-
-      if (totalItems <= 20) {
-        test.skip();
-        return;
-      }
-
+      const { listField, addButton, totalItems } = await openVirtualizedList(page);
       const virtualizedContainer = listField.locator('.virtualized-list-container');
-      await expect(virtualizedContainer).toBeVisible();
-
       await virtualizedContainer.evaluate((element) => {
         element.scrollTop = element.scrollHeight;
       });
+      await expect(virtualRow(listField, totalItems - 1)).toBeAttached();
 
       // Count the rows the virtualizer mounted for this list. Items of lists
       // nested inside a row carry the same class and must not be counted.
@@ -399,8 +190,7 @@ test.describe('List Fields', () => {
 
       const tailEditableItem = await findLastVisibleEditableListItem(listField);
       if (!tailEditableItem) {
-        test.skip();
-        return;
+        throw new Error('Expected an editable row at the end of ProductCarbonFootprints');
       }
 
       const tailScrollTop = await virtualizedContainer.evaluate((element) => element.scrollTop);
@@ -437,82 +227,42 @@ test.describe('List Fields', () => {
     });
   });
 
-  test.describe('Cardinality Enforcement', () => {
-    test('add button respects maximum cardinality', async ({ page }) => {
-      const listField = page.locator(LIST_FIELD_SELECTOR).first();
-
-      const isVisible = await listField.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      const addButton = listField.locator(ADD_ITEM_BUTTON_SELECTOR).first();
-      if (await addButton.isVisible()) {
-        // Try to add many items
-        for (let i = 0; i < 20; i++) {
-          if (await addButton.isDisabled()) {
-            break;
-          }
-          await addButton.click();
-        }
-
-        // If max cardinality is enforced, button should be disabled
-        // or the count should be limited
-        const count = await listField.locator(LIST_ITEM_SELECTOR).count();
-        expect(count).toBeLessThanOrEqual(20);
-      }
-    });
-
-    test('minimum cardinality shows validation warning', async ({ page }) => {
-      // Find a required list field
-      const listField = page.locator(REQUIRED_LIST_FIELD_SELECTOR).first();
-
-      const isVisible = await listField.isVisible();
-      if (!isVisible) {
-        // This test only applies if there's a required list
-        test.skip();
-        return;
-      }
-
-      // Clear all items if possible
-      const removeButtons = listField.locator(REMOVE_ITEM_BUTTON_SELECTOR);
-      const count = await removeButtons.count();
-
-      for (let i = count - 1; i >= 0; i--) {
-        await removeButtons.nth(i).click();
-        // Handle confirmation if present
-        const confirmButton = page.getByRole('button', { name: /confirm|yes/i });
-        if (await confirmButton.isVisible({ timeout: 500 })) {
-          await confirmButton.click();
-        }
-      }
-
-      // Trigger validation
-      await formEditor.validate();
-
-      // Should show validation error for empty required list
-      const hasErrors = await formEditor.hasValidationErrors();
-      expect(hasErrors).toBe(true);
-    });
+  test('an empty value in a required list item blocks validation', async ({ page }) => {
+    const editor = await openCarbonFootprint(page);
+    await editor.validateButton.click();
+    const errors = page.locator('.validation-result .validation-error');
+    await expect(errors.filter({ hasText: 'ProductCarbonFootprints[0].PcfCalculationMethods[0]' }))
+      .toContainText(/required/i);
   });
+});
 
-  test.describe('Export Integration', () => {
-    test('list items appear in exported data', async ({ request }) => {
-      const api = new APIClient(request, API_BASE_URL);
+test.describe('Export Integration', () => {
+  test('list items appear in exported data', async ({ request }) => {
+    const api = new APIClient(request, API_BASE_URL);
 
-      // Use API to export with list data
-      const formData = {
-        ...createMinimalNameplateFormData(),
-        URIOfTheProduct: 'https://example.com/list-test',
-        ManufacturerName: { en: 'List Test Manufacturer' },
-        // Add list data if the schema supports it
-      };
+    const markings = [createNameplateMarking('Test A'), createNameplateMarking('Test B')];
+    const formData = { ...createMinimalNameplateFormData(), Markings: markings };
+    const exportedJson = await api.exportJson(TEST_TEMPLATE, formData, NAMEPLATE_V4);
 
-      const exportedJson = await api.exportJson(TEST_TEMPLATE, formData);
-      const jsonString = JSON.stringify(exportedJson);
-
-      expect(jsonString).toContain('example.com/list-test');
+    expect(exportedJson).toMatchObject({
+      submodels: [{
+        submodelElements: expect.arrayContaining([
+          expect.objectContaining({
+            idShort: 'Markings',
+            value: markings.map(({ TypeOfConformityRegulation, MarkingFile }) =>
+              expect.objectContaining({
+                value: expect.arrayContaining([
+                  expect.objectContaining({
+                    idShort: 'TypeOfConformityRegulation',
+                    value: TypeOfConformityRegulation,
+                  }),
+                  expect.objectContaining({ idShort: 'MarkingFile', ...MarkingFile }),
+                ]),
+              })
+            ),
+          }),
+        ]),
+      }],
     });
   });
 });

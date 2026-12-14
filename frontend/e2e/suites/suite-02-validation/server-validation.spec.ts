@@ -1,16 +1,17 @@
 /**
- * Server-Side Validation Tests
- *
- * Tests for backend validation via POST /api/editor/validate/{name}
- * including complex rules that require server-side processing.
+ * Server-side validation against published templates and the export endpoint.
  */
 
 import { test, expect } from '@playwright/test';
 import { APIClient } from '../../helpers/api-client';
 import {
+  CARBON_FOOTPRINT,
+  NAMEPLATE_V4,
   createNameplateFormData,
-  createInvalidNameplateFormData,
+  createNameplateMarking,
+  createNameplateWithoutManufacturer,
   createMinimalNameplateFormData,
+  createProductCarbonFootprint,
 } from '../../helpers/test-data-factory';
 
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
@@ -23,250 +24,203 @@ test.describe('Server-Side Validation', () => {
     api = new APIClient(request, API_BASE_URL);
   });
 
+  function validate(data: Record<string, unknown>) {
+    return api.validateFormData(TEST_TEMPLATE, data, NAMEPLATE_V4);
+  }
+
   test.describe('Valid Data', () => {
     test('accepts valid complete form data', async () => {
-      const formData = createNameplateFormData();
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      expect(result.valid).toBe(true);
-      expect(result.errors).toHaveLength(0);
+      const result = await validate(createNameplateFormData());
+      expect(result).toMatchObject({ valid: true, errors: [] });
     });
 
     test('accepts minimal valid form data', async () => {
-      const formData = createMinimalNameplateFormData();
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      // Should be valid or have only warnings
-      expect(result.errors.length).toBe(0);
+      const result = await validate(createMinimalNameplateFormData());
+      expect(result).toMatchObject({ valid: true, errors: [] });
     });
   });
 
   test.describe('Invalid Data', () => {
     test('rejects data with missing required fields', async () => {
-      const formData = createInvalidNameplateFormData('missing-required');
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      expect(result.valid).toBe(false);
-      expect(result.errors.length).toBeGreaterThan(0);
+      const result = await validate(createNameplateWithoutManufacturer());
+      expect(result).toMatchObject({
+        valid: false,
+        errors: [{ field: 'ManufacturerName', code: 'required' }],
+      });
     });
 
     test('error messages indicate missing field', async () => {
-      const formData = createInvalidNameplateFormData('missing-required');
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      // Errors should mention the missing field
-      const errorMessages = result.errors.map((e) => e.message.toLowerCase());
-      const hasRelevantError = errorMessages.some(
-        (msg) =>
-          msg.includes('required') ||
-          msg.includes('missing') ||
-          msg.includes('uri') ||
-          msg.includes('manufacturer')
-      );
-
-      expect(hasRelevantError).toBe(true);
+      const result = await validate(createNameplateWithoutManufacturer());
+      expect(result.errors[0].message).toContain('ManufacturerName');
     });
 
     test('error includes path to invalid field', async () => {
-      const formData = createInvalidNameplateFormData('missing-required');
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      if (result.errors.length > 0) {
-        // Error should have a path, field, location, or detailed message
-        const error = result.errors[0];
-        const hasLocationInfo =
-          error.path !== undefined ||
-          error.field !== undefined ||
-          error.location !== undefined ||
-          (error.message && error.message.length > 0);
-        expect(hasLocationInfo).toBe(true);
-      }
+      const result = await validate({
+        ...createMinimalNameplateFormData(),
+        AddressInformation: { PostalCode: '1010', CountryCode: 'AT' },
+      });
+      expect(result).toMatchObject({
+        valid: false,
+        errors: [{ field: 'AddressInformation.CityName', code: 'required' }],
+      });
     });
   });
 
   test.describe('Type Validation', () => {
     test('validates string type fields', async () => {
-      const formData = {
-        ...createMinimalNameplateFormData(),
-        ManufacturerName: { en: 'Test' },
-        SerialNumber: 'SN-001', // String field
-      };
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      expect(result.errors.length).toBe(0);
+      const result = await validate({ ...createMinimalNameplateFormData(), SerialNumber: 'SN-001' });
+      expect(result).toMatchObject({ valid: true, errors: [] });
     });
 
     test('validates multi-language property structure', async () => {
-      const formData = {
-        ...createMinimalNameplateFormData(),
-        ManufacturerName: { en: 'English', de: 'German' },
-      };
+      const formData = createMinimalNameplateFormData();
+      const valid = await validate({ ...formData, ManufacturerName: { en: 'English', de: 'Deutsch' } });
+      expect(valid).toMatchObject({ valid: true, errors: [] });
 
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      expect(result.errors.length).toBe(0);
+      const invalid = await validate({ ...formData, ManufacturerName: 'missing language' });
+      expect(invalid).toMatchObject({
+        valid: false,
+        errors: [{ field: 'ManufacturerName', code: 'required_translation' }],
+      });
     });
   });
 
   test.describe('Cardinality Validation', () => {
     test('validates minimum cardinality', async () => {
-      // Empty required field violates [1..1] or [1..*] cardinality
-      const formData = createMinimalNameplateFormData();
-      delete formData.URIOfTheProduct;
-      formData.ManufacturerName = { en: 'Test' };
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      // Should have error for missing URIOfTheProduct
-      expect(result.valid).toBe(false);
+      const result = await validate({ ManufacturerName: { en: 'Test' } });
+      expect(result).toMatchObject({
+        valid: false,
+        errors: [{ field: 'AddressInformation', code: 'required' }],
+      });
     });
 
     test('validates maximum cardinality for lists', async () => {
-      // This test depends on having a list field with max cardinality
-      const formData = createNameplateFormData();
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      // Should pass if cardinality is respected
-      expect(result.errors.length).toBe(0);
+      // [0..1] limits the container. The marking items have no upper bound.
+      const schema = await api.getTemplateSchema(TEST_TEMPLATE, NAMEPLATE_V4);
+      expect(schema.elements.find((element) => element.idShort === 'Markings')).toMatchObject({
+        cardinality: '[0..1]',
+        itemTemplate: { cardinality: '[1..*]' },
+      });
+      const result = await validate({
+        ...createMinimalNameplateFormData(),
+        Markings: [createNameplateMarking('Test A'), createNameplateMarking('Test B')],
+      });
+      expect(result).toMatchObject({ valid: true, errors: [] });
     });
   });
 
   test.describe('Semantic Validation', () => {
     test('validates enum values against allowed set', async () => {
-      // This depends on the template having enum fields
-      const formData = createNameplateFormData();
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      expect(result.valid).toBe(true);
+      const checkUnit = (unit: string) => api.validateFormData(
+        'Carbon Footprint',
+        { ProductCarbonFootprints: [createProductCarbonFootprint(unit)] },
+        CARBON_FOOTPRINT
+      );
+      expect(await checkUnit('kg')).toMatchObject({ valid: true, errors: [], warnings: [] });
+      expect(await checkUnit('unknown-unit')).toMatchObject({
+        valid: true,
+        errors: [],
+        warnings: [{
+          field: 'ProductCarbonFootprints[0].ReferenceImpactUnitForCalculation',
+          code: 'not_in_value_list',
+        }],
+      });
     });
   });
 
   test.describe('Nested Structure Validation', () => {
     test('validates nested collection structure', async () => {
-      const formData = {
+      const result = await validate({
         ...createMinimalNameplateFormData(),
-        ContactInformation: {
-          NationalCode: { en: 'DE' },
-          CityTown: { en: 'Berlin' },
+        AddressInformation: {
+          PostalCode: '1010',
+          CityName: { en: 'Vienna', de: 'Wien' },
+          CountryCode: 'AT',
+          StreetName: { de: 'Teststraße' },
         },
-      };
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      expect(result.errors.length).toBe(0);
+      });
+      expect(result).toMatchObject({ valid: true, errors: [] });
     });
 
     test('validates deeply nested properties', async () => {
-      const formData = {
+      const first = createNameplateMarking('Test A');
+      const result = await validate({
         ...createMinimalNameplateFormData(),
-        ContactInformation: {
-          Phone: {
-            CountryCode: '+49',
-            AreaCode: '30',
-            Number: '12345678',
-          },
-        },
-      };
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      expect(result.errors.length).toBe(0);
+        Markings: [first, { MarkingFile: first.MarkingFile }],
+      });
+      expect(result).toMatchObject({
+        valid: false,
+        errors: [{ field: 'Markings[1].TypeOfConformityRegulation', code: 'required' }],
+      });
     });
   });
 
   test.describe('Warning Generation', () => {
     test('generates warnings for optional but recommended fields', async () => {
-      // Minimal data might generate warnings
-      const formData = createMinimalNameplateFormData();
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      // May or may not have warnings depending on schema
-      expect(Array.isArray(result.warnings)).toBe(true);
+      const result = await validate({
+        ...createMinimalNameplateFormData(),
+        TypeNameOfProduct: { value: {} },
+      });
+      expect(result.warnings).toMatchObject([
+        { field: 'TypeNameOfProduct', code: 'recommended_value' },
+      ]);
     });
 
     test('warnings do not block validation', async () => {
-      const formData = createMinimalNameplateFormData();
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      // Even with warnings, validation should pass if required fields are present
-      if (result.warnings.length > 0) {
-        expect(result.valid).toBe(true);
-      }
+      const result = await validate({
+        ...createMinimalNameplateFormData(),
+        UniqueProductIdentifier: 'missing-scheme',
+      });
+      expect(result).toMatchObject({
+        valid: true,
+        errors: [],
+        warnings: [{ field: 'UniqueProductIdentifier', code: 'format_hint' }],
+      });
     });
   });
 
   test.describe('Export Blocking', () => {
     test('invalid data blocks export', async () => {
-      const formData = createInvalidNameplateFormData('missing-required');
-
-      try {
-        await api.exportAasx(TEST_TEMPLATE, formData);
-        // Should not reach here
-        expect(false).toBe(true);
-      } catch (error) {
-        // Export should fail for invalid data
-        expect(error).toBeDefined();
-      }
+      await expect(
+        api.exportAasx(TEST_TEMPLATE, createNameplateWithoutManufacturer(), NAMEPLATE_V4)
+      ).rejects.toThrow(/422.*VALIDATION_FAILED.*ManufacturerName/);
     });
 
     test('valid data allows export', async () => {
-      const formData = createNameplateFormData();
-
-      const aasx = await api.exportAasx(TEST_TEMPLATE, formData);
-
-      expect(aasx).toBeDefined();
-      expect(aasx.length).toBeGreaterThan(0);
+      const aasx = await api.exportAasx(TEST_TEMPLATE, createNameplateFormData(), NAMEPLATE_V4);
+      expect(aasx.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
     });
   });
 
   test.describe('Version-Specific Validation', () => {
     test('validates against correct template version', async () => {
-      const formData = createNameplateFormData();
-
-      // Get available versions
       const versions = await api.getTemplateVersions(TEST_TEMPLATE);
-
-      if (versions.length > 0) {
-        const result = await api.validateFormData(TEST_TEMPLATE, formData, {
-          version: versions[0].version,
-        });
-
-        expect(typeof result.valid).toBe('boolean');
-      }
+      expect(versions).toContainEqual(expect.objectContaining({ version: NAMEPLATE_V4.version }));
+      const schema = await api.getTemplateSchema(TEST_TEMPLATE, NAMEPLATE_V4);
+      expect(schema.semanticId).toBe('https://admin-shell.io/idta/cds/nameplate/4');
+      expect((await validate(createNameplateFormData())).valid).toBe(true);
     });
   });
 
   test.describe('Error Response Format', () => {
     test('error response includes code', async () => {
-      const formData = createInvalidNameplateFormData('missing-required');
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      if (result.errors.length > 0) {
-        expect(result.errors[0].code).toBeDefined();
-      }
+      const result = await validate({
+        ...createMinimalNameplateFormData(),
+        DateOfManufacture: 'invalid-date',
+      });
+      expect(result).toMatchObject({
+        valid: false,
+        errors: [{ field: 'DateOfManufacture', code: 'type_mismatch' }],
+      });
     });
 
     test('error response is properly structured', async () => {
-      const formData = createInvalidNameplateFormData('missing-required');
-
-      const result = await api.validateFormData(TEST_TEMPLATE, formData);
-
-      expect(result).toHaveProperty('valid');
-      expect(result).toHaveProperty('errors');
-      expect(result).toHaveProperty('warnings');
-      expect(Array.isArray(result.errors)).toBe(true);
-      expect(Array.isArray(result.warnings)).toBe(true);
+      const result = await validate(createNameplateWithoutManufacturer());
+      expect(result).toEqual({
+        valid: false,
+        errors: [{ field: 'ManufacturerName', code: 'required', message: expect.any(String) }],
+        warnings: [],
+      });
     });
   });
 });

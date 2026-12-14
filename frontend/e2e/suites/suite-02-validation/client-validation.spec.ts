@@ -1,301 +1,160 @@
 /**
- * Client-Side Validation Tests
- *
- * Tests for Zod-based client-side validation including inline errors,
- * field-level validation, and real-time feedback.
+ * Client-side validation feedback for published templates.
  */
 
 import { test, expect } from '@playwright/test';
-import { TemplateSelectorPage } from '../../pages/template-selector.page';
-import { FormEditorPage } from '../../pages/form-editor.page';
-
-const TEST_TEMPLATE = 'Digital Nameplate';
+import { openNameplateV4, openIntegerProperty } from '../../helpers/template-editor';
+import type { FormEditorPage } from '../../pages/form-editor.page';
 
 test.describe('Client-Side Validation', () => {
   let formEditor: FormEditorPage;
 
   test.beforeEach(async ({ page }) => {
-    const templateSelector = new TemplateSelectorPage(page);
-    formEditor = new FormEditorPage(page);
-
-    await templateSelector.goto();
-    await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-    await formEditor.waitForFormReady();
-    await formEditor.goToStep('fill-fields');
+    formEditor = await openNameplateV4(page);
   });
 
+  async function blurEmptyPostalCode() {
+    const input = formEditor.getFieldInput('PostalCode');
+    await expect(input).toHaveValue('');
+    await input.focus();
+    await input.blur();
+    return input;
+  }
+
   test.describe('Required Field Validation', () => {
-    test('shows error for empty required field on blur', async ({ page }) => {
-      // Focus and blur a required field without entering value
-      const field = formEditor.getField('URIOfTheProduct');
-      const input = field.locator('input').first();
+    test('shows error for empty required field on blur', async () => {
+      const input = await blurEmptyPostalCode();
+      await expect(input).toHaveAttribute('aria-invalid', 'true');
+      await expect(formEditor.getField('PostalCode').getByRole('alert')).toContainText(/required/i);
+    });
 
-      await input.focus();
+    test('clears error when valid value is entered', async () => {
+      const input = await blurEmptyPostalCode();
+      const error = formEditor.getField('PostalCode').getByRole('alert');
+      await expect(error).toBeVisible();
+      await input.fill('1010');
       await input.blur();
+      await expect(input).toHaveValue('1010');
+      await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+      await expect(error).toHaveCount(0);
+    });
 
-      // Allow time for validation to run
-      await page.waitForTimeout(500);
-
-      // Check for error indicator (class, aria, or text)
-      const hasErrorClass = await field.locator('.error, .invalid, [aria-invalid="true"]').isVisible().catch(() => false);
-      const errorText = await formEditor.getFieldError('URIOfTheProduct');
-
-      // If no inline validation is shown, this is acceptable behavior
-      // (some forms only validate on submit)
-      const hasValidationFeedback = hasErrorClass || errorText !== null;
-
-      // Skip if the UI doesn't support inline validation on blur
-      if (!hasValidationFeedback) {
-        // At minimum, the field should still be present
-        expect(await input.isVisible()).toBe(true);
-        test.skip();
-        return;
+    test('multiple required fields show errors simultaneously', async () => {
+      await blurEmptyPostalCode();
+      const country = formEditor.getFieldInput('CountryCode');
+      await country.focus();
+      await country.blur();
+      for (const id of ['PostalCode', 'CountryCode']) {
+        await expect(formEditor.getField(id).getByRole('alert')).toContainText(/required/i);
       }
-
-      expect(hasValidationFeedback).toBe(true);
-    });
-
-    test('clears error when valid value is entered', async ({ page }) => {
-      // First trigger error
-      const field = formEditor.getField('URIOfTheProduct');
-      const input = field.locator('input').first();
-
-      await input.focus();
-      await input.blur();
-      await page.waitForTimeout(300);
-
-      // Now enter valid value
-      await input.fill('https://example.com/valid-uri');
-      await input.blur();
-      await page.waitForTimeout(300);
-
-      // Error should be cleared
-      const errorText = await formEditor.getFieldError('URIOfTheProduct');
-      expect(errorText).toBeNull();
-    });
-
-    test('multiple required fields show errors simultaneously', async ({ page }) => {
-      // Trigger validation
-      await formEditor.validate();
-
-      await page.waitForTimeout(500);
-
-      // Check for multiple errors
-      const errors = await formEditor.getValidationErrors();
-      // Digital Nameplate has multiple required fields
-      expect(errors.length).toBeGreaterThanOrEqual(0);
     });
   });
 
   test.describe('Type Validation', () => {
-    test('integer field rejects non-numeric input', async ({ page }) => {
-      const field = formEditor.getField('YearOfConstruction');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      const input = field.locator('input').first();
-      await input.fill('not-a-number');
+    test('date field validates date format', async () => {
+      const input = formEditor.getFieldInput('DateOfManufacture');
+      await expect(input).toHaveAttribute('type', 'date');
+      await input.fill('2024-02-29');
       await input.blur();
-
-      await page.waitForTimeout(300);
-
-      // Should show error or filter input
-      const value = await input.inputValue();
-      const hasError = await formEditor.getFieldError('YearOfConstruction');
-
-      // If the input accepts any value (no client-side filtering) and shows no error,
-      // this is acceptable - validation may happen server-side only
-      const hasClientSideValidation = value === '' || hasError !== null;
-
-      if (!hasClientSideValidation) {
-        // Skip if no client-side validation for integer fields
-        test.skip();
-        return;
-      }
-
-      expect(hasClientSideValidation).toBe(true);
+      await expect(input).toHaveValue('2024-02-29');
+      await expect(input).not.toHaveAttribute('aria-invalid', 'true');
     });
 
-    test('date field validates date format', async ({ page }) => {
-      const field = formEditor.getField('DateOfManufacture');
-
-      const isVisible = await field.isVisible();
-      if (!isVisible) {
-        test.skip();
-        return;
-      }
-
-      const input = field.locator('input').first();
-      if ((await input.getAttribute('type')) === 'date') {
-        // xs:date properties are rendered as date pickers: the browser only
-        // accepts well-formed dates, so malformed text cannot be entered.
-        await input.fill('2024-02-29');
-        await input.blur();
-        await expect(input).toHaveValue('2024-02-29');
-        expect(await formEditor.getFieldError('DateOfManufacture')).toBeNull();
-        return;
-      }
-
-      await input.fill('invalid-date');
-      await input.blur();
-
-      await page.waitForTimeout(300);
-
-      const hasError = await formEditor.getFieldError('DateOfManufacture');
-      // Error handling depends on input type (date vs text)
-      expect(typeof hasError === 'string' || hasError === null).toBe(true);
-    });
-
-    test('URI field validates URL format', async ({ page }) => {
-      await formEditor.fillProperty('URIOfTheProduct', 'not-a-valid-url');
-
-      // Trigger validation
-      await formEditor.validate();
-      await page.waitForTimeout(500);
-
-      const hasErrors = await formEditor.hasValidationErrors();
-      // URL validation depends on schema configuration
-      expect(typeof hasErrors).toBe('boolean');
+    test('URI field validates URL format', async () => {
+      const field = formEditor.getField('UniqueProductIdentifier');
+      await formEditor.fillProperty('UniqueProductIdentifier', 'not-a-valid-url');
+      await field.getByRole('textbox').blur();
+      await expect(field.locator('.aas-warning-message')).toContainText('URI');
+      await expect(field.getByRole('alert')).toHaveCount(0);
     });
   });
 
   test.describe('Real-Time Validation', () => {
-    test('validation runs as user types', async ({ page }) => {
-      const field = formEditor.getField('URIOfTheProduct');
-      const input = field.locator('input').first();
-
-      // Type invalid value character by character
-      await input.type('invalid', { delay: 100 });
-
-      // Wait for debounced validation
-      await page.waitForTimeout(500);
-
-      // Should show error while typing
-      const errorIndicator = field.locator('.error, .invalid, [aria-invalid="true"]');
-      await errorIndicator.isVisible().catch(() => false);
-
-      // Continue typing valid URL
-      await input.clear();
-      await input.type('https://example.com', { delay: 50 });
-
-      await page.waitForTimeout(500);
-
-      // Error should be cleared
-      const errorAfter = await formEditor.getFieldError('URIOfTheProduct');
-      expect(errorAfter).toBeNull();
+    test('validation runs as user types', async () => {
+      const input = formEditor.getFieldInput('UniqueProductIdentifier');
+      const warning = formEditor.getField('UniqueProductIdentifier').locator('.aas-warning-message');
+      await input.pressSequentially('https');
+      await expect(warning).toContainText('URI');
+      await input.pressSequentially('://example.com/product/1');
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue('https://example.com/product/1');
+      await expect(warning).toHaveCount(0);
     });
   });
 
-  test.describe('Validation Error Display', () => {
-    test('error message is displayed near the field', async ({ page }) => {
-      // Leave required field empty and trigger validation
-      await formEditor.validate();
-      await page.waitForTimeout(500);
-
-      // Find error message element
-      const errorMessage = page.locator(
-        '.field-error, [data-testid="field-error"], .error-message'
-      ).first();
-
-      if (await errorMessage.isVisible()) {
-        const text = await errorMessage.textContent();
-        expect(text).toBeTruthy();
-        expect(text!.length).toBeGreaterThan(0);
-      }
+  test.describe('Error Display', () => {
+    test('error message is displayed near the field', async () => {
+      await blurEmptyPostalCode();
+      await expect(formEditor.getField('PostalCode').locator('input + [role=alert]')).toBeVisible();
+      await expect(formEditor.getField('CountryCode').getByRole('alert')).toHaveCount(0);
     });
 
-    test('error styling is applied to invalid fields', async ({ page }) => {
-      await formEditor.validate();
-      await page.waitForTimeout(500);
-
-      // Find field with error
-      const invalidField = page.locator(
-        'input[aria-invalid="true"], .field-error input, .invalid input, input.error'
-      ).first();
-
-      if (await invalidField.isVisible()) {
-        // Check for error-indicating styles
-        const borderColor = await invalidField.evaluate((el) =>
-          window.getComputedStyle(el).borderColor
-        );
-
-        // Error fields typically have red border
-        // Allow for various red shades
-        expect(borderColor).toBeDefined();
-      }
+    test('error styling is applied to invalid fields', async () => {
+      const input = await blurEmptyPostalCode();
+      await expect(input).toHaveClass(/aas-input-error/);
+      await input.fill('1010');
+      await input.blur();
+      await expect(input).not.toHaveClass(/aas-input-error/);
     });
   });
 
   test.describe('Form-Level Validation', () => {
     test('validate button triggers full form validation', async ({ page }) => {
-      await formEditor.validate();
-      await page.waitForTimeout(500);
-
-      // Should show validation banner if errors exist
-      const hasErrors = await formEditor.hasValidationErrors();
-      const hasWarnings = await formEditor.hasValidationWarnings();
-
-      // Form should have some state
-      expect(typeof hasErrors).toBe('boolean');
-      expect(typeof hasWarnings).toBe('boolean');
+      const summary = page.locator('.validation-result.invalid');
+      await expect(summary).toHaveCount(0);
+      await formEditor.validateButton.click();
+      await expect(summary.locator('.validation-failure')).toContainText('Validation failed');
+      await expect(summary).toContainText('ManufacturerName');
     });
 
     test('validation summary shows all errors', async ({ page }) => {
-      await formEditor.validate();
-      await page.waitForTimeout(500);
-
-      const errors = await formEditor.getValidationErrors();
-
-      // If there are errors, they should be listed
-      if (errors.length > 0) {
-        expect(errors[0]).toBeTruthy();
+      await formEditor.validateButton.click();
+      const errors = page.locator('.validation-result .validation-error');
+      for (const path of [
+        'ManufacturerName',
+        'AddressInformation.PostalCode',
+        'AddressInformation.CityName',
+        'AddressInformation.CountryCode',
+        'Markings[0].TypeOfConformityRegulation',
+        'Markings[0].MarkingFile',
+      ]) {
+        await expect(errors.filter({ hasText: path })).toBeVisible();
       }
     });
 
-    test('clicking error in summary focuses the field', async ({ page }) => {
-      await formEditor.validate();
-      await page.waitForTimeout(500);
-
-      // Find error item that can be clicked
-      const errorItem = page.locator(
-        '.validation-error-item, [data-testid="validation-error-item"]'
-      ).first();
-
-      if (await errorItem.isVisible()) {
-        await errorItem.click();
-        await page.waitForTimeout(300);
-
-        // The corresponding field should be focused or scrolled into view
-        const focusedElement = page.locator(':focus');
-        await expect(focusedElement).toBeVisible();
-      }
+    test('correcting a field clears its error in the summary', async ({ page }) => {
+      const errors = page.locator('.validation-result .validation-error');
+      const postalCode = errors.filter({ hasText: 'AddressInformation.PostalCode' });
+      await formEditor.validateButton.click();
+      await expect(postalCode).toBeVisible();
+      await formEditor.fillProperty('PostalCode', '1010');
+      await formEditor.validateButton.click();
+      await expect(postalCode).toHaveCount(0);
+      await expect(errors.filter({ hasText: 'AddressInformation.CityName' })).toBeVisible();
     });
   });
 
   test.describe('Validation State Persistence', () => {
-    test('validation state persists when navigating steps', async ({ page }) => {
-      // Enter invalid data
-      await formEditor.fillProperty('URIOfTheProduct', 'invalid');
-
-      // Validate
-      await formEditor.validate();
-      await page.waitForTimeout(500);
-
-      await formEditor.hasValidationErrors();
-
-      // Navigate away and back
+    test('validation state persists when navigating steps', async () => {
+      const warning = formEditor.getField('UniqueProductIdentifier').locator('.aas-warning-message');
+      await formEditor.fillProperty('UniqueProductIdentifier', 'missing-scheme');
+      await expect(warning).toContainText('URI');
       await formEditor.goToStep('export');
       await formEditor.goToStep('fill-fields');
-
-      // Check validation state
-      const stillHasErrors = await formEditor.hasValidationErrors();
-
-      // State should be preserved (implementation dependent)
-      expect(typeof stillHasErrors).toBe('boolean');
+      await expect(formEditor.getFieldInput('UniqueProductIdentifier')).toHaveValue('missing-scheme');
+      await expect(warning).toContainText('URI');
     });
   });
+});
+
+test('integer field rejects fractional values and accepts the corrected year', async ({ page }) => {
+  const { field, input } = await openIntegerProperty(page);
+  await input.fill('2024.5');
+  await input.blur();
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(field.getByRole('alert')).toBeVisible();
+  await input.fill('2024');
+  await input.blur();
+  await expect(input).toHaveValue('2024');
+  await expect(field.getByRole('alert')).toHaveCount(0);
 });

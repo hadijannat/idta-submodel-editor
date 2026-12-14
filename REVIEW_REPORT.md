@@ -9,6 +9,21 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Digital Nameplate v4.0 regression review on 2026-12-14
+
+The review covers `fix/digital-nameplate-v4-regressions` against `5d8ca46`.
+
+| Severity | ID | Finding | Resolution |
+|---|---|---|---|
+| P1 | NP-001 | The tests in `frontend/e2e/suites/suite-01-core-editing`, `suite-02-validation` and `suite-08-passport-mode` used obsolete fields or incomplete addresses. The Chromium suite reported 34 failures. | Select published Nameplate 4.0 explicitly, validate the required address, and check exported values and specific validation errors. Use Carbon Footprint 1.0.3 for integer, required list and value list coverage. |
+| P2 | NP-002 | The wrapper in `frontend/src/components/PassportMode/PassportMode.css` measured zero by zero, so a rendered passport produced a zero-byte PNG. The old browser check only verified its filename. | Give the wrapper a measurable box. Reserve padding in the image dimensions in `utils/exportImage.ts` and reject empty captures. Verify the downloaded signature and dimensions in Chromium. |
+
+#### Verification
+
+- The full default Chromium suite ran with one worker and retries disabled. All 34 previously failing cases passed. Of 143 cases, 129 passed and 14 skipped in CSV import, ECLASS lookup and PCF calculation.
+- Frontend lint, type checking, 609 unit tests, the production build and the strict documentation build passed.
+- All three core Compose services started in an isolated project. The frontend and backend health endpoint responded. Local PNG downloads succeeded for Nameplate, Carbon Footprint and generic cards.
+
 ### Review: 2026-02-28 - PR #51 Deployment/Ops Reliability
 
 - Reviewer(s): Deployment Officer Reviewer (Codex)
