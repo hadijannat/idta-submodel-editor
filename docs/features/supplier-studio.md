@@ -66,14 +66,14 @@ Review product data and all attached documents before sharing. Keep the editable
 
 Before reviewing or downloading a product or batch, Studio checks saved revisions for the whole catalogue. If another tab has saved changes, back up any unsaved work, reload this tab and run the checks again. The identity check covers this browser profile and origin only.
 
-Browser drafts, history, mappings and preferences use IndexedDB in the current origin and profile. Clearing site data can remove them. Browser uploads and checks use the configured editor service. The standalone Mac app uses its own local service and separate storage. Back up important drafts before changing profiles, moving devices or clearing data.
+Browser drafts, history, mappings and preferences use IndexedDB in the current origin and profile. Close other Studio tabs before upgrading. Existing drafts keep their inline files until the next edit. After that, products with identical attachments share one copy on this device. Deleting the last saved reference removes the shared copy. Clearing site data can remove all local drafts. Browser uploads and checks use the configured editor service. The standalone Mac app uses its own local service and separate storage. Back up important drafts before changing profiles, moving devices or clearing data.
 
 | Input | Limit |
 | --- | --- |
 | AASX | One supported environment, 20 MiB package and expanded content limits, up to 256 entries. Multiple shells are inspection-only. Unsupported package parts can prevent editing. |
 | Model | 6 MiB. Some elements are inspection-only. |
 | New file or data source | 8 MiB each. Supported attachments include PNG, JPEG, restricted SVG and PDF. |
-| Spreadsheet | 100 data rows, 60 columns, 250,000 characters, one worksheet |
+| Spreadsheet | 100 data rows, 60 columns, 250,000 characters, one worksheet. Up to 36 MiB of base64-encoded attachments per import. A shared file counts once here. |
 | Text PDF | 40 pages |
 | Batch | Up to 100 products. Split selections larger than 36 MiB including encoded attachments, or 20 MiB of combined product downloads. A shared file counts once per selected product. |
 

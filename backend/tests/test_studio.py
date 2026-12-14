@@ -6,6 +6,7 @@ import base64
 import hashlib
 import io
 import json
+import zlib
 from copy import deepcopy
 from urllib.parse import quote
 from zipfile import ZipFile
@@ -434,6 +435,79 @@ def test_unsupported_or_external_relationships_are_never_silently_discarded(clie
 )
 def test_media_must_be_supported_and_match_its_name(client, filename, content):
     assert upload(client, filename, content, "attachment").status_code == 422
+
+
+@pytest.mark.parametrize("permissive_decoder", [False, True])
+def test_buyer_logo_requires_readable_png_pixels(
+    client, monkeypatch, permissive_decoder
+):
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", permissive_decoder)
+    buf = io.BytesIO()
+    Image.new("RGB", (16, 16), "white").save(buf, format="PNG")
+    png = buf.getvalue()
+    item = upload(client, "logo.png", png, "attachment").json()
+    payload = unit()
+    payload.update(files=[item], buyer=buyer("logo", "embedded", "reader"))
+    logo = field(payload["environment"]["submodels"][0], "CompanyLogo")
+    logo.update(value=item["path"], contentType=item["media"])
+    assert submit(client, payload)["ready"]
+
+    # All chunks have correct CRCs. The compressed data must still decode into
+    # the specified rows of pixels, each with a legal filter byte.
+    start = png.index(b"IDAT") - 4
+    end = start + 12 + int.from_bytes(png[start : start + 4], "big")
+    for pixels in (
+        b"unreadable",
+        zlib.compress(b"\x00" * 49),
+        zlib.compress((b"\x07" + b"\x00" * 48) * 16),
+    ):
+        chunk = b"IDAT" + pixels
+        corrupt = (
+            png[:start]
+            + len(pixels).to_bytes(4, "big")
+            + chunk
+            + zlib.crc32(chunk).to_bytes(4, "big")
+            + png[end:]
+        )
+        with Image.open(io.BytesIO(corrupt)) as image:
+            image.verify()
+        assert upload(client, "logo.png", corrupt, "attachment").status_code == 422
+        item.update(
+            data=base64.b64encode(corrupt).decode(),
+            size=len(corrupt),
+            sha256=hashlib.sha256(corrupt).hexdigest(),
+        )
+        rejected = client.post(REVIEW, json=payload)
+        assert rejected.status_code == 422
+        delivery_attempt = client.post(REVIEW + "?kind=delivery", json=payload)
+        assert delivery_attempt.status_code == 422
+        assert delivery_attempt.json()["message"] == rejected.json()["message"]
+    assert ImageFile.LOAD_TRUNCATED_IMAGES is permissive_decoder
+
+
+def test_interlaced_png_and_wide_scanlines_are_checked_in_bounded_blocks(client):
+    def chunk(tag, data):
+        return (
+            len(data).to_bytes(4, "big")
+            + tag
+            + data
+            + zlib.crc32(tag + data).to_bytes(4, "big")
+        )
+
+    # For 3x3 grayscale Adam7 the five nonempty passes have widths
+    # 1, 1, 2, 1 (two rows), 3. Zeroes encode unfiltered black pixels.
+    pixels = zlib.compress(bytes(15))
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", bytes.fromhex("00000003 00000003 08 00 00 00 01"))
+        + chunk(b"IDAT", pixels[:5])
+        + chunk(b"IDAT", pixels[5:])
+        + chunk(b"IEND", b"")
+    )
+    assert upload(client, "interlaced.png", png, "attachment").status_code == 200
+    buf = io.BytesIO()
+    Image.new("RGBA", (17003, 3), "white").save(buf, format="PNG")
+    assert upload(client, "wide.png", buf.getvalue(), "attachment").status_code == 200
 
 
 def test_valid_image_and_pdf_are_processed_locally(client):

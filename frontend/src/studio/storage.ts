@@ -1,22 +1,29 @@
-import type { Draft, Preferences } from './types';
+import type { Draft, FilePart, Preferences } from './types';
 
 const name = 'idta-supplier-studio';
 const drafts = 'drafts';
 const settings = 'preferences';
+const attachments = 'attachments';
+const byProduct = 'attachment-links';
+type SavedDraft = Omit<Draft, 'files'> & {
+  files: (Omit<FilePart, 'data'> & { data?: string })[];
+};
 let session: Promise<IDBDatabase> | undefined;
 export const defaults: Preferences = { buyers: [], mappings: [], locale: 'en' };
 
 function open() {
   if (!session)
     session = new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(name, 2);
+      const req = indexedDB.open(name, 3);
       req.onupgradeneeded = (event) => {
         if (event.oldVersion === 0) {
           req.result.createObjectStore(drafts, { keyPath: 'id' });
           req.result.createObjectStore(settings);
         }
         // Check a catalogue without reading each product's attachments into memory.
-        req.transaction!.objectStore(drafts).createIndex('revision', ['id', 'rev']);
+        if (event.oldVersion < 2)
+          req.transaction!.objectStore(drafts).createIndex('revision', ['id', 'rev']);
+        req.result.createObjectStore(attachments, { keyPath: 'sha256' });
       };
       req.onblocked = () => reject(new Error('Close other Supplier Studio tabs and reload.'));
       req.onerror = () => reject(req.error);
@@ -40,12 +47,23 @@ function read<T>(request: IDBRequest<T>): Promise<T> {
 
 export async function recover(): Promise<[Draft[], Preferences]> {
   const db = await open();
-  const tx = db.transaction([drafts, settings], 'readonly');
-  const [list, prefs] = await Promise.all([
-    read<Draft[]>(tx.objectStore(drafts).getAll()),
+  const tx = db.transaction([drafts, settings, attachments], 'readonly');
+  const [list, parts, prefs] = await Promise.all([
+    read<SavedDraft[]>(tx.objectStore(drafts).getAll()),
+    read<Pick<FilePart, 'sha256' | 'data'>[]>(tx.objectStore(attachments).getAll()),
     read<Preferences>(tx.objectStore(settings).get('current')),
   ]);
-  return [list.sort((a, b) => b.updated - a.updated), prefs ?? defaults];
+  const bytes = new Map(parts.map((part) => [part.sha256, part.data]));
+  const products = list.map((draft) => ({
+    ...draft,
+    files: draft.files.map((file) => {
+      // v1 and v2 keep bytes inline until the draft is next saved.
+      const data = file.data ?? bytes.get(file.sha256);
+      if (data === undefined) throw new Error('Missing a saved attachment. Restore a backup.');
+      return { ...file, data };
+    }),
+  }));
+  return [products.sort((a, b) => b.updated - a.updated), prefs ?? defaults];
 }
 
 export async function assertCurrent(products: Draft[]) {
@@ -151,10 +169,44 @@ export function createWriteQueue(write = persist) {
   };
 }
 
+// Store a shared file once, including across imports. Update references and
+// collect unused files in the same transaction as the revision checks.
+function syncAttachments(tx: IDBTransaction, save: Draft[], remove: Draft[]) {
+  const preferences = tx.objectStore(settings);
+  const store = tx.objectStore(attachments);
+  const request = preferences.get(byProduct);
+  request.onsuccess = () => {
+    const links: Map<string, string[]> = request.result ?? new Map();
+    const before = new Set(Array.from(links.values()).flat());
+    let changed = false;
+    for (const draft of remove) {
+      if (links.delete(draft.id)) changed = true;
+    }
+    const added = new Set<string>();
+    for (const draft of save) {
+      const current = links.get(draft.id) ?? [];
+      const next = Array.from(new Set(draft.files.map((part) => part.sha256)));
+      if (current.length === next.length && next.every((id, i) => current[i] === id)) continue;
+      changed = true;
+      if (next.length) links.set(draft.id, next);
+      else links.delete(draft.id);
+      for (const { sha256, data } of draft.files) {
+        if (before.has(sha256) || added.has(sha256)) continue;
+        store.add({ sha256, data });
+        added.add(sha256);
+      }
+    }
+    if (!changed) return;
+    const after = new Set(Array.from(links.values()).flat());
+    for (const id of before) if (!after.has(id)) store.delete(id);
+    preferences.put(links, byProduct);
+  };
+}
+
 async function persist({ save, remove = [], prefs, previous, expectedRev }: Write) {
   const db = await open();
   return new Promise<void>((resolve, reject) => {
-    const tx = db.transaction([drafts, settings], 'readwrite');
+    const tx = db.transaction([drafts, settings, attachments], 'readwrite');
     const storage = tx.objectStore(drafts);
     let conflict: RevisionConflict | undefined;
     tx.oncomplete = () => resolve();
@@ -193,9 +245,20 @@ async function persist({ save, remove = [], prefs, previous, expectedRev }: Writ
           return;
         }
         if (drop) storage.delete(d.id);
-        else storage.put(d);
+        else
+          storage.put({
+            ...d,
+            files: d.files.map(({ path, media, role, size, sha256 }) => ({
+              path,
+              media,
+              role,
+              size,
+              sha256,
+            })),
+          } satisfies SavedDraft);
       };
     }
+    if (save.length || remove.length) syncAttachments(tx, save, remove);
     save.forEach((d) => edit(d, false));
     remove.forEach((d) => edit(d, true));
   });

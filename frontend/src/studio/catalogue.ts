@@ -172,11 +172,13 @@ export function proposeUpdate(
     currentShell.id !== shell ||
     currentShell.assetInformation.globalAssetId !== asset ||
     (sub && sub !== currentNameplate.id) ||
-    (supplied('asset_kind') && supplied('asset_kind') !== currentShell.assetInformation.assetKind) ||
+    (supplied('asset_kind') &&
+      supplied('asset_kind') !== currentShell.assetInformation.assetKind) ||
     (fresh.buyer && JSON.stringify(fresh.buyer) !== JSON.stringify(existing.buyer))
   )
     return;
-  const next = structuredClone(existing);
+  // Keep immutable base64 strings shared while previewing many updates.
+  const next = { ...structuredClone({ ...existing, files: [] }), files: existing.files.slice() };
   next.sourceRow = row;
   if (supplied('unit')) next.label = fresh.label;
   try {
@@ -307,7 +309,8 @@ export function quickIssues(d: Draft, drafts: Draft[]) {
         d.buyer.require.includes(rule) &&
         !d.environment.submodels?.some(
           (sm) =>
-            semantic(sm) === (rule === 'technical' ? '0173-1#01-AHX837#002' : '0173-1#01-AHF578#003')
+            semantic(sm) ===
+            (rule === 'technical' ? '0173-1#01-AHX837#002' : '0173-1#01-AHF578#003')
         )
       )
         items.push({
@@ -327,7 +330,8 @@ export function quickIssues(d: Draft, drafts: Draft[]) {
   ];
   ids.forEach((value, i) => {
     const key = i === 0 ? 'shell' : i === 1 ? 'asset' : 'submodels[' + (i - 2) + '].id';
-    if (!value?.trim()) items.push({ key, group: 'identity', message: 'Provide a unique identifier.' });
+    if (!value?.trim())
+      items.push({ key, group: 'identity', message: 'Provide a unique identifier.' });
     else if (peers.has(value) || all.filter((id) => id === value).length > 1)
       items.push({ key, group: 'identity', message: 'This ID is already in use.' });
     else if (

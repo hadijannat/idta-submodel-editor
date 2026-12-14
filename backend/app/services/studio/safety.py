@@ -250,6 +250,83 @@ def _check_svg(data: bytes) -> None:
                 )
 
 
+def _check_png_rows(data: bytes, width: int, height: int) -> None:
+    """Check IDAT contents independently of Pillow's global truncated-image mode.
+
+    Pillow's verify() checks chunk CRCs only. ISO PNG scanlines have a filter
+    byte and a byte-aligned row of samples. Adam7 encodes seven smaller images.
+    Inflate in bounded pieces so a corrupt stream cannot exceed the image budget.
+    https://www.w3.org/TR/png-3/#8InterlaceMethods
+    """
+    if len(data) < 33 or data[8:16] != b"\x00\x00\x00\rIHDR" or data[28] > 1:
+        raise StudioError("The PNG header or interlace method is invalid.")
+    depth, colour = data[24:26]
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+    if not channels or data[26:28] != b"\x00\x00":
+        raise StudioError("Unsupported PNG colour, compression or filter method.")
+    bits = depth * channels
+    passes = (
+        [
+            (0, 0, 8, 8),
+            (4, 0, 8, 8),
+            (0, 4, 4, 8),
+            (2, 0, 4, 4),
+            (0, 2, 2, 4),
+            (1, 0, 2, 2),
+            (0, 1, 1, 2),
+        ]
+        if data[28]
+        else [(0, 0, 1, 1)]
+    )
+    decoder = zlib.decompressobj()
+    # The caller already checked the PNG signature and chunk boundaries.
+    offset = 8
+    compressed = bytearray()
+    while offset + 12 <= len(data):
+        size = int.from_bytes(data[offset : offset + 4], "big")
+        kind = data[offset + 4 : offset + 8]
+        if kind == b"IDAT":
+            compressed.extend(memoryview(data)[offset + 8 : offset + 8 + size])
+        if kind == b"IEND":
+            break
+        offset += size + 12
+    if data[offset:] != b"\x00\x00\x00\x00IEND\xaeB\x60\x82":
+        raise StudioError("The PNG is missing a complete end chunk.")
+    source = memoryview(compressed)
+    cursor = 0
+
+    def inflate(limit: int) -> bytes:
+        nonlocal cursor
+        block = bytearray()
+        while (
+            not decoder.eof
+            and len(block) < limit
+            and (cursor < len(source) or decoder.unconsumed_tail)
+        ):
+            chunk: bytes | memoryview = decoder.unconsumed_tail
+            if not chunk:
+                chunk = source[cursor : cursor + 65536]
+                cursor += len(chunk)
+            block.extend(decoder.decompress(chunk, limit - len(block)))
+        return bytes(block)
+
+    for x, y, dx, dy in passes:
+        columns = len(range(x, width, dx))
+        if not columns:
+            continue
+        stride = 1 + (columns * bits + 7) // 8
+        size = len(range(y, height, dy)) * stride
+        # A single scanline can exceed the chunk limit for a wide, shallow image.
+        for start in range(0, size, 65536):
+            length = min(65536, size - start)
+            block = inflate(length)
+            filters = block[-start % stride :: stride]
+            if len(block) != length or max(filters, default=0) > 4:
+                raise StudioError("The PNG has incomplete or unreadable pixel rows.")
+    if inflate(1) or not decoder.eof or decoder.unused_data or cursor != len(source):
+        raise StudioError("The PNG pixel stream does not match its dimensions.")
+
+
 def verify_media(
     data: bytes, filename: str, *, allow_opaque: bool = False
 ) -> str | None:
@@ -294,8 +371,12 @@ def verify_media(
                     image.load()
                 else:
                     image.verify()
+                    _check_png_rows(data, image.width, image.height)
+                    with Image.open(io.BytesIO(data), formats=["PNG"]) as png:
+                        png.load()
         except (
             OSError,
+            zlib.error,
             UnidentifiedImageError,
             SyntaxError,
             Image.DecompressionBombError,

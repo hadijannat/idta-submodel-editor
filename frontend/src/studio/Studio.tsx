@@ -314,16 +314,33 @@ export default function Studio() {
       setBusy('');
     }
   }
-  function chooseBuyer(profile: Buyer | null, store: boolean) {
-    if (store && profile) settings({ ...prefs, buyers: [...prefs.buyers, profile] });
+  async function chooseBuyer(profile: Buyer | null, store: boolean) {
+    if (store && profile) {
+      // A concurrent tab may already have reserved this name and version.
+      // Keep both the selector and the product unchanged until the transaction commits.
+      const next = { ...prefs, buyers: [...prefs.buyers, profile] };
+      if (!(await save([], undefined, next)))
+        throw new Error(
+          t(
+            'Could not save this buyer request. Check browser storage or reload to see requests saved in another tab.',
+            'Kundenanfrage konnte nicht gespeichert werden. Browserspeicher prüfen oder Anfragen aus anderen Tabs neu laden.'
+          )
+        );
+      setPrefs(next);
+    }
+    if (urlId() !== active) return;
     if (draft) {
-      mutate(
+      const updated = mutate(
         (next) => {
           next.buyer = profile;
         },
         t('Changed buyer request', 'Kundenanfrage geändert')
       );
-      close();
+      if (updated) close();
+      else
+        throw new Error(
+          t('Reopen this product and try again.', 'Produkt erneut öffnen und wiederholen.')
+        );
     } else {
       setPendingBuyer(profile);
       open('new');

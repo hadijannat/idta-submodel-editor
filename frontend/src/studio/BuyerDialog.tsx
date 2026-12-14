@@ -10,7 +10,7 @@ interface Props {
   active: Buyer | null;
   profiles: Buyer[];
   close: () => void;
-  apply: (profile: Buyer | null, save: boolean) => void;
+  apply: (profile: Buyer | null, save: boolean) => Promise<void>;
   start?: boolean;
 }
 export default function BuyerDialog({ active, profiles, close, apply, start }: Props) {
@@ -38,9 +38,21 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
       setLoading(false);
     }
   }
+  async function commit(value: Buyer | null, store: boolean) {
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    try {
+      await apply(value, store);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
   function finish(mode: 'apply' | 'download') {
     if (!buyer) {
-      apply(null, false);
+      void commit(null, false);
       return;
     }
     const languages = Array.from(new Set(langs.split(/[,\s]+/).filter(Boolean)));
@@ -93,7 +105,7 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
     }
     if (mode === 'download')
       saveJson(filename(value.name + '-' + value.version) + '.request.json', value);
-    else apply(value, custom && !match);
+    else void commit(value, custom && !match);
   }
   const i = options.findIndex((p) => p.name === buyer?.name && p.version === buyer.version);
   function patch(change: Partial<Buyer>) {
@@ -107,7 +119,9 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
     <Modal
       title={t('Buyer requirements', 'Kundenanforderungen')}
       eyebrow={t('Delivery settings', 'Auslieferung')}
-      onClose={close}
+      onClose={() => {
+        if (!loading) close();
+      }}
     >
       <p className="intro">
         {t(

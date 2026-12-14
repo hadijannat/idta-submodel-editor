@@ -132,6 +132,20 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
       setError(t('Choose up to 30 files at once.', 'Höchstens 30 Dateien auf einmal.'));
       return;
     }
+    // Keep the staging area within the same encoded-file budget as a
+    // review. A file shared by many products is staged and saved only once.
+    const encoded =
+      files.reduce((total, f) => total + f.data.length, 0) +
+      items.reduce((total, f) => total + 4 * Math.ceil(f.size / 3), 0);
+    if (encoded > 36 * 1024 * 1024) {
+      setError(
+        t(
+          'These files exceed the 36 MiB import limit. Import smaller groups of files.',
+          'Diese Dateien überschreiten das Importlimit von 36 MiB. Kleinere Dateigruppen importieren.'
+        )
+      );
+      return;
+    }
     setBusy(true);
     setError('');
     try {

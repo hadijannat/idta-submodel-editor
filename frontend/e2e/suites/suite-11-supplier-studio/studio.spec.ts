@@ -541,3 +541,209 @@ test('explains HTTPS requirements before using a secure-context API', async ({ p
   await expect(page.getByText(/Open Supplier Studio over HTTPS or on localhost/)).toBeVisible();
   await expect(button(page, 'Open example')).toHaveCount(0);
 });
+
+test('saves one shared logo for 100 products and reloads a smaller review after deletion', async ({
+  page,
+}) => {
+  await openSample(page);
+  await saved(page);
+  await button(page, 'Products').click();
+  await button(page, 'Import data').click();
+  const csv = [
+    'unit,manufacturer_en,city_en,postal_code,country_code,logo',
+    ...Array.from({ length: 100 }, (_, i) => 'Motor-' + (i + 1) + ',Test,Bonn,00943,DE,motor.svg'),
+  ].join('\n');
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'motors.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv),
+    });
+  const image = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/>' +
+      ' '.repeat(300 * 1024) +
+      '</svg>'
+  );
+  await page.locator('input[accept*=".png"]').setInputFiles({
+    name: 'motor.svg',
+    mimeType: 'image/svg+xml',
+    buffer: image,
+  });
+  await expect(button(page, 'motor.svg')).toBeVisible();
+  await button(page, 'Preview rows').click();
+  await button(page, 'Create drafts (100)').click();
+  await expect(button(page, 'Remove Motor-100')).toBeVisible();
+  // One persisted blob and 100 references, independent of browser quota or compression.
+  const stored = await page.evaluate(async () => {
+    const read = <T>(req: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    const db = await read(indexedDB.open('idta-supplier-studio'));
+    try {
+      const tx = db.transaction(['drafts', 'attachments']);
+      const [products, files] = await Promise.all([
+        read(tx.objectStore('drafts').getAll()),
+        read(tx.objectStore('attachments').getAll()),
+      ]);
+      const logos = products
+        .flatMap((p) => p.files)
+        .filter((f) => f.path === '/aasx/files/motor.svg');
+      return {
+        refs: logos.length,
+        embedded: logos.filter((f) => !!f.data).length,
+        blobs: files.filter((f) => f.sha256 === logos[0]?.sha256).length,
+      };
+    } finally {
+      db.close();
+    }
+  });
+  expect(stored).toEqual({ refs: 100, embedded: 0, blobs: 1 });
+  await page.reload();
+  await expect(button(page, 'Remove Pump P-402')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Remove Motor-/ })).toHaveCount(100);
+  await button(page, 'Check catalogue').click();
+  await button(page, 'Run checks').click();
+  await expect(page.getByText(/36 MiB review limit/)).toBeVisible();
+  await button(page, 'Clear selection').click();
+  await page.getByRole('checkbox', { name: /Motor-2\b/ }).check();
+  await page.getByRole('checkbox', { name: /Motor-3\b/ }).check();
+  await button(page, 'Run checks').click();
+  await expect(page.getByText('2 ready · 0 exceptions')).toBeVisible();
+  await button(page, 'Close').click();
+  await button(page, 'Remove Motor-1').click();
+  await button(page, 'Delete draft').click();
+  await expect(button(page, 'Remove Motor-1')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^Remove Motor-/ })).toHaveCount(99);
+  await page.getByRole('button', { name: /^Motor-2\b/ }).click();
+  await review(page);
+  const report = JSON.parse((await download(page, 'Save report')).toString()).report;
+  expect(report.ready).toBe(true);
+  expect(report.parts).toContainEqual(
+    expect.objectContaining({
+      path: '/aasx/files/motor.svg',
+      sha256: createHash('sha256').update(image).digest('hex'),
+    })
+  );
+  expect(report.reader.attachmentsMatch).toBe(true);
+});
+
+test('a concurrent buyer profile conflict leaves the request and draft unchanged', async ({
+  page,
+  context,
+}) => {
+  await openSample(page);
+  await saved(page);
+  const second = await context.newPage();
+  await second.goto(page.url());
+  await second.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
+  await button(second, 'Buyer requirements').click();
+  const original = JSON.parse((await download(second, 'Save request')).toString());
+  await button(second, 'Customize').click();
+  await second.getByLabel('Buyer name', { exact: true }).fill('Delta');
+  await second.getByLabel('Version', { exact: true }).fill('2');
+  await second.getByLabel('Product name languages', { exact: true }).fill('de');
+  await button(page, 'Buyer requirements').click();
+  await button(page, 'Customize').click();
+  await page.getByLabel('Buyer name', { exact: true }).fill('Delta');
+  await page.getByLabel('Version', { exact: true }).fill('2');
+  await page.getByLabel('Product name languages', { exact: true }).fill('en');
+  await button(page, 'Apply request').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await saved(page);
+  await button(second, 'Apply request').click();
+  await expect(
+    second.getByRole('dialog').getByText(/Could not save this buyer request/)
+  ).toBeVisible();
+  await button(second, 'Close').click();
+  await button(second, 'Buyer requirements').click();
+  await expect(second.getByRole('option', { name: /Delta/ })).toHaveCount(0);
+  expect(JSON.parse((await download(second, 'Save request')).toString())).toEqual(original);
+  await second.reload();
+  await button(second, 'Buyer requirements').click();
+  expect(JSON.parse((await download(second, 'Save request')).toString())).toEqual(original);
+  await second
+    .getByRole('combobox', { name: 'Request', exact: true })
+    .selectOption({ label: 'Delta · v2' });
+  const selected = JSON.parse((await download(second, 'Save request')).toString());
+  expect(selected.languages).toEqual(['en']);
+  await second.close();
+});
+
+for (const version of [1, 2]) {
+  test(
+    'upgrades version ' + version + ' inline files on edit and removes unreferenced bytes',
+    async ({ page, browser }) => {
+      await openSample(page);
+      await saved(page);
+      await button(page, 'History').click();
+      const backup = JSON.parse((await download(page, 'Back up draft')).toString());
+      const next = await browser.newPage();
+      try {
+        // Load a small static asset on this origin before the app opens its database.
+        await next.goto(new URL('/studio-assets/mark.svg', page.url()).href);
+        await next.evaluate(
+          async ({ backup, version }) => {
+            await new Promise<void>((resolve, reject) => {
+              const req = indexedDB.open('idta-supplier-studio', version);
+              req.onerror = () => reject(req.error);
+              req.onupgradeneeded = () => {
+                const store = req.result.createObjectStore('drafts', { keyPath: 'id' });
+                if (version === 2) store.createIndex('revision', ['id', 'rev']);
+                req.result.createObjectStore('preferences');
+                store.add({ ...backup, id: 'legacy-pump', rev: 4, updated: Date.now() });
+              };
+              req.onsuccess = () => {
+                req.result.close();
+                resolve();
+              };
+            });
+          },
+          { backup, version }
+        );
+        await next.goto(new URL('/studio', page.url()).href);
+        await next.getByRole('button', { name: /^Pump P-402/ }).click();
+        await button(next, 'Use 52062').click();
+        await saved(next);
+        await next.reload();
+        await review(next);
+        const report = JSON.parse((await download(next, 'Save report')).toString()).report;
+        expect(report.ready).toBe(true);
+        expect(report.reader.attachmentsMatch).toBe(true);
+        expect(report.parts.map((part: { sha256: string }) => part.sha256).sort()).toEqual(
+          backup.files.map((part: { sha256: string }) => part.sha256).sort()
+        );
+        await button(next, 'Close').click();
+        await button(next, 'Products').click();
+        await button(next, 'Remove Pump P-402').click();
+        await button(next, 'Delete draft').click();
+        await expect(button(next, 'Remove Pump P-402')).toHaveCount(0);
+        const blobs = await next.evaluate(
+          () =>
+            new Promise<number>((resolve, reject) => {
+              const req = indexedDB.open('idta-supplier-studio');
+              req.onerror = () => reject(req.error);
+              req.onsuccess = () => {
+                const count = req.result
+                  .transaction('attachments')
+                  .objectStore('attachments')
+                  .count();
+                count.onsuccess = () => {
+                  req.result.close();
+                  resolve(count.result);
+                };
+                count.onerror = () => reject(count.error);
+              };
+            })
+        );
+        expect(blobs).toBe(0);
+      } finally {
+        await next.close();
+      }
+    }
+  );
+}
