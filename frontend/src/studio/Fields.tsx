@@ -94,7 +94,7 @@ export function Help({
   return (
     <Modal title={label(key, locale)} eyebrow={t('Field guide', 'Feldhilfe')} onClose={close}>
       {description && <p>{description}</p>}
-      {code === '02034' && materialHelp[key] && <p>{t(...materialHelp[key])}</p>}
+      {code === '02034' && Array.isArray(materialHelp[key]) && <p>{t(...materialHelp[key])}</p>}
       {code === '02066' && key === 'comment' && (
         <p>
           {t(
@@ -107,8 +107,8 @@ export function Help({
         <p>
           {el.valueType === 'xs:duration'
             ? t(
-                'PT1H30M means one hour and thirty minutes. PT0S records a measured zero.',
-                'PT1H30M steht für eine Stunde und dreißig Minuten. PT0S erfasst eine gemessene Null.'
+                'PT1H30M means one hour and thirty minutes. Use P0D for a measured zero with BaSyx. Seconds allow up to 12 fractional digits.',
+                'PT1H30M steht für eine Stunde und dreißig Minuten. Für eine gemessene Null mit BaSyx P0D verwenden. Sekunden erlauben bis zu 12 Nachkommastellen.'
               )
             : t(
                 'Enter a decimal with a point. Choose the measured unit only if known. This adds a QUDT supplemental reference without converting the value.',
@@ -117,7 +117,8 @@ export function Help({
         </p>
       )}
       {code === '02006' &&
-        notes[key]?.map((note) => (
+        Array.isArray(notes[key]) &&
+        notes[key].map((note) => (
           <p className="intro" key={note}>
             {note}
           </p>
@@ -157,7 +158,7 @@ export function Help({
           </div>
         )}
       </dl>
-      {code === '02006' && pages[key] && (
+      {code === '02006' && typeof pages[key] === 'number' && (
         <a
           href={sourceURL + '#page=' + pages[key]}
           className="textButton"
@@ -528,7 +529,10 @@ function TreeRow(props: RowProps) {
     issue === 'key'
       ? t('Use the standard key ', 'Standardkürzel verwenden · ') + variableKey(variable!)
       : issue === 'duration'
-        ? t('Enter a duration such as PT1H30M.', 'Eine Dauer wie PT1H30M eingeben.')
+        ? t(
+            'Enter a duration such as PT1H30M. Use at most 12 fractional digits for seconds.',
+            'Eine Dauer wie PT1H30M eingeben. Sekunden mit höchstens 12 Nachkommastellen angeben.'
+          )
         : issue === 'decimal'
           ? t('Enter a decimal such as 125.5.', 'Dezimalzahl mit Punkt eingeben, z. B. 125.5.')
           : undefined;
@@ -716,6 +720,26 @@ function TreeRow(props: RowProps) {
               }}
             />
           ))}
+          {variable &&
+            key === 'currentValue' &&
+            el.valueType === 'xs:decimal' &&
+            /^[+-]?\d+\.$/.test(textOf(el)) && (
+              <div className="stack gap-xs">
+                <small>
+                  {t(
+                    'This XML decimal is valid, but the AAS checker requires a digit after the point. For a whole number you can remove the point.',
+                    'Diese XML-Dezimalzahl ist gültig. Die AAS-Prüfung benötigt eine Ziffer nach dem Punkt. Bei einer ganzen Zahl können Sie den Punkt entfernen.'
+                  )}
+                </small>
+                <button
+                  type="button"
+                  className="textButton"
+                  onClick={() => update((node) => setText(node, textOf(node).slice(0, -1)))}
+                >
+                  {t('Remove trailing point', 'Punkt am Ende entfernen')}
+                </button>
+              </div>
+            )}
           {unit === null ? (
             <small>
               {t(

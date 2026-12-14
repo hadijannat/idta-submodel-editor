@@ -38,7 +38,7 @@ interface Props {
   setIndex: (value: number) => void;
   screen: Screen;
   go: (screen: Screen, key?: string) => void;
-  focus: { key: string };
+  focus: { key: string; sequence: number };
   onAdd: (code?: Code) => void;
   onBuyer: () => void;
   onSource: () => void;
@@ -100,10 +100,9 @@ function GuidedPreview({ sm, code, d }: { sm: Submodel; code: '02034' | '02066';
   const locale = useContext(Language);
   const t = useText();
   const read = (field?: Element) =>
-    textOf(field, locale) ||
-    textOf(field) ||
-    langValues(field).find((v) => v.text.trim())?.text ||
-    '';
+    [textOf(field, locale), textOf(field), ...langValues(field).map((v) => v.text)].find((value) =>
+      value.trim()
+    ) ?? '';
   const measurement = (field?: Element) => {
     const value = read(field);
     if (!field || !value) return t('No value yet', 'Noch kein Wert');
@@ -979,7 +978,7 @@ export default function Editor(props: Props) {
             )}
             {selected === 'fields' && (
               <AllFields
-                key={index + focus}
+                key={index + ':' + (focus ? focusRequest.sequence : '')}
                 initialSearch={
                   focus && !focus.startsWith('submodels[') && !focus.startsWith('element-')
                     ? focus

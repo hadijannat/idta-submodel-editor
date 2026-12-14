@@ -23,10 +23,10 @@ export function variableIssue(group: Element, spec: Element, name: string) {
   if (name === 'key' && value !== variableKey(spec)) return 'key';
   if (name !== 'currentValue') return;
   const type = lookup(spec, name)?.valueType;
-  if (type === 'xs:decimal' && !/^[+-]?(?:\d+|\d*\.\d+)$/.test(value)) return 'decimal';
+  if (type === 'xs:decimal' && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return 'decimal';
   if (
     type === 'xs:duration' &&
-    !/^-?P(?=\d|T\d)(?:\d+Y)?(?:\d+M)?(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d+)?S)?)?$/.test(
+    !/^-?P(?=\d|T\d)(?:\d+Y)?(?:\d+M)?(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d{1,12})?S)?)?$/.test(
       value
     )
   )
@@ -44,7 +44,10 @@ export function materialValues(sm: Submodel, template: Submodel) {
 export function fieldTarget(sm: Submodel, index: number, path: string) {
   let node: Element = sm;
   const indices: number[] = [];
-  for (const token of path.split('.').slice(1)) {
+  for (const token of path
+    .replace(/^environment\./, '')
+    .split('.')
+    .slice(1)) {
     const items = children(node);
     const numeric = /^(?:submodelElements|submodel_elements|value)\[(\d+)\]$/.exec(token);
     const i = numeric ? Number(numeric[1]) : items.findIndex((child) => child.idShort === token);

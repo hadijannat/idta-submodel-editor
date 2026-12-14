@@ -78,7 +78,7 @@ export default function Studio() {
   const [removing, setRemoving] = useState<Draft>();
   const [index, setIndex] = useState(0);
   const [screen, setScreen] = useState<Screen>('maker');
-  const [focus, setFocus] = useState({ key: '' });
+  const [focus, setFocus] = useState({ key: '', sequence: 0 });
   const [writeStatus, setStatus] = useState<SaveState>('saved');
   const [failure, setFailed] = useState('');
   const [conflicts, setConflicts] = useState<Record<string, string>>({});
@@ -154,7 +154,7 @@ export default function Studio() {
       if (!reserved.current.size) setDialog(null);
       setIndex(0);
       setScreen('maker');
-      setFocus({ key: '' });
+      setFocus({ key: '', sequence: 0 });
       setBack([]);
       setForward([]);
     };
@@ -245,7 +245,7 @@ export default function Studio() {
       );
     setActive(id);
     setIndex(0);
-    setFocus({ key: '' });
+    setFocus({ key: '', sequence: 0 });
     setScreen('maker');
     setPendingBuyer(null);
     setBack([]);
@@ -255,7 +255,8 @@ export default function Studio() {
   }
   function go(next: Screen, key = '') {
     setScreen(next);
-    setFocus({ key });
+    // A repeated Fix still needs to clear any search hiding the requested input.
+    setFocus((last) => ({ key, sequence: last.sequence + 1 }));
     if (window.innerWidth < 900)
       document.querySelector('.workspaceGrid')?.scrollIntoView({ block: 'start' });
   }

@@ -43,10 +43,30 @@ export interface Library {
   commit: string;
   entries: TemplateLine[];
 }
+const textList = (values: unknown) =>
+  Array.isArray(values) && values.every((value) => typeof value === 'string');
+
+function validChecks(c: Release['checks']) {
+  return (
+    !!c &&
+    [c.schema, c.preserved, c.exported, c.reopened, c.reader, c.instance, c.model].every(
+      (flag) => typeof flag === 'boolean'
+    ) &&
+    (c.idShort === undefined || typeof c.idShort === 'string') &&
+    (c.semanticId === undefined || typeof c.semanticId === 'string') &&
+    (c.readWarnings === undefined ||
+      (Number.isSafeInteger(c.readWarnings) && c.readWarnings >= 0)) &&
+    (c.fields === undefined || textList(c.fields)) &&
+    textList(c.blockers) &&
+    ['ineligible', 'blocked', 'reopened'].includes(c.transfer)
+  );
+}
+
 // A stale server may return a different manifest. Keep the guided form usable on failure.
 export function isLibrary(data: Library) {
   return (
-    /^[a-f0-9]{40}$/.test(data?.commit) &&
+    typeof data?.commit === 'string' &&
+    /^[a-f0-9]{40}$/.test(data.commit) &&
     Array.isArray(data.entries) &&
     data.entries.length > 0 &&
     data.entries.every(
@@ -61,17 +81,21 @@ export function isLibrary(data: Library) {
           (r) =>
             typeof r?.version === 'string' &&
             typeof r.path === 'string' &&
+            (r.pdf === null || typeof r.pdf === 'string') &&
+            typeof r.primary === 'string' &&
             Array.isArray(r.files) &&
             r.files.every(
               (f) =>
                 typeof f?.name === 'string' &&
+                typeof f.opens === 'boolean' &&
+                typeof f.sample === 'boolean' &&
+                typeof f.sha256 === 'string' &&
                 Number.isSafeInteger(f.bytes) &&
                 f.bytes > 0 &&
                 /^[a-f0-9]{64}$/.test(f.sha256)
             ) &&
-            Array.isArray(r.checks?.blockers) &&
-            (!r.checks.fields || Array.isArray(r.checks.fields)) &&
-            ['ineligible', 'blocked', 'reopened'].includes(r.checks.transfer)
+            r.files.some((f) => f.name === r.primary) &&
+            validChecks(r.checks)
         )
     )
   );

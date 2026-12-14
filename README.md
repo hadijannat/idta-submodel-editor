@@ -160,7 +160,7 @@ npm run test:e2e:plc
 ```
 
 Notes:
-- Playwright config does not auto-start services; start backend/frontend first.
+- Start the backend and frontend before Playwright. For a CI-style check of `dist`, run `npm run build` then `npm run preview -- --port 8080 --strictPort` from `frontend` with the backend on port 8000. Vite preview proxies `/api` during local testing. Production deployments use the nginx proxy or set `VITE_API_URL` at build time.
 - Choose one E2E path per run unless intentionally doing full coverage.
 - Useful overrides: `E2E_PROFILE`, `DEMO_BASE_URL`, `VITE_API_URL`, `PW_HEADLESS=false`.
 

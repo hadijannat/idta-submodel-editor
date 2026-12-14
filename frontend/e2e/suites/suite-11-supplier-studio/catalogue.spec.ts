@@ -94,6 +94,12 @@ test('loads on demand, compares both inventories, exports only results and recov
   await expect(rows.getByRole('button')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(browse).toBeFocused();
+  const afterSuccess = requests;
+  await browse.click();
+  await expect(rows).toHaveCount(75);
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  expect(requests).toBe(afterSuccess);
 });
 
 test('opens a specific earlier patch in classic and checks source bytes locally', async ({
@@ -150,12 +156,14 @@ test('an unavailable or mismatched release never substitutes the latest schema',
   page,
 }) => {
   const calls: string[] = [];
+  let omitIdentity = false;
   await page.route('**/api/editor/templates/*/schema*', async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
     calls.push(new URL(route.request().url()).searchParams.get('version') || '');
     const response = await route.fetch();
     const data = await response.json();
-    data.template.version = '2.0.4';
+    if (omitIdentity) data.template = null;
+    else data.template.version = '2.0.4';
     await route.fulfill({ response, json: data });
   });
   await page.goto('/?template=Handover+Documentation&status=published&version=8.9.9');
@@ -164,6 +172,54 @@ test('an unavailable or mismatched release never substitutes the latest schema',
   await page.goto('/?template=Handover+Documentation&status=published&version=2.0.3');
   await expect(page.getByText(/could not confirm the requested release/).first()).toBeVisible();
   expect([...new Set(calls)]).toEqual(['2.0.3']);
+  await expect(page.locator('.template-version')).toHaveCount(0);
+  omitIdentity = true;
+  await page.reload();
+  await expect(page.getByText(/could not confirm the requested release/).first()).toBeVisible();
+  expect([...new Set(calls)]).toEqual(['2.0.3']);
+});
+
+test('allows manual directory selection when the classic repository index is off', async ({
+  page,
+}) => {
+  // Emulate the unindexed API, including its lack of release metadata.
+  const template = 'Handover Documentation';
+  await page.route('**/api/templates?*', async (route) => {
+    const response = await route.fetch();
+    const list = await response.json();
+    const item = list.templates.find((t: { name: string }) => t.name === template);
+    expect(item).toBeTruthy();
+    await route.fulfill({
+      response,
+      json: {
+        ...list,
+        templates: [{ ...item, versions: [], latest_version: null }],
+        total: 1,
+      },
+    });
+  });
+  await page.route('**/api/templates/*/versions*', (route) =>
+    route.fulfill({ json: [{ version: '2', path: 'published/' + template + '/2', sha: null }] })
+  );
+  const calls: string[] = [];
+  await page.route('**/api/editor/templates/*/schema*', async (route) => {
+    const url = new URL(route.request().url());
+    const selected = url.searchParams.get('version') || '';
+    calls.push(selected);
+    if (selected === '2') url.searchParams.set('version', '2.0.3');
+    const response = await route.fetch({ url: url.href });
+    const data = await response.json();
+    await route.fulfill({ response, json: { ...data, template: null } });
+  });
+  await page.goto('/?template=Handover+Documentation&status=published&version=2.0.3');
+  await expect(page.getByText(/requested release is unavailable/)).toBeVisible();
+  expect(calls).toEqual([]);
+  await page.locator('.template-item').filter({ hasText: template }).click();
+  const picker = page.getByLabel('Template version', { exact: true });
+  await picker.selectOption('2');
+  await expect.poll(() => calls.at(-1)).toBe('2');
+  await expect(picker).toHaveValue('2');
+  await expect(page.getByRole('heading', { name: 'Configure Instance' })).toBeVisible();
   await expect(page.locator('.template-version')).toHaveCount(0);
 });
 
@@ -233,6 +289,13 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
       await group.getByRole('textbox', { name: /Language code/ }).fill('de');
       await group.getByRole('button', { name: 'Add language' }).click();
       await group.locator('input[id$="-de"]').fill(translations[key]);
+      if (key === 'ProductName') {
+        const english = group.locator('input[id$="-en"]');
+        await english.fill('   ');
+        await expect(page.locator('.guidedPreview')).toContainText(translations[key]);
+        await expect(english).toHaveValue('   ');
+        await english.fill(value);
+      }
     }
   }
   await expect(page.locator('.guidedPanel')).toContainText('8 / 8');
@@ -279,6 +342,14 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
       String(key.value)
     );
     if (current.valueType === 'xs:decimal') {
+      if (qty === 0) {
+        await field.fill('1.');
+        await expect(field).toHaveAttribute('aria-invalid', 'false');
+        await expect(page.getByText(/AAS checker requires a digit/)).toBeVisible();
+        await expect(field).toHaveValue('1.');
+        await button(page, 'Remove trailing point').click();
+        await expect(field).toHaveValue('1');
+      }
       await field.fill(qty === 0 ? '0' : '458.5');
       const select = page.getByRole('combobox', {
         name: 'Quantity unit · ' + key.value,
@@ -286,10 +357,24 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
       });
       await expect(select).toHaveValue('');
       await select.selectOption(units[qty++]);
-    } else await field.fill('PT8H30M');
+    } else {
+      if (index === 0) {
+        await field.fill('PT0.1234567890123S');
+        await expect(field).toHaveAttribute('aria-invalid', 'true');
+        await expect(page.getByText(/at most 12 fractional digits/)).toBeVisible();
+        await field.fill('PT0.123456789012S');
+        await expect(field).toHaveAttribute('aria-invalid', 'false');
+      }
+      await field.fill(index === 0 ? 'PT0S' : 'PT8H30M');
+    }
     const comment = page.locator(`[data-tree="element-1-${index}-2"] input[id$="-en"]`);
     if (index === 1) {
       for (let attempt = 0; attempt < 2; attempt++) {
+        const filter = page.getByRole('searchbox', { name: 'Search fields', exact: true });
+        if (attempt) {
+          await filter.fill('zzzz-no-field');
+          await expect(comment).toHaveCount(0);
+        }
         const { report } = await review(page);
         expect(report.ready).toBe(false);
         expect(report.issues.find((i) => i.severity === 'error')?.path).toMatch(
@@ -297,6 +382,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
         );
         await button(page, 'Fix').click();
         await expect(comment).toBeFocused();
+        await expect(filter).toHaveValue('');
       }
     }
     await comment.fill('Shift 2 · ' + key.value);
@@ -304,6 +390,17 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   await expect(page.locator('.guidedPanel')).toContainText('19 / 19');
   await expect(page.locator('.guidedPreview')).toContainText('0 Pieces');
   await expect(page.locator('.guidedPreview')).toContainText('458.5 kg');
+  const mismatch = await review(page);
+  expect(mismatch.report.ready).toBe(false);
+  expect(mismatch.report.reader.firstDifference).toBe(
+    'environment.submodels[1].submodelElements[0].value[1].value'
+  );
+  await expect(page.getByText(/For zero use P0D/)).toBeVisible();
+  await button(page, 'Fix').click();
+  const duration = page.locator('[data-tree="element-1-0-1"] input');
+  await expect(duration).toBeFocused();
+  await expect(duration).toHaveValue('PT0S');
+  await duration.fill('P0D');
   await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
   await page.reload();
   const { report, api, sent } = await review(page);
@@ -335,6 +432,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
       text,
     });
   }
+  expect((variables.submodelElements![0].value as Field[])[1].value).toBe('P0D');
   const numbers = variables
     .submodelElements!.map((g) => (g.value as Field[])[1])
     .filter((v) => v.valueType === 'xs:decimal');

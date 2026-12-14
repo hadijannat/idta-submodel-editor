@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
@@ -346,6 +347,19 @@ def _compare_fields(
             yield issue(
                 "template",
                 f"Use the key {el['value']} for {prefix.rsplit('.', 1)[-1]}.",
+                path,
+            )
+        # IDTA 02066, Table 1 limits fractional seconds beyond xs:duration.
+        if (
+            number == "02066"
+            and name == "currentValue"
+            and el.get("valueType") == "xs:duration"
+            and isinstance(value.get("value"), str)
+            and re.search(r"\.[0-9]{13,}S$", value["value"])
+        ):
+            yield issue(
+                "template",
+                f"Use at most 12 fractional digits for seconds in {prefix.rsplit('.', 1)[-1]}.",
                 path,
             )
         if el.get("valueType") and el["valueType"] != value.get("valueType"):

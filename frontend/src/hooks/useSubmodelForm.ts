@@ -29,6 +29,8 @@ interface UseSubmodelFormOptions {
   templateStatus?: 'published' | 'deprecated';
   /** Template version to load */
   templateVersion?: string | null;
+  /** Legacy directory pickers can lack identity metadata when the index is off. */
+  allowUnindexedVersion?: boolean;
   /** Pre-loaded schema (skip API call) */
   initialSchema?: SubmodelUISchema;
   /** Called when form is submitted successfully */
@@ -427,8 +429,9 @@ function generateElementDefaults(element: UIElementSchema): ElementFormData {
 export function useSubmodelForm(
   options: UseSubmodelFormOptions = {}
 ): UseSubmodelFormReturn {
-  const { templateName, initialSchema, templateStatus, templateVersion } =
-    options;
+  const {
+    templateName, initialSchema, templateStatus, templateVersion, allowUnindexedVersion = false,
+  } = options;
 
   const [schema, setSchema] = useState<SubmodelUISchema | null>(
     initialSchema || null
@@ -548,8 +551,10 @@ export function useSubmodelForm(
         const loadedSchema = await getTemplateSchema(name, status, version);
         if (request !== schemaRequest.current) return;
         const source = loadedSchema.template;
-        if (version && (source?.version !== version || source.name !== name ||
-            (status && source.status !== status))) {
+        const matches = source
+          ? source.version === version && source.name === name && (!status || source.status === status)
+          : allowUnindexedVersion;
+        if (version && !matches) {
           throw new Error('The editor could not confirm the requested release. Choose a template again.');
         }
         setSchema(loadedSchema);
@@ -562,7 +567,7 @@ export function useSubmodelForm(
         if (request === schemaRequest.current) setLoading(false);
       }
     },
-    []
+    [allowUnindexedVersion]
   );
 
   // Load on mount if templateName provided

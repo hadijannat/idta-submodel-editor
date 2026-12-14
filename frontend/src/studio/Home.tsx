@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { standalone } from './api';
 import { indexIdentities, quickIssues } from './catalogue';
 import { Language, useText } from './locale';
@@ -14,13 +14,12 @@ import {
 } from './model';
 import { templateTitles } from './language';
 import { dialogTrigger } from './dialogTrigger';
-import { Control, Icon, Modal, Feedback, Loading } from './ui';
+import { Control, Icon, Modal, Feedback } from './ui';
 import type { Buyer, Catalogue, Code, Draft, Locale } from './types';
 import pump from './pump.svg';
 
 import { quickSearch } from './libraryIndex';
-
-const TemplateLibrary = lazy(() => import('./TemplateLibrary'));
+import LibraryDialog from './LibraryDialog';
 
 interface Props {
   drafts: Draft[];
@@ -384,19 +383,17 @@ export function CreateDialog({
       onClose={close}
     >
       {browsing ? (
-        <Suspense fallback={<Loading label={t('Opening catalogue…', 'Katalog wird geöffnet…')} />}>
-          <TemplateLibrary
-            catalogue={catalogue}
-            choices={choices}
-            initialQuery={query}
-            onBack={() => setBrowsing(false)}
-            onChoose={(choice) => {
-              setCode(choice);
-              setQuery('');
-              setBrowsing(false);
-            }}
-          />
-        </Suspense>
+        <LibraryDialog
+          catalogue={catalogue}
+          choices={choices}
+          initialQuery={query}
+          onBack={() => setBrowsing(false)}
+          onChoose={(choice) => {
+            setCode(choice);
+            setQuery('');
+            setBrowsing(false);
+          }}
+        />
       ) : (
         <form
           ref={form}

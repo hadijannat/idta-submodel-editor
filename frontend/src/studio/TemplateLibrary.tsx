@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { download, getTemplateLibrary, matchSource, size, standalone } from './api';
+import { download, matchSource, size, standalone } from './api';
 import { useText } from './locale';
-import { Feedback, FilePicker, Icon, Loading } from './ui';
+import { Feedback, FilePicker, Icon } from './ui';
 import {
   classicPassed,
   classicUrl,
@@ -10,7 +10,6 @@ import {
   findRows,
   identifier,
   indexLibrary,
-  isLibrary,
   matches,
   releaseCsv,
   sourceUrl,
@@ -25,76 +24,22 @@ import type { Catalogue, Code } from './types';
 import hub from './idta-hub.json';
 import './templateLibrary.css';
 
-interface Props {
+export interface LibraryProps {
   catalogue: Catalogue;
   choices: Code[];
   initialQuery: string;
-  onBack?: () => void;
+  onBack: () => void;
   onChoose: (code: Code) => void;
 }
 
-export default function TemplateLibrary(props: Props) {
-  const t = useText();
-  const [library, setLibrary] = useState<Library>();
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    getTemplateLibrary(controller.signal)
-      .then((data) => {
-        if (!isLibrary(data)) throw new Error();
-        if (!controller.signal.aborted) setLibrary(data);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [attempt]);
-  return (
-    <section className="templateLibrary">
-      {library ? (
-        <Browse {...props} library={library} />
-      ) : failed ? (
-        <div className="stack">
-          <Feedback
-            message={t(
-              'The catalogue could not be loaded. Guided templates are still available.',
-              'Der Katalog konnte nicht geladen werden. Geführte Vorlagen bleiben verfügbar.'
-            )}
-          />
-          <div className="row gap-sm wrap">
-            <button
-              type="button"
-              className="button primary"
-              onClick={() => {
-                setFailed(false);
-                setAttempt((n) => n + 1);
-              }}
-            >
-              {t('Retry', 'Erneut versuchen')}
-            </button>
-            {props.onBack && (
-              <button type="button" className="button light" onClick={props.onBack}>
-                {t('Guided templates', 'Geführte Vorlagen')}
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <Loading label={t('Opening the catalogue…', 'Katalog wird geöffnet…')} />
-      )}
-    </section>
-  );
-}
-
-function Browse({
+export default function Browse({
   library,
   catalogue,
   choices,
   initialQuery,
   onBack,
   onChoose,
-}: Props & { library: Library }) {
+}: LibraryProps & { library: Library }) {
   const t = useText();
   const index = useMemo(() => indexLibrary(library, catalogue), [library, catalogue]);
   const comparison = useMemo(() => compareHub(hub.rows, index), [index]);
@@ -205,12 +150,10 @@ function Browse({
   return (
     <div className="libraryBrowse">
       <div className="librarySwitch">
-        {onBack && (
-          <button type="button" className="textButton" onClick={onBack}>
-            <Icon name="back" size={16} />
-            {t('Guided templates', 'Geführte Vorlagen')}
-          </button>
-        )}
+        <button type="button" className="textButton" onClick={onBack}>
+          <Icon name="back" size={16} />
+          {t('Guided templates', 'Geführte Vorlagen')}
+        </button>
         <div className="libraryModes">
           <button type="button" aria-pressed={!website} onClick={() => setWebsite(false)}>
             {t('Releases', 'Versionen')}

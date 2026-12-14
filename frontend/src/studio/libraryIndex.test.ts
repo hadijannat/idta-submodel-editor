@@ -70,6 +70,23 @@ describe('The release shown to a supplier', () => {
     invalid.entries[0].releases[0].files[0].bytes = -1;
     expect(isLibrary(invalid)).toBe(false);
   });
+  it.each([
+    { checks: { fields: [{}] } },
+    { checks: { blockers: [null] } },
+    { checks: { exported: 'false' } },
+    { checks: { semanticId: [] } },
+    { pdf: {} },
+    { primary: 'missing.json' },
+    { files: [{ opens: 'false' }] },
+  ])('does not present malformed evidence as a pass (%o)', (patch) => {
+    const next = structuredClone(library);
+    const release = next.entries[0].releases[0];
+    if (patch.checks) Object.assign(release.checks, patch.checks);
+    else if (patch.files) Object.assign(release.files[0], patch.files[0]);
+    else Object.assign(release, patch);
+    expect(isLibrary(next)).toBe(false);
+  });
+
   it('distinguishes the newest patch, the specific guided pin, and a request for history', () => {
     expect(findRows(index, '', 'published', 'any', false).map((r) => r.release.version)).toEqual([
       '2.0.4',

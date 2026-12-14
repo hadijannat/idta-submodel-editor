@@ -462,6 +462,41 @@ def _first_change(left: Any, right: Any, path: str = "environment") -> str | Non
     return None
 
 
+def _source_difference(obj: dict, independent: dict) -> str | None:
+    """Compare as sets, then report root indices in the supplier's original order."""
+    source = _comparison_view(obj)
+    diff = _first_change(source, _comparison_view(independent))
+    match = re.match(
+        r"environment\.(submodels|assetAdministrationShells|conceptDescriptions)\[(\d+)\]",
+        diff or "",
+    )
+    if diff and match:
+        name, index = match.groups()
+        identifier = source[name][int(index)]["id"]
+        for i, item in enumerate(obj[name]):
+            if item["id"] == identifier:
+                return f"environment.{name}[{i}]" + diff[match.end():]
+    return diff
+
+
+def _reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
+    if target == "3.0" and fmt == "aasx-xml" and reader.get("reason") == "KeyError":
+        return (
+            "BaSyx 2.1 requires the 3.1 XML namespace. "
+            "For a second read of AAS 3.0, use an AASX with JSON."
+        )
+    diff = reader.get("firstDifference")
+    if diff and diff.endswith(".value") and any(
+        el.get("valueType") == "xs:duration" and f"{path}.value" == diff
+        for path, el in nodes(obj, "environment")
+    ):
+        return (
+            "BaSyx did not return this duration exactly. Check the original measurement. "
+            "For zero use P0D. For exactly one hour use PT1H. No value was changed."
+        )
+    return "The independent reader could not confirm the entire model, identifiers and attachments."
+
+
 def _independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
     info = {
         "engine": "BaSyx Python " + version("basyx-python-sdk"),
@@ -497,9 +532,7 @@ def _independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
         rendered = io.StringIO()
         basyx_json.write_aas_json_file(rendered, store)
         independent = read_json(rendered.getvalue().encode())
-        first_change = _first_change(
-            _comparison_view(obj), _comparison_view(independent)
-        )
+        first_change = _source_difference(obj, independent)
         model_match = first_change is None
         match = expected == observed and wanted == actual and model_match
         return {
@@ -661,11 +694,7 @@ def review(
         report["issues"].append(
             issue(
                 "buyer" if required else "reader",
-                "BaSyx 2.1 requires the 3.1 XML namespace. For a second read of AAS 3.0, use an AASX with JSON."
-                if target == "3.0"
-                and fmt == "aasx-xml"
-                and report["reader"].get("reason") == "KeyError"
-                else "The independent reader could not confirm the entire model, identifiers and attachments.",
+                _reader_message(report["reader"], obj, target, fmt),
                 report["reader"].get("firstDifference") or "",
                 warning=not required,
             )

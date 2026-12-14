@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.studio.delivery import _source_difference
 from app.services.studio.models import catalogue, nodes
 from scripts.build_studio_catalogue import UPSTREAM, release_table
 
@@ -146,6 +147,7 @@ def product(number: str, *requirements: str) -> dict:
                     }
                 ]
             comment["value"] = [{"language": "de", "text": "Schicht 2"}]
+        sub["submodelElements"][0]["value"][1]["value"] = "P0D"
     else:
         props = sub["submodelElements"][0]["value"]
         next(f for f in props if f["idShort"] == "MaterialNumber")["value"] = "000704"
@@ -293,6 +295,50 @@ def test_variable_errors_do_not_get_repaired_silently(
     if bad == "PQ":
         assert "APT" in errors[0]["message"]
         assert item["value"] == "PQ"
+
+
+@pytest.mark.parametrize("fmt", ["json", "xml", "aasx-json", "aasx-xml"])
+def test_duration_precision_belongs_to_the_template_even_without_reader(client, fmt):
+    payload = product("02066", "manufacturing")
+    payload["buyer"]["format"] = fmt
+    current = payload["environment"]["submodels"][0]["submodelElements"][0]["value"][1]
+    current["value"] = "PT0.123456789012S"
+    assert review(client, payload)["ready"]
+    current["value"] = "PT0.1234567890123S"
+    refused = review(client, payload)
+    assert not refused["ready"] and "data" not in refused
+    assert any(
+        i["group"] == "template"
+        and i["path"] == "submodels[0].ActualPersonnelWorkTime.currentValue"
+        and "12 fractional digits" in i["message"]
+        for i in refused["issues"]
+    )
+
+
+@pytest.mark.parametrize("original", ["PT0S", "PT60M"])
+def test_strict_reader_preserves_the_original_and_locates_duration(client, original):
+    payload = product("02066", "manufacturing", "reader")
+    current = payload["environment"]["submodels"][0]["submodelElements"][0]["value"][1]
+    current["value"] = original
+    report = review(client, payload)
+    assert not report["ready"] and report["roundtrip"] and "data" not in report
+    path = "environment.submodels[0].submodelElements[0].value[1].value"
+    assert report["reader"]["firstDifference"] == path
+    assert any(
+        i["path"] == path and "P0D" in i["message"] and "PT1H" in i["message"]
+        for i in report["issues"]
+    )
+    assert current["value"] == original
+
+
+def test_reader_diagnostics_use_the_supplier_order_after_set_comparison():
+    first = {"id": "urn:z", "idShort": "Z"}
+    second = {"id": "urn:a", "idShort": "A"}
+    source = {"submodels": [first, second]}
+    observed = {"submodels": [dict(second), first]}
+    assert _source_difference(source, observed) is None
+    observed["submodels"][0]["idShort"] = "Updated"
+    assert _source_difference(source, observed) == "environment.submodels[1].idShort"
 
 
 def test_field_type_and_semantic_identity_remain_strict(client):

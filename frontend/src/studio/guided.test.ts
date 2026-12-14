@@ -67,6 +67,7 @@ describe('Process values and material records', () => {
       'submodels[1].ProducedQuantity.comment',
       'submodels[1].submodel_elements[1].value[2].value[0].text',
       'submodels[1].submodelElements[1].value[2]',
+      'environment.submodels[1].submodelElements[1].value[2].value[0].text',
     ]) {
       expect(fieldTarget(sm, 1, path)).toBe('element-1-1-2');
     }
@@ -76,9 +77,17 @@ describe('Process values and material records', () => {
   it.each([
     [spec, '0', undefined],
     [spec, '-.5', undefined],
+    [spec, '1.', undefined],
+    [spec, '-004.', undefined],
+    [spec, '.', 'decimal'],
+    [spec, '+.', 'decimal'],
     [spec, '12,00', 'decimal'],
     [spec, '1e4', 'decimal'],
     [duration, 'PT0S', undefined],
+    [duration, 'P0D', undefined],
+    [duration, 'PT0.123456789012S', undefined],
+    [duration, 'PT0.1234567890123S', 'duration'],
+    [duration, 'PT0.S', 'duration'],
     [duration, 'P1DT2H30M0.25S', undefined],
     [duration, 'T3H', 'duration'],
     [duration, 'PT', 'duration'],

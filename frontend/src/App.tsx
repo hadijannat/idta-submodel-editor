@@ -103,6 +103,8 @@ function App() {
     templateName: selectedTemplate?.name,
     templateStatus,
     templateVersion: selectedVersion ?? null,
+    // Legacy listings have no indexed versions and cannot be selected by a catalogue link.
+    allowUnindexedVersion: !!selectedTemplate && !selectedTemplate.versions?.length,
   });
 
   const watchedValues = useWatch({ control: form.control }) as
