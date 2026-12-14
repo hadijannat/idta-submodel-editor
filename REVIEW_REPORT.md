@@ -9,6 +9,20 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio review on 2026-12-14
+
+The review covers `feat/supplier-studio` against `1e5d8c2`.
+
+| Severity | ID | Finding | Resolution |
+|---|---|---|---|
+| P1 | ST-001 | In the dual-entry production build, `frontend/src/main.tsx` loaded the classic editor stylesheet for the Studio route. Both variants of the Review button label were visible and the editing layout collapsed. | Split the lazy entry points. Added a layout assertion to `frontend/e2e/suites/suite-11-supplier-studio/studio.spec.ts` and repeated the workflow against the nginx production image. |
+| P1 | ST-002 | Downloading a package without reopening it could hide a lost attachment or a model change. An empty File can have different requirements for AAS 3.0 and 3.1. | `backend/app/services/studio` checks the selected model, reopens the bytes and compares models and attachment hashes. `backend/tests/test_studio.py` exercises both targets, mismatched files and reader failures. Studio never invents media types. |
+
+#### Verification
+
+- Chromium on the production image confirmed the source value, recovered the draft after reload, reopened the checked AASX byte for byte, and exercised buyer rules, duplicate identifiers and batch delivery.
+- The standalone Mac application and Chromium and WebKit exported identical AASX bytes for the revised example with 35 concept descriptions and two embedded images. This checks the example and the readers used here. Customer import and certification remain outside the test.
+
 ### Digital Nameplate v4.0 regression review on 2026-12-14
 
 The review covers `fix/digital-nameplate-v4-regressions` against `5d8ca46`.

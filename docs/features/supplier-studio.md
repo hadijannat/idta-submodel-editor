@@ -2,6 +2,8 @@
 
 Open [Supplier Studio](http://localhost:8080/studio) with the editor services running. The original template editor remains at [the root of the site](http://localhost:8080/). The standalone Mac app includes the same workspace and its own local checker.
 
+![Pump P-402 with an unconfirmed postal code and the corresponding supplier row](supplier-studio-workspace.png)
+
 ## Try a complete delivery
 
 1. Select **Open example**. Pump P-402 has a missing postal code. **View source row** shows the fictional supplier record that contains it.
@@ -11,6 +13,8 @@ Open [Supplier Studio](http://localhost:8080/studio) with the editor services ru
 5. On another device, use **Open file** on the buyer ZIP. Inspect the results and decide whether to apply the enclosed buyer request. A second draft of the same product in the same catalogue can legitimately trigger an identifier collision.
 
 Example products and test marks are fictional. Start from **New product** for real equipment.
+
+![Package review with model, buyer, file and independent reader results](supplier-studio-review.png)
 
 ## Prepare a product
 

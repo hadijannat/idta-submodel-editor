@@ -7,9 +7,11 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 const studio = /^\/studio\/?$/.test(window.location.pathname);
-const App = React.lazy(() =>
-  import.meta.env.VITE_STUDIO_STANDALONE === '1' || studio ? import('./studio/Studio') : import('./App')
-);
+// Separate lazy boundaries keep each production entry paired with its own stylesheet.
+const App =
+  import.meta.env.VITE_STUDIO_STANDALONE === '1' || studio
+    ? React.lazy(() => import('./studio/Studio'))
+    : React.lazy(() => import('./App'));
 
 if (studio) {
   document.title = 'Supplier Studio · IDTA Submodel Editor';

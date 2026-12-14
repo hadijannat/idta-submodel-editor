@@ -19,6 +19,7 @@ async function openSample(page: Page) {
   await button(page, 'Open example').click();
   await expect(page.getByRole('heading', { name: 'Digital Nameplate' })).toBeVisible();
   await expect(page.getByText('IDTA 02006 · Version 4.0')).toBeVisible();
+  await expect(page.locator('.workspaceGrid')).toHaveCSS('display', 'grid');
 }
 async function saved(page: Page) {
   await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
