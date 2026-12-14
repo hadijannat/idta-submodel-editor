@@ -36,6 +36,8 @@ The review covers `feat/supplier-studio` against `1e5d8c2`.
 | P2 | ST-019 | Disabled controls left a scrollable import list unreachable from the keyboard. | Mapping and preview regions now have names and keyboard focus. Chromium verifies Page Down on both and tests the controls during a delayed mapping read. |
 | P2 | ST-020 | A PDF renderer can enable permissive image decoding for the process. | PNG metadata limits apply independently of decoder mode, with tests for compressed text, international text and profiles. |
 | P2 | ST-021 | Product checks and update previews repeatedly scanned the entire catalogue. | Each view indexes identifiers once while preserving duplicate and cross-role checks. Oversized conflict lists return recovery advice. |
+| P1 | ST-022 | Using Back during a slow spreadsheet update exposed a draft whose next edit could be overwritten by the pending import. | `Studio.tsx` reserves affected drafts through publication. Import and deletion dialogs stay open during history navigation. Chromium holds an IndexedDB write open, uses Back and Escape, then verifies the saved state after reload. |
+| P2 | ST-023 | The marking removal test could pass after deleting the wrong row. | The browser test checks that the original file disappears, one marking remains and its URL field starts empty. |
 
 #### Verification
 

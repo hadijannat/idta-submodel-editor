@@ -86,6 +86,9 @@ export default function Studio() {
   const [forward, setForward] = useState<Draft[]>([]);
   const [writes] = useState(() => createWriteQueue());
   const queued = useRef(0);
+  // Imports and deletions publish only after IndexedDB commits. Keep those drafts
+  // reserved across hash navigation, including callbacks from an earlier render.
+  const reserved = useRef(new Set<string>());
   const storageFailed = useRef(false);
   const current = useRef(drafts);
   current.current = drafts;
@@ -139,7 +142,8 @@ export default function Studio() {
   useEffect(() => {
     const sync = () => {
       setActive(urlId());
-      setDialog(null);
+      // Back and Forward change the destination, but a pending save still owns its modal.
+      if (!reserved.current.size) setDialog(null);
       setIndex(0);
       setScreen('maker');
       setFocus('');
@@ -254,7 +258,12 @@ export default function Studio() {
   }
   const mutate: Mutate = (change, action) => {
     const previous = current.current.find((d) => d.id === active);
-    if (!previous || previous.rev !== draft?.rev || urlId() !== active) {
+    if (
+      !previous ||
+      reserved.current.has(active) ||
+      previous.rev !== draft?.rev ||
+      urlId() !== active
+    ) {
       setError(
         t(
           'The draft changed during this action. Check the current product and try again.',
@@ -289,7 +298,7 @@ export default function Studio() {
     }
   };
   function move(undo: boolean) {
-    if (!draft) return;
+    if (!draft || reserved.current.has(draft.id)) return;
     const source = undo ? back : forward;
     const value = source[source.length - 1];
     if (!value) return;
@@ -322,36 +331,68 @@ export default function Studio() {
     visit(saved[0]);
   }
   async function importProducts(items: Draft[], mapping?: Preferences['mappings'][number]) {
-    const saved = items.map((d) =>
-      stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'))
-    );
-    const preferences = mapping ? { ...prefs, mappings: [...prefs.mappings, mapping] } : undefined;
-    // The preview owns these edits until the products and optional mapping commit together.
-    const result = await save(saved, undefined, preferences);
-    if (result === 'settings')
+    if (reserved.current.size)
       throw new Error(
-        t(
-          'Another tab saved a different mapping with this name. Edit the mapping to rename it or turn off saving, then try again.',
-          'Ein anderer Tab hat eine andere Zuordnung mit diesem Namen gespeichert. Namen bearbeiten oder Speichern abwählen und erneut versuchen.'
-        )
+        t('Wait for the current save to finish.', 'Bitte den laufenden Speichervorgang abwarten.')
       );
-    if (result === 'conflict')
-      throw new Error(
-        t(
-          'A product changed in another tab. No rows were imported. Reload before updating that product.',
-          'Ein Produkt wurde in einem anderen Tab geändert. Keine Zeilen importiert. Vor dem Aktualisieren neu laden.'
-        )
+    reserved.current = new Set(items.map((item) => item.id));
+    try {
+      const saved = items.map((d) =>
+        stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'))
       );
-    if (result !== 'saved')
-      throw new Error(
-        t(
-          'No rows were imported. Check browser storage and back up your work before reloading.',
-          'Keine Zeilen importiert. Browserspeicher prüfen und die Arbeit vor dem Neuladen sichern.'
-        )
-      );
-    publish(saved);
-    if (preferences) setPrefs(preferences);
-    if (urlId() === active) visit();
+      const preferences = mapping
+        ? { ...prefs, mappings: [...prefs.mappings, mapping] }
+        : undefined;
+      // The preview owns these edits until the products and optional mapping commit together.
+      const result = await save(saved, undefined, preferences);
+      if (result === 'settings')
+        throw new Error(
+          t(
+            'Another tab saved a different mapping with this name. Edit the mapping to rename it or turn off saving, then try again.',
+            'Ein anderer Tab hat eine andere Zuordnung mit diesem Namen gespeichert. Namen bearbeiten oder Speichern abwählen und erneut versuchen.'
+          )
+        );
+      if (result === 'conflict')
+        throw new Error(
+          t(
+            'A product changed in another tab. No rows were imported. Reload before updating that product.',
+            'Ein Produkt wurde in einem anderen Tab geändert. Keine Zeilen importiert. Vor dem Aktualisieren neu laden.'
+          )
+        );
+      if (result !== 'saved')
+        throw new Error(
+          t(
+            'No rows were imported. Check browser storage and back up your work before reloading.',
+            'Keine Zeilen importiert. Browserspeicher prüfen und die Arbeit vor dem Neuladen sichern.'
+          )
+        );
+      publish(saved);
+      if (preferences) setPrefs(preferences);
+      close();
+    } finally {
+      reserved.current.clear();
+    }
+  }
+  async function deleteDraft(item: Draft) {
+    if (reserved.current.size) return;
+    reserved.current.add(item.id);
+    setDeleting(true);
+    try {
+      if ((await save([], [item])) === 'saved') {
+        const list = current.current.filter((d) => d.id !== item.id);
+        current.current = list;
+        setDrafts(list);
+        if (urlId() === item.id) {
+          history.replaceState(null, '', location.pathname + location.search);
+          setActive('');
+        }
+      }
+    } finally {
+      reserved.current.clear();
+      setDeleting(false);
+      setRemoving(undefined);
+      setDialog((openDialog) => (openDialog === 'delete' ? null : openDialog));
+    }
   }
   async function examples() {
     if (!catalogue || busy) return;
@@ -673,6 +714,7 @@ export default function Studio() {
             close={close}
             submit={(next, replaced) => {
               if (replaced) {
+                if (reserved.current.has(replaced.id)) return;
                 next.citations = currentCitations(next);
                 update(next, t('Reopened ', 'Erneut geöffnet ') + next.origin?.name);
                 visit(next);
@@ -725,18 +767,7 @@ export default function Studio() {
               <button
                 className="button dangerButton"
                 disabled={deleting}
-                onClick={async () => {
-                  setDeleting(true);
-                  const committed = await save([], [removing]);
-                  if (committed === 'saved') {
-                    const list = current.current.filter((d) => d.id !== removing.id);
-                    current.current = list;
-                    setDrafts(list);
-                  }
-                  setDeleting(false);
-                  setRemoving(undefined);
-                  setDialog((openDialog) => (openDialog === 'delete' ? null : openDialog));
-                }}
+                onClick={() => void deleteDraft(removing)}
               >
                 {t('Delete draft', 'Entwurf löschen')}
               </button>

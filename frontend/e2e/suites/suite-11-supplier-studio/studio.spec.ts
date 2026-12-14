@@ -339,6 +339,95 @@ test('moves an unfinished product to another workspace and checks the restored c
   }
 });
 
+// An open IndexedDB write transaction delays only the next draft changes.
+// Use an event to release it instead of relying on a slow machine or a timer.
+async function holdDraftWrites(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((ready, reject) => {
+        const req = indexedDB.open('idta-supplier-studio');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('drafts', 'readwrite');
+          const store = tx.objectStore('drafts');
+          let hold = true;
+          window.addEventListener(
+            'release-draft-writes',
+            () => {
+              hold = false;
+            },
+            { once: true }
+          );
+          const keepOpen = () => {
+            if (hold) store.count().onsuccess = keepOpen;
+          };
+          tx.oncomplete = tx.onabort = () => db.close();
+          keepOpen();
+          ready();
+        };
+      })
+  );
+  return () =>
+    page.evaluate(() => {
+      window.dispatchEvent(new Event('release-draft-writes'));
+    });
+}
+
+test('protects a matched draft when Back is used while an import is saving', async ({ page }) => {
+  await page.goto('/studio');
+  async function preview(postal: string) {
+    await page
+      .getByRole('dialog')
+      .locator('input[type=file]')
+      .setInputFiles({
+        name: 'order.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(
+          'unit,postal_code,shell_id,global_asset_id\nPump,' + postal + ',urn:shell,urn:asset'
+        ),
+      });
+    await button(page, 'Preview rows').click();
+  }
+  await page.getByRole('button', { name: /Import a catalogue/ }).click();
+  await preview('10115');
+  await button(page, 'Create drafts (1)').click();
+  await page.locator('.productOpen').click();
+  const field = page.getByLabel('Postal code', { exact: true });
+  await expect(field).toHaveValue('10115');
+  const product = page.url();
+  await button(page, 'Products').click();
+  await button(page, 'Import data').click();
+  await preview('10117');
+  await page.getByRole('checkbox', { name: /Update existing draft · Pump/ }).check();
+  const release = await holdDraftWrites(page);
+  try {
+    await button(page, 'Update 1').click();
+    await expect(page.getByText('Saving drafts…')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(product);
+    await expect(field).toHaveValue('10115');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog:modal')).toContainText('Saving drafts…');
+    await field.evaluate((input) => input.focus());
+    await expect(field).not.toBeFocused();
+  } finally {
+    await release();
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(product);
+  await expect(field).toHaveValue('10117');
+  await expect(button(page, 'Undo')).toBeDisabled();
+  await field.fill('10119');
+  await saved(page);
+  await button(page, 'Undo').click();
+  await expect(field).toHaveValue('10117');
+  await button(page, 'Redo').click();
+  await saved(page);
+  await page.reload();
+  await expect(field).toHaveValue('10119');
+});
+
 test('updates a matched unit only after review without clearing blank fields or changing its IDs', async ({
   page,
 }) => {
@@ -451,6 +540,35 @@ test('keeps the original IEC 61360 reference until an explicit, reversible updat
   await review(page);
   const restored = JSON.parse((await download(page, 'Save report')).toString());
   expect(restored.report.sha256).toBe(original.report.sha256);
+});
+
+test('finishes a pending deletion before Back can expose the deleted draft for editing', async ({
+  page,
+}) => {
+  await openSample(page);
+  await saved(page);
+  const product = page.url();
+  await button(page, 'Products').click();
+  const home = page.url();
+  await button(page, 'Remove Pump P-402').click();
+  const release = await holdDraftWrites(page);
+  try {
+    await button(page, 'Delete draft').click();
+    await expect(button(page, 'Delete draft')).toBeDisabled();
+    await page.goBack();
+    await expect(page).toHaveURL(product);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog:modal')).toContainText('Delete local draft?');
+    await expect(button(page, 'Delete draft')).toBeDisabled();
+  } finally {
+    await release();
+  }
+  await expect(page).toHaveURL(home);
+  await expect(button(page, 'Remove Pump P-403')).toBeVisible();
+  await expect(button(page, 'Remove Pump P-402')).toHaveCount(0);
+  await page.reload();
+  await expect(button(page, 'Remove Pump P-403')).toBeVisible();
+  await expect(button(page, 'Remove Pump P-402')).toHaveCount(0);
 });
 
 test('keeps a stale deletion visible and retains the other tab’s saved product', async ({
@@ -1040,7 +1158,15 @@ test('discards an unfinished URL when the first of two markings is removed', asy
   await page
     .getByRole('textbox', { name: 'URL', exact: true })
     .fill('https://example.invalid/first.svg');
+  const marking = page.getByText('test-marking.svg', { exact: true });
+  await expect(marking).toBeVisible();
+  await expect(button(page, 'Remove Marking')).toHaveCount(2);
   await button(page, 'Remove Marking').first().click();
+  await expect(marking).toHaveCount(0);
+  // The final marking cannot be removed, so count its field rather than delete controls.
+  await expect(
+    page.getByRole('textbox', { name: 'Marking description *', exact: true })
+  ).toHaveCount(1);
   await expect(button(page, 'Apply link')).toHaveCount(0);
   await button(page, 'Use an external link').click();
   await expect(page.getByRole('textbox', { name: 'URL', exact: true })).toHaveValue('');
