@@ -22,6 +22,7 @@ import {
   assertCurrent,
   createWriteQueue,
   defaults,
+  mergePreferences,
   recover,
   RevisionConflict,
   PreferenceConflict,
@@ -89,6 +90,7 @@ export default function Studio() {
   // Imports and deletions publish only after IndexedDB commits. Keep those drafts
   // reserved across hash navigation, including callbacks from an earlier render.
   const reserved = useRef(new Set<string>());
+  const navigation = useRef(0);
   const storageFailed = useRef(false);
   const current = useRef(drafts);
   current.current = drafts;
@@ -141,6 +143,7 @@ export default function Studio() {
   }, [prefs.locale, draft?.label]);
   useEffect(() => {
     const sync = () => {
+      navigation.current++;
       setActive(urlId());
       // Back and Forward change the destination, but a pending save still owns its modal.
       if (!reserved.current.size) setDialog(null);
@@ -226,6 +229,7 @@ export default function Studio() {
     setDialog(next);
   }
   function visit(next?: Draft) {
+    navigation.current++;
     const id = next?.id || '';
     if (urlId() !== id)
       history.pushState(
@@ -367,7 +371,7 @@ export default function Studio() {
           )
         );
       publish(saved);
-      if (preferences) setPrefs(preferences);
+      if (preferences) setPrefs((latest) => mergePreferences(latest, prefs, preferences));
       close();
     } finally {
       reserved.current.clear();
@@ -378,7 +382,17 @@ export default function Studio() {
     reserved.current.add(item.id);
     setDeleting(true);
     try {
-      if ((await save([], [item])) === 'saved') {
+      const result = await save([], [item]);
+      if (result === 'conflict') {
+        // The user may now be viewing a different draft, with its own save status.
+        setError(
+          t(
+            'Could not delete “' + item.label + '”. Reload before trying again.',
+            '„' + item.label + '“ konnte nicht gelöscht werden. Vor dem nächsten Versuch neu laden.'
+          )
+        );
+      }
+      if (result === 'saved') {
         const list = current.current.filter((d) => d.id !== item.id);
         current.current = list;
         setDrafts(list);
@@ -407,6 +421,7 @@ export default function Studio() {
     }
   }
   async function chooseBuyer(profile: Buyer | null, store: boolean) {
+    const started = navigation.current;
     if (store && profile) {
       // A concurrent tab may already have reserved this name and version.
       // Keep both the selector and the product unchanged until the transaction commits.
@@ -418,9 +433,10 @@ export default function Studio() {
             'Kundenanfrage konnte nicht gespeichert werden. Browserspeicher prüfen oder Anfragen aus anderen Tabs neu laden.'
           )
         );
-      setPrefs(next);
+      setPrefs((latest) => mergePreferences(latest, prefs, next));
     }
-    if (urlId() !== active) return;
+    // Returning to the same URL with Forward does not restore the original dialog.
+    if (started !== navigation.current || urlId() !== active) return;
     if (draft) {
       const updated = mutate(
         (next) => {
@@ -615,7 +631,8 @@ export default function Studio() {
         </header>
         {(failed || error) && (
           <div className="container mainAlert">
-            <Feedback message={failed || error} />
+            <Feedback message={failed} />
+            {error !== failed && <Feedback message={error} />}
             {failed && draft && <BackupButton draft={draft} />}
           </div>
         )}

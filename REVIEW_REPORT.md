@@ -38,6 +38,8 @@ The review covers `feat/supplier-studio` against `1e5d8c2`.
 | P2 | ST-021 | Product checks and update previews repeatedly scanned the entire catalogue. | Each view indexes identifiers once while preserving duplicate and cross-role checks. Oversized conflict lists return recovery advice. |
 | P1 | ST-022 | Using Back during a slow spreadsheet update exposed a draft whose next edit could be overwritten by the pending import. | `Studio.tsx` reserves affected drafts through publication. Import and deletion dialogs stay open during history navigation. Chromium holds an IndexedDB write open, uses Back and Escape, then verifies the saved state after reload. |
 | P2 | ST-023 | The marking removal test could pass after deleting the wrong row. | The browser test checks that the original file disappears, one marking remains and its URL field starts empty. |
+| P2 | ST-024 | A rejected deletion could be invisible after Back landed on a different product. | The failure names the affected product independently of the visible draft’s save state. A two-tab test verifies the other tab’s saved change survives. |
+| P2 | ST-025 | A late buyer save could open product creation over a newer spreadsheet after Back and Forward. | `Studio.tsx` detects navigation even when the URL returns to the original location. It keeps saved settings without replacing the current dialog. The browser test completes the import and reloads both records. |
 
 #### Verification
 

@@ -571,6 +571,89 @@ test('finishes a pending deletion before Back can expose the deleted draft for e
   await expect(button(page, 'Remove Pump P-402')).toHaveCount(0);
 });
 
+test('shows a rejected deletion after Back lands on a different product', async ({
+  page,
+  context,
+}) => {
+  await openSample(page);
+  await saved(page);
+  const product = page.url();
+  const other = await context.newPage();
+  await other.goto(product);
+  await other.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
+  await other.getByLabel('City', { exact: true }).fill('Dresden');
+  await saved(other);
+  await button(page, 'Products').click();
+  await button(page, 'Remove Pump P-403').click();
+  const release = await holdDraftWrites(page);
+  try {
+    await button(page, 'Delete draft').click();
+    await expect(button(page, 'Delete draft')).toBeDisabled();
+    await page.goBack();
+    await expect(page).toHaveURL(product);
+    await expect(page.getByLabel('City', { exact: true })).toHaveValue('Aachen');
+  } finally {
+    await release();
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Could not delete “Pump P-403”' })
+  ).toBeVisible();
+  await expect(page.getByLabel('Switch product').locator('option:checked')).toHaveText(
+    'Pump P-402'
+  );
+  await saved(page);
+  await button(page, 'Products').click();
+  await expect(button(page, 'Remove Pump P-403')).toBeVisible();
+  await other.reload();
+  await expect(other.getByLabel('City', { exact: true })).toHaveValue('Dresden');
+  await other.close();
+});
+
+test('a late buyer save cannot replace a newer import after Back and Forward', async ({ page }) => {
+  await openSample(page);
+  await saved(page);
+  const product = page.url();
+  await button(page, 'Products').click();
+  const home = page.url();
+  await button(page, 'Respond to a request').click();
+  await button(page, 'Customize').click();
+  await page.getByLabel('Buyer name', { exact: true }).fill('Acme');
+  const release = await holdDraftWrites(page);
+  try {
+    await button(page, 'Choose product').click();
+    await expect(button(page, 'Choose product')).toBeDisabled();
+    await page.goBack();
+    await expect(page).toHaveURL(product);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.goForward();
+    await expect(page).toHaveURL(home);
+    await button(page, 'Import data').click();
+    await page
+      .getByRole('dialog')
+      .locator('input[type=file]')
+      .setInputFiles({
+        name: 'order.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('unit,city_en\nUnit 7,Bonn'),
+      });
+    await expect(button(page, 'Preview rows')).toBeVisible();
+    await expect(page.getByRole('option', { name: /^Acme ·/ })).toHaveCount(0);
+  } finally {
+    await release();
+  }
+  await expect(
+    page.getByRole('dialog', { name: 'Map your columns' }).getByRole('option', { name: /^Acme ·/ })
+  ).toHaveCount(1);
+  await button(page, 'Preview rows').click();
+  await button(page, 'Create drafts (1)').click();
+  await expect(button(page, 'Remove Unit 7')).toBeVisible();
+  await page.reload();
+  await expect(button(page, 'Remove Unit 7')).toBeVisible();
+  await button(page, 'Respond to a request').click();
+  await expect(page.getByRole('option', { name: /^Acme ·/ })).toHaveCount(1);
+});
+
 test('keeps a stale deletion visible and retains the other tab’s saved product', async ({
   page,
   context,
@@ -584,6 +667,7 @@ test('keeps a stale deletion visible and retains the other tab’s saved product
   await saved(page);
   await button(stale, 'Delete draft').click();
   await expect(stale.getByText(/Another tab changed this product/)).toBeVisible();
+  await expect(stale.getByText(/Could not delete “Pump P-402”/)).toBeVisible();
   await expect(button(stale, 'Remove Pump P-402')).toBeVisible();
   await page.reload();
   await expect(page.getByLabel('City', { exact: true })).toHaveValue('Dresden');

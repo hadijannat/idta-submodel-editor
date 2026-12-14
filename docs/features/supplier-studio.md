@@ -38,7 +38,9 @@ Choose **Import a catalogue** on an empty workspace, or go to **Products** → *
 
 On a repeat order, Studio offers an update when the shell and global asset IDs match a single existing product and the row can be applied safely. Inspect the proposed changes before selecting that draft. Empty cells preserve existing values. Unselected rows become separate drafts. Resolve any resulting duplicate IDs before delivery.
 
-If you use the browser’s Back or Forward button while Studio saves a spreadsheet or deletes a draft, the dialog stays open until the write finishes. Wait for it to close before editing. If an import fails, the preview stays open with the error and the original draft stays unchanged.
+If you use the browser’s Back or Forward button while Studio saves a spreadsheet or deletes a draft, the dialog stays open until the write finishes. Wait for it to close before editing. If an import fails, the preview stays open with the error and the original draft stays unchanged. A rejected deletion names the product even when you have moved to another draft.
+
+A buyer request that finishes saving after you leave its dialog remains available in the request list. Select it again to apply it to a product.
 
 **Check catalogue** checks up to 100 selected products. Its ZIP contains the successful files and a `manifest.json` entry for every selected row. Inspect **Exceptions** to open the corresponding products. A batch ZIP is a catalogue export. To open one of its products, extract its AASX, JSON or XML first.
 
