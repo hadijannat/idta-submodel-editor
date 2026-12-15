@@ -2,31 +2,20 @@ import { label } from './language';
 import { validProjectMedia } from './plant';
 import { addField, children, isGroup, langValues, lookup, semantic, textOf } from './model';
 import { searchText } from './libraryIndex';
-import type { Element, GuideField, Locale, Reference, Submodel } from './types';
+import type { Element, GuideField, Locale, Submodel } from './types';
+import {
+  ancestors,
+  bindings,
+  incompleteProtocol,
+  interfaceSchemes,
+  matchesProtocol,
+  sameKey,
+  selectedScheme,
+  validCustomScheme,
+  type Slot,
+} from './guideBindings';
 
-export type Slot = {
-  field: GuideField;
-  item?: Element;
-  parent?: Slot;
-  key: string;
-  // Actual AAS indices are separate from the stable form address. Optional
-  // members don't exist in an instance until the author supplies them.
-  index: number;
-  path: string;
-  ordinal: number;
-  slots: Slot[];
-  required: boolean;
-  alternative?: Slot;
-  choiceIssue?: 'missing' | 'mismatch' | 'duplicate' | 'unknown';
-  missingNames?: string[];
-  protocolIssue?: boolean;
-  schemeIndex?: ReadonlyMap<string, Reference>;
-  canAdd: boolean;
-  canRemove: boolean;
-  total: number;
-  done: number;
-  filled: number;
-};
+export type { Slot } from './guideBindings';
 
 export function caption(slot: Slot, locale: Locale) {
   const { element } = slot.field;
@@ -41,18 +30,6 @@ export function caption(slot: Slot, locale: Locale) {
     );
   const title = name.charAt(0).toUpperCase() + name.slice(1);
   return slot.ordinal ? title + ' ' + slot.ordinal : title;
-}
-
-function sameKey(first?: Reference, second?: Reference) {
-  return (
-    !!first &&
-    !!second &&
-    first.type === second.type &&
-    first.keys.length === 1 &&
-    second.keys.length === 1 &&
-    first.keys[0].type === second.keys[0].type &&
-    first.keys[0].value === second.keys[0].value
-  );
 }
 
 export function roleOf(field: GuideField, item: Element) {
@@ -164,158 +141,6 @@ function specialise(spec: GuideField, item?: Element) {
   const kind = item?.typeValueListElement;
   if (!spec.itemTypes || typeof kind !== 'string' || !spec.itemTypes.includes(kind)) return spec;
   return { ...spec, children: [listMember(kind)] };
-}
-
-function matchesProtocol(field: GuideField, item: Element) {
-  const binding = field.element.supplementalSemanticIds?.[0];
-  return !!item.supplementalSemanticIds?.some((ref) => sameKey(ref, binding));
-}
-
-function bindings(spec: GuideField, item?: Element) {
-  const fields = spec.children ?? [];
-  const rows = item ? children(item) : [];
-  const list = spec.element.modelType === 'SubmodelElementList';
-  const indices = fields.map((): number[] => []);
-  const unknown: number[] = [];
-  if (list && fields.length > 1) {
-    // The 21 AutomationML groups are anonymous, with one distinct property per row.
-    const keys = new Map(fields.map((f, i) => [f.memberKey, i]));
-    rows.forEach((row, i) => {
-      const matches = children(row).flatMap((child) => {
-        const pos = keys.get(child.idShort);
-        return pos === undefined ? [] : [pos];
-      });
-      if (row.modelType === 'SubmodelElementCollection' && matches.length === 1)
-        indices[matches[0]].push(i);
-      else unknown.push(i);
-    });
-  } else if (list) {
-    rows.forEach((_, i) => indices[0].push(i));
-  } else {
-    const names = new Map(fields.map(({ element }, i) => [element.idShort, i]));
-    const repeated = fields.flatMap((f, i) => (f.stem === undefined ? [] : [{ stem: f.stem, i }]));
-    const concepts = new Map(
-      fields.flatMap((f, i) => (f.matchConcepts ?? []).map((iri) => [iri, i] as const))
-    );
-    const namedByRole = fields.flatMap((f, i) =>
-      f.numbered || spec.requireAny?.includes(f.element.idShort ?? '')
-        ? [{ ref: f.element.semanticId, i }]
-        : []
-    );
-    rows.forEach((el, i) => {
-      const id = el.idShort ?? '';
-      // 02017 security definition names are arbitrary local identifiers.
-      // Even a prototype name can refer to a different or custom mechanism.
-      const pos = spec.schemes
-        ? namedByRole.find(({ ref }) => sameKey(ref, el.semanticId))?.i
-        : (names.get(id) ??
-          (el.semanticId?.keys.length === 1 ? concepts.get(semantic(el)) : undefined) ??
-          repeated.find(({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length)))
-            ?.i ??
-          namedByRole.find(
-            ({ ref, i }) =>
-              sameKey(ref, el.semanticId) && (!spec.protocols || matchesProtocol(fields[i], el))
-          )?.i);
-      if (pos === undefined) unknown.push(i);
-      else indices[pos].push(i);
-    });
-  }
-  return { indices, unknown, rows };
-}
-
-// 02017 permits application-specific mechanisms. They share the mandatory
-// scheme Property with the standard definitions but carry a distinct identity.
-function validCustomScheme(entry: Element, definitions: GuideField) {
-  const scheme = lookup(entry, 'scheme');
-  if (
-    !entry.idShort ||
-    entry.modelType !== 'SubmodelElementCollection' ||
-    !entry.semanticId?.keys.length ||
-    !entry.semanticId.keys.every((k) => k.value.trim()) ||
-    scheme?.modelType !== 'Property' ||
-    scheme.valueType !== 'xs:string' ||
-    !textOf(scheme).trim()
-  )
-    return false;
-  const mechanisms = definitions.children?.map((d) =>
-    d.children?.find((f) => f.element.idShort === 'scheme')
-  );
-  return (
-    sameKey(scheme.semanticId, mechanisms?.[0]?.element.semanticId) &&
-    mechanisms?.every((f) => !f?.choices?.includes(textOf(scheme)))
-  );
-}
-
-// One index per interface and tree construction. A repeated form or combination
-// must not rescan all definitions for every security reference.
-function interfaceSchemes(slot: Slot): ReadonlyMap<string, Reference> {
-  const [root, protocol] = ancestors(slot);
-  if (protocol?.schemeIndex) return protocol.schemeIndex;
-  const endpoint = lookup(protocol?.item, 'EndpointMetadata');
-  const definitions = lookup(endpoint, 'securityDefinitions');
-  const result = new Map<string, Reference>();
-  if (protocol) protocol.schemeIndex = result;
-  if (!protocol?.item?.idShort || definitions?.modelType !== 'SubmodelElementCollection')
-    return result;
-  const plan = protocol.field.children
-    ?.find((f) => f.element.idShort === 'EndpointMetadata')
-    ?.children?.find((f) => f.schemes);
-  if (!plan) return result;
-  const { rows, unknown } = bindings(plan, definitions);
-  const custom = new Set(unknown);
-  for (const [i, entry] of rows.entries()) {
-    if (
-      !entry.idShort ||
-      (custom.has(i) && !validCustomScheme(entry, plan)) ||
-      !entry.semanticId ||
-      entry.modelType !== 'SubmodelElementCollection' ||
-      lookup(entry, 'scheme')?.modelType !== 'Property'
-    )
-      continue;
-    result.set(entry.idShort, {
-      type: 'ModelReference',
-      keys: [
-        { type: 'Submodel', value: (root.item as Submodel).id },
-        ...[protocol.item.idShort, 'EndpointMetadata', 'securityDefinitions', entry.idShort].map(
-          (value) => ({ type: 'SubmodelElementCollection', value })
-        ),
-      ],
-    });
-  }
-  return result;
-}
-
-function combinationName(slot: Slot) {
-  const owner = slot.parent?.parent;
-  return owner?.field.combination ? owner.item?.idShort : undefined;
-}
-
-export function schemeOptions(slot: Slot) {
-  const options = interfaceSchemes(slot);
-  const excluded = combinationName(slot);
-  if (!excluded) return options;
-  // All entries in this combination exclude the same local definition.
-  const owner = slot.parent!.parent!;
-  if (owner.schemeIndex) return owner.schemeIndex;
-  const available = new Map(options);
-  available.delete(excluded);
-  owner.schemeIndex = available;
-  return available;
-}
-
-export function selectedScheme(slot: Slot, options: ReadonlyMap<string, Reference>) {
-  const ref = slot.item?.value;
-  if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return '';
-  const last = ref.keys[ref.keys.length - 1]?.value;
-  if (!last || last === combinationName(slot)) return '';
-  const expected = options.get(last);
-  if (!expected || ref.type !== expected.type || ref.keys.length !== expected.keys.length)
-    return '';
-  return ref.keys.every(
-    (k, i) => k.type === expected.keys[i].type && k.value === expected.keys[i].value
-  )
-    ? last
-    : '';
 }
 
 // The tree includes optional groups, even before they exist. Their children
@@ -498,7 +323,10 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
       const tag =
         field.discriminator &&
         slot.slots.find((s) => s.field.element.idShort === field.discriminator);
-      if (field.schemes && unknown.some((i) => !validCustomScheme(rows[i], field)))
+      if (
+        (field.schemes && unknown.some((i) => !validCustomScheme(rows[i], field))) ||
+        (field.protocols && unknown.some((i) => incompleteProtocol(field, rows[i])))
+      )
         slot.choiceIssue = 'unknown';
       else if (!selected.length && !(field.schemes && unknown.length)) slot.choiceIssue = 'missing';
       else if (
@@ -578,12 +406,6 @@ export function fieldSearch(all: Slot[], locale: Locale) {
     }
     return [...exact, ...results];
   };
-}
-
-export function ancestors(slot: Slot) {
-  const parts: Slot[] = [];
-  for (let cur: Slot | undefined = slot; cur; cur = cur.parent) parts.unshift(cur);
-  return parts;
 }
 
 export function ensureSlot(sm: Submodel, slot: Slot) {

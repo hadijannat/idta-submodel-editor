@@ -158,7 +158,8 @@ export type Separator = 'comma' | 'semicolon' | 'tab';
 export async function upload<T>(
   file: File,
   purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery' | 'plant',
-  separator?: Separator
+  separator?: Separator,
+  signal?: AbortSignal
 ): Promise<T> {
   const max =
     purpose === 'delivery'
@@ -175,7 +176,7 @@ export async function upload<T>(
   const body = new FormData();
   body.set('file', file);
   const query = separator ? '&separator=' + separator : '';
-  return request<T>('/open?purpose=' + purpose + query, { method: 'POST', body });
+  return request<T>('/open?purpose=' + purpose + query, { method: 'POST', body, signal });
 }
 
 export async function exampleFile(name: string) {

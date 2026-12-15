@@ -12,10 +12,9 @@ import {
   previewValue,
   roleOf,
   outsideBounds,
-  schemeOptions,
-  selectedScheme,
   targetSlot,
 } from '../src/studio/guideTree';
+import { schemeOptions, selectedScheme } from '../src/studio/guideBindings';
 import {
   addField,
   children,
@@ -537,6 +536,47 @@ describe('asset interfaces and production data', () => {
         expect(definition.idShort).toBe(name);
         mechanism.value = 'basic';
         expect(inspect().missing.some((s) => s.item === mechanism)).toBe(true);
+      }
+    }
+  );
+
+  it.each(['1.0.1', '1.1.2', '1.2.2'])(
+    'resolves a renamed interface by protocol URI in %s',
+    (version) => {
+      const g = guide('02017@' + version);
+      for (const name of ['InterfaceTemplateForMQTT', 'InterfaceTemplateForMQTT_01']) {
+        const sm = instanceOf(g);
+        const inspect = () => guideTree(g.plan.root, sm, 0);
+        const builtin = inspect().all.find((s) => s.field.element.idShort === 'nosec_sc')!;
+        ensureSlot(sm, builtin);
+        const http = children(sm)[0];
+        http.idShort = name;
+        const tree = inspect();
+        const match = tree.top.slots.find((s) => s.item === http)!;
+        expect(match.field.element.idShort).toBe('InterfaceTemplateForHTTP');
+        expect(match.protocolIssue).toBeUndefined();
+        const ref = tree.all.find((s) => s.item && s.field.schemeReference)!;
+        const target = schemeOptions(ref).get('nosec_sc')!;
+        expect(target.keys[1].value).toBe(name);
+        ref.item!.value = target;
+        const mqtt = tree.top.slots.find(
+          (s) => s.field.element.idShort === 'InterfaceTemplateForMQTT'
+        )!;
+        const other = ensureSlot(sm, mqtt);
+        expect(other.idShort).not.toBe(name);
+        expect(http.idShort).toBe(name);
+        expect(inspect().top.slots.find((s) => s.item === other)?.field.element.idShort).toBe(
+          'InterfaceTemplateForMQTT'
+        );
+        http.supplementalSemanticIds!.push(other.supplementalSemanticIds![0]);
+        expect(inspect().missing.find((s) => s.item === http)?.protocolIssue).toBe(true);
+        http.supplementalSemanticIds!.pop();
+        const protocol = http.supplementalSemanticIds!.shift()!;
+        expect(inspect().top.choiceIssue).toBe('unknown');
+        http.supplementalSemanticIds!.push(protocol);
+        expect(inspect().top.choiceIssue).toBeUndefined();
+        delete http.semanticId;
+        expect(inspect().top.choiceIssue).toBe('unknown');
       }
     }
   );

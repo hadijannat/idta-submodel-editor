@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { previewValue, schemeOptions, selectedScheme, type Slot } from './guideTree';
+import { schemeOptions, selectedScheme, type Slot } from './guideBindings';
+import { previewValue } from './guideTree';
 import { useText } from './locale';
 import type { Element, Reference } from './types';
 import { Feedback, Icon, Modal } from './ui';
@@ -131,6 +132,11 @@ export function SchemeInput({
   const chosen = selectedScheme(slot, options);
   const item = slot.item ?? slot.field.element;
   function choose(name: string) {
+    // Keep imported metadata (including referredSemanticId) and Undo history intact.
+    if (name && name === chosen) {
+      setOpen(false);
+      return;
+    }
     const ref = options.get(name);
     if (name && !ref) return;
     if (

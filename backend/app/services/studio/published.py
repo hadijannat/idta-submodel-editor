@@ -8,14 +8,23 @@ import re
 from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
-from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
+from .guide_bindings import (
+    COLLECTION,
+    LIST,
+    bound_members,
+    custom_scheme,
+    cyclic_schemes,
+    incomplete_protocol,
+    named,
+    populated,
+    protocol_matches,
+    scheme_paths,
+)
 from .safety import AML_TYPES, MAX_MODEL, StudioError, digest, media_type, read_json
 
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
-LIST = "SubmodelElementList"
-COLLECTION = "SubmodelElementCollection"
 CHILDREN = {
     "Submodel": "submodelElements",
     LIST: "value",
@@ -43,133 +52,6 @@ def plan_bytes(code: str) -> bytes:
 @lru_cache(maxsize=8)
 def guide(code: str) -> dict:
     return json.loads(plan_bytes(code))
-
-
-def _protocol_matches(plan: dict, row: dict) -> bool:
-    # Each protocol in an AID release has the same semanticId. Only the
-    # binding URI distinguishes them. Extra semantic references are permitted.
-    return plan["element"]["supplementalSemanticIds"][0] in row.get(
-        "supplementalSemanticIds", []
-    )
-
-
-def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
-    """Bind each member once. In IDTA 02017 a scheme name is just a reference target."""
-    exact = {child["element"]["idShort"]: i for i, child in enumerate(plan["children"])}
-    matches: list[list[int]] = [[] for _ in plan["children"]]
-    repeated = [
-        (i, re.compile(re.escape(child["stem"]) + r"[0-9]+"))
-        for i, child in enumerate(plan["children"])
-        if "stem" in child
-    ]
-    concepts = {
-        concept: i
-        for i, child in enumerate(plan["children"])
-        for concept in child.get("matchConcepts", ())
-    }
-    semantic_bindings = [
-        (i, child["element"]["semanticId"])
-        for i, child in enumerate(plan["children"])
-        if child.get("numbered")
-        or child["element"].get("idShort") in plan.get("requireAny", ())
-    ]
-    for pos, row in enumerate(rows):
-        name = row.get("idShort", "")
-        if plan.get("schemes"):
-            # A supplier can call a nosec definition basic_sc or basic_sc_01.
-            # Bind by the declared concept, then validate the scheme property.
-            # Unrecognised concepts must go through the custom scheme checks.
-            for i, ref in semantic_bindings:
-                if ref == row.get("semanticId"):
-                    matches[i].append(pos)
-                    break
-            continue
-        index = exact.get(name)
-        if index is None and concepts:
-            keys = row.get("semanticId", {}).get("keys", [])
-            if len(keys) == 1:
-                index = concepts.get(keys[0]["value"])
-        if index is None:
-            index = next((i for i, regex in repeated if regex.fullmatch(name)), None)
-        if index is None:
-            index = next(
-                (
-                    i
-                    for i, ref in semantic_bindings
-                    if ref == row.get("semanticId")
-                    and (
-                        not plan.get("protocols")
-                        or _protocol_matches(plan["children"][i], row)
-                    )
-                ),
-                None,
-            )
-        if index is not None:
-            matches[index].append(pos)
-    yield from zip(plan["children"], matches, strict=True)
-
-
-def _members(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
-    if plan["element"]["modelType"] != LIST:
-        yield from _named_children(plan, rows)
-    elif len(plan["children"]) == 1:
-        yield plan["children"][0], list(range(len(rows)))
-    else:
-        # Anonymous 02075 members are identified by their property, independent
-        # of position. A row containing two known properties cannot satisfy both.
-        matched: dict[str, list[int]] = {c["memberKey"]: [] for c in plan["children"]}
-        for pos, row in enumerate(rows):
-            if row["modelType"] != COLLECTION:
-                continue
-            keys = [
-                v.get("idShort")
-                for v in row.get("value", [])
-                if v.get("idShort") in matched
-            ]
-            if len(keys) == 1:
-                matched[keys[0]].append(pos)
-        for child in plan["children"]:
-            yield child, matched[child["memberKey"]]
-
-
-def _nonblank(value: str) -> bool:
-    # JS trim() includes the byte order mark often pasted from spreadsheets.
-    # Check presence without changing a supplier's text or identifier.
-    return re.search(r"[^\s\ufeff]", value) is not None
-
-
-def _complete_path(ref: dict) -> bool:
-    return bool(ref.get("keys")) and all(_nonblank(key["value"]) for key in ref["keys"])
-
-
-def populated(row: dict) -> bool:
-    kind = row["modelType"]
-    if kind == "Capability":
-        # The declaration itself is the capability. No scalar is defined.
-        return True
-    if kind == "Entity":
-        ids = row.get("specificAssetIds", [])
-        return (_nonblank(row.get("globalAssetId", "")) and not ids) or (
-            not row.get("globalAssetId")
-            and bool(ids)
-            and all(_nonblank(a["name"]) and _nonblank(a["value"]) for a in ids)
-        )
-    if kind == "BasicEventElement":
-        ref = row.get("observed", {})
-        return bool(
-            ref.get("type") == "ModelReference"
-            and _complete_path(ref)
-            and row.get("direction")
-            and row.get("state")
-        )
-    if kind in {"ReferenceElement", "RelationshipElement"}:
-        ends = ("value",) if kind == "ReferenceElement" else ("first", "second")
-        return all(_complete_path(row.get(end, {})) for end in ends)
-    if row["modelType"] == "Range":
-        return bool(row.get("min") or row.get("max"))
-    if row["modelType"] == "MultiLanguageProperty":
-        return any(_nonblank(item["text"]) for item in row.get("value", []))
-    return _nonblank(row.get("value", ""))
 
 
 def _typed_list(child: dict, row: dict) -> dict | None:
@@ -208,85 +90,6 @@ def _valid_role(child: dict, row: dict) -> bool:
     )
 
 
-def _named(row: dict, name: str) -> dict:
-    if row.get("modelType") != COLLECTION:
-        return {}
-    return next(
-        (child for child in row.get("value", []) if child.get("idShort") == name), {}
-    )
-
-
-def _custom_scheme(entry: dict, plan: dict) -> bool:
-    """02017 endpoint note 2 permits application-specific mechanisms.
-
-    The common scheme property is still mandatory. A new semantic ID cannot
-    substitute for the declared constraints of a built-in mechanism.
-    """
-    scheme = _named(entry, "scheme")
-    if (
-        entry.get("modelType") != COLLECTION
-        or not entry.get("idShort")
-        or not _complete_path(entry.get("semanticId", {}))
-        or scheme.get("modelType") != "Property"
-        or scheme.get("valueType") != "xs:string"
-        or not populated(scheme)
-    ):
-        return False
-    mechanisms = [
-        field
-        for child in plan["children"]
-        for field in child["children"]
-        if field["element"]["idShort"] == "scheme"
-    ]
-    return scheme.get("semanticId") == mechanisms[0]["element"]["semanticId"] and all(
-        scheme["value"] not in field["choices"] for field in mechanisms
-    )
-
-
-def _scheme_paths(sm: dict, interface: dict) -> dict[str, dict]:
-    definitions = _named(_named(interface, "EndpointMetadata"), "securityDefinitions")
-    if definitions.get("modelType") != COLLECTION:
-        return {}
-    prefix = [
-        {"type": "Submodel", "value": sm["id"]},
-        {"type": COLLECTION, "value": interface.get("idShort", "")},
-        {"type": COLLECTION, "value": "EndpointMetadata"},
-        {"type": COLLECTION, "value": "securityDefinitions"},
-    ]
-    return {
-        name: {
-            "type": "ModelReference",
-            "keys": [*prefix, {"type": COLLECTION, "value": name}],
-        }
-        for entry in definitions.get("value", [])
-        if (name := entry.get("idShort"))
-        and entry.get("semanticId")
-        and _named(entry, "scheme").get("modelType") == "Property"
-    }
-
-
-def _cyclic_schemes(rows: list) -> bool:
-    """An indirect cycle cannot describe a usable combination of schemes."""
-    graph: TopologicalSorter[str] = TopologicalSorter()
-    for entry in rows:
-        name = entry.get("idShort")
-        if not name:
-            # Unnamed extensions cannot be a target of a model reference.
-            continue
-        for option in ("allOf", "oneOf"):
-            links = _named(entry, option)
-            if links.get("modelType") != LIST:
-                continue
-            for ref in links.get("value", []):
-                if ref["modelType"] == "ReferenceElement" and populated(ref):
-                    graph.add(name, ref["value"]["keys"][-1]["value"])
-    try:
-        graph.prepare()
-        return False
-    except CycleError:
-        return True
-
-
 def _non_negative(value: str) -> bool:
     if not re.fullmatch(
         r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value
@@ -312,9 +115,9 @@ def check_fields(
     field = CHILDREN[current["modelType"]]
     rows = current.get(field, [])
     active: dict[str, str] = {}
-    members = _members(plan, rows)
+    members = bound_members(plan, rows)
     selected_schemes: set[str] = set()
-    if plan.get("schemes") and _cyclic_schemes(rows):
+    if plan.get("schemes") and cyclic_schemes(rows):
         yield "Remove the cycle between security schemes on this interface.", path
     if plan.get("canForm"):
         fields = {e.get("idShort"): e for e in rows}
@@ -335,7 +138,7 @@ def check_fields(
     if plan.get("combination"):
         combination = current.get("idShort")
     if names := plan.get("requiredNames"):
-        labels = [_named(row, "variableName").get("value") for row in rows]
+        labels = [named(row, "variableName").get("value") for row in rows]
         assigned = [
             label for label in labels if isinstance(label, str) and label.strip()
         ]
@@ -359,12 +162,18 @@ def check_fields(
         }
         chosen = present.keys() & set(variants)
         has_custom = False
-        if plan.get("schemes"):
+        if plan.get("schemes") or plan.get("protocols"):
             known = {i for _, indices in bound_rows for i in indices}
             for i, entry in enumerate(rows):
                 if i in known:
                     continue
-                if _custom_scheme(entry, plan):
+                if plan.get("protocols"):
+                    if incomplete_protocol(plan, entry):
+                        yield (
+                            "Check the interface semantic ID and protocol binding.",
+                            f"{path}.{field}[{i}]",
+                        )
+                elif custom_scheme(entry, plan):
                     has_custom = True
                 else:
                     yield (
@@ -424,9 +233,9 @@ def check_fields(
             ):
                 yield f"Check the type and semantic reference for {name}.", here
             elif child.get("protocol") and (
-                not _protocol_matches(child, row)
+                not protocol_matches(child, row)
                 or any(
-                    sibling is not child and _protocol_matches(sibling, row)
+                    sibling is not child and protocol_matches(sibling, row)
                     for sibling in plan["children"]
                 )
             ):
@@ -446,7 +255,7 @@ def check_fields(
                     bound,
                     row,
                     here,
-                    schemes=_scheme_paths(current, row)
+                    schemes=scheme_paths(current, row)
                     if child.get("protocol")
                     else schemes,
                     combination=combination,

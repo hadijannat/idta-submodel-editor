@@ -97,6 +97,36 @@ def test_arbitrary_definition_name_cannot_change_the_mechanism(release, fmt, nam
     assert any("scheme" in issue["message"].lower() for issue in report["issues"])
 
 
+@pytest.mark.parametrize("release", ["1.0.1", "1.1.2", "1.2.2"])
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize(
+    "name", ["InterfaceTemplateForMQTT", "InterfaceTemplateForMQTT_01"]
+)
+def test_unique_interface_name_does_not_determine_protocol(release, fmt, name):
+    """Table 3 allows any unique idShort, even another protocol's example."""
+    payload = product("02017@" + release, fmt)
+    env = payload["environment"]
+    sm = env["submodels"][0]
+    http = field(sm, "InterfaceTemplateForHTTP")
+    mqtt = field(sm, "InterfaceTemplateForMQTT")
+    sm["submodelElements"] = [http]
+    http["idShort"] = name
+    for _, node in nodes(http):
+        if node["modelType"] == "ReferenceElement":
+            ref = node.get("value", {})
+            if ref.get("type") == "ModelReference":
+                ref["keys"][1]["value"] = name
+    original = deepcopy(env)
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert env == original
+
+    http["supplementalSemanticIds"].append(mqtt["supplementalSemanticIds"][0])
+    assert any("protocol binding" in m for m in _errors(env))
+    http["supplementalSemanticIds"].clear()
+    assert _errors(env)
+
+
 def test_protocol_identifier_is_unambiguous_and_combo_dependencies_are_acyclic():
     env = product(AID)["environment"]
     sm = env["submodels"][0]
@@ -124,6 +154,19 @@ def test_protocol_identifier_is_unambiguous_and_combo_dependencies_are_acyclic()
     assert any("different scheme" in m for m in _errors(env))
     combo["value"].append(fill(_plan_field(AID, "allOf")))
     assert any("only one" in m for m in _errors(env))
+
+
+@pytest.mark.parametrize("release", ["1.0.1", "1.1.2", "1.2.2"])
+def test_a_second_interface_cannot_hide_a_broken_binding(release):
+    env = product("02017@" + release)["environment"]
+    http = field(env["submodels"][0], "InterfaceTemplateForHTTP")
+    # Keep the generic WoT term but remove the protocol-specific ID.
+    protocol = http["supplementalSemanticIds"].pop(0)
+    assert any("protocol binding" in m for m in _errors(env))
+    http["supplementalSemanticIds"].append(protocol)
+    assert not _errors(env)
+    del http["semanticId"]
+    assert any("protocol binding" in m for m in _errors(env))
 
 
 def test_unbound_vendor_metadata_cannot_break_the_scheme_graph():

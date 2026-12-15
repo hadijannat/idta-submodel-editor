@@ -4,8 +4,8 @@ import GuideRow from './GuideRow';
 import { EntryPageRequest } from './useEntryPage';
 import ParameterFields from './ParameterFields';
 import PlantLinks from './PlantLinks';
+import { ancestors } from './guideBindings';
 import {
-  ancestors,
   caption,
   ensureSlot,
   fieldSearch,
@@ -94,6 +94,11 @@ function ChoiceHelp({ current }: { current: Slot }) {
   const t = useText();
   const { field, slots } = current;
   function instruction() {
+    if (field.protocols && current.choiceIssue === 'unknown')
+      return t(
+        'Check the interface semantic ID and protocol identifier in the source file. ',
+        'Semantische ID der Schnittstelle und Protokollkennung in der Quelldatei prüfen. '
+      );
     if (field.protocols)
       return t(
         'Choose at least one interface. Configure its endpoint, then define and link its security schemes. ',

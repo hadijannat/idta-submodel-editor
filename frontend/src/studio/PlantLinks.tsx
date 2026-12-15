@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { bytes, upload } from './api';
 import { useText } from './locale';
 import { linkPlant, plantLinks, type Project } from './plant';
@@ -23,11 +23,21 @@ export default function PlantLinks({
   const [element, setElement] = useState('');
   const [ownerId, setOwner] = useState('');
   const [linked, setLinked] = useState(0);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
   async function inspect() {
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError('');
     try {
-      const result = await upload<Project>(new File([bytes(file.data)], 'project.aml'), 'plant');
+      const result = await upload<Project>(
+        new File([bytes(file.data)], 'project.aml'),
+        'plant',
+        undefined,
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
       if (!result.elements.some((e) => e.attributes.length)) {
         setError(
           t(
@@ -39,9 +49,10 @@ export default function PlantLinks({
       }
       setProject(result);
     } catch (e) {
-      setError((e as Error).message);
+      if (!controller.signal.aborted) setError((e as Error).message);
     } finally {
-      setLoading(false);
+      request.current = null;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
   const owner = project?.elements.find((e) => e.id === ownerId);

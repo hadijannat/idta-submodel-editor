@@ -44,6 +44,11 @@ test('searches a large interface by local scheme name without changing other ref
   const refs = names
     .slice(0, 40)
     .map((name) => ({ ...security.children![0].element, value: reference(name) }));
+  // Choosing the current target must preserve imported reference metadata.
+  refs[1].value = Object.assign(reference(names[1]), {
+    referredSemanticId: base.element.semanticId,
+  });
+  expect(base.element.semanticId).toBeDefined();
   await openFields(page, plan, [
     {
       ...http.element,
@@ -72,6 +77,10 @@ test('searches a large interface by local scheme name without changing other ref
   const rows = field(page, 'security');
   await expect(rows).toHaveCount(40);
   await expect(rows.locator('option')).toHaveCount(0, { timeout: 3000 });
+  const second = rows.nth(1).getByRole('button', { name: /Search schemes/ });
+  await second.click();
+  await dialog(page).getByRole('button', { name: names[1], exact: true }).click();
+  await expect(second).toBeFocused();
   const first = rows.first();
   const search = first.getByRole('button', { name: /Search schemes/ });
   await expect(search).toContainText('basic_sc');
