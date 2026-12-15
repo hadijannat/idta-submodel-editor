@@ -43,13 +43,25 @@ export interface Element {
   description?: LangString[];
   semanticId?: Reference;
   supplementalSemanticIds?: Reference[];
-  qualifiers?: { type: string; value?: string; kind?: string }[];
+  qualifiers?: {
+    type: string;
+    value?: string;
+    kind?: string;
+    valueType?: string;
+    semanticId?: Reference;
+  }[];
   valueType?: string;
   value?: string | Element[] | LangString[] | Reference;
   min?: string;
   max?: string;
   contentType?: string;
   statements?: Element[];
+  first?: Reference;
+  second?: Reference;
+  observed?: Reference;
+  direction?: 'input' | 'output';
+  state?: 'on' | 'off';
+  specificAssetIds?: { name: string; value: string; [key: string]: unknown }[];
   entityType?: 'CoManagedEntity' | 'SelfManagedEntity';
   globalAssetId?: string;
   embeddedDataSpecifications?: {
@@ -104,6 +116,13 @@ export interface GuideField {
   example?: string;
   stem?: string;
   digits?: number;
+  numbered?: boolean;
+  unavailable?: boolean;
+  matchConcepts?: string[];
+  itemTypes?: string[];
+  roles?: { type: string; semanticId: Reference }[];
+  requireAny?: string[];
+  discriminator?: string;
 }
 export interface Plan {
   root: GuideField;

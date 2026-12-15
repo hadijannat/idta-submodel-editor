@@ -1,7 +1,7 @@
 import { label } from './language';
 import { addField, children, isGroup, langValues, semantic, textOf } from './model';
 import { searchText } from './libraryIndex';
-import type { Element, GuideField, Locale, Submodel } from './types';
+import type { Element, GuideField, Locale, Reference, Submodel } from './types';
 
 export type Slot = {
   field: GuideField;
@@ -16,6 +16,7 @@ export type Slot = {
   slots: Slot[];
   required: boolean;
   alternative?: Slot;
+  choiceIssue?: 'missing' | 'mismatch';
   canAdd: boolean;
   canRemove: boolean;
   total: number;
@@ -32,8 +33,63 @@ export function caption(slot: Slot, locale: Locale) {
   return slot.ordinal ? title + ' ' + slot.ordinal : title;
 }
 
+function sameKey(first?: Reference, second?: Reference) {
+  return (
+    !!first &&
+    !!second &&
+    first.type === second.type &&
+    first.keys.length === 1 &&
+    second.keys.length === 1 &&
+    first.keys[0].type === second.keys[0].type &&
+    first.keys[0].value === second.keys[0].value
+  );
+}
+
+export function roleOf(field: GuideField, item: Element) {
+  const roles = field.roles ?? [];
+  const candidates = (item.qualifiers ?? []).filter((q) =>
+    roles.some((r) => r.type === q.type || sameKey(q.semanticId, r.semanticId))
+  );
+  const active = candidates.filter((q) => q.value === 'true' || q.value === '1');
+  const valid =
+    !candidates.length ||
+    (active.length === 1 &&
+      new Set(candidates.map((q) => q.type)).size === candidates.length &&
+      candidates.every(
+        (q) =>
+          q.kind === 'ValueQualifier' &&
+          q.valueType === 'xs:boolean' &&
+          ['true', '1', 'false', '0'].includes(q.value ?? '') &&
+          roles.some((r) => r.type === q.type && sameKey(q.semanticId, r.semanticId))
+      ));
+  return { candidates, selected: valid ? (active[0]?.type ?? '') : 'invalid' };
+}
+
 export function previewValue(item?: Element, locale: Locale = 'en'): string {
   if (!item) return '';
+  const path = (ref?: Reference) =>
+    ref?.keys.length && ref.keys.every((k) => k.value.trim())
+      ? ref.keys.map((k) => k.value).join(' → ')
+      : '';
+  if (item.modelType === 'RelationshipElement') {
+    const first = path(item.first),
+      second = path(item.second);
+    return first && second ? first + ' ↔ ' + second : '';
+  }
+  if (item.modelType === 'BasicEventElement') {
+    const observed = path(item.observed);
+    return item.direction && item.state && item.observed?.type === 'ModelReference' && observed
+      ? [observed, item.direction, item.state].join(' · ')
+      : '';
+  }
+  if (item.modelType === 'Entity')
+    return item.globalAssetId && !item.specificAssetIds
+      ? item.globalAssetId.trim()
+      : !item.globalAssetId &&
+          item.specificAssetIds?.length &&
+          item.specificAssetIds.every((id) => id.name.trim() && id.value.trim())
+        ? item.specificAssetIds.map((id) => id.name + ' = ' + id.value).join(' · ')
+        : '';
   if (item.modelType === 'ReferenceElement') {
     const ref = item.value;
     return ref &&
@@ -71,6 +127,22 @@ export function outsideBounds(field: GuideField, item: Element) {
   );
 }
 
+// The guide supports the homogeneous, non-recursive forms of IDTA 02020 Table 12.
+export function listMember(modelType: string): GuideField {
+  return {
+    minimum: 1,
+    element: {
+      modelType,
+      ...(modelType === 'MultiLanguageProperty' ? {} : { valueType: 'xs:string' }),
+    },
+  };
+}
+function specialise(spec: GuideField, item?: Element) {
+  const kind = item?.typeValueListElement;
+  if (!spec.itemTypes || typeof kind !== 'string' || !spec.itemTypes.includes(kind)) return spec;
+  return { ...spec, children: [listMember(kind)] };
+}
+
 function bindings(spec: GuideField, item?: Element) {
   const fields = spec.children ?? [];
   const rows = item ? children(item) : [];
@@ -82,12 +154,22 @@ function bindings(spec: GuideField, item?: Element) {
   } else {
     const names = new Map(fields.map(({ element }, i) => [element.idShort, i]));
     const repeated = fields.flatMap((f, i) => (f.stem === undefined ? [] : [{ stem: f.stem, i }]));
+    const concepts = new Map(
+      fields.flatMap((f, i) => (f.matchConcepts ?? []).map((iri) => [iri, i] as const))
+    );
+    const namedByRole = fields.flatMap((f, i) =>
+      f.numbered || spec.requireAny?.includes(f.element.idShort ?? '')
+        ? [{ ref: f.element.semanticId, i }]
+        : []
+    );
     rows.forEach((el, i) => {
       const id = el.idShort ?? '';
       const pos =
         names.get(id) ??
+        (el.semanticId?.keys.length === 1 ? concepts.get(semantic(el)) : undefined) ??
         repeated.find(({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length)))
-          ?.i;
+          ?.i ??
+        namedByRole.find(({ ref }) => sameKey(ref, el.semanticId))?.i;
       if (pos === undefined) unknown.push(i);
       else indices[pos].push(i);
     });
@@ -114,6 +196,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
     canAdd = false,
     canRemove = false
   ) {
+    field = specialise(field, item);
     const slot: Slot = {
       field,
       item,
@@ -132,19 +215,28 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
     };
     if (parent) all.push(slot);
     const group = isGroup(field.element);
-    const filled = !group && !!previewValue(item);
+    const selfManaged = field.element.entityType === 'SelfManagedEntity';
+    const filled =
+      item?.modelType === 'Capability' || ((!group || selfManaged) && !!previewValue(item));
     const invalid =
       item &&
       (field.element.modelType !== item.modelType ||
         (field.element.valueType && field.element.valueType !== item.valueType) ||
         (field.element.entityType && field.element.entityType !== item.entityType) ||
         (item.modelType === 'ReferenceElement' && !!item.value && !filled) ||
+        (['RelationshipElement', 'BasicEventElement'].includes(item.modelType) && !filled) ||
+        field.unavailable ||
+        (field.numbered && !/^Policy[0-9]{2,3}$/.test(item.idShort ?? '')) ||
+        (field.roles && roleOf(field, item).selected === 'invalid') ||
+        (field.itemTypes &&
+          (!field.itemTypes.includes(String(item.typeValueListElement)) ||
+            item.valueTypeListElement !== field.element.valueTypeListElement)) ||
         (field.element.modelType === 'SubmodelElementList' &&
           (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
         (field.element.semanticId && semantic(field.element) !== semantic(item)) ||
         (field.bounds && outsideBounds(field, item)) ||
-        (field.choices && filled && !field.choices.includes(textOf(item))));
-    if (active && (invalid || (required && (!group || !item)))) {
+        (field.choices && item.value !== undefined && !field.choices.includes(textOf(item))));
+    if (active && (invalid || (selfManaged && item) || (required && (!group || !item)))) {
       slot.total = 1;
       if (filled && !invalid) slot.done = 1;
       else missing.push(slot);
@@ -179,7 +271,11 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
           path +
             '.' +
             (pos < 0 ? spec.element.idShort || 'list item' : parentKey + '[' + pos + ']'),
-          j < spec.minimum || (pos >= 0 && (list || spec.minimum > 0)),
+          j < spec.minimum ||
+            (pos >= 0 &&
+              (list ||
+                spec.minimum > 0 ||
+                !!field.requireAny?.includes(spec.element.idShort ?? ''))),
           active && !!item,
           pos >= 0 && j === n - 1 && (spec.maximum === undefined || count < spec.maximum),
           pos >= 0 && count > spec.minimum
@@ -190,6 +286,25 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
         slot.filled += row.filled;
       }
     });
+    if (active && item && field.requireAny) {
+      const selected = slot.slots.filter(
+        (s) => s.item && field.requireAny!.includes(s.field.element.idShort ?? '')
+      );
+      const tag =
+        field.discriminator &&
+        slot.slots.find((s) => s.field.element.idShort === field.discriminator);
+      if (!selected.length) slot.choiceIssue = 'missing';
+      else if (
+        tag &&
+        tag.item &&
+        textOf(tag.item) &&
+        !selected.some((s) => s.field.element.idShort === textOf(tag.item))
+      )
+        slot.choiceIssue = 'mismatch';
+      slot.total++;
+      if (slot.choiceIssue) missing.push(slot);
+      else slot.done++;
+    }
     // Only siblings share a rule. Keep conflicting imports visible and removable.
     const chosen = new Map<string, Slot>();
     for (const row of slot.slots)
@@ -220,7 +335,9 @@ export function fieldSearch(all: Slot[], locale: Locale) {
   const labels = new Map<GuideField, string>();
   const entries = new Map<Slot, string>();
   return (query: string, limit: number) => {
-    const tokens = searchText(query).trim().split(/\s+/);
+    const term = searchText(query).trim();
+    const tokens = term.split(/\s+/);
+    const exact: Slot[] = [];
     const results: Slot[] = [];
     for (const slot of all) {
       let text = entries.get(slot);
@@ -243,10 +360,16 @@ export function fieldSearch(all: Slot[], locale: Locale) {
           searchText(item?.idShort, String(slot.ordinal || ''), previewValue(item, locale));
         entries.set(slot, text);
       }
-      if (tokens.every((token) => text.includes(token))) results.push(slot);
-      if (results.length >= limit) break;
+      if (tokens.every((token) => text.includes(token))) {
+        // Prefer a field named Capability to containers that only mention it.
+        const matchesId = [slot.field.element.idShort, slot.item?.idShort].some(
+          (id) => id && searchText(id) === term
+        );
+        (matchesId ? exact : results).push(slot);
+      }
+      if (exact.length + results.length >= limit) break;
     }
-    return results;
+    return [...exact, ...results];
   };
 }
 
@@ -277,7 +400,13 @@ export function ensureSlot(sm: Submodel, slot: Slot) {
         )
       )
         throw new Error('Remove the other alternative in this group before entering this field.');
-      const positions = indices[parent.children!.indexOf(step.field)];
+      // A specialised child is local to this list and reuses its only slot.
+      const positions =
+        indices[
+          parent.element.modelType === 'SubmodelElementList'
+            ? 0
+            : parent.children!.indexOf(step.field)
+        ];
       current = rows[positions[(step.ordinal || 1) - 1]] ?? addField(current, step.field);
     }
     if (!current || current.modelType !== step.field.element.modelType)

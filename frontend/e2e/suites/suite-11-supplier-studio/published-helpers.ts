@@ -1,0 +1,77 @@
+import { expect, type Page } from '@playwright/test';
+import type { Element, Environment, Report } from '../../../src/studio/types';
+
+export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+export const field = (page: Page, id: string) => page.locator('[data-field="' + id + '"]');
+export const dialog = (page: Page) => page.getByRole('dialog');
+export const saved = (page: Page) =>
+  expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+
+export async function select(page: Page, number: string, version?: string) {
+  const panel = dialog(page);
+  await panel.getByRole('searchbox').fill(number);
+  const choice = panel
+    .locator('.choice')
+    .filter({ hasText: 'IDTA ' + number + ' · v' + (version ?? '') });
+  await choice.click();
+  await expect(choice).toHaveAttribute('aria-pressed', 'true');
+}
+export async function start(page: Page, number: string, version?: string) {
+  await page.goto('/studio');
+  await button(page, 'New product').click();
+  await dialog(page).getByLabel('Product label').fill('Synthetic product');
+  await select(page, number, version);
+  await button(page, 'Create product').click();
+  await expect(page.locator('.guideStart')).toBeVisible();
+}
+export async function find(page: Page, name: string) {
+  await page.getByLabel('Find a field').fill(name);
+  await page.locator('.guideBody .guideJump').first().click();
+  return field(page, name);
+}
+export async function review(page: Page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().endsWith('/api/studio/review') && r.request().method() === 'POST'
+    ),
+    page
+      .getByRole('banner')
+      .getByRole('button', { name: /^Review(?: package)?$/ })
+      .click(),
+  ]);
+  expect(response.ok()).toBe(true);
+  return {
+    environment: response.request().postDataJSON().environment as Environment,
+    report: (await response.json()) as Report,
+  };
+}
+export function elements(environment: Environment): Element[] {
+  const rows = environment.submodels?.[0]?.submodelElements;
+  if (!rows) throw new Error('Review did not include submodel elements');
+  return rows;
+}
+
+export function members(row: Element | undefined): Element[] {
+  const values = row?.value;
+  if (!Array.isArray(values) || !values.every((value): value is Element => 'modelType' in value)) {
+    throw new Error('Expected a group of submodel elements');
+  }
+  return values;
+}
+
+export function locate(rows: Element[], name: string): Element | undefined {
+  for (const row of rows) {
+    if (row.idShort === name) return row;
+    if (row.statements) {
+      const match = locate(row.statements, name);
+      if (match) return match;
+    }
+    if (Array.isArray(row.value)) {
+      const match = locate(
+        row.value.filter((child): child is Element => 'modelType' in child),
+        name
+      );
+      if (match) return match;
+    }
+  }
+}

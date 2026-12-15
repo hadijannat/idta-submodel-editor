@@ -74,8 +74,12 @@ function isSummary(code: string, entry: PublishedGuide) {
   return (
     !!entry &&
     code === entry.key &&
-    code === entry.number + '@' + entry.version &&
-    /^02\d{3}(?:-\d+)?@\d+\.\d+(?:\.\d+)?$/.test(code) &&
+    (code === entry.number + '@' + entry.version ||
+      (code === '02001@1.0.3~pea' &&
+        entry.number === '02001' &&
+        entry.version === '1.0.3' &&
+        entry.semanticId === 'https://admin-shell.io/vdi/2658/1/0/PEASubmodel')) &&
+    /^02\d{3}(?:-\d+)?@\d+\.\d+(?:\.\d+)?(?:~pea)?$/.test(code) &&
     typeof entry.title === 'string' &&
     typeof entry.titleDe === 'string' &&
     typeof entry.source === 'string' &&
@@ -100,7 +104,7 @@ function isSummary(code: string, entry: PublishedGuide) {
 }
 
 export async function getCatalogue() {
-  const catalogue = await request<Catalogue>('/templates?guides=v4');
+  const catalogue = await request<Catalogue>('/templates?guides=v5');
   const extra = Object.entries(catalogue ?? {}).filter(
     ([key]) => !guideCodes.some((k) => k === key)
   );

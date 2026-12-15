@@ -1,5 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { EntityIdentity, ListType } from './LinkedFields';
 import GuideRow from './GuideRow';
+import { EntryPageRequest } from './useEntryPage';
 import ParameterFields from './ParameterFields';
 import {
   ancestors,
@@ -7,6 +9,7 @@ import {
   ensureSlot,
   fieldSearch,
   previewValue,
+  roleOf,
   targetSlot,
   type Slot,
   type GuideTree,
@@ -33,9 +36,24 @@ export function PublishedPreview({
   const locale = useContext(Language);
   const t = useText();
   const { all, top } = tree;
-  const values: Slot[] = [];
+  const values: { slot: Slot; value: string }[] = [];
   for (const slot of all) {
-    if (previewValue(slot.item, locale)) values.push(slot);
+    let value = previewValue(slot.item, locale);
+    if (slot.item?.modelType === 'Capability' && slot.field.roles) {
+      const role = roleOf(slot.field, slot.item).selected;
+      if (role === 'Required') value = t('Required', 'Benötigt');
+      else if (role === 'Offered') value = t('Offered', 'Angeboten');
+      else if (role === 'NotAssigned') value = t('Not assigned', 'Nicht zugeordnet');
+    }
+    if (value) {
+      const ids = slot.item?.specificAssetIds;
+      if (ids && ids.length > 2)
+        value = ids.length + t(' specific asset IDs', ' spezifische Asset-IDs');
+      // A reference path or value can occupy most of the entire model limit.
+      // Limit the preview only. Search, editing and export keep the full text.
+      if (value.length > 180) value = value.slice(0, 180).replace(/[\uD800-\uDBFF]$/, '') + '…';
+      values.push({ slot, value });
+    }
     if (values.length === 5) break;
   }
   return (
@@ -50,10 +68,10 @@ export function PublishedPreview({
       <h2>{draft.label}</h2>
       {values.length ? (
         <dl>
-          {values.map((slot) => (
+          {values.map(({ slot, value }) => (
             <div key={slot.key}>
               <dt>{caption(slot, locale)}</dt>
-              <dd>{previewValue(slot.item, locale)}</dd>
+              <dd>{value}</dd>
             </div>
           ))}
           {top.filled > values.length && (
@@ -119,6 +137,15 @@ export default function PublishedFields({
     // a sibling is selected. Show the choice, preserving the existing values.
     slot = ancestors(slot).find((s) => !s.item && s.alternative) ?? slot;
     setRaw(false);
+    if (slot.choiceIssue) {
+      browse(slot);
+      return;
+    }
+    if (slot.item?.entityType === 'SelfManagedEntity') {
+      browse(slot);
+      setJump({ key: slot.key });
+      return;
+    }
     setQuery('');
     setSection(slot.parent?.key ?? '');
     setOffset(Math.max(0, slot.parent?.slots.indexOf(slot) ?? 0));
@@ -136,7 +163,10 @@ export default function PublishedFields({
     const row =
       jump.key && container?.querySelector<HTMLElement>('[data-guide-key="' + jump.key + '"]');
     const target = row
-      ? row.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea, button')
+      ? (row.querySelector<HTMLElement>('[aria-invalid=true]:enabled') ??
+        row.querySelector<HTMLElement>(
+          'input:not([type=hidden]):enabled, select:enabled, textarea:enabled, button:enabled'
+        ))
       : container?.querySelector<HTMLElement>('.guideCrumbs');
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'center' });
@@ -284,6 +314,52 @@ export default function PublishedFields({
               )}
             </small>
           )}
+          {current.field.requireAny && (
+            <Feedback
+              kind={current.choiceIssue ? undefined : 'hint'}
+              message={
+                (current.field.discriminator
+                  ? t(
+                      'Choose one constraint and match Constraint type to it. ',
+                      'Eine Bedingung wählen und den Bedingungstyp darauf abstimmen. '
+                    )
+                  : current.slots.some((s) => s.field.exclusive)
+                    ? t(
+                        'Choose one property representation. ',
+                        'Eine Darstellung für die Eigenschaft wählen. '
+                      )
+                    : t(
+                        'Choose one or both constraint groups. ',
+                        'Eine oder beide Bedingungsgruppen wählen. '
+                      )) +
+                current.slots
+                  .filter((s) => current.field.requireAny!.includes(s.field.element.idShort ?? ''))
+                  .map((s) => caption(s, locale))
+                  .join(' · ')
+              }
+            />
+          )}
+          {current.item?.modelType === 'Entity' &&
+            (current.item.entityType === 'CoManagedEntity' ? (
+              <p>
+                {t(
+                  'This entity is managed by the parent asset. Reference it by its path in this model.',
+                  'Diese Entität wird vom übergeordneten Asset verwaltet. Im Modell über ihren Pfad referenzieren.'
+                )}
+              </p>
+            ) : (
+              <div data-guide-key={current.key}>
+                <EntryPageRequest.Provider
+                  key={current.key}
+                  value={jump?.key === current.key ? jump : undefined}
+                >
+                  <EntityIdentity item={current.item} update={(fn) => edit(current, fn)} />
+                </EntryPageRequest.Provider>
+              </div>
+            ))}
+          {current.item && current.field.itemTypes && (
+            <ListType slot={current} update={(fn) => edit(current, fn)} />
+          )}
           {current.slots.length > PAGE_SIZE && (
             <nav className="row spread wrap gap-sm" aria-label={t('Field pages', 'Feldseiten')}>
               <button
@@ -308,7 +384,8 @@ export default function PublishedFields({
             </nav>
           )}
           {shown.map((slot) => (
-            <GuideRow
+            <EntryPageRequest.Provider
+              value={jump?.key === slot.key ? jump : undefined}
               // A drawing can move when another row is removed or restored.
               // Keep its staged file with the named Blob in this group.
               key={
@@ -316,29 +393,19 @@ export default function PublishedFields({
                   ? JSON.stringify([current.key, blobScope, slot.item?.idShort ?? slot.key])
                   : slot.key
               }
-              slot={slot}
-              draft={draft}
-              entered={entered}
-              enter={() => (slot.item ? browse(slot) : include(slot))}
-              open={open}
-              repeat={() => repeat(slot)}
-              remove={() => remove(slot)}
-              update={(fn) => edit(slot, fn)}
-            />
+            >
+              <GuideRow
+                slot={slot}
+                draft={draft}
+                entered={entered}
+                enter={() => (slot.item ? browse(slot) : include(slot))}
+                open={open}
+                repeat={() => repeat(slot)}
+                remove={() => remove(slot)}
+                update={(fn) => edit(slot, fn)}
+              />
+            </EntryPageRequest.Provider>
           ))}
-          {current.item?.modelType === 'Entity' && (
-            <p>
-              {current.item.entityType === 'CoManagedEntity'
-                ? t(
-                    'This entity is managed by the parent asset. Reference it by its path in this model.',
-                    'Diese Entität wird vom übergeordneten Asset verwaltet. Im Modell über ihren Pfad referenzieren.'
-                  )
-                : t(
-                    'This entity has its own asset identity.',
-                    'Diese Entität hat eine eigene Asset-Identität.'
-                  )}
-            </p>
-          )}
           {!current.slots.length && current.item?.modelType === 'SubmodelElementCollection' && (
             <ParameterFields
               key={current.key}

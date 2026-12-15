@@ -437,7 +437,7 @@ function Details({
   onSelect: (row: LibraryRow) => void;
 }) {
   const t = useText();
-  const { entry, release, guided, formats } = row;
+  const { entry, release, guided, formats, secondary } = row;
   const c = release.checks;
   const guide = guided && catalogue[guided];
   const notes = guide && 'key' in guide && guide.notes;
@@ -512,18 +512,23 @@ function Details({
       </div>
       <div className="libraryStart">
         <div className="row gap-sm wrap">
-          {guided && (
-            <button
-              className="button teal"
-              type="button"
-              disabled={!choices.includes(guided)}
-              onClick={() => onChoose(guided)}
-            >
-              <Icon name="layers" size={17} />
-              {choices.includes(guided)
-                ? t('Use guided template', 'Geführte Vorlage verwenden')
-                : t('Already in product', 'Bereits im Produkt')}
-            </button>
+          {[guided, secondary].map(
+            (code) =>
+              code && (
+                <button
+                  key={code}
+                  className="button teal"
+                  type="button"
+                  disabled={!choices.includes(code)}
+                  onClick={() => onChoose(code)}
+                >
+                  <Icon name="layers" size={17} />
+                  {secondary && t(titles(catalogue[code])[0], titles(catalogue[code])[1])}
+                  {choices.includes(code)
+                    ? !secondary && t('Use guided template', 'Geführte Vorlage verwenden')
+                    : (secondary ? ' · ' : '') + t('Already in product', 'Bereits im Produkt')}
+                </button>
+              )
           )}
           {!guided && pin && (
             <button type="button" className="button teal" onClick={() => onSelect(pin)}>

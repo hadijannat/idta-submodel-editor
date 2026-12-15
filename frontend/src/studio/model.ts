@@ -362,12 +362,15 @@ export function definitionsOf(entry: Guide) {
 // Reserve existing names across deletions and imported vendor extensions.
 export function addField(parent: Element, field: GuideField) {
   const rows = children(parent);
+  if (field.unavailable) throw new Error('This field has conflicting source requirements.');
   const el = structuredClone(field.element);
   if (field.stem !== undefined) {
     const taken = new Set(rows.map((row) => row.idShort));
     let i = 1;
-    if (el.idShort?.endsWith('__') || taken.has(el.idShort))
+    if (field.numbered || el.idShort?.endsWith('__') || taken.has(el.idShort))
       do {
+        if (field.numbered && field.maximum && i > field.maximum)
+          throw new Error('All numbered rows are in use.');
         el.idShort = field.stem + String(i++).padStart(field.digits ?? 2, '0');
       } while (taken.has(el.idShort));
   }

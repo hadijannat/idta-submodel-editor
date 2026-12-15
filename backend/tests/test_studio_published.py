@@ -22,7 +22,15 @@ from app.services.studio.models import (
 )
 from app.services.studio.safety import StudioError
 from scripts.build_studio_catalogue import UPSTREAM
-from scripts.studio_guide_sources import MATERIALS, OMIT, source_model
+from scripts.studio_guide_sources import (
+    AI_MODEL,
+    COORDINATES,
+    DEVIATION,
+    MAINTENANCE,
+    MATERIALS,
+    OMIT,
+    source_model,
+)
 
 MEASUREMENT = "02029-1@1.0.2"
 DPP = "02099-1@1.0.2"
@@ -46,12 +54,20 @@ SAMPLES = {
 def fill(field: dict, ordinal: int = 1) -> dict:
     item = deepcopy(field["element"])
     kind = item["modelType"]
-    if "stem" in field and (item["idShort"].endswith("__") or ordinal > 1):
+    if (
+        "stem" in field
+        and (item["idShort"].endswith("__") or field.get("numbered") or ordinal > 1)
+        and kind != "Submodel"
+    ):
         item["idShort"] = field["stem"] + str(ordinal).zfill(field["digits"])
     if kind in published.CHILDREN:
+        if item.get("entityType") == "SelfManagedEntity":
+            item["globalAssetId"] = "urn:example:asset:" + item["idShort"]
         members = []
         chosen = set()
         for child in field["children"]:
+            if child.get("unavailable"):
+                continue
             if group := child.get("exclusive"):
                 if group in chosen:
                     continue
@@ -64,6 +80,23 @@ def fill(field: dict, ordinal: int = 1) -> dict:
             "type": "ExternalReference",
             "keys": [{"type": "GlobalReference", "value": "urn:example:document:1"}],
         }
+    elif kind == "RelationshipElement":
+        for end in ("first", "second"):
+            item[end] = {
+                "type": "ExternalReference",
+                "keys": [{"type": "GlobalReference", "value": "urn:example:" + end}],
+            }
+    elif kind == "BasicEventElement":
+        item.update(
+            direction="output",
+            state="on",
+            observed={
+                "type": "ModelReference",
+                "keys": [{"type": "Submodel", "value": "urn:example:submodel"}],
+            },
+        )
+    elif kind == "Capability":
+        pass
     elif kind == "Blob":
         item["value"] = base64.b64encode(b'{"sample":true}').decode("ascii")
         item["contentType"] = "application/json"
@@ -77,7 +110,13 @@ def fill(field: dict, ordinal: int = 1) -> dict:
     elif kind == "MultiLanguageProperty":
         item["value"] = [{"language": "en", "text": "Test"}]
     elif kind == "Range":
-        item["min"], item["max"] = "1.5", "2.5"
+        if item["valueType"] == "xs:dateTime":
+            item["min"], item["max"] = (
+                SAMPLES["xs:dateTime"],
+                "2026-03-17T08:30:00+00:00",
+            )
+        else:
+            item["min"], item["max"] = "1.5", "2.5"
     else:
         assert kind == "Property"
         item["value"] = (field.get("choices") or [SAMPLES.get(item["valueType"], "1")])[
@@ -147,9 +186,22 @@ def test_only_selected_guides_ship_for_each_client():
         hashlib.sha256(json.dumps(legacy_pins, sort_keys=True).encode()).hexdigest()
         == "2c3204f6760d5d2dd4eb539cc0840e4870363cf0bcf31d4d0298cf770addbadd"
     )
-    current = client.get(path + "?guides=v4")
+    previous = client.get(path + "?guides=v4").json()
+    assert (
+        len(previous) == 35
+        and "02035-1@1.0.1" in previous
+        and "02001@1.0.3" not in previous
+    )
+    previous_pins = {
+        k: v["planSha256"] for k, v in previous.items() if k not in catalogue()
+    }
+    assert (
+        hashlib.sha256(json.dumps(previous_pins, sort_keys=True).encode()).hexdigest()
+        == "54f175b5fc35a5b8dc095505014bf9e7da5396e52b8a8ee445b4a36acd65821d"
+    )
+    current = client.get(path + "?guides=v5")
     assert len(current.content) - len(v2.content) < 150_000
-    assert len(GUIDES) == 30
+    assert len(GUIDES) == 53
     assert set(current.json()) == set(catalogue()) | set(GUIDES)
     assert client.get(path + "?guides=bogus").status_code == 422
     for name in ("index.json", "02099-1", "02002@0.0.0", "index%2F..%2Findex.json"):
@@ -160,7 +212,8 @@ def test_only_selected_guides_ship_for_each_client():
 def test_guide_matches_one_published_file_and_contains_no_example_data(code):
     entry = published.summaries()[code]
     assert "plan" not in entry and "environment" not in entry
-    assert entry["key"] == code == entry["number"] + "@" + entry["version"]
+    assert entry["key"] == code
+    assert code.removesuffix("~pea") == entry["number"] + "@" + entry["version"]
     assert entry["commit"] == UPSTREAM
     manifest = json.loads((RESOURCES / "idta-catalogue.json").read_bytes())
     matches = [
@@ -179,11 +232,20 @@ def test_guide_matches_one_published_file_and_contains_no_example_data(code):
     assert hashlib.sha256(result.content).hexdigest() == entry["planSha256"]
     plan = result.json()
     assert plan == published.guide(code)
+    ids = [cd["id"] for cd in plan["conceptDescriptions"]]
+    assert len(set(ids)) == len(ids)
     assert plan["root"]["element"]["semanticId"] == entry["reference"]
     for _, row in nodes(plan["root"]):
         assert not row.keys() & {
             "value",
             "valueId",
+            "first",
+            "second",
+            "observed",
+            "direction",
+            "state",
+            "globalAssetId",
+            "specificAssetIds",
             "contentType",
             "min",
             "max",
@@ -225,9 +287,28 @@ def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fm
             for i in blocked["issues"]
         )
         payload["buyer"]["require"] = ["reader"]
+    entity_delta = code in {
+        "02010@1.0.3",
+        "02011@1.0.3",
+        "02011@1.1.4",
+        "02021@1.0.3",
+        "02037-1@1.0",
+        "02048@1.0.1",
+    }
+    if entity_delta:
+        strict, data = delivery.review(payload, set())
+        assert not strict["ready"] and data is None
+        assert strict["reader"]["status"] == "different"
+        assert strict["reader"]["firstDifference"].endswith(".specificAssetIds")
+        assert any(
+            "specificAssetIds" in i["message"] and i["severity"] == "error"
+            for i in strict["issues"]
+        )
+        # A separate, non-strict request still requires exact source round-trip.
+        payload["buyer"]["require"] = []
     result, data = delivery.review(payload, set())
     assert result["ready"] and result["roundtrip"] and data, result["issues"][:4]
-    assert result["reader"]["status"] == "passed"
+    assert result["reader"]["status"] == ("different" if entity_delta else "passed")
     meta = published.summaries()[code]
     assert result["templates"] == [meta["number"]]
     assert result["templateSources"] == [
@@ -508,8 +589,18 @@ def test_generated_exceptions_apply_only_to_the_verified_source_bytes():
         for g in published.summaries().values()
         if g.get("omittedDefinitions")
     }
-    assert marked == {sha: [cd] for sha, cd in OMIT.items()}
-    for sha in OMIT:
+    assert set(marked) == set(OMIT) | set(COORDINATES) | {MAINTENANCE, AI_MODEL}
+    assert marked[MAINTENANCE] == [
+        "https://admin-shell.io/idta/PredictiveMaintenance/RULCondition/1/0",
+        DEVIATION,
+    ]
+    assert marked[AI_MODEL] == [
+        "https://admin-shell.io/idta/AIModelNameplate/AITypeSpecificInformation/Hyperparameter/1/0"
+    ]
+    assert {sha: marked[sha] for sha in OMIT} == {sha: [cd] for sha, cd in OMIT.items()}
+    for sha, (_, count) in COORDINATES.items():
+        assert len(set(marked[sha])) == count
+    for sha in marked:
         entry = {"sha256": sha, "name": "tampered", "sample": False, "opens": True}
         with pytest.raises(ValueError, match="original bytes"):
             source_model(entry, b"{}")
@@ -570,3 +661,327 @@ def test_02080_enforces_percentages_without_float_rounding(value, valid):
         assert len(errors) == len(members)
         for name in members:
             assert any(name in msg and "between 0 and 100" in msg for msg in errors)
+
+
+CAPABILITIES = "02020@1.0.3"
+
+
+def _item(env: dict, name: str) -> dict:
+    return next(row for _, row in nodes(env["submodels"]) if row.get("idShort") == name)
+
+
+def _plan_field(code: str, name: str) -> dict:
+    def descend(field):
+        yield field
+        for child in field.get("children", []):
+            yield from descend(child)
+
+    return next(
+        f
+        for f in descend(published.guide(code)["root"])
+        if f["element"].get("idShort") == name
+    )
+
+
+def test_constraint_set_needs_a_constraint_and_its_type_must_match():
+    env = product(CAPABILITIES)["environment"]
+    assert not template_checks(env)
+    constraint = _item(env, "ConstraintType")
+    constraint["value"] = "OperationConstraint"
+    assert any("Match ConstraintType" in i["message"] for i in template_checks(env))
+    constraint.update(modelType="SubmodelElementCollection", value=[])
+    assert any("Check the type" in i["message"] for i in template_checks(env))
+    _item(env, "ConstraintSet").pop("value")
+    assert any("Choose at least one" in i["message"] for i in template_checks(env))
+
+
+@pytest.mark.parametrize("kind", ["Property", "Range", "MultiLanguageProperty"])
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_capability_property_list_specialization_and_roles(kind, fmt):
+    payload = product(CAPABILITIES, fmt)
+    env = payload["environment"]
+    capability = _item(env, "Capability")
+    roles = _plan_field(CAPABILITIES, "Capability")["roles"]
+    capability["qualifiers"] = [
+        {
+            **deepcopy(role),
+            "kind": "ValueQualifier",
+            "valueType": "xs:boolean",
+            "value": "true",
+        }
+        for role in roles
+        if role["type"] == "Offered"
+    ]
+    container = _item(env, "PropertyContainer")
+    members = container["value"]
+    members.remove(_item(env, "PropertyRange"))
+    assert any("Choose at least one" in i["message"] for i in template_checks(env))
+    seq = fill(_plan_field(CAPABILITIES, "PropertySubmodelList"))
+    seq["typeValueListElement"] = kind
+    member = {"modelType": kind}
+    if kind != "MultiLanguageProperty":
+        member["valueType"] = "xs:string"
+    seq["value"] = [fill({"element": member})]
+    members.append(seq)
+    assert not template_checks(env)
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert report["reader"]["status"] == "passed" and report["roundtrip"]
+    seq.pop("valueTypeListElement")
+    assert any("Check the type" in i["message"] for i in template_checks(env))
+    seq["valueTypeListElement"] = "xs:string"
+    seq["value"] = []
+    assert any("Add list item" in i["message"] for i in template_checks(env))
+    members.append(fill(_plan_field(CAPABILITIES, "PropertyProperty")))
+    assert any("Choose only one" in i["message"] for i in template_checks(env))
+
+
+def test_roles_reject_conflicts_and_do_not_erase_other_qualifiers():
+    env = product(CAPABILITIES)["environment"]
+    el = _item(env, "Capability")
+    assert "qualifiers" not in el
+    el["qualifiers"] = [{"type": "Other", "valueType": "xs:string", "value": "yes"}]
+    assert not template_checks(env)
+    required, offered, _ = _plan_field(CAPABILITIES, "Capability")["roles"]
+
+    def role(spec, value):
+        return {
+            **deepcopy(spec),
+            "kind": "ValueQualifier",
+            "valueType": "xs:boolean",
+            "value": value,
+        }
+
+    el["qualifiers"].append(role(required, "0"))
+    assert any("boolean role" in i["message"] for i in template_checks(env))
+    el["qualifiers"].append(role(offered, "1"))
+    assert not template_checks(env)
+    el["qualifiers"][1]["value"] = "true"
+    assert any("boolean role" in i["message"] for i in template_checks(env))
+    el["qualifiers"][1]["value"] = "false"
+    el["qualifiers"][2]["semanticId"] = required["semanticId"]
+    assert any("boolean role" in i["message"] for i in template_checks(env))
+
+
+@pytest.mark.parametrize(
+    ("code", "name"), [("02026@1.0.3", "AxisX"), ("02045@1.0.2", "AxisY")]
+)
+def test_axis_changes_are_local_to_instances_and_disclosed(code, name):
+    env = product(code)["environment"]
+    meta = published.summaries()[code]
+    row = _item(env, name)
+    assert row["semanticId"]["keys"][0]["value"] in meta["omittedDefinitions"]
+    assert all(row.get("idShort") not in {"X", "Y", "Z"} for _, row in nodes(env))
+    assert not any(
+        cd["id"] in meta["omittedDefinitions"] for cd in env["conceptDescriptions"]
+    )
+
+
+def test_numbered_policy_check_uses_semantics_even_after_renaming():
+    env = product("02056@1.0.3")["environment"]
+    policy = _item(env, "Policy01")
+    for name in ("Policy", "Policy3", "Policy1000", "PolicyAlias", "Other"):
+        policy["idShort"] = name
+        assert any("two or three digits" in i["message"] for i in template_checks(env))
+    policy["idShort"] = "Policy999"
+    assert not template_checks(env)
+
+
+def test_model_references_entities_and_optional_relationships_have_their_own_checks():
+    env = product("02001@1.0.3~pea")["environment"]
+    link = _item(env, "M0013_FAT_Protocol")
+    del link["second"]
+    assert any("both ends" in i["message"] for i in template_checks(env))
+    env = product("02011@1.1.4")["environment"]
+    entity = next(
+        row
+        for _, row in nodes(env["submodels"])
+        if row.get("entityType") == "SelfManagedEntity"
+    )
+    entity.pop("globalAssetId")
+    assert any("asset identity" in i["message"] for i in template_checks(env))
+    entity["specificAssetIds"] = [{"name": "Tag", "value": "BR-42"}]
+    assert not template_checks(env)
+    entity["globalAssetId"] = "urn:example:asset"
+    assert any("asset identity" in i["message"] for i in template_checks(env))
+    env = product("02036@1.0.1")["environment"]
+    _item(env, "PcnEventsOutgoing")["observed"]["type"] = "ExternalReference"
+    assert any("observed model path" in i["message"] for i in template_checks(env))
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_explicit_false_role_retained_and_independent_reader_difference_blocks(fmt):
+    payload = product(CAPABILITIES, fmt)
+    el = _item(payload["environment"], "Capability")
+    required, offered, _ = _plan_field(CAPABILITIES, "Capability")["roles"]
+    el["qualifiers"] = [
+        {
+            **deepcopy(role),
+            "kind": "ValueQualifier",
+            "valueType": "xs:boolean",
+            "value": value,
+        }
+        for role, value in [(required, "false"), (offered, "true")]
+    ]
+    before = deepcopy(el)
+    assert not template_checks(payload["environment"])
+    report, data = delivery.review(payload, set())
+    assert el == before and not report["ready"] and data is None
+    assert report["reader"]["status"] == "different"
+    assert any(
+        "qualifier value" in i["message"] and i["severity"] == "error"
+        for i in report["issues"]
+    )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("position", [0, 1, 2])
+@pytest.mark.parametrize("blank", ["   ", "\ufeff", " \ufeff\u00a0\ufeff  "])
+def test_event_paths_must_have_nonblank_keys_at_every_depth(fmt, position, blank):
+    payload = product("02036@1.0.1", fmt)
+    event = _item(payload["environment"], "PcnEventsOutgoing")
+    keys = event["observed"]["keys"]
+    keys.extend(
+        [
+            {"type": "SubmodelElementCollection", "value": "Measurements"},
+            {"type": "Property", "value": "Temperature"},
+        ]
+    )
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    keys[position]["value"] = blank
+    report, data = delivery.review(payload, set())
+    assert keys[position]["value"] == blank
+    assert not report["ready"] and data is None
+    assert any(
+        "observed model path" in i["message"] and i["severity"] == "error"
+        for i in report["issues"]
+    )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_moving_part_conflict_follows_renamed_rack_members(fmt):
+    code = "02021@1.0.3"
+    payload = product(code, fmt)
+    payload["buyer"]["require"] = ["definitions"]
+    env = payload["environment"]
+    rack = _item(env, "RackDrive")
+    member = deepcopy(_plan_field(code, "MovingPart")["element"])
+    member["idShort"] = "PartOnThisDrive"
+    member["value"] = "1"
+    rack["statements"].append(member)
+    iri = member["semanticId"]["keys"][0]
+    for name in ("RackDrive", "LineOne"):
+        rack["idShort"] = name
+        for concept in ("RackMovingPart", "MovingPart"):
+            iri["value"] = (
+                f"https://admin-shell.io/idta/PowerDriveTrainSizing/{concept}/1/0"
+            )
+            report, data = delivery.review(payload, set())
+            assert not report["ready"] and data is None
+            assert any(
+                "Omit MovingPart" in i["message"] and i["severity"] == "error"
+                for i in report["issues"]
+            )
+    iri["value"] = "urn:example:custom-rack-sensor"
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+
+
+def test_guided_ids_treat_blank_pasted_text_as_absent_without_normalising_identifiers():
+    row = {
+        "modelType": "Entity",
+        "entityType": "SelfManagedEntity",
+        "globalAssetId": "\ufeff",
+    }
+    assert not published.populated(row)
+    del row["globalAssetId"]
+    row["specificAssetIds"] = [{"name": "Serial", "value": " \ufeff "}]
+    assert not published.populated(row)
+    row["specificAssetIds"][0]["value"] = " 0 "
+    assert published.populated(row)
+    assert row["specificAssetIds"][0]["value"] == " 0 "
+    ref = {"type": "ModelReference", "keys": [{"type": "Submodel", "value": "\ufeff"}]}
+    assert not published.populated({"modelType": "ReferenceElement", "value": ref})
+    good = {
+        "type": "ModelReference",
+        "keys": [{"type": "Submodel", "value": "urn:example:asset"}],
+    }
+    for first, second in ((ref, good), (good, ref)):
+        assert not published.populated(
+            {"modelType": "RelationshipElement", "first": first, "second": second}
+        )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_optional_reference_can_be_cleared_but_never_delivered_with_a_blank_key(fmt):
+    payload = product("02012@1.0.2", fmt)
+    reference = _item(payload["environment"], "EnterpriseReference")
+    reference["value"]["keys"][0]["value"] = " \ufeff "
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    assert any(
+        "Complete each key for EnterpriseReference" in i["message"]
+        for i in report["issues"]
+    )
+    del reference["value"]
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_optional_probability_checks_every_supplied_code_before_presence(fmt):
+    payload = product("02019@1.0.4", fmt)
+    probability = _item(payload["environment"], "FailureProbability")
+    for value in ("low", None, "   ", "\ufeff", " \ufeff ", "unknown", "critical"):
+        if value is None:
+            del probability["value"]
+        else:
+            probability["value"] = value
+        report, data = delivery.review(payload, set())
+        if value in ("low", None, "critical"):
+            assert report["ready"] and data, report["issues"][:4]
+        else:
+            assert not report["ready"] and data is None
+            assert any(
+                "listed value for FailureProbability" in issue["message"]
+                for issue in report["issues"]
+            )
+            assert probability["value"] == value
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize(
+    "code, name",
+    [
+        ("02012@1.0.2", "TagName"),
+        ("02019@1.0.4", "PAMSpecificationSheetIdentification"),
+        ("02029-1@1.0.2", "Unit"),
+        ("02036@1.0.1", "ReasonClassificationSystem"),
+        ("02036@1.0.1", "ManufacturerName"),
+    ],
+)
+def test_required_text_rejects_pasted_blank_values_in_both_serialisations(
+    fmt, code, name
+):
+    payload = product(code, fmt)
+    row = _item(payload["environment"], name)
+    # A nonblank translation in any language is sufficient.
+    translated = row["modelType"] == "MultiLanguageProperty"
+    for text in ("\ufeff", " \ufeff\u00a0\ufeff ", "Werk Mitte"):
+        row["value"] = (
+            [{"language": "en", "text": "\ufeff"}, {"language": "de", "text": text}]
+            if translated
+            else text
+        )
+        expected = deepcopy(row)
+        report, data = delivery.review(payload, set())
+        assert row == expected
+        if text == "Werk Mitte":
+            assert report["ready"] and data, report["issues"][:4]
+        else:
+            assert not report["ready"] and data is None
+            assert any(
+                f"Enter {name}." in i["message"] and i["severity"] == "error"
+                for i in report["issues"]
+            )

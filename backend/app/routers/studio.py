@@ -57,8 +57,42 @@ _V3_PLANS = (
 )
 
 
+_V4_PLANS = (
+    "02002@1.0.4",
+    "02004@2.0.4",
+    "02005@1.0.2",
+    "02005@1.1.2",
+    "02006@3.0.3",
+    "02007@1.0.3",
+    "02008@1.1.3",
+    "02009@1.0.2",
+    "02013@1.0.3",
+    "02014@1.0.3",
+    "02019@1.0.4",
+    "02022@1.0.3",
+    "02023@1.0.3",
+    "02029-1@1.0.2",
+    "02031-1@1.0",
+    "02031-2@1.0",
+    "02032@1.0.1",
+    "02035-1@1.0.1",
+    "02035-2@1.0.2",
+    "02035-3@1.0.2",
+    "02035-4@1.0.2",
+    "02035-5@1.0.2",
+    "02035-6@1.0.2",
+    "02035-7@1.0.2",
+    "02038-1@1.0.3",
+    "02046@1.0.2",
+    "02047@1.0.3",
+    "02080@1.0.2",
+    "02097@1.0",
+    "02099-1@1.0.2",
+)
+
+
 @router.get("/templates")
-def templates(guides: Literal["v1", "v2", "v3", "v4"] = "v1") -> dict[str, dict]:
+def templates(guides: Literal["v1", "v2", "v3", "v4", "v5"] = "v1") -> dict[str, dict]:
     """Return only the guides supported by the requested client version."""
     available = catalogue()
     codes = _V1_GUIDES if guides == "v1" else _V2_GUIDES
@@ -66,6 +100,8 @@ def templates(guides: Literal["v1", "v2", "v3", "v4"] = "v1") -> dict[str, dict]
     if guides == "v3":
         result.update({k: published.summaries()[k] for k in _V3_PLANS})
     if guides == "v4":
+        result.update({k: published.summaries()[k] for k in _V4_PLANS})
+    if guides == "v5":
         result.update(published.summaries())
     return result
 

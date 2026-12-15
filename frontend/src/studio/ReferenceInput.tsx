@@ -1,5 +1,6 @@
 import type { Reference } from './types';
 import { useText } from './locale';
+import { useEntryPage } from './useEntryPage';
 import { Icon } from './ui';
 
 const modelRoots = ['Submodel', 'AssetAdministrationShell', 'ConceptDescription'];
@@ -27,15 +28,22 @@ const fragments = [
 export function ReferenceInput({
   title,
   reference,
+  modelOnly = false,
   onChange,
 }: {
   title: string;
   reference?: Reference;
+  modelOnly?: boolean;
   onChange: (value?: Reference) => void;
 }) {
   const t = useText();
-  const external = reference?.type !== 'ModelReference';
-  const keys = reference?.keys ?? [{ type: 'GlobalReference', value: '' }];
+  const external = !modelOnly && reference?.type !== 'ModelReference';
+  const keys = reference?.keys ?? [{ type: external ? 'GlobalReference' : 'Submodel', value: '' }];
+  const page = useEntryPage(
+    keys.length,
+    t('Reference keys', 'Referenzschlüssel') + ' · ' + title,
+    keys.findIndex((k) => !k.value.trim())
+  );
   function changeKeys(next: Reference['keys']) {
     onChange({
       ...reference,
@@ -44,34 +52,38 @@ export function ReferenceInput({
     });
   }
   return (
-    <fieldset className="referenceInput">
+    <fieldset ref={page.fieldset} className="referenceInput">
       <legend>{title}</legend>
-      <label className="field">
-        <span>{t('Reference type', 'Referenztyp')}</span>
-        <select
-          value={external ? 'ExternalReference' : 'ModelReference'}
-          onChange={(e) => {
-            const type = e.target.value;
-            onChange({
-              ...reference,
-              type,
-              keys: keys.map((key, index) => ({
-                ...key,
-                type:
-                  type === 'ExternalReference'
-                    ? 'GlobalReference'
-                    : index === 0
-                      ? 'Submodel'
-                      : 'SubmodelElement',
-              })),
-            });
-          }}
-        >
-          <option value="ExternalReference">{t('External identifier', 'Externe Kennung')}</option>
-          <option value="ModelReference">{t('AAS model path', 'AAS-Modellpfad')}</option>
-        </select>
-      </label>
-      {keys.map((key, index) => {
+      {!modelOnly && (
+        <label className="field">
+          <span>{t('Reference type', 'Referenztyp')}</span>
+          <select
+            value={external ? 'ExternalReference' : 'ModelReference'}
+            onChange={(e) => {
+              const type = e.target.value;
+              onChange({
+                ...reference,
+                type,
+                keys: keys.map((key, index) => ({
+                  ...key,
+                  type:
+                    type === 'ExternalReference'
+                      ? 'GlobalReference'
+                      : index === 0
+                        ? 'Submodel'
+                        : 'SubmodelElement',
+                })),
+              });
+            }}
+          >
+            <option value="ExternalReference">{t('External identifier', 'Externe Kennung')}</option>
+            <option value="ModelReference">{t('AAS model path', 'AAS-Modellpfad')}</option>
+          </select>
+        </label>
+      )}
+      {page.controls}
+      {keys.slice(page.start, page.end).map((key, positionInPage) => {
+        const index = page.start + positionInPage;
         const previous = keys[index - 1]?.type;
         const position = !external && previous === 'SubmodelElementList';
         const fragmentAllowed =
@@ -88,7 +100,7 @@ export function ReferenceInput({
         const change = (patch: Partial<typeof key>) =>
           changeKeys(keys.map((k, i) => (i === index ? { ...k, ...patch } : k)));
         return (
-          <div className="keyParts" key={index}>
+          <div className="keyParts" key={index} data-entry={index}>
             <label className="field">
               <span>{t('Key type ', 'Schlüsseltyp ') + (index + 1)}</span>
               <select
@@ -114,7 +126,11 @@ export function ReferenceInput({
               <span>{t('Key value ', 'Schlüsselwert ') + (index + 1)}</span>
               <input
                 inputMode={position ? 'numeric' : undefined}
-                aria-invalid={(position && !/^[0-9]+$/.test(key.value)) || undefined}
+                aria-invalid={
+                  (!!reference && !key.value.trim()) ||
+                  (position && !/^[0-9]+$/.test(key.value)) ||
+                  undefined
+                }
                 autoComplete="off"
                 spellCheck={false}
                 value={key.value}
@@ -133,7 +149,10 @@ export function ReferenceInput({
               <button
                 type="button"
                 className="textButton small"
-                onClick={() => changeKeys(keys.filter((_, i) => i !== index))}
+                onClick={() => {
+                  changeKeys(keys.filter((_, i) => i !== index));
+                  page.show(Math.min(index, keys.length - 2));
+                }}
               >
                 {t('Remove key ', 'Schlüssel entfernen ') + (index + 1)}
               </button>
@@ -149,12 +168,13 @@ export function ReferenceInput({
             !keys[keys.length - 1]?.value.trim() ||
             keys[keys.length - 1]?.type === 'FragmentReference'
           }
-          onClick={() =>
+          onClick={() => {
             changeKeys([
               ...keys,
               { type: external ? 'GlobalReference' : 'SubmodelElement', value: '' },
-            ])
-          }
+            ]);
+            page.show(keys.length);
+          }}
         >
           <Icon name="plus" size={15} />
           {t('Add key', 'Schlüssel hinzufügen')}

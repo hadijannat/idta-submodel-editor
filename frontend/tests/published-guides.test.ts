@@ -9,6 +9,7 @@ import {
   fieldSearch,
   guideTree,
   previewValue,
+  roleOf,
   targetSlot,
 } from '../src/studio/guideTree';
 import {
@@ -70,6 +71,13 @@ describe('installed guides', () => {
       const excluded = new Set<string>();
       const selectedGroups = new Set<string>();
       for (const slot of tree.all) {
+        if (slot.field.unavailable) {
+          expect(slot.field.element.idShort).toBe('MovingPart');
+          expect(slot.required).toBe(false);
+          expect(() => ensureSlot(sm, slot)).toThrow(/conflicting source/);
+          excluded.add(slot.key);
+          continue;
+        }
         const alternative = slot.field.exclusive && slot.parent!.key + ':' + slot.field.exclusive;
         if (excluded.has(slot.parent!.key) || (alternative && selectedGroups.has(alternative))) {
           excluded.add(slot.key);
@@ -293,4 +301,113 @@ describe('combining published releases', () => {
     expect(invalid.missing.some((s) => s.key === tube.key)).toBe(true);
     expect(invalid.missing.find((s) => s.key === tube.key)?.canRemove).toBe(true);
   });
+});
+
+describe('IDTA 02020 capability choices', () => {
+  function setup() {
+    const selected = guide('02020@1.0.3');
+    const sm = instanceOf(selected);
+    const tree = () => guideTree(selected.plan.root, sm, 0);
+    const slot = (id: string) => tree().all.find((s) => s.field.element.idShort === id)!;
+    return { sm, tree, slot };
+  }
+  it('prioritises the exact name and checks role type, semantic identity and mutually exclusive truth values', () => {
+    const { tree, slot } = setup();
+    expect(fieldSearch(tree().all, 'en')('Capability', 51)[0].field.element.idShort).toBe(
+      'Capability'
+    );
+    const { field, item } = slot('Capability');
+    expect(roleOf(field, item!).selected).toBe('');
+    const [required, offered] = field.roles!;
+    const role = { kind: 'ValueQualifier', valueType: 'xs:boolean', value: '1' };
+    item!.qualifiers = [
+      { ...required, ...role },
+      { type: 'Other', value: 'example' },
+    ];
+    expect(roleOf(field, item!).selected).toBe('Required');
+    item!.qualifiers.push({ ...offered, ...role });
+    expect(roleOf(field, item!).selected).toBe('invalid');
+    expect(tree().missing.map((s) => s.item)).toContain(item);
+    item!.qualifiers[0].value = 'false';
+    expect(roleOf(field, item!).selected).toBe('Offered');
+    item!.qualifiers[2].semanticId = required.semanticId;
+    expect(roleOf(field, item!).selected).toBe('invalid');
+  });
+  it('keeps choices scoped to the container and blocks other representations until removal', () => {
+    const { tree, sm, slot } = setup();
+    expect(tree().missing).toHaveLength(0);
+    const group = ensureSlot(sm, slot('PropertyContainer'));
+    expect(slot('PropertyContainer').choiceIssue).toBe('missing');
+    const range = ensureSlot(sm, slot('PropertyRange'));
+    expect(slot('PropertyContainer').choiceIssue).toBeUndefined();
+    expect(tree().missing.map((s) => s.item)).toContain(range);
+    range.min = '0';
+    expect(tree().missing).toHaveLength(0);
+    expect(() => ensureSlot(sm, slot('PropertyProperty'))).toThrow(/other alternative/);
+    range.idShort = 'StrokeLength';
+    expect(slot('PropertyRange').item).toBe(range);
+    expect(children(group)).toEqual([range]);
+    expect(tree().extra).toHaveLength(0);
+    ensureSlot(sm, slot('ConstraintSet'));
+    expect(slot('ConstraintSet').choiceIssue).toBe('missing');
+    const tag = ensureSlot(sm, slot('ConstraintType'));
+    expect(slot('PropertyConstraintContainer').choiceIssue).toBe('missing');
+    setText(tag, 'OperationConstraint');
+    ensureSlot(sm, slot('BasicConstraint'));
+    expect(slot('PropertyConstraintContainer').choiceIssue).toBe('mismatch');
+    setText(tag, 'BasicConstraint');
+    expect(slot('PropertyConstraintContainer').choiceIssue).toBeUndefined();
+  });
+});
+
+it('keeps policy names numbered after an imported member and blocks a malformed alias', () => {
+  const selected = guide('02056@1.0.3');
+  const sm = instanceOf(selected);
+  const tree = () => guideTree(selected.plan.root, sm, 0);
+  const target = tree().all.find((s) => s.field.numbered)!;
+  const first = ensureSlot(sm, target);
+  expect(first.idShort).toBe('Policy01');
+  const second = addField(target.parent!.item!, target.field);
+  expect(second.idShort).toBe('Policy02');
+  second.idShort = 'PolicyX';
+  expect(tree().missing.map((s) => s.item)).toContain(second);
+  expect(tree().extra).toHaveLength(0);
+});
+
+it('distinguishes a missing optional field from an unlisted imported code', () => {
+  const g = guide('02019@1.0.4');
+  const sm = instanceOf(g);
+  const inspect = () => guideTree(g.plan.root, sm, 0);
+  const field = inspect().all.find((s) => s.field.element.idShort === 'FailureProbability');
+  if (!field) throw new Error('Missing probability field');
+  const item = ensureSlot(sm, field);
+  const missing = () => inspect().missing.some((s) => s.item === item);
+  expect(missing()).toBe(false);
+  for (const value of ['   ', '\ufeff', 'unknown']) {
+    item.value = value;
+    expect(missing()).toBe(true);
+  }
+  setText(item, 'low');
+  expect(missing()).toBe(false);
+  setText(item, '');
+  expect(missing()).toBe(false);
+});
+
+it('recognizes the conflicting rack field by either source IRI after renaming', () => {
+  const g = guide('02021@1.0.3');
+  const sm = instanceOf(g);
+  const inspect = () => guideTree(g.plan.root, sm, 0);
+  const slot = inspect().all.find((s) => s.field.unavailable);
+  if (!slot?.parent?.parent) throw new Error('Missing rack drive field');
+  const rack = ensureSlot(sm, slot.parent);
+  const member = { ...structuredClone(slot.field.element), idShort: 'DrivePart', value: '1' };
+  (rack.statements ??= []).push(member);
+  expect(inspect().missing.some((s) => s.item === member)).toBe(true);
+  rack.idShort = 'FeedAxle';
+  ensureSlot(sm, slot.parent.parent).idShort = 'DriveAssembly';
+  const key = member.semanticId!.keys[0];
+  key.value = 'https://admin-shell.io/idta/PowerDriveTrainSizing/MovingPart/1/0';
+  expect(inspect().missing.some((s) => s.item === member)).toBe(true);
+  key.value = 'urn:example:vendor:drive';
+  expect(inspect().extra.some((s) => s.item === member)).toBe(true);
 });

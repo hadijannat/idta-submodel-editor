@@ -126,10 +126,17 @@ export function identifier(number: string) {
 }
 
 const aliases: Record<string, string> = {
+  '02001': 'mtp module type package modul',
   '02003': 'technical data technische daten',
   '02004': 'handover documentation übergabedokumentation',
   '02006': 'digitales typenschild nameplate',
+  '02011': 'bom bill of materials stückliste',
+  '02020': 'capability skills fähigkeit',
   '02034': 'material master erp pdm plm pim materialstamm materialnummer',
+  '02036': 'pcn product change notification produktänderung',
+  '02048': 'predictive maintenance zustandsüberwachung',
+  '02053': 'cnc nc',
+  '02056': 'retention aufbewahrungsfrist',
   '02066': 'kpi kpis pvm oee prozessvariablen produktionskennzahlen iso 22400',
   '02099-1': 'dpp digitaler produktpass',
 };
@@ -169,7 +176,8 @@ function queryFilter(query: string) {
 function guidedTerms(catalogue: Catalogue, code: Code) {
   const item = catalogue[code];
   const terms = [...titles(item)];
-  if ('key' in item) return terms;
+  if ('key' in item)
+    return item.key.endsWith('~pea') ? [...terms, 'PEA ProcessEquipmentAssembly'] : terms;
   const root = item.environment.submodels?.[0];
   if (root && (code === '02034' || code === '02066')) {
     for (const group of children(root)) {
@@ -208,6 +216,22 @@ export function indexLibrary(library: Library, catalogue: Catalogue) {
           )
       );
       const guided = pin && ('key' in pin ? pin.key : pin.number);
+      // One published file contains two different templates. A companion
+      // requires the same exact provenance as the primary model.
+      const companion =
+        guided === '02001@1.0.3' && pin && 'key' in pin
+          ? pins.find(
+              (candidate) =>
+                'key' in candidate &&
+                candidate.key === '02001@1.0.3~pea' &&
+                candidate.version === release.version &&
+                candidate.source === pin.source &&
+                candidate.commit === pin.commit &&
+                candidate.sha256 === pin.sha256 &&
+                candidate.semanticId === 'https://admin-shell.io/vdi/2658/1/0/PEASubmodel'
+            )
+          : undefined;
+      const secondary = companion && 'key' in companion ? companion.key : undefined;
       const formats = Array.from(
         new Set(
           release.files
@@ -225,9 +249,17 @@ export function indexLibrary(library: Library, catalogue: Catalogue) {
         release.checks.semanticId,
         ...(release.checks.fields ?? []),
         ...release.files.flatMap((f) => [f.name, f.sha256]),
-        ...(guided ? guidedTerms(catalogue, guided) : [])
+        ...(guided ? guidedTerms(catalogue, guided) : []),
+        ...(secondary
+          ? [
+              ...guidedTerms(catalogue, secondary),
+              'PEA',
+              'ProcessEquipmentAssembly',
+              catalogue[secondary].semanticId,
+            ]
+          : [])
       );
-      return { entry, release, guided, formats, text, current: index === 0 };
+      return { entry, release, guided, secondary, formats, text, current: index === 0 };
     });
   });
 }

@@ -738,7 +738,7 @@ test('focuses the added submodel when the last template removes the Add button',
   // Start with an imported shell containing one submodel for each extra
   // guide, so the final quick start still exercises removal of the opener.
   const loading = page.waitForResponse(
-    (r) => r.url().endsWith('/api/studio/templates?guides=v4') && r.request().method() === 'GET'
+    (r) => r.url().endsWith('/api/studio/templates?guides=v5') && r.request().method() === 'GET'
   );
   await page.goto('/studio');
   const catalogue: import('../../../src/studio/types').Catalogue = await (await loading).json();
@@ -770,6 +770,8 @@ test('focuses the added submodel when the last template removes the Add button',
     await add.click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('searchbox').fill(code);
+    if (code === '02004')
+      await dialog.locator('.choice').filter({ hasText: 'IDTA 02004 · v2.0.3' }).click();
     await dialog.getByRole('button', { name: 'Add submodel' }).click();
     await expect(dialog).toHaveCount(0);
     if (code !== '02066') await expect(add).toBeFocused();

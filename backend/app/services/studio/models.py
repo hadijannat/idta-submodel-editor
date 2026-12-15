@@ -331,6 +331,12 @@ def present(el: dict) -> bool:
         return any(item["text"].strip() for item in value or [])
     if el.get("modelType") == "Range":
         return bool(el.get("min") or el.get("max"))
+    if el.get("modelType") in {
+        "RelationshipElement",
+        "Capability",
+        "BasicEventElement",
+    }:
+        return published.populated(el)
     if el.get("modelType") == "Entity":
         return bool(el.get("entityType") or el.get("statements"))
     return bool(value.strip()) if isinstance(value, str) else bool(value)
@@ -483,7 +489,7 @@ def template_checks(obj: dict) -> list[dict]:
                 result.append(
                     issue(
                         "template",
-                        f"IDTA {meta['number']} has invalid original definitions. The guide excludes: "
+                        f"IDTA {meta['number']} has invalid or conflicting definitions. The guide excludes: "
                         + ", ".join(omitted),
                         path,
                         warning=True,
@@ -505,6 +511,9 @@ def template_checks(obj: dict) -> list[dict]:
                     "File",
                     "Blob",
                     "ReferenceElement",
+                    "RelationshipElement",
+                    "BasicEventElement",
+                    "Capability",
                 }
                 and present(n)
                 for _, n in nodes(sm)

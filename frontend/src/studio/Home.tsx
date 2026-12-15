@@ -363,8 +363,10 @@ export function CreateDialog({
   const choices = (Object.keys(catalogue) as Code[])
     .sort((a, b) => (a === '02006' ? -1 : b === '02006' ? 1 : a.localeCompare(b)))
     .filter((code) => !includesTemplate(addTo?.environment.submodels, catalogue[code]));
-  const [code, setCode] = useState<Code>(
-    preferred && choices.includes(preferred) ? preferred : (choices[0] ?? '02006')
+  const [code, setCode] = useState<Code | undefined>(
+    preferred && choices.includes(preferred)
+      ? preferred
+      : choices.find((k) => !('key' in catalogue[k]))
   );
   const [browsing, setBrowsing] = useState(browse);
   const form = useRef<HTMLFormElement>(null);
@@ -386,9 +388,12 @@ export function CreateDialog({
   const visible = choices.filter((key) =>
     query.trim()
       ? quickSearch(catalogue, key, query)
-      : all || key === code || !('key' in catalogue[key])
+      : all || !code || key === code || !('key' in catalogue[key])
   );
-  const selected = visible.includes(code) ? code : visible[0];
+  // A partial number such as 02031 matches several parts. Waiting for an
+  // explicit choice prevents fetching a plan for the wrong part mid-search.
+  const selected =
+    code && visible.includes(code) ? code : visible.length === 1 ? visible[0] : undefined;
   const choice = selected && catalogue[selected];
   const { ready, error, retry } = useGuide(
     browsing ? undefined : choice,
@@ -512,6 +517,14 @@ export function CreateDialog({
                       choices.length}
                 </button>
               )}
+              {!selected && visible.length > 1 && (
+                <small role="status">
+                  {t(
+                    'Select a matching template to load its fields.',
+                    'Passende Vorlage auswählen, um die Felder zu laden.'
+                  )}
+                </small>
+              )}
               <div className="templateChoices">
                 {visible.map((key) => {
                   const item = catalogue[key];
@@ -555,7 +568,7 @@ export function CreateDialog({
                 <Feedback kind="hint" message={choice.notes[lang === 'en' ? 0 : 1]} />
               )}
               {conflicts.length > 0 && (
-                <DefinitionReview key={selected + '-' + addTo?.rev} conflicts={conflicts} />
+                <DefinitionReview key={String(selected) + '-' + addTo?.rev} conflicts={conflicts} />
               )}
               {error ? (
                 <div role="alert" className="stack gap-sm">

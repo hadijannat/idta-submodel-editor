@@ -1,6 +1,7 @@
 import { useContext, useState } from 'react';
 import { FileField, ValueInput } from './Fields';
 import { BlobInput } from './BlobInput';
+import { CapabilityRole, LinkedInput } from './LinkedFields';
 import { ReferenceInput } from './ReferenceInput';
 import { outsideBounds, type Slot } from './guideTree';
 import { Language, useText } from './locale';
@@ -47,6 +48,41 @@ export function Input({
           'Abweichender Elementtyp. Originaldaten prüfen.'
         )}
       />
+    );
+  if (slot.field.unavailable)
+    return (
+      <div className="stack gap-xs">
+        <strong>{title}</strong>
+        <Feedback
+          message={t(
+            'The published text values Rack and Pinion conflict with the numeric field. Leave this optional field out.',
+            'Die Textwerte Rack und Pinion widersprechen dem Zahlenfeld. Dieses optionale Feld weglassen.'
+          )}
+        />
+        {slot.item && <small>{textOf(slot.item)}</small>}
+      </div>
+    );
+  if (el.modelType === 'RelationshipElement' || el.modelType === 'BasicEventElement')
+    return <LinkedInput item={el} title={title} update={update} />;
+  if (el.modelType === 'Capability')
+    return (
+      <div className="stack gap-xs">
+        <strong>{title}</strong>
+        {slot.item && slot.field.roles ? (
+          <CapabilityRole slot={slot} update={update} />
+        ) : slot.item ? (
+          <small>
+            {t(
+              'Capability declared. Its properties and relationships describe the ability.',
+              'Fähigkeit deklariert. Eigenschaften und Beziehungen beschreiben sie.'
+            )}
+          </small>
+        ) : (
+          <button type="button" className="textButton" onClick={() => update(() => {})}>
+            {t('Declare capability', 'Fähigkeit deklarieren')}
+          </button>
+        )}
+      </div>
     );
   if (el.modelType === 'Blob')
     return (
@@ -104,7 +140,7 @@ export function Input({
     );
   if (slot.field.choices) {
     const value = textOf(el);
-    const invalid = !!value && !slot.field.choices.includes(value);
+    const invalid = el.value !== undefined && !slot.field.choices.includes(value);
     return (
       <label className="field">
         <span>{title}</span>
@@ -123,11 +159,21 @@ export function Input({
           }
         >
           <option value="">{t('Choose a value', 'Wert auswählen')}</option>
-          {invalid && <option>{value}</option>}
+          {invalid && value && (
+            <option value={value}>{value.trim() || t('Blank entry', 'Leerer Eintrag')}</option>
+          )}
           {slot.field.choices.map((option) => (
             <option key={option}>{option}</option>
           ))}
         </select>
+        {invalid && (
+          <small>
+            {t(
+              'The imported value is outside the list. Choose a listed value.',
+              'Der importierte Wert steht nicht in der Liste. Einen Listenwert wählen.'
+            )}
+          </small>
+        )}
       </label>
     );
   }
@@ -184,6 +230,7 @@ export function Input({
         <input
           id={id}
           aria-required={slot.required || undefined}
+          aria-describedby={id + '-requirement'}
           list={id + '-options'}
           value={textOf(el)}
           onChange={(e) => update((next) => setText(next, e.target.value))}
