@@ -204,15 +204,18 @@ function bindings(spec: GuideField, item?: Element) {
     );
     rows.forEach((el, i) => {
       const id = el.idShort ?? '';
-      const pos =
-        names.get(id) ??
-        (el.semanticId?.keys.length === 1 ? concepts.get(semantic(el)) : undefined) ??
-        repeated.find(({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length)))
-          ?.i ??
-        namedByRole.find(
-          ({ ref, i }) =>
-            sameKey(ref, el.semanticId) && (!spec.protocols || matchesProtocol(fields[i], el))
-        )?.i;
+      // 02017 security definition names are arbitrary local identifiers.
+      // Even a prototype name can refer to a different or custom mechanism.
+      const pos = spec.schemes
+        ? namedByRole.find(({ ref }) => sameKey(ref, el.semanticId))?.i
+        : (names.get(id) ??
+          (el.semanticId?.keys.length === 1 ? concepts.get(semantic(el)) : undefined) ??
+          repeated.find(({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length)))
+            ?.i ??
+          namedByRole.find(
+            ({ ref, i }) =>
+              sameKey(ref, el.semanticId) && (!spec.protocols || matchesProtocol(fields[i], el))
+          )?.i);
       if (pos === undefined) unknown.push(i);
       else indices[pos].push(i);
     });
@@ -291,8 +294,12 @@ export function schemeOptions(slot: Slot) {
   const options = interfaceSchemes(slot);
   const excluded = combinationName(slot);
   if (!excluded) return options;
+  // All entries in this combination exclude the same local definition.
+  const owner = slot.parent!.parent!;
+  if (owner.schemeIndex) return owner.schemeIndex;
   const available = new Map(options);
   available.delete(excluded);
+  owner.schemeIndex = available;
   return available;
 }
 

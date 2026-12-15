@@ -100,6 +100,7 @@ export default function GuideRow({
           <span className="flex">
             {name}
             <small>
+              {slot.parent?.field.schemes && slot.item?.idShort && slot.item.idShort + ' · '}
               {slot.item
                 ? entered(slot.filled)
                 : required + t(' · Add group', ' · Gruppe hinzufügen')}

@@ -15,6 +15,11 @@ LINK = "RelationBetweenPropertyAndAttribute"
 UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.IGNORECASE)
 
 
+def _check_picker_size(count: int) -> None:
+    if count > 2_000:
+        raise StudioError("Use manual references for projects over 2,000 elements.")
+
+
 def property_names() -> set[str]:
     fields = guide(GUIDE)["root"]["children"]
     members = next(f["children"] for f in fields if f["element"]["idShort"] == LIST)
@@ -30,8 +35,7 @@ class Project:
     def options(self) -> dict:
         """Expose only IDs and relevant, unambiguous directly declared names."""
         properties = property_names()
-        if len(self.elements) > 2000:
-            raise StudioError("Use manual references for projects over 2,000 elements.")
+        _check_picker_size(len(self.elements))
         return {
             "version": self.version,
             "elements": [
@@ -49,7 +53,8 @@ class Project:
         }
 
 
-def project(data: bytes) -> Project:
+def project(data: bytes, *, for_picker: bool = False) -> Project:
+    """Always validate the XML. Only the interactive picker can stop indexing early."""
     root = plant_root(data)
     prefix = root.tag.removesuffix("CAEXFile")
     elements: dict[str, dict[str, int]] = {}
@@ -68,6 +73,8 @@ def project(data: bytes) -> Project:
             prefix + "SystemUnitClass",
         ):
             continue
+        if for_picker:
+            _check_picker_size(len(elements) + 1)
         attributes: dict[str, int] = {}
         for attr in element.findall(prefix + "Attribute"):
             name = attr.get("Name", "")

@@ -68,6 +68,35 @@ def test_endpoint_uses_one_or_more_protocols_and_its_own_schemes(release):
     assert any("at least one" in m for m in _errors(env))
 
 
+@pytest.mark.parametrize("release", ["1.0.1", "1.1.2", "1.2.2"])
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("name", ["basic_sc", "basic_sc_01"])
+def test_arbitrary_definition_name_cannot_change_the_mechanism(release, fmt, name):
+    """The name in securityDefinitions is a local reference target, not a type."""
+    payload = product("02017@" + release, fmt)
+    env = payload["environment"]
+    sm = env["submodels"][0]
+    http = field(sm, "InterfaceTemplateForHTTP")
+    sm["submodelElements"] = [http]
+    definitions = _member(_member(http, "EndpointMetadata"), "securityDefinitions")
+    builtin = _member(definitions, "nosec_sc")
+    definitions["value"] = [builtin]
+    builtin["idShort"] = name
+    for _, node in nodes(http):
+        if node.get("idShort") == "security":
+            node["value"][0]["value"]["keys"][-1]["value"] = name
+    original = deepcopy(env)
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert env == original
+
+    # A name collision must not make a mismatched declared mechanism acceptable.
+    _member(builtin, "scheme")["value"] = "basic"
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    assert any("scheme" in issue["message"].lower() for issue in report["issues"])
+
+
 def test_protocol_identifier_is_unambiguous_and_combo_dependencies_are_acyclic():
     env = product(AID)["environment"]
     sm = env["submodels"][0]
@@ -321,6 +350,29 @@ def test_02075_index_binding_case_and_attached_project_are_verified(fmt):
     assert any("exactly one" in m for m in _errors(payload["environment"]))
 
 
+def test_large_project_picker_stops_at_its_bound_but_review_checks_later_ids():
+    client = TestClient(app)
+
+    def element(index):
+        return f'<InternalElement ID="f490a7ef-d76c-42d1-891b-{index:012d}" Name="Device"/>'.encode()
+
+    def project_file(extra):
+        return _xml().replace(b"</InstanceHierarchy>", extra + b"</InstanceHierarchy>")
+
+    rows = b"".join(element(i) for i in range(1998))
+    page = upload(client, "large.aml", project_file(rows), "plant")
+    assert len(page.json()["elements"]) == 2000
+    past = rows + element(1998)
+    manual = project_file(past)
+    assert len(plant.project(manual).elements) == 2001
+    assert upload(client, "large.aml", manual, "attachment").status_code == 200
+    invalid = project_file(past + element(1998))
+    response = upload(client, "large.aml", invalid, "plant")
+    assert response.status_code == 422 and "2,000 elements" in response.text
+    with pytest.raises(StudioError, match="unambiguous"):
+        plant.project(invalid)
+
+
 def test_plant_project_checks_only_direct_names_and_a_bounded_envelope():
     client = TestClient(app)
     raw = _xml("2.15")
@@ -353,14 +405,20 @@ def test_application_scheme_must_declare_its_mechanism_and_semantics(release, fm
     definitions = _member(_member(http, "EndpointMetadata"), "securityDefinitions")
     builtin = _member(definitions, "nosec_sc")
     custom = deepcopy(builtin)
-    custom["idShort"] = "WorkshopAccess"
+    # An application-specific definition may share a sample name, too.
+    custom_name = {
+        "1.0.1": "basic_sc",
+        "1.1.2": "basic_sc_01",
+        "1.2.2": "WorkshopAccess",
+    }[release]
+    custom["idShort"] = custom_name
     custom["semanticId"]["keys"][0]["value"] = "urn:example:workshop:scheme"
     mechanism = _member(custom, "scheme")
     mechanism["value"] = "workshop"
     definitions["value"] = [custom]
     for _, node in nodes(http):
         if node.get("idShort") == "security":
-            node["value"][0]["value"]["keys"][-1]["value"] = "WorkshopAccess"
+            node["value"][0]["value"]["keys"][-1]["value"] = custom_name
     before = deepcopy(env)
     report, data = delivery.review(payload, set())
     assert report["ready"] and data, report["issues"][:4]

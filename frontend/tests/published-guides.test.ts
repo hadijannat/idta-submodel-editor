@@ -512,13 +512,44 @@ describe('asset interfaces and production data', () => {
     expect(selectedScheme(row, options)).toBe('');
   });
 
+  it.each(['1.0.1', '1.1.2', '1.2.2'])(
+    'keeps definition names independent of scheme types in %s',
+    (version) => {
+      const g = guide('02017@' + version);
+      for (const name of ['basic_sc', 'basic_sc_01']) {
+        const sm = instanceOf(g);
+        const inspect = () => guideTree(g.plan.root, sm, 0);
+        const builtin = inspect().all.find((s) => s.field.element.idShort === 'nosec_sc')!;
+        const definition = ensureSlot(sm, builtin);
+        definition.idShort = name;
+        const mechanism = lookup(definition, 'scheme')!;
+        mechanism.value = 'nosec';
+        const tree = inspect();
+        const entry = tree.all.find((s) => s.item === definition)!;
+        expect(entry.field.element.idShort).toBe('nosec_sc');
+        expect(tree.missing.some((s) => s.item === mechanism)).toBe(false);
+        const ref = tree.all.find((s) => s.item && s.field.schemeReference)!;
+        ref.item!.value = schemeOptions(ref).get(name);
+        expect(selectedScheme(ref, schemeOptions(ref))).toBe(name);
+        const basic = tree.all.find((s) => s.field.element.idShort === 'basic_sc')!;
+        const other = ensureSlot(sm, basic);
+        expect(other.idShort).not.toBe(name);
+        expect(definition.idShort).toBe(name);
+        mechanism.value = 'basic';
+        expect(inspect().missing.some((s) => s.item === mechanism)).toBe(true);
+      }
+    }
+  );
+
   it.each(['1.0.1', '1.1.2', '1.2.2'])('checks application-specific schemes in %s', (version) => {
     const g = guide('02017@' + version);
     const sm = instanceOf(g);
     const inspect = () => guideTree(g.plan.root, sm, 0);
     const builtin = inspect().all.find((s) => s.field.element.idShort === 'nosec_sc')!;
     const custom = ensureSlot(sm, builtin);
-    custom.idShort = 'WorkshopAccess';
+    const customName =
+      version === '1.0.1' ? 'basic_sc' : version === '1.1.2' ? 'basic_sc_01' : 'WorkshopAccess';
+    custom.idShort = customName;
     custom.semanticId!.keys[0].value = 'urn:example:workshop:scheme';
     const mechanism = lookup(custom, 'scheme')!;
     mechanism.value = 'workshop';
@@ -526,8 +557,8 @@ describe('asset interfaces and production data', () => {
     const definitions = () => inspect().all.find((s) => s.item && s.field.schemes)!;
     expect(definitions().choiceIssue).toBeUndefined();
     const ref = reference();
-    ref.item!.value = schemeOptions(ref).get('WorkshopAccess');
-    expect(selectedScheme(reference(), schemeOptions(reference()))).toBe('WorkshopAccess');
+    ref.item!.value = schemeOptions(ref).get(customName);
+    expect(selectedScheme(reference(), schemeOptions(reference()))).toBe(customName);
     const standard = ensureSlot(
       sm,
       inspect().all.find((s) => s.field.element.idShort === 'nosec_sc')!
@@ -536,7 +567,7 @@ describe('asset interfaces and production data', () => {
     for (const invalid of [undefined, ' \ufeff', 'nosec']) {
       mechanism.value = invalid;
       expect(definitions().choiceIssue).toBe('unknown');
-      expect(schemeOptions(reference()).has('WorkshopAccess')).toBe(false);
+      expect(schemeOptions(reference()).has(customName)).toBe(false);
       expect(reference().choiceIssue).toBe('mismatch');
     }
     mechanism.value = 'workshop';

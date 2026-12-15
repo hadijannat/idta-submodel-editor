@@ -85,6 +85,14 @@
   padding: 0 0 12px;
   scroll-margin-top: 80px;
 }
+.schemeChoice {
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.schemeChoice small {
+  display: block;
+}
 .plantLinks {
   min-width: 0;
   padding: 16px;

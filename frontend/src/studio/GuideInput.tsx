@@ -2,9 +2,10 @@ import { useContext, useState } from 'react';
 import { FileField, ValueInput } from './Fields';
 import { BlobInput } from './BlobInput';
 import { CapabilityRole, LinkedInput } from './LinkedFields';
+import { SchemeInput } from './SchemeInput';
 import { ReferenceInput } from './ReferenceInput';
 import { validProjectMedia } from './plant';
-import { outsideBounds, previewValue, schemeOptions, selectedScheme, type Slot } from './guideTree';
+import { outsideBounds, previewValue, type Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
 import type { Draft, Element, GuideField, Reference } from './types';
@@ -94,59 +95,8 @@ export function Input({
         onChange={(edit) => update(edit)}
       />
     );
-  if (slot.field.schemeReference) {
-    const options = schemeOptions(slot);
-    const chosen = selectedScheme(slot, options) ?? '';
-    return (
-      <div className="stack gap-xs">
-        <label className="field">
-          <span>{title}</span>
-          <select
-            id={id}
-            aria-required={slot.required || undefined}
-            aria-invalid={!!slot.choiceIssue}
-            value={chosen}
-            onChange={(event) => {
-              const ref = options.get(event.target.value);
-              update((next) => {
-                if (ref) next.value = ref;
-                else delete next.value;
-              });
-            }}
-          >
-            <option value="">{t('Select a scheme', 'Schema auswählen')}</option>
-            {[...options.keys()].map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {slot.choiceIssue && (
-          <Feedback
-            message={
-              slot.choiceIssue === 'duplicate'
-                ? t(
-                    'Choose a different scheme for each entry.',
-                    'Für jeden Eintrag ein anderes Schema wählen.'
-                  )
-                : t(
-                    'This reference does not resolve to an available scheme on this interface.',
-                    'Dieser Verweis führt zu keinem verfügbaren Schema dieser Schnittstelle.'
-                  )
-            }
-          />
-        )}
-        {el.value && <small>{previewValue(el)}</small>}
-        <small>
-          {t(
-            'Manage schemes under Endpoint metadata → Security definitions for this interface.',
-            'Schemata dieser Schnittstelle unter Endpunkt-Metadaten → Sicherheitsdefinitionen verwalten.'
-          )}
-        </small>
-      </div>
-    );
-  }
+  if (slot.field.schemeReference)
+    return <SchemeInput slot={slot} title={title} id={id} update={update} />;
   if (el.modelType === 'ReferenceElement')
     return (
       <ReferenceInput

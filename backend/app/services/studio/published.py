@@ -54,7 +54,7 @@ def _protocol_matches(plan: dict, row: dict) -> bool:
 
 
 def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
-    """Bind each member once within its own namespace. Exact names take precedence."""
+    """Bind each member once. In IDTA 02017 a scheme name is just a reference target."""
     exact = {child["element"]["idShort"]: i for i, child in enumerate(plan["children"])}
     matches: list[list[int]] = [[] for _ in plan["children"]]
     repeated = [
@@ -75,6 +75,15 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
     ]
     for pos, row in enumerate(rows):
         name = row.get("idShort", "")
+        if plan.get("schemes"):
+            # A supplier can call a nosec definition basic_sc or basic_sc_01.
+            # Bind by the declared concept, then validate the scheme property.
+            # Unrecognised concepts must go through the custom scheme checks.
+            for i, ref in semantic_bindings:
+                if ref == row.get("semanticId"):
+                    matches[i].append(pos)
+                    break
+            continue
         index = exact.get(name)
         if index is None and concepts:
             keys = row.get("semanticId", {}).get("keys", [])
@@ -215,7 +224,8 @@ def _custom_scheme(entry: dict, plan: dict) -> bool:
     """
     scheme = _named(entry, "scheme")
     if (
-        not entry.get("idShort")
+        entry.get("modelType") != COLLECTION
+        or not entry.get("idShort")
         or not _complete_path(entry.get("semanticId", {}))
         or scheme.get("modelType") != "Property"
         or scheme.get("valueType") != "xs:string"

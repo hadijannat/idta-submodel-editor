@@ -164,7 +164,7 @@ def _upload(name: str, data: bytes, purpose: str, separator: str | None) -> dict
     if purpose == "source" and fmt in ("csv", "xlsx", "pdf"):
         return source(data, fmt, separator=separator)
     if purpose == "plant" and fmt == "aml":
-        return plant.project(data).options()
+        return plant.project(data, for_picker=True).options()
     if purpose == "attachment":
         media = verify_media(data, name)
         if not media or "/" in name or "\\" in name:
