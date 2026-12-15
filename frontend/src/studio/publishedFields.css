@@ -1,0 +1,173 @@
+.guideBody {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.guideStart {
+  padding: 18px 20px;
+  color: var(--teal-dark);
+  background: var(--tint);
+  border-radius: 12px;
+}
+.guideStart p {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+.guideStart progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border: none;
+  border-radius: 4px;
+  margin-top: 10px;
+  overflow: hidden;
+  background: #d3e6e2;
+  accent-color: var(--sea);
+}
+.guideStart progress::-webkit-progress-bar {
+  background: #d3e6e2;
+}
+.guideStart progress::-webkit-progress-value {
+  background: var(--sea);
+}
+.guideCrumbs,
+.guideCrumbs > span,
+.guideTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+.guideCrumbs {
+  scroll-margin-top: 24px;
+}
+.guideCrumbs > span {
+  max-width: 100%;
+  min-width: 0;
+}
+.guideCrumbs button {
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.guideCrumbs [aria-current] {
+  color: var(--ink);
+}
+.guideJump {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  border: 1px solid var(--line);
+  padding: 13px 15px;
+  gap: 12px;
+  width: 100%;
+  border-radius: 10px;
+  font-weight: 620;
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.guideJump .icon {
+  color: var(--teal);
+}
+.guideJump:hover {
+  background: var(--tint);
+  border-color: var(--teal);
+}
+.guideJump small {
+  margin-top: 4px;
+}
+.guideRow {
+  min-width: 0;
+  border-bottom: 1px solid var(--divider);
+  padding: 0 0 12px;
+  scroll-margin-top: 80px;
+}
+.guideRow .fieldHead {
+  flex-wrap: wrap;
+}
+.guideTools {
+  margin-top: 6px;
+  gap: 12px;
+  min-height: 28px;
+}
+.guideTools .button.square {
+  min-width: 30px;
+  min-height: 30px;
+  width: 30px;
+  height: 30px;
+}
+.guideInfo {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--muted);
+}
+.guideInfo summary {
+  font-size: 12px;
+  width: fit-content;
+}
+.guideInfo[open] {
+  flex-basis: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--canvas);
+}
+.guideInfo[open] p {
+  font-size: 13px;
+  margin: 6px 0 9px;
+}
+.guideInfo small {
+  overflow-wrap: anywhere;
+}
+.guideLanguage input {
+  width: 100px;
+  max-width: 100%;
+  font-size: 13px;
+}
+.guideBody pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.guideLinks {
+  column-gap: 18px;
+}
+.guideToggle {
+  align-self: flex-start;
+}
+.templateChoices:has(> button:nth-child(7)) {
+  max-height: 42vh;
+  overflow-y: auto;
+  padding: 4px;
+  scrollbar-width: thin;
+}
+.templateChoices > .choice {
+  flex-shrink: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 560px) {
+  .guideStart {
+    padding: 14px;
+  }
+  .guideJump {
+    gap: 7px;
+    padding: 12px 10px;
+    font-size: 13px;
+  }
+  .guideJump .badge {
+    padding: 4px;
+    font-size: 11px;
+  }
+  .guideCrumbs .textButton {
+    font-size: 12px;
+  }
+  .guideTools {
+    gap: 8px;
+  }
+  .guideBody .textButton {
+    white-space: normal;
+    text-align: left;
+  }
+}

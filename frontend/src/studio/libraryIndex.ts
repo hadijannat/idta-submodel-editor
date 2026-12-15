@@ -1,5 +1,5 @@
 import type { Catalogue, Code } from './types';
-import { label, templateTitles } from './language';
+import { label, titles } from './language';
 import { children } from './model';
 import { variableKey } from './guided';
 
@@ -167,8 +167,10 @@ function queryFilter(query: string) {
 }
 
 function guidedTerms(catalogue: Catalogue, code: Code) {
-  const root = catalogue[code].environment.submodels?.[0];
-  const terms = [...templateTitles[code]];
+  const item = catalogue[code];
+  const terms = [...titles(item)];
+  if ('key' in item) return terms;
+  const root = item.environment.submodels?.[0];
   if (root && (code === '02034' || code === '02066')) {
     for (const group of children(root)) {
       if (code === '02066') terms.push(variableKey(group));
@@ -187,17 +189,25 @@ export function classicPassed({ checks: c }: Release) {
 
 export function indexLibrary(library: Library, catalogue: Catalogue) {
   return library.entries.map((entry) => {
-    const pin = Object.values(catalogue).find(
+    const pins = Object.values(catalogue).filter(
       (t) => entry.status === 'published' && t.number === entry.number
     );
     return entry.releases.map((release, index) => {
-      const guided =
-        pin &&
-        pin.version === release.version &&
-        pin.semanticId === release.checks.semanticId &&
-        release.files.some((f) => f.opens && !f.sample && f.sha256 === pin.sha256)
-          ? pin.number
-          : undefined;
+      const pin = pins.find(
+        (candidate) =>
+          candidate.version === release.version &&
+          candidate.semanticId === release.checks.semanticId &&
+          release.files.some(
+            (f) =>
+              f.opens &&
+              !f.sample &&
+              f.sha256 === candidate.sha256 &&
+              (!('key' in candidate) ||
+                (library.commit === candidate.commit &&
+                  candidate.source === release.path + '/' + f.name))
+          )
+      );
+      const guided = pin && ('key' in pin ? pin.key : pin.number);
       const formats = Array.from(
         new Set(
           release.files
@@ -345,16 +355,16 @@ export function releaseCsv(rows: LibraryRow[], commit: string) {
 export function quickSearch(catalogue: Catalogue, code: Code, query: string) {
   const t = catalogue[code];
   return queryFilter(query).accepts(
-    code,
+    t.number,
     t.version,
     searchText(
-      identifier(code),
+      identifier(t.number),
       ...guidedTerms(catalogue, code),
-      aliases[code],
+      aliases[t.number],
       t.title,
       t.version,
       t.semanticId,
-      t.environment.submodels?.[0].administration?.templateId
+      'key' in t ? (t.templateId ?? '') : t.environment.submodels?.[0].administration?.templateId
     )
   );
 }

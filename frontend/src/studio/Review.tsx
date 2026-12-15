@@ -353,7 +353,11 @@ export default function Review({
                           ? 'IDTA ' +
                             id +
                             ' · v' +
-                            report.templateSources?.find((entry) => entry.number === id)?.version
+                            report.templateSources?.find(
+                              (entry) =>
+                                entry.submodel === i ||
+                                (entry.submodel === undefined && entry.number === id)
+                            )?.version
                           : t('Unpinned submodel ', 'Nicht geprüfter Teil ') + (i + 1)
                       )
                       .join(' · ')}

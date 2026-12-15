@@ -181,6 +181,8 @@ interface ValueProps {
   message?: string;
   hint?: string;
   placeholder?: string;
+  requiredValue?: boolean;
+  describedBy?: string;
   onValue: (s: string) => void;
   onHelp?: () => void;
 }
@@ -192,6 +194,8 @@ export function ValueInput({
   message,
   hint,
   placeholder,
+  requiredValue,
+  describedBy,
   onValue,
   onHelp,
 }: ValueProps) {
@@ -206,7 +210,9 @@ export function ValueInput({
   const attrs = {
     id,
     'aria-invalid': !!message,
-    'aria-describedby': message ? id + '-error' : undefined,
+    'aria-required': requiredValue || undefined,
+    'aria-describedby':
+      [describedBy, message && id + '-error'].filter(Boolean).join(' ') || undefined,
     value,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
       onValue(e.target.value),

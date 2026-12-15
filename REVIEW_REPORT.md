@@ -9,6 +9,21 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio published guides · batch 1 · 2026-12-15
+
+The release index now includes 12 additional published lines and the five existing guides. Both the standard editor handoff probe and a fresh guided product are checked independently. The buyer ZIP count for unchanged classic samples moves from 46 to 43 of 75 after enforcing the additional rules. This documents three more template blockers on synthetic inputs (02031-2, 02046 and 02099-1). The 12 new guided examples passed both AASX formats with BaSyx and exact receipt checks.
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | A mismatched service could silently drop a saved product’s rules. | `api.ts`, `guidePins.json` and `useGuide.ts` check the installed set and selected bytes. `catalogue.spec.ts` and `published.spec.ts` cover partial sets, damaged downloads, preserved drafts and retry. The original and v2 routes retain their contract. |
+| P1 | A name match outside the declared group or a changed code could look complete. | `published.py` checks each parent and repetition. `test_studio_published.py` covers misplaced fields, types, declarations, list items, coded values, strict definitions and buyer ZIP reopen for each plan. |
+| P2 | Reader order in default IEC 61360 value lists obscured real differences. Float and time spelling differences were difficult to diagnose. | `delivery.py` compares complete pairs as a set with duplicate counts, preserves ordered keys and reports numeric and time differences. Negative cases still block strict requests. |
+| P2 | Extra guides changed keyboard focus and hid imported extensions. | `Editor.tsx` retains **All fields** for imported data. `studio.spec.ts` checks the final remaining add action from an assembled product. `published.spec.ts` exercises field recovery, supplier parameters, an anonymous list and independent runs on a narrow German screen. |
+| P2 | An imported list could invert the template’s order semantics. Blank second entries in a required series could look complete. | `published.py` and `guideTree.ts` compare effective list ordering with the default of true. The guide counts every present required repetition. Tests cover inverse and omitted flags, adding, clearing and removing a second software module, and a definition conflict that preserves the draft. |
+| P2 | A large imported run history mounted thousands of form rows. Typing a number could download an intermediate match, and opening an exact original loaded the same plan twice. | The editor shares one active tree, pages siblings, indexes field search on demand, defers inferred selections and keeps the verified plan on template import. Tests cover incremental typing, navigation through 82 runs and a late required value. |
+
+Local checks include the repository generators on Python 3.11 and 3.14, both backend suites, frontend lint, types, tests and build, the default Chromium suite, targeted Firefox and WebKit workflows, production Compose, the packaged macOS service and strict docs. Checks use synthetic data. Recipient systems, certification and business constraints outside the implemented template rules remain outside this review.
+
 ### Supplier Studio catalogue review on 2026-12-15
 
 Scope covers `feat/studio-idta-catalogue` against `f7f6445`. The [walkthrough](docs/features/supplier-studio.md) describes the two guided releases and how to reproduce both inventories.

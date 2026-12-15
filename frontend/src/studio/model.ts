@@ -11,7 +11,8 @@ import type {
   Reference,
   Shell,
   Submodel,
-  Template,
+  Guide,
+  GuideField,
 } from './types';
 
 export const examples: Buyer[] = [
@@ -39,8 +40,13 @@ export const examples: Buyer[] = [
 
 export const uuid = () => 'urn:uuid:' + crypto.randomUUID();
 export const semantic = (e?: Element) => e?.semanticId?.keys[0]?.value || '';
-export const codeOf = (catalogue: Catalogue, s?: Submodel) =>
-  Object.values(catalogue).find((t) => t.semanticId === semantic(s))?.number;
+export const keyFor = (guide: Guide) => ('key' in guide ? guide.key : guide.number);
+export function codeOf(catalogue: Catalogue, s?: Submodel): Code | undefined {
+  const id = semantic(s);
+  if (!id) return;
+  const matches = Object.values(catalogue).filter((t) => t.semanticId === id);
+  return matches.length === 1 ? keyFor(matches[0]) : undefined;
+}
 export const nameplate = (draft: Draft) =>
   draft.environment.submodels?.find(
     (s) => semantic(s) === 'https://admin-shell.io/idta/cds/nameplate/4'
@@ -138,12 +144,14 @@ export function setText(e: Element, value: string, language = 'en') {
   else delete e.value;
 }
 
-function setChildren(e: Element, values: Element[]) {
+export function setChildren(e: Element, values: Element[]) {
   if (e.modelType === 'Submodel') {
     if (values.length) (e as Submodel).submodelElements = values;
     else delete (e as Submodel).submodelElements;
-  } else if (e.modelType === 'Entity') e.statements = values;
-  else if (values.length) e.value = values;
+  } else if (e.modelType === 'Entity') {
+    if (values.length) e.statements = values;
+    else delete e.statements;
+  } else if (values.length) e.value = values;
   else delete e.value;
 }
 
@@ -311,7 +319,8 @@ export function compareDefinitions(d: Draft, catalogue: Catalogue) {
   const expected = new Map(
     (d.environment.submodels ?? []).flatMap((sm) => {
       const code = codeOf(catalogue, sm);
-      const defs = code ? (catalogue[code].environment.conceptDescriptions ?? []) : [];
+      const entry = code && catalogue[code];
+      const defs = entry ? definitionsOf(entry) : [];
       return defs.map((cd) => [cd.id, cd] as const);
     })
   );
@@ -322,11 +331,50 @@ export function compareDefinitions(d: Draft, catalogue: Catalogue) {
   return { missing, changed };
 }
 
-export function attachTemplate(d: Draft, t: Template) {
+export function definitionsOf(entry: Guide) {
+  if ('key' in entry) {
+    if (!entry.plan) throw new Error('Load this guide before editing.');
+    return entry.plan.conceptDescriptions;
+  }
+  return entry.environment.conceptDescriptions ?? [];
+}
+
+// New instances contain only the required branches. A list prototype is anonymous.
+// Reserve existing names across deletions and imported vendor extensions.
+export function addField(parent: Element, field: GuideField) {
+  const rows = children(parent);
+  const el = structuredClone(field.element);
+  if (field.stem !== undefined) {
+    const taken = new Set(rows.map((row) => row.idShort));
+    let i = 1;
+    if (el.idShort?.endsWith('__') || taken.has(el.idShort))
+      do {
+        el.idShort = field.stem + String(i++).padStart(field.digits ?? 2, '0');
+      } while (taken.has(el.idShort));
+  }
+  for (const child of field.children ?? []) {
+    for (let i = 0; i < child.minimum; i++) addField(el, child);
+  }
+  setChildren(parent, [...rows, el]);
+  return el;
+}
+
+export function instanceOf(guide: Guide): Submodel {
+  if (!('key' in guide)) return instantiate(guide.environment.submodels![0]) as Submodel;
+  if (!guide.plan) throw new Error('Load this guide before editing.');
+  const result = structuredClone(guide.plan.root.element) as Submodel;
+  result.id = uuid();
+  for (const child of guide.plan.root.children ?? []) {
+    for (let i = 0; i < child.minimum; i++) addField(result, child);
+  }
+  return result;
+}
+
+export function attachTemplate(d: Draft, t: Guide) {
   if (d.environment.submodels?.some((sm) => semantic(sm) === t.semanticId))
     throw new Error('This submodel is already present.');
-  const sub = instantiate(t.environment.submodels![0]) as Submodel;
-  const newCds = t.environment.conceptDescriptions ?? [];
+  const sub = instanceOf(t);
+  const newCds = definitionsOf(t);
   const existing = d.environment.conceptDescriptions ?? [];
   const conflicts = newCds.filter((cd) =>
     existing.some((old) => old.id === cd.id && comparable(old) !== comparable(cd))
@@ -335,9 +383,10 @@ export function attachTemplate(d: Draft, t: Template) {
     throw new Error(
       'This template conflicts with an existing concept description. The original was kept.'
     );
-  d.environment.conceptDescriptions = existing.concat(
-    newCds.filter((cd) => !existing.some((old) => old.id === cd.id))
-  );
+  if (newCds.length)
+    d.environment.conceptDescriptions = existing.concat(
+      newCds.filter((cd) => !existing.some((old) => old.id === cd.id))
+    );
   d.environment.submodels = [...(d.environment.submodels ?? []), sub];
   const shell = shellOf(d);
   if (!shell) d.environment.assetAdministrationShells = [makeShell(d.environment.submodels)];
@@ -360,7 +409,7 @@ function empty(label: string, environment: Environment, buyer: Buyer | null): Dr
   };
 }
 export function createDraft(
-  template: Template,
+  template: Guide,
   label: string,
   kind: string,
   buyer: Buyer | null = null
@@ -592,5 +641,6 @@ export function titleFor(catalogue: Catalogue, sm?: Submodel) {
   return code ? catalogue[code].title : sm?.idShort || 'Submodel';
 }
 export function pin(catalogue: Catalogue, code: Code | undefined) {
-  return code ? catalogue[code].environment.submodels![0] : undefined;
+  const item = code && catalogue[code];
+  return item && 'environment' in item ? item.environment.submodels![0] : undefined;
 }

@@ -735,7 +735,36 @@ test('focuses Products after removing the draft that opened the dialog', async (
 test('focuses the added submodel when the last template removes the Add button', async ({
   page,
 }) => {
-  await openSample(page);
+  // Start with an imported shell containing one submodel for each extra
+  // guide, so the final quick start still exercises removal of the opener.
+  const loading = page.waitForResponse(
+    (r) => r.url().endsWith('/api/studio/templates?guides=v3') && r.request().method() === 'GET'
+  );
+  await page.goto('/studio');
+  const catalogue: import('../../../src/studio/types').Catalogue = await (await loading).json();
+  const submodels = Object.values(catalogue)
+    .filter((entry) => 'key' in entry || entry.number === '02006')
+    .map((entry, i) => ({
+      modelType: 'Submodel',
+      id: 'urn:example:sub:' + i,
+      idShort: 'Product' + i,
+      kind: 'Instance',
+      semanticId: 'key' in entry ? entry.reference : entry.environment.submodels![0].semanticId,
+      ...('key' in entry && entry.templateId
+        ? { administration: { templateId: entry.templateId } }
+        : {}),
+    }));
+  const environment = { submodels };
+  await button(page, 'Open file').click();
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'assembled.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(environment)),
+    });
+  await button(page, 'Open as new draft').click();
   const add = button(page, 'Add submodel');
   for (const code of ['02003', '02004', '02034', '02066']) {
     await add.click();

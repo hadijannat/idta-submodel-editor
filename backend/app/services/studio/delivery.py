@@ -14,12 +14,14 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx, json as basyx_json
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from . import published
 from .material import material_id_differences
 from .models import (
     ENGINES,
     FORMATS,
     catalogue,
     compact,
+    definitions_for,
     field,
     has_guided_values,
     issue,
@@ -28,6 +30,7 @@ from .models import (
     parse_model,
     present,
     serialize,
+    source_for,
     template_checks,
     template_of,
     verify_model,
@@ -123,6 +126,7 @@ def _identity_checks(obj: dict, peers: set[str]) -> list[dict]:
         for entry in catalogue().values()
         for value in identities(entry["environment"])
     }
+    reserved.update(t["sourceId"] for t in published.summaries().values())
     for index, value in enumerate(ids):
         path = ["shell", "asset"][index] if index < 2 else f"submodels[{index - 2}].id"
         if not value.strip() or value != value.strip():
@@ -393,13 +397,13 @@ def _buyer_checks(obj: dict, buyer: Buyer, parts: list[Part]) -> list[dict]:
         supplied = {cd["id"]: cd for cd in obj.get("conceptDescriptions", [])}
         for number in templates:
             if number is not None:
-                definitions = catalogue()[number]["environment"]["conceptDescriptions"]
+                definitions = definitions_for(number)
                 changed = sum(cd != supplied.get(cd["id"]) for cd in definitions)
                 if changed:
                     result.append(
                         issue(
                             "buyer",
-                            f"{changed} missing or changed definitions from IDTA {number}.",
+                            f"{changed} missing or changed definitions from IDTA {source_for(number)['number']}.",
                             "definitions",
                         )
                     )
@@ -431,6 +435,9 @@ def _comparison_view(value: Any, field_name: str = "") -> Any:
             "conceptDescriptions",
             "isCaseOf",
             "supplementalSemanticIds",
+            # IDTA 01003-a v3.1.1, Value List Attributes. Compare the set of
+            # complete pairs, preserving duplicates and value-to-ID bindings.
+            "valueReferencePairs",
         } or (
             items
             and all(
@@ -476,7 +483,7 @@ def _source_difference(obj: dict, independent: dict) -> str | None:
         identifier = source[name][int(index)]["id"]
         for i, item in enumerate(obj[name]):
             if item["id"] == identifier:
-                return f"environment.{name}[{i}]" + diff[match.end():]
+                return f"environment.{name}[{i}]" + diff[match.end() :]
     return diff
 
 
@@ -487,14 +494,28 @@ def _reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
             "For a second read of AAS 3.0, use an AASX with JSON."
         )
     diff = reader.get("firstDifference")
-    if diff and diff.endswith(".value") and any(
-        el.get("valueType") == "xs:duration" and f"{path}.value" == diff
-        for path, el in nodes(obj, "environment")
-    ):
-        return (
-            "BaSyx did not return this duration exactly. Check the original measurement. "
-            "For zero use P0D. For exactly one hour use PT1H. No value was changed."
+    if diff and diff.endswith(".value"):
+        row = next(
+            (el for path, el in nodes(obj, "environment") if f"{path}.value" == diff),
+            {},
         )
+        if row.get("valueType") == "xs:duration":
+            return (
+                "BaSyx did not return this duration exactly. Check the original measurement. "
+                "For zero use P0D. For exactly one hour use PT1H. No value was changed."
+            )
+        if row.get("valueType") in ("xs:float", "xs:double"):
+            return (
+                "BaSyx did not return this floating-point value exactly. Check precision "
+                "and notation with the buyer. For example, 0 can return as 0.0. "
+                "The original value was kept."
+            )
+        if row.get("valueType") == "xs:dateTime":
+            return (
+                "BaSyx did not return this timestamp exactly. Check the time zone and "
+                "fractional seconds. For UTC, Z can return as +00:00. "
+                "The original value was kept."
+            )
     return "The independent reader could not confirm the entire model, identifiers and attachments."
 
 
@@ -631,14 +652,18 @@ def review(
     report["definitions"] = len(obj.get("conceptDescriptions", []))
     report["legacyIec61360"] = legacy_iec_count(obj, target)
     report["materialIdDifferences"] = material_id_differences(obj)
-    report["templates"] = [template_of(sm) for sm in obj.get("submodels", [])]
+    codes = [template_of(sm) for sm in obj.get("submodels", [])]
+    report["templates"] = [source_for(c)["number"] if c else None for c in codes]
     report["templateSources"] = [
         {
-            key: entry[key]
-            for key in ("number", "title", "version", "semanticId", "sha256")
+            **{
+                key: source_for(code)[key]
+                for key in ("number", "title", "version", "semanticId", "sha256")
+            },
+            "submodel": i,
         }
-        for number, entry in catalogue().items()
-        if number in report["templates"]
+        for i, code in enumerate(codes)
+        if code
     ]
     problems += _identity_checks(obj, peers) + template_checks(obj)
     problems += _file_checks(

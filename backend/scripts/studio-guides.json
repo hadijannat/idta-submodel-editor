@@ -1,0 +1,138 @@
+{
+  "02002@1.0.4": {
+    "file": "IDTA 02002-1-0-4_Template_ContactInformation.json",
+    "titles": [
+      "Contact information",
+      "Kontaktinformationen"
+    ],
+    "start": [
+      "Add a contact for each role. Open Email or Phone to enter the address or number.",
+      "Je Rolle einen Kontakt anlegen. Unter E-Mail oder Telefon die Adresse oder Nummer eingeben."
+    ]
+  },
+  "02007@1.0.3": {
+    "file": "IDTA 02007-1-0-3_Template_Software Nameplate.json",
+    "titles": [
+      "Software nameplate",
+      "Software-Typenschild"
+    ],
+    "start": [
+      "Choose the released software type, the installed instance or both. Use the version from the build.",
+      "Freigegebenen Softwaretyp, installierte Instanz oder beides wählen. Version aus dem Build übernehmen."
+    ]
+  },
+  "02013@1.0.3": {
+    "file": "IDTA 02013-1-0-3_Template_Reliability.json",
+    "titles": [
+      "Reliability",
+      "Zuverlässigkeit"
+    ],
+    "start": [
+      "Enter the number of reliability sets. Pair each set with its operating conditions.",
+      "Anzahl der Zuverlässigkeitsdatensätze eingeben. Jedem Satz seine Betriebsbedingungen zuordnen."
+    ]
+  },
+  "02014@1.0.3": {
+    "file": "IDTA 02014-1-0-3_Template_FunctionalSafety.json",
+    "titles": [
+      "Functional safety",
+      "Funktionale Sicherheit"
+    ],
+    "start": [
+      "Use values from the safety data sheet. Record the device type and operating conditions for each set.",
+      "Werte aus dem Sicherheitsdatenblatt verwenden. Gerätetyp und Betriebsbedingungen je Satz angeben."
+    ]
+  },
+  "02019@1.0.4": {
+    "file": "IDTA 02019-1-0-4_Template_PlantAssetManagement.json",
+    "titles": [
+      "Plant asset management",
+      "Anlagenmanagement"
+    ],
+    "start": [
+      "Identify the asset and document revision, then add each monitoring method with its signals.",
+      "Asset und Dokumentstand angeben, dann die Überwachungsmethoden mit ihren Signalen ergänzen."
+    ]
+  },
+  "02022@1.0.3": {
+    "file": "IDTA 02022-1-0-3_Template_Wireless Communication.json",
+    "titles": [
+      "Wireless communication",
+      "Drahtlose Kommunikation"
+    ],
+    "start": [
+      "Start with the radio function, then record the network roles and the applicable licence.",
+      "Mit der Funkfunktion beginnen, dann Netzwerkrollen und zutreffende Zulassung erfassen."
+    ]
+  },
+  "02029-1@1.0.2": {
+    "file": "IDTA 02029-1-0-2_Template_Sensor4.0_MeasurementValue.json",
+    "titles": [
+      "Measurement value",
+      "Messwert"
+    ],
+    "start": [
+      "Record a reading with its unit, quantity and time. Set the quality from the measurement record.",
+      "Messwert mit Einheit, Messgröße und Zeit erfassen. Die Qualität dem Messprotokoll entnehmen."
+    ]
+  },
+  "02031-1@1.0": {
+    "file": "IDTA 02031-1_Template_ProcessParameters_Type_forAASMetamodelV3.1.json",
+    "titles": [
+      "Process parameters · Type",
+      "Prozessparameter · Typ"
+    ],
+    "start": [
+      "Add each planned process with its identifier and duration. Keep the same process ID for execution records.",
+      "Je geplanten Prozess Kennung und Dauer eintragen. Dieselbe Prozess-ID im Ausführungsprotokoll nutzen."
+    ]
+  },
+  "02031-2@1.0": {
+    "file": "IDTA 02031-2_Template_ProcessParameters_Instance_forAASMetamodelV3.1.json",
+    "notes": [
+      "The JSON defines ProcessResult as a string and lists only 0. The specification on page 13 says integer. Confirm the result code with the recipient.",
+      "Die JSON-Vorlage definiert ProcessResult als Zeichenfolge und listet nur 0. Die Spezifikation auf Seite 13 nennt eine Ganzzahl. Den Ergebniscode mit dem Empfänger abstimmen."
+    ],
+    "titles": [
+      "Executed processes",
+      "Ausgeführte Prozesse"
+    ],
+    "start": [
+      "Record one run at a time. Add the actual processes, stages and any errors from that run.",
+      "Jeden Lauf einzeln erfassen. Ausgeführte Prozesse, Schritte und aufgetretene Fehler dieses Laufs hinzufügen."
+    ]
+  },
+  "02038-1@1.0.3": {
+    "file": "IDTA 02038-1_Template_Plastic and Rubber Moulds-Identification.json",
+    "titles": [
+      "Plastics and rubber moulds",
+      "Kunststoff- und Gummiformen"
+    ],
+    "start": [
+      "Identify the mould and its manufacturer. Add the dates and article IDs that apply to this tool.",
+      "Form und Hersteller identifizieren. Zutreffende Termine und Artikelkennungen zum Werkzeug ergänzen."
+    ]
+  },
+  "02046@1.0.2": {
+    "file": "IDTA 02046-1-0-2_Template_WWMD.json",
+    "titles": [
+      "Workstation matching",
+      "Arbeitsplatzzuordnung"
+    ],
+    "start": [
+      "Identify the workstation. Add the configuration records and only the personal data required for the handover.",
+      "Arbeitsplatz identifizieren. Konfigurationen und nur die für die Übergabe erforderlichen Personendaten ergänzen."
+    ]
+  },
+  "02099-1@1.0.2": {
+    "file": "IDTA 02099-1_Template Digital Product Passport - Part 1.json",
+    "titles": [
+      "Digital product passport · Metadata",
+      "Digitaler Produktpass · Metadaten"
+    ],
+    "start": [
+      "Keep the passport ID distinct from the product ID. Choose the scope and enter the latest update time.",
+      "Pass-ID und Produkt-ID unterscheiden. Geltungsbereich auswählen und letzten Aktualisierungszeitpunkt eintragen."
+    ]
+  }
+}

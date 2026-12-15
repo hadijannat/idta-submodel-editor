@@ -1,0 +1,237 @@
+import { label } from './language';
+import { addField, children, isGroup, langValues, semantic, textOf } from './model';
+import { searchText } from './libraryIndex';
+import type { Element, GuideField, Locale, Submodel } from './types';
+
+export type Slot = {
+  field: GuideField;
+  item?: Element;
+  parent?: Slot;
+  key: string;
+  // Actual AAS indices are separate from the stable form address. Optional
+  // members don't exist in an instance until the author supplies them.
+  index: number;
+  path: string;
+  ordinal: number;
+  slots: Slot[];
+  required: boolean;
+  canAdd: boolean;
+  canRemove: boolean;
+  total: number;
+  done: number;
+  filled: number;
+};
+
+export function caption(slot: Slot, locale: Locale) {
+  const { element } = slot.field;
+  const name =
+    element.displayName?.find((row) => row.language === locale)?.text ||
+    label(element.idShort || slot.parent?.field.element.idShort || element.modelType, locale);
+  const title = name.charAt(0).toUpperCase() + name.slice(1);
+  return slot.ordinal ? title + ' ' + slot.ordinal : title;
+}
+
+export function previewValue(item?: Element, locale: Locale = 'en'): string {
+  if (!item) return '';
+  if (item.modelType === 'Range') return [item.min, item.max].filter(Boolean).join(' – ');
+  if (item.modelType === 'MultiLanguageProperty')
+    return textOf(item, locale).trim() || langValues(item).find((v) => v.text.trim())?.text || '';
+  return textOf(item).trim();
+}
+
+function bindings(spec: GuideField, item?: Element) {
+  const fields = spec.children ?? [];
+  const rows = item ? children(item) : [];
+  const list = spec.element.modelType === 'SubmodelElementList';
+  const indices = fields.map((): number[] => []);
+  const unknown: number[] = [];
+  if (list) {
+    rows.forEach((_, i) => indices[0].push(i));
+  } else {
+    const names = new Map(fields.map(({ element }, i) => [element.idShort, i]));
+    const repeated = fields.flatMap((f, i) => (f.stem === undefined ? [] : [{ stem: f.stem, i }]));
+    rows.forEach((el, i) => {
+      const id = el.idShort ?? '';
+      const pos =
+        names.get(id) ??
+        repeated.find(({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length)))
+          ?.i;
+      if (pos === undefined) unknown.push(i);
+      else indices[pos].push(i);
+    });
+  }
+  return { indices, unknown, rows };
+}
+
+// The tree includes optional groups, even before they exist. Their children
+// remain discoverable in search without counting toward the active obligations.
+export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number) {
+  const all: Slot[] = [];
+  const missing: Slot[] = [];
+  const extra: { parent: Slot; item: Element; index: number }[] = [];
+  function visit(
+    field: GuideField,
+    item: Element | undefined,
+    parent: Slot | undefined,
+    key: string,
+    index: number,
+    ordinal: number,
+    path: string,
+    required: boolean,
+    active: boolean,
+    canAdd = false,
+    canRemove = false
+  ) {
+    const slot: Slot = {
+      field,
+      item,
+      parent,
+      key,
+      index,
+      ordinal,
+      path,
+      required,
+      canAdd,
+      canRemove,
+      slots: [],
+      total: 0,
+      done: 0,
+      filled: 0,
+    };
+    if (parent) all.push(slot);
+    const group = isGroup(field.element);
+    const filled = !group && !!previewValue(item);
+    const invalid =
+      item &&
+      (field.element.modelType !== item.modelType ||
+        (field.element.valueType && field.element.valueType !== item.valueType) ||
+        (field.element.modelType === 'SubmodelElementList' &&
+          (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
+        (field.element.semanticId && semantic(field.element) !== semantic(item)) ||
+        (field.choices && filled && !field.choices.includes(textOf(item))));
+    if (active && (invalid || (required && (!group || !item)))) {
+      slot.total = 1;
+      if (filled && !invalid) slot.done = 1;
+      else missing.push(slot);
+    }
+    slot.filled = filled ? 1 : 0;
+    if (!group || (item && item.modelType !== field.element.modelType)) return slot;
+    const { indices, unknown, rows } = bindings(field, item);
+    unknown.forEach((i) => {
+      extra.push({ parent: slot, item: rows[i], index: i });
+      if (previewValue(rows[i])) slot.filled++;
+    });
+    const parentKey =
+      field.element.modelType === 'Submodel'
+        ? 'submodelElements'
+        : field.element.modelType === 'Entity'
+          ? 'statements'
+          : 'value';
+    const list = field.element.modelType === 'SubmodelElementList';
+    field.children?.forEach((spec, i) => {
+      const count = indices[i].length;
+      const n = Math.max(count, spec.minimum, 1);
+      const repeated = spec.maximum !== 1;
+      for (let j = 0; j < n; j++) {
+        const pos = indices[i][j] ?? -1;
+        const row = visit(
+          spec,
+          rows[pos],
+          slot,
+          key + '/' + i + '-' + j,
+          pos,
+          repeated ? j + 1 : 0,
+          path +
+            '.' +
+            (pos < 0 ? spec.element.idShort || 'list item' : parentKey + '[' + pos + ']'),
+          j < spec.minimum || (pos >= 0 && (list || spec.minimum > 0)),
+          active && !!item,
+          pos >= 0 && j === n - 1 && (spec.maximum === undefined || count < spec.maximum),
+          pos >= 0 && count > spec.minimum
+        );
+        slot.slots.push(row);
+        slot.done += row.done;
+        slot.total += row.total;
+        slot.filled += row.filled;
+      }
+    });
+    return slot;
+  }
+  const top = visit(root, sm, undefined, '', 0, 0, 'submodels[' + submodelIndex + ']', true, true);
+  return { top, all, missing, extra };
+}
+
+export type GuideTree = ReturnType<typeof guideTree>;
+
+// Defer indexing until the first search. Most labels are shared by all
+// repetitions of a group. Stop at the visible results plus one, even for
+// multi-megabyte imports with thousands of runs.
+export function fieldSearch(all: Slot[], locale: Locale) {
+  const labels = new Map<GuideField, string>();
+  const entries = new Map<Slot, string>();
+  return (query: string, limit: number) => {
+    const tokens = searchText(query).trim().split(/\s+/);
+    const results: Slot[] = [];
+    for (const slot of all) {
+      let text = entries.get(slot);
+      if (text === undefined) {
+        const { field, item } = slot;
+        let title = labels.get(field);
+        if (title === undefined) {
+          const base = { ...slot, ordinal: 0 };
+          title = searchText(
+            caption(base, 'en'),
+            caption(base, 'de'),
+            field.element.idShort,
+            semantic(field.element)
+          );
+          labels.set(field, title);
+        }
+        text =
+          title +
+          ' ' +
+          searchText(item?.idShort, String(slot.ordinal || ''), previewValue(item, locale));
+        entries.set(slot, text);
+      }
+      if (tokens.every((token) => text.includes(token))) results.push(slot);
+      if (results.length >= limit) break;
+    }
+    return results;
+  };
+}
+
+export function ancestors(slot: Slot) {
+  const parts: Slot[] = [];
+  for (let cur: Slot | undefined = slot; cur; cur = cur.parent) parts.unshift(cur);
+  return parts;
+}
+
+export function ensureSlot(sm: Submodel, slot: Slot) {
+  if (!slot.parent) return sm;
+  let current: Element = sm;
+  for (const step of ancestors(slot).slice(1)) {
+    if (step.index >= 0) current = children(current)[step.index];
+    else {
+      // Creating a missing ancestor can already have inserted its required children.
+      const parent = step.parent!.field;
+      const { indices, rows } = bindings(parent, current);
+      const positions = indices[parent.children!.indexOf(step.field)];
+      current = rows[positions[(step.ordinal || 1) - 1]] ?? addField(current, step.field);
+    }
+    if (!current || current.modelType !== step.field.element.modelType)
+      throw new Error('The imported field has a different type. Check the original model.');
+  }
+  return current;
+}
+
+export function targetSlot(all: Slot[], focus: string) {
+  const path = focus
+    .replace(/^environment\./, '')
+    .replace(/submodel_elements\[/g, 'submodelElements[');
+  return (
+    all.find((s) => s.path === path) ??
+    all
+      .filter((s) => path.startsWith(s.path + '.'))
+      .sort((a, b) => b.path.length - a.path.length)[0]
+  );
+}
