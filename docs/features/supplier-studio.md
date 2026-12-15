@@ -20,6 +20,8 @@ Example products and test marks are fictional. Start from **New product** for re
 
 ## Find the right IDTA release
 
+[Browse the published releases](../reference/studio-guides.md) for a direct link to each specification, its source files and the results for that version.
+
 Choose **IDTA catalogue** on **Products**, or **Browse all IDTA templates** while creating a product or adding a submodel. The draft label, asset kind and buyer request stay in the form. Search by number, English or German guide name, top-level field, semantic ID, file name or SHA-256. For example, try `02034 MaterialNumber`, `02066 APWT` or `IDTA 02004 v2.0.3`. **Save CSV** exports only the visible results.
 
 If you already have an AASX or JSON file, choose **Find by local file** under **Releases**. Studio checks the bytes on your device against all 235 releases, including older patches, deprecated templates and samples. It keeps your filters and CSV unchanged. Choose a match to see the exact release, then use **Back to results** to return. Different names and even different releases can share identical bytes, so confirm the intended version with your supplier. An edited or reserialized file can have different bytes.
@@ -38,6 +40,16 @@ The bundled [repository snapshot](https://github.com/admin-shell-io/submodel-tem
 | **Compare IDTA website** | Compares 118 [Content Hub](https://industrialdigitaltwin.org/en/content-hub/submodels) entries captured on 14 December 2026 against the snapshot by identifier and major/minor version. It shows 65 matches, 10 status differences, 2 alternate identifiers and 41 entries without an exact match. An entry in development can appear on the website before release files exist. |
 
 The tests use synthetic values. On the newest patch of each published line, 74 of 75 opened an original, 61 passed the combined classic checks and 19 could be delivered and reopened through the separate buyer ZIP test starting from a classic export. These are **independent filters**. The intersection contains 19 published lines. Classic checks cover schema reading, template round trip, export, the uploaded `idShort`, strict BaSyx reading, instance checks and the AAS 3.1 model. A reader warning is shown separately. The buyer test requires an independent read and compares the reopened environment, file digest and buyer request. See the release details for blockers, including inherited identifiers, empty list entries, non-listed codes and mutually exclusive fields. As Studio learns more template rules it can detect more issues in unchanged classic samples. A guided product starts with fresh identifiers and receives its own review. The counts measure these specific examples and do not certify customer import or comprehensive template conformance.
+
+### Where the IDTA lists differ
+
+Use the [published release index](../reference/studio-guides.md) to agree on a version with your buyer. The guide count follows files in the IDTA repository. Of 73 entries marked Published in the [Content Hub](https://industrialdigitaltwin.org/en/content-hub/submodels) snapshot, 65 match published lines directly. The other eight need a closer look.
+
+- **Two identifiers differ.** In the searchable documentation index, `02011-1` finds the IEC 81346 extension. In Studio, search for `02011 81346` or select it in **Compare IDTA website**. Its Git version is 02011 v1.0.3. The general hierarchy guide is 02011 v1.1.4. The Hub’s 02099 corresponds to 02099-1, Digital Product Passport metadata.
+- **Five lines are deprecated in Git.** These are 02003 v1.2, 02006 v2.0, 02015 v1.0, 02016 v1.0 and 02023 v0.9. Select **All statuses** to inspect them.
+- **One version lacks matching source files.** The Hub lists 02021 v1.1 but links to the [1.0 specification](https://industrialdigitaltwin.org/en/wp-content/uploads/sites/2/2024/01/IDTA-02021-1-0_Submodel_Sizing-of-Power-Drive-Trains.pdf) and the [1.0 directory](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Sizing%20of%20Power%20Drive%20Trains/1/0). Studio offers 1.0.3. Confirm that version before starting.
+
+The **02008** guide uses the published time series data model. The [specification, section 2.6](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Time%20Series%20Data/1/1/3/IDTA%2002008-1-1_Submodel_TimeSeriesData.pdf#page=31), places operations in a non-normative outlook. The separate file with operations is available for inspection.
 
 ## Work through a guided release
 
@@ -65,7 +77,7 @@ The tests use synthetic values. On the newest patch of each published line, 74 o
 | Plan an end of life | 02078-1 Management, 02078-2 Material composition, 02078-3 Circularity |
 | Identify a digital product passport | 02099-1 Digital product passport metadata |
 
-Use the version selector for 02006 Digital Nameplate 3.0.3 or 4.0. A buyer asking for v4 still requires v4. The 02008 guide uses the published data model. It does not expose the separate operations variant.
+Use the version selector for 02006 Digital Nameplate 3.0.3 or 4.0. A buyer asking for v4 still requires v4.
 
 Try **02029-1** with a recorded reading. Select **Next missing field**, then enter its value, unit, quantity, timestamp and quality. Choose **Review package**. If the second reader changes the spelling of a number or timestamp, compare the formats with the recipient. For example, BaSyx can return `0` as `0.0` or `Z` as `+00:00`. Studio keeps the entered text. A buyer who requires the independent reader blocks delivery on such a difference.
 
@@ -100,7 +112,7 @@ Try **02029-1** with a recorded reading. Select **Next missing field**, then ent
 
 The note on application-specific schemes in the [IDTA 02017 endpoint definition](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Asset%20Interfaces%20Description) applies to all three releases. Imported custom definitions need their own semantic ID and a nonblank `scheme` string with the WoT SecurityScheme semantic ID. The picker lists them by their original name. Cycle checks follow model references to definitions on this endpoint. A supplier extension can refer to an external identifier with the same final name. Keep the standard definition for a built-in mechanism. Verify any vendor-specific fields with the receiving system.
 
-**Guided fields** and **All fields** use the same file rules for a populated calendar or AutomationML project. For a link, enter an absolute HTTP or HTTPS address with a host and no embedded credentials. Studio preserves the address without fetching it. If Undo or Redo changes that file, reopen the link editor to work with the restored value. A change to an unrelated field leaves your pending link intact.
+**Guided fields** and **All fields** use the same file rules for a populated calendar or AutomationML project. For a link, enter an absolute HTTP or HTTPS address with a host and no embedded credentials. Studio preserves the address without fetching it. If Undo or Redo changes that file, reopen the link editor to work with the restored value. While the same file editor stays open, you can edit another field without losing the text. Choose **Apply link** before switching views, filtering fields or changing list membership. In 02067, add calendar variables in **Guided fields**.
 
 ### Attach a production calendar
 
@@ -191,6 +203,30 @@ For files in an imported package, Studio checks recognized PNG, JPEG, SVG and PD
 - A 3.1 review lists older IEC 61360 data specification references separately. **Review references** shows the affected concept descriptions and the proposed identifier. **Update references** changes only recognized references in the draft and is unavailable if the buyer requires the originals. **Technical details** → **Definitions** → **Restore original references** reverses the change for otherwise identical pinned definitions. Custom definitions remain untouched by restoration. [IDTA 01003-a v3.1.1](https://industrialdigitaltwin.io/aas-specifications/IDTA-01003-a/v3.1.1/specification.html) lists the current ID and four deprecated aliases.
 - A successful review covers the file and rules shown. It does not establish a successful customer import, global identifier uniqueness, legal compliance, the accuracy of source data or certification.
 
+### What two receiving systems returned
+
+On 15 December 2026 we tested 73 synthetic products against two receiving systems on Linux ARM64. The pump (`P402`) combined the quick starts for 02006 v4.0, 02003 v2.0.4, 02004 v2.0.3, 02034 v1.0.1 and 02066 v1.0.1. Each other product used one of the 72 on-demand guides. We exported each as AASX with JSON and with XML, checked all 146 file digests, reopened their buyer ZIPs and verified both serializations with `aas-core3.1`. The separate BaSyx Python 2.1.0 reader matched 124 packages and reported a difference in 22.
+
+For each receiver we started a fresh container per package. We queried shells, submodels and concept descriptions, matched records by ID, then compared field presence, values and array order. An added default or a reordered array counts as a difference. The table covers model records. We checked binary attachments separately.
+
+| Receiver | AASX with JSON | AASX with XML |
+| --- | --- | --- |
+| Eclipse BaSyx AAS Environment, `POST /upload` | 73 uploads accepted. All 4,392 IDs returned. 47 products matched exactly. | 73 uploads accepted. All 4,392 IDs returned. 11 products matched exactly. |
+| AASX Server Blazor demo, SQLite startup import | The demo skipped all 73 packages. Its sample remained available. | 73 imports recorded. 72 submodel queries succeeded. None of the 72 complete responses matched exactly. |
+
+[View the 146 package results as CSV](../reference/studio-receivers-2026-12-15.csv). Filter `case` by IDTA number and `format` by the serialization inside the AASX. The `~pea` suffix identifies the process equipment assembly in 02001. The `aasx_sha256` column identifies the tested file. For BaSyx Java (`java`) and AASX Server (`demo`), compare the number of records retrieved by ID (`found`) with those that matched in full (`exact`). A skipped import has zero retrieved records. The counts for a read error include only the records we could retrieve.
+
+For example, the XML module type package and the XML process equipment assembly both returned all 28 IDs in BaSyx Java. All 28 records matched for the module type package. For the assembly, 27 matched. Check the returned values and ordering before drawing conclusions about a difference.
+
+**Files in the pump example.** The nameplate and technical data share a logo. The marking and handover document each have their own file. In fresh instances we retrieved all four references through the attachment API. The three files matched the package bytes at all four paths in BaSyx with either format and in the demo with XML. The demo had no pump to query after it skipped JSON. The other 72 synthetic products contained no embedded files.
+
+On the demo, one 02021 concept ID also belonged to the preloaded sample. We repeated the import in an empty directory to distinguish the two. For **02060 v1.0.2**, both the list and individual submodel requests returned HTTP 400. A diagnostic copy without the optional `AIDataset.TimeStamp` date-time range was readable. Either bound alone reproduced the error. The original XML package retained the range. Keep the original data and check the receiver before handoff.
+
+These observations apply to the following image digests. To test your own environment, import a copy into an isolated instance, collect every result page, compare against the reviewed package and retrieve each attachment separately.
+
+- `eclipsebasyx/aas-environment@sha256:8b4dcb8a5d1652185fb230a052a5cacd4eea58e4c79ab145e21352afe89f00b3`
+- `adminshellio/aasx-server-blazor-for-demo@sha256:220a9599b359c20a096cf54b506ac5f246898e9f01e35fbd938fe1d33e25a4fe`
+
 ## Data handling and limits
 
 Before reviewing or downloading a product or batch, Studio checks saved revisions for the whole catalogue. If another tab has saved changes, back up any unsaved work, reload this tab and run the checks again. The identity check covers this browser profile and origin only. Studio sends only matching identifiers from outside the selection for duplicate checks. If more than 5,000 identifiers match, check smaller groups or resolve duplicates first.
@@ -233,7 +269,10 @@ With the repository's backend and frontend development dependencies installed, r
 ```sh
 PYTHONPATH=backend python -m scripts.build_studio_catalogue /path/to/submodel-templates --check
 PYTHONPATH=backend python -m scripts.build_studio_guides /path/to/submodel-templates --check
+PYTHONPATH=backend python -m scripts.build_studio_reference --check
 node frontend/scripts/build-idta-hub.mjs /path/to/submodels.html 2026-12-14 --check
 ```
+
+The reference command reads the installed catalogue and guides offline. Run it without `--check` after rebuilding both resources to update the published release table. Review the counts and example links in the README and desktop instructions in the same change.
 
 For an intentional update, review the upstream changes and adjust `UPSTREAM` in `backend/scripts/build_studio_catalogue.py`. Save the new [English Hub page](https://industrialdigitaltwin.org/en/content-hub/submodels) and use its actual retrieval date. Review the source file selections and instructions in `backend/scripts/studio-guides.json`. Run the corresponding commands without `--check` to rebuild the release catalogue, plans and client digests. Review the diff, guide source digests, exceptions, counts, links and notices. Rerun `backend/tests/test_studio_catalogue.py`, `backend/tests/test_studio_published.py`, frontend tests and the Supplier Studio browser suite before publishing. A metadata refresh does not automatically upgrade a guided source.

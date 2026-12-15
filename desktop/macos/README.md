@@ -1,6 +1,6 @@
 # Supplier Studio for macOS
 
-This Apple Silicon build runs on macOS 14 or newer. It includes a local web workspace, 17 release-specific IDTA guides, a searchable offline release catalogue, the AAS checkers and a native file and print interface. Opening the finished app requires no Python installation, Node.js, Docker or remote account.
+This Apple Silicon build runs on macOS 14 or newer. It includes a local web workspace, [77 guided choices across all 75 published IDTA release lines](../../docs/reference/studio-guides.md) in the bundled snapshot, a searchable offline release catalogue, the AAS checkers and a native file and print interface. Opening the finished app requires no Python installation, Node.js, Docker or remote account.
 
 Open **IDTA catalogue** for published and deprecated releases, earlier patches, the dated IDTA website comparison and an offline SHA-256 file check. Use **Guided in Studio** to start a product from one of the included templates, including IDTA 02034 and 02066. The classic editor link is available in the browser edition. Opening a specification or source link in the system browser needs a network connection.
 

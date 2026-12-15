@@ -9,6 +9,16 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio release index and onboarding · 2026-12-15
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The README suggested a shell OIDC setting that the literal in `docker-compose.yaml` overrides. | The README, configuration and API guides document the unauthenticated development ports, explicit override and gateway requirements. Compose configuration was checked with the auth profile enabled. |
+| P2 | Desktop instructions still described 17 choices. The GitHub landing page did not distinguish guides from file and buyer checks. | `backend/scripts/build_studio_reference.py` joins the installed pins to their source digests offline. The test compares every release directory, specification and result totals. The local pump handoff verified the product digest and reopened a buyer ZIP in another workspace. |
+| P2 | Searching for Hub identifier 02011-1 in the public index missed the IEC 81346 release. | The search test now distinguishes the two 02011 lines, checks 02099 and verifies the linked specification and version. The [release notes](docs/features/supplier-studio.md#where-the-idta-lists-differ) explain the two aliases, five deprecated lines and missing 02021 version. |
+| P2 | The generated documentation table hid results on narrow screens. | `docs/javascripts/studio-guides.js` and `docs/stylesheets/studio.css` add filtering, mobile labels and keyboard access. Tested the built site in Chromium and WebKit, including 320 px, dark mode and a script-free table with all 150 links. |
+| P3 | The pending link note omitted when to apply edits before adding a calendar row. | `docs/features/supplier-studio.md` distinguishes editing another field in place from changing views. Chromium, Firefox and WebKit kept the applied link on the correct row through Add, Undo, Redo and Review. |
+
 ### Supplier Studio published guides · interfaces and engineering data · 2026-12-15
 
 The [interface and project guide](docs/features/supplier-studio.md#connect-an-asset-interface) explains how to work with device descriptions, calendars and AutomationML. The v6 client offers 77 choices across 75 published major/minor lines in the pinned catalogue. `backend/tests/test_studio_catalogue.py` matches each newest patch to a non-sample source file by SHA-256. The v5 client keeps all 58 earlier choices.
