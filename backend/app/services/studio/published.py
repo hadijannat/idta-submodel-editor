@@ -10,6 +10,8 @@ from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
+from aas_core3_1 import verification as xsd
+
 from .guide_bindings import (
     COLLECTION,
     LIST,
@@ -92,6 +94,41 @@ def _valid_role(child: dict, row: dict) -> bool:
     )
 
 
+# The integer types used in the published guides. Both supported AAS versions
+# use the same integer representations. Keep decimal template limits separate.
+_INTEGER_CHECKS = {
+    "xs:integer": xsd.matches_xs_integer,
+    "xs:positiveInteger": xsd.matches_xs_positive_integer,
+    "xs:nonNegativeInteger": xsd.matches_xs_non_negative_integer,
+    "xs:long": xsd.is_xs_long,
+    "xs:int": xsd.is_xs_int,
+    "xs:short": xsd.is_xs_short,
+    "xs:unsignedLong": xsd.is_xs_unsigned_long,
+    "xs:unsignedInt": xsd.is_xs_unsigned_int,
+    "xs:unsignedShort": xsd.is_xs_unsigned_short,
+}
+
+
+def _invalid_integer(row: dict) -> str | None:
+    check = _INTEGER_CHECKS.get(row.get("valueType"))
+    if not check or row["modelType"] not in ("Property", "Range"):
+        return None
+    for key in ("min", "max") if row["modelType"] == "Range" else ("value",):
+        if key not in row:
+            continue
+        value = row[key]
+        if not isinstance(value, str) or not re.fullmatch(r"[+-]?[0-9]+", value):
+            return key
+        try:
+            if not check(value):
+                return key
+        except ValueError:
+            # The SDK converts fixed-width values to int. A long run of
+            # leading zeros can exceed the runtime's conversion limit.
+            return key
+    return None
+
+
 def _non_negative(value: str) -> bool:
     if not re.fullmatch(
         r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value
@@ -119,7 +156,7 @@ def check_fields(
     active: dict[str, str] = {}
     members = bound_members(plan, rows)
     selected_schemes: set[str] = set()
-    if plan.get("schemes") and cyclic_schemes(rows):
+    if plan.get("schemes") and cyclic_schemes(rows, schemes or {}):
         yield "Remove the cycle between security schemes on this interface.", path
     if plan.get("canForm"):
         fields = {e.get("idShort"): e for e in rows}
@@ -273,6 +310,11 @@ def check_fields(
                 and row["value"] not in child["choices"]
             ):
                 yield f"Choose a listed value for {name}.", here
+            elif invalid_key := _invalid_integer(row):
+                yield (
+                    f"Enter a whole number of type {spec['valueType']} for {name}.",
+                    f"{here}.{invalid_key}",
+                )
             elif not populated(row):
                 if row["modelType"] == "RelationshipElement":
                     yield f"Enter both ends of {name} or remove the relationship.", here
@@ -326,12 +368,6 @@ def check_fields(
                 )
             elif bounds := child.get("bounds"):
                 low, high = bounds
-                if spec.get("valueType") in (
-                    "xs:nonNegativeInteger",
-                    "xs:unsignedShort",
-                ) and not re.fullmatch(r"[+-]?[0-9]+", row["value"]):
-                    yield f"Enter a whole number for {name}.", here
-                    continue
                 try:
                     value = Decimal(row["value"])
                     within = value.is_finite() and low <= value <= high

@@ -1,4 +1,5 @@
 import { label } from './language';
+import { invalidInteger } from './guideIntegers';
 import { validProjectMedia } from './plant';
 import { addField, children, isGroup, langValues, lookup, semantic, textOf } from './model';
 import { searchText } from './libraryIndex';
@@ -99,7 +100,12 @@ export function previewValue(item?: Element, locale: Locale = 'en'): string {
 // Bounds in the guide are inclusive, non-negative safe integers. Preserve
 // fractional precision at the upper edge even for 100.000000000000000001.
 export function outsideBounds(field: GuideField, item: Element) {
+  const type = field.element.valueType;
+  if (item.modelType === 'Range')
+    return invalidInteger(type, item.min) || invalidInteger(type, item.max);
+  if (item.modelType !== 'Property') return false;
   const value = textOf(item);
+  if (item.value !== undefined && invalidInteger(type, value)) return true;
   if (!value) return false;
   if (field.canIdentifier)
     return !/^(?:can:\/\/)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})$/i.test(value);
@@ -109,11 +115,6 @@ export function outsideBounds(field: GuideField, item: Element) {
     return !parsed || (parsed[1] === '-' && /[1-9]/.test(parsed[2]));
   }
   if (!field.bounds) return false;
-  if (
-    ['xs:nonNegativeInteger', 'xs:unsignedShort'].includes(field.element.valueType ?? '') &&
-    !/^[+-]?\d+$/.test(value)
-  )
-    return true;
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return true;
   const [low, high] = field.bounds;
   const [whole, fraction = ''] = value.replace(/^[+-]/, '').split('.');
@@ -211,8 +212,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
         (field.requiredMedia &&
           filled &&
           item.contentType?.split(';')[0].trim().toLowerCase() !== field.requiredMedia) ||
-        ((field.bounds || field.canIdentifier || field.nonNegative) &&
-          outsideBounds(field, item)) ||
+        outsideBounds(field, item) ||
         (field.choices && item.value !== undefined && !field.choices.includes(textOf(item))));
     if (field.protocol && invalid) slot.protocolIssue = true;
     if (active && (invalid || (selfManaged && item) || (required && (!group || !item)))) {

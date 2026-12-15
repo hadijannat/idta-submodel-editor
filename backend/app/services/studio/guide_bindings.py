@@ -224,8 +224,8 @@ def scheme_paths(sm: dict, interface: dict) -> dict[str, dict]:
     }
 
 
-def cyclic_schemes(rows: list) -> bool:
-    """An indirect cycle cannot describe a usable combination of schemes."""
+def cyclic_schemes(rows: list, schemes: dict[str, dict]) -> bool:
+    """Only edges resolving to this endpoint can form a local scheme cycle."""
     graph: TopologicalSorter[str] = TopologicalSorter()
     for entry in rows:
         name = entry.get("idShort")
@@ -237,8 +237,13 @@ def cyclic_schemes(rows: list) -> bool:
             if links.get("modelType") != LIST:
                 continue
             for ref in links.get("value", []):
-                if ref["modelType"] == "ReferenceElement" and populated(ref):
-                    graph.add(name, ref["value"]["keys"][-1]["value"])
+                if ref["modelType"] != "ReferenceElement" or not populated(ref):
+                    continue
+                target = ref["value"]["keys"][-1]["value"]
+                # A vendor extension may use a global or foreign path ending
+                # with the same name as a local definition.
+                if target in schemes and same_target(ref["value"], schemes[target]):
+                    graph.add(name, target)
     try:
         graph.prepare()
         return False

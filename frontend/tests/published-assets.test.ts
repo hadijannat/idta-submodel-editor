@@ -207,3 +207,23 @@ it('recognizes the conflicting rack field by either source IRI after renaming', 
   key.value = 'urn:example:vendor:drive';
   expect(inspect().extra.some((s) => s.item === member)).toBe(true);
 });
+
+it('preserves the original product when two published definitions conflict', () => {
+  const draft = createDraft(guide('02031-1@1.0'), 'Line 8', 'Type');
+  const before = structuredClone(draft);
+  expect(() => attachTemplate(draft, guide('02031-2@1.0'))).toThrow(
+    /conflicts with an existing concept description/
+  );
+  expect(draft).toEqual(before);
+});
+
+it('bounds broad results but still finds an exact repeat outside the first page', () => {
+  const selected = guide('02031-2@1.0');
+  const sm = instanceOf(selected);
+  for (let i = 0; i < 101; i++) addField(sm, selected.plan.root.children![0]);
+  const all = guideTree(selected.plan.root, sm, 0).all;
+  const search = fieldSearch(all, 'en');
+  expect(search('run', 51)).toHaveLength(51);
+  expect(search('Run102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
+  expect(search('run 102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
+});

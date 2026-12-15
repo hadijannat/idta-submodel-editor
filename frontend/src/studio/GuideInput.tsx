@@ -1,10 +1,12 @@
 import { useContext, useState } from 'react';
-import { FileField, ValueInput } from './Fields';
+import { ValueInput } from './Fields';
+import { FileField } from './FileField';
 import { BlobInput } from './BlobInput';
 import { CapabilityRole, LinkedInput } from './LinkedFields';
 import { SchemeInput } from './SchemeInput';
 import { ReferenceInput } from './ReferenceInput';
 import { validProjectMedia } from './plant';
+import { integerHint, invalidInteger } from './guideIntegers';
 import { outsideBounds, previewValue, type Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
@@ -42,6 +44,8 @@ export function Input({
   const [language, setLanguage] = useState('');
   const [languages, setLanguages] = useState<string[]>([]);
   const note = el.valueType?.replace('xs:', '');
+  const type = slot.field.element.valueType;
+  const wholeNumber = integerHint(type, t);
   if (el.modelType !== slot.field.element.modelType)
     return (
       <Feedback
@@ -113,23 +117,34 @@ export function Input({
   if (el.modelType === 'Range')
     return (
       <div className="cols2">
-        {(['min', 'max'] as const).map((key) => (
-          <label className="field" key={key}>
-            <span>{title + ' · ' + key}</span>
-            <input
-              aria-describedby={id + '-requirement'}
-              value={el[key] ?? ''}
-              placeholder={note}
-              onChange={(e) => {
-                const value = e.target.value;
-                update((next) => {
-                  if (value) next[key] = value;
-                  else delete next[key];
-                });
-              }}
-            />
-          </label>
-        ))}
+        {(['min', 'max'] as const).map((key) => {
+          const invalid = invalidInteger(type, el[key]);
+          const errorId = invalid ? id + '-' + key + '-error' : undefined;
+          return (
+            <div className="field" key={key}>
+              <label htmlFor={id + '-' + key}>{title + ' · ' + key}</label>
+              <input
+                id={id + '-' + key}
+                aria-invalid={invalid}
+                aria-describedby={[id + '-requirement', errorId].filter(Boolean).join(' ')}
+                value={el[key] ?? ''}
+                placeholder={note}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  update((next) => {
+                    if (value) next[key] = value;
+                    else delete next[key];
+                  });
+                }}
+              />
+              {invalid && (
+                <small className="errorText" id={errorId}>
+                  {wholeNumber}
+                </small>
+              )}
+            </div>
+          );
+        })}
       </div>
     );
   if (el.modelType === 'File')
@@ -279,15 +294,16 @@ export function Input({
       title={title}
       requiredValue={slot.required}
       hint={[slot.field.unit || note, constraint].filter(Boolean).join(' · ')}
+      describedBy={id + '-requirement'}
       message={
-        constraint && outsideBounds(slot.field, el)
+        outsideBounds(slot.field, el)
           ? !slot.field.bounds
-            ? constraint
-            : ['xs:nonNegativeInteger', 'xs:unsignedShort'].includes(el.valueType ?? '')
+            ? wholeNumber || constraint
+            : wholeNumber
               ? t(
                   'Enter a whole number in this range · ',
                   'Ganze Zahl in diesem Bereich eingeben · '
-                ) + constraint
+                ) + slot.field.bounds.join(' – ')
               : t(
                   'Enter a value in this inclusive range · ',
                   'Wert innerhalb dieser Grenzen eingeben · '

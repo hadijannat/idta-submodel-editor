@@ -130,6 +130,8 @@ export function SchemeInput({
   const [open, setOpen] = useState(false);
   const options = schemeOptions(slot);
   const chosen = selectedScheme(slot, options);
+  const errorId = slot.choiceIssue ? id + '-error' : undefined;
+  const description = [id + '-requirement', errorId].filter(Boolean).join(' ');
   const item = slot.item ?? slot.field.element;
   function choose(name: string) {
     // Keep imported metadata (including referredSemanticId) and Undo history intact.
@@ -157,6 +159,7 @@ export function SchemeInput({
             id={id}
             aria-required={slot.required || undefined}
             aria-invalid={!!slot.choiceIssue}
+            aria-describedby={description}
             value={chosen}
             onChange={(event) => choose(event.target.value)}
           >
@@ -180,7 +183,7 @@ export function SchemeInput({
               .filter(Boolean)
               .join(' · ')}
             aria-invalid={!!slot.choiceIssue}
-            aria-describedby={id + '-requirement'}
+            aria-describedby={description}
             onClick={(e) => {
               // WebKit does not always focus a button when clicked.
               e.currentTarget.focus({ preventScroll: true });
@@ -212,6 +215,7 @@ export function SchemeInput({
       )}
       {slot.choiceIssue && (
         <Feedback
+          id={errorId}
           message={
             slot.choiceIssue === 'duplicate'
               ? t(

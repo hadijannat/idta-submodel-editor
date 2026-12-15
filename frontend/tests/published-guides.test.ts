@@ -2,14 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPlan, rejectedSourceGuide, upload } from '../src/studio/api';
 import embedded from '../src/studio/embeddedSources.json';
-import {
-  caption,
-  ensureSlot,
-  fieldSearch,
-  guideTree,
-  previewValue,
-  targetSlot,
-} from '../src/studio/guideTree';
+import { caption, ensureSlot, guideTree, previewValue, targetSlot } from '../src/studio/guideTree';
 import {
   addField,
   children,
@@ -17,7 +10,6 @@ import {
   createDraft,
   instanceOf,
   setText,
-  attachTemplate,
   removeAt,
 } from '../src/studio/model';
 import pins from '../src/studio/guidePins.json';
@@ -244,24 +236,4 @@ it('includes every installed module in progress and allows removal above the min
   expect(missing()).toBeUndefined();
   expect(check().all.find((s) => s.item === first)?.canRemove).toBe(false);
   expect(first.value).toBe('Drive');
-});
-
-it('preserves the original product when two published definitions conflict', () => {
-  const draft = createDraft(guide('02031-1@1.0'), 'Line 8', 'Type');
-  const before = structuredClone(draft);
-  expect(() => attachTemplate(draft, guide(runs))).toThrow(
-    /conflicts with an existing concept description/
-  );
-  expect(draft).toEqual(before);
-});
-
-it('bounds broad results but still finds an exact repeat outside the first page', () => {
-  const selected = guide(runs);
-  const sm = instanceOf(selected);
-  for (let i = 0; i < 101; i++) addField(sm, selected.plan.root.children![0]);
-  const all = guideTree(selected.plan.root, sm, 0).all;
-  const search = fieldSearch(all, 'en');
-  expect(search('run', 51)).toHaveLength(51);
-  expect(search('Run102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
-  expect(search('run 102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
 });

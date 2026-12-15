@@ -138,3 +138,51 @@ def test_application_scheme_must_declare_its_mechanism_and_semantics(release, fm
         assert any("scheme" in i for i in _errors(env))
         item["semanticId"] = prior
     assert not _errors(env)
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("foreign", ["external", "other endpoint", "other submodel"])
+@pytest.mark.parametrize("option", ["oneOf", "allOf"])
+def test_vendor_links_with_a_shared_last_key_do_not_form_a_local_cycle(
+    fmt, foreign, option
+):
+    payload = product(AID, fmt)
+    env = payload["environment"]
+    sm = env["submodels"][0]
+    http = field(sm, "InterfaceTemplateForHTTP")
+    definitions = _member(_member(http, "EndpointMetadata"), "securityDefinitions")
+    custom = deepcopy(_member(definitions, "combo_sc"))
+    custom["idShort"] = "WorkshopAccess"
+    custom["semanticId"]["keys"][0]["value"] = "urn:example:workshop:scheme"
+    _member(custom, "scheme")["value"] = "workshop"
+    links = _member(custom, "oneOf")
+    if option == "allOf":
+        all_of = fill(_plan_field(AID, option))
+        all_of["value"] = links["value"]
+        custom["value"].remove(links)
+        custom["value"].append(all_of)
+        links = all_of
+    link = links["value"][0]
+    target = link["value"]
+    target["keys"][-1]["value"] = custom["idShort"]
+    if foreign == "external":
+        link["value"] = {
+            "type": "ExternalReference",
+            "keys": [{"type": "GlobalReference", "value": custom["idShort"]}],
+        }
+    elif foreign == "other endpoint":
+        target["keys"][1]["value"] = "InterfaceTemplateForMQTT"
+    else:
+        target["keys"][0]["value"] = "urn:example:other"
+    definitions["value"].append(custom)
+    original = deepcopy(env)
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert delivery.inspect(data, "aasx")["environment"] == original
+    assert env == original
+
+    # A cycle on the actual local path must still block the package.
+    link["value"] = target
+    target["keys"][0]["value"] = sm["id"]
+    target["keys"][1]["value"] = http["idShort"]
+    assert any("cycle" in message for message in _errors(env))
