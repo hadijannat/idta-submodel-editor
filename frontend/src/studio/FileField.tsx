@@ -3,31 +3,60 @@ import { attachment, bytes, download, size } from './api';
 import { useText } from './locale';
 import { partPath, textOf } from './model';
 import { ExternalLink } from './ExternalLink';
-import type { Draft, Element, FilePart } from './types';
+import { validProjectMedia } from './plant';
+import type { Draft, Element, FilePart, GuideField } from './types';
 import { Control, Drop, Feedback, FilePicker, Icon } from './ui';
 
-export function FileField({
-  kind = 'document',
-  id,
-  el,
-  draft,
-  title,
-  onChange,
-  message,
-}: {
+interface FileProps {
   id?: string;
   el: Element;
   draft: Draft;
   title: string;
-  kind?: 'document' | 'calendar' | 'plant';
+  field?: GuideField;
   onChange: (part?: FilePart, external?: { value: string; media: string }) => boolean;
   message?: string;
-}) {
-  const t = useText();
+}
+
+export function FileField(props: FileProps) {
+  const { draft, el, field } = props;
   const value = textOf(el);
   const attached = draft.files.find((f) => f.path === partPath(value));
-  const calendar = kind === 'calendar';
-  const plant = kind === 'plant';
+  // A draft revision also changes on unrelated edits. Reset pending links and
+  // uploads only when the file itself changes, including a same-name replacement.
+  const key = JSON.stringify([
+    draft.id,
+    el.idShort,
+    value,
+    el.contentType,
+    attached?.sha256,
+    field?.plantFile,
+    field?.requiredMedia,
+  ]);
+  return <FileControl key={key} {...props} attached={attached} value={value} />;
+}
+
+function FileControl({
+  id,
+  el,
+  field,
+  title,
+  onChange,
+  message: warning,
+  attached,
+  value,
+}: FileProps & { attached?: FilePart; value: string }) {
+  const t = useText();
+  const calendar = field?.requiredMedia === 'text/calendar';
+  const plant = !!field?.plantFile;
+  const kind = plant ? 'plant' : calendar ? 'calendar' : 'document';
+  const message =
+    warning ??
+    (plant && value.trim() && !validProjectMedia(el.contentType)
+      ? t(
+          'Check the declared media type of this AutomationML project.',
+          'Angegebenen Medientyp dieses AutomationML-Projekts prüfen.'
+        )
+      : undefined);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -190,7 +219,11 @@ export function FileField({
           warningId={warningId}
           disabled={loading}
           close={() => setEditing(false)}
-          apply={(value, media) => onChange(undefined, { value, media })}
+          apply={(value, media) => {
+            if (!onChange(undefined, { value, media })) return false;
+            setError('');
+            return true;
+          }}
         />
       )}
       <Feedback id={errorId} message={error} />

@@ -1012,6 +1012,7 @@ export default function Editor(props: Props) {
             )}
             {((selected === 'fields' && !published) || selected === 'structure') && (
               <AllFields
+                fileFields={tree?.fileFields}
                 key={index + ':' + (focus ? focusRequest.sequence : '')}
                 initialSearch={
                   focus && !focus.startsWith('submodels[') && !focus.startsWith('element-')

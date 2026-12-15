@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
+import type { Environment } from '../../../src/studio/types';
 import {
   button,
+  dialog,
+  members,
   field,
   find,
   locate,
@@ -77,7 +80,7 @@ test('builds case-sensitive AutomationML references from the actual attachment o
     '<InternalElement Name="Connector" ID="' +
     owner +
     '"><Attribute Name="onOff"/><Attribute Name="ArticleNumber"/>' +
-    '<Attribute Name="VendorOnly"/></InternalElement></InternalElement></InstanceHierarchy></CAEXFile>';
+    '<Attribute Name="nominalVoltage"/><Attribute Name="VendorOnly"/></InternalElement></InternalElement></InstanceHierarchy></CAEXFile>';
   await field(page, 'AutomationMLData')
     .locator('input[type=file]')
     .setInputFiles({
@@ -96,7 +99,23 @@ test('builds case-sensitive AutomationML references from the actual attachment o
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   ).toBeLessThanOrEqual(1);
   await expect(field(page, 'AutomationMLVersion').getByRole('combobox')).toHaveValue('');
-  await expect(page.locator('.plantLinks')).not.toContainText('VendorOnly');
+  await expect(page.locator('.plantLinks')).not.toContainText(/VendorOnly|nominalVoltage/i);
+  await button(page, 'Technical details').click();
+  await dialog(page).getByRole('button', { name: 'JSON', exact: true }).click();
+  const before = JSON.parse(await dialog(page).locator('.jsonViewer').innerText()) as Environment;
+  const elements = before.submodels?.[0]?.submodelElements ?? [];
+  const reference = locate(elements, 'AutomationMLElementReference');
+  expect(reference?.modelType).toBe('ReferenceElement');
+  expect(reference?.value).toBeUndefined();
+  const groups = members(locate(elements, 'AutomationMLAttributeAndInterfaceList'));
+  expect(groups).toHaveLength(21);
+  for (const group of groups) {
+    const relation = locate([group], 'RelationBetweenPropertyAndAttribute');
+    expect(relation?.modelType).toBe('RelationshipElement');
+    expect(relation?.first).toBeUndefined();
+    expect(relation?.second).toBeUndefined();
+  }
+  await dialog(page).getByRole('button', { name: 'Close', exact: true }).click();
   await apply.click();
   await expect(field(page, 'AutomationMLVersion').getByRole('combobox')).toHaveValue('2');
   await expect(page.locator('.plantLinks')).toContainText('Linked attributes · 2');
@@ -186,9 +205,11 @@ test('allows an unidentified external project media type to stay absent without 
   const file = field(page, 'AutomationMLData');
   await file.getByRole('button', { name: 'Use an external link' }).click();
   const address = file.getByLabel('URL', { exact: true });
-  await address.fill('relative.aml');
-  await file.getByRole('button', { name: 'Apply link' }).click();
-  await expect(address).toHaveAccessibleDescription(/absolute web link/);
+  for (const invalid of ['relative.aml', 'http://?x', 'https://user@station.example/']) {
+    await address.fill(invalid);
+    await file.getByRole('button', { name: 'Apply link' }).click();
+    await expect(address).toHaveAccessibleDescription(/absolute web link/);
+  }
   await address.fill(url);
   await expect(address).not.toHaveAccessibleDescription(/absolute web link/);
   const media = file.getByLabel('Media type if known', { exact: true });

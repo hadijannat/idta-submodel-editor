@@ -5,9 +5,8 @@ import { BlobInput } from './BlobInput';
 import { CapabilityRole, LinkedInput } from './LinkedFields';
 import { SchemeInput } from './SchemeInput';
 import { ReferenceInput } from './ReferenceInput';
-import { validProjectMedia } from './plant';
 import { integerHint, invalidInteger, lengthHint } from './guideIntegers';
-import { outsideBounds, previewValue, type Slot } from './guideTree';
+import { outsideBounds, type Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
 import type { Draft, Element, GuideField, Reference } from './types';
@@ -154,21 +153,7 @@ export function Input({
         el={el}
         title={title}
         draft={draft}
-        message={
-          slot.field.plantFile && previewValue(el) && !validProjectMedia(el.contentType)
-            ? t(
-                'Check the declared media type of this AutomationML project.',
-                'Angegebenen Medientyp dieses AutomationML-Projekts prüfen.'
-              )
-            : undefined
-        }
-        kind={
-          slot.field.plantFile
-            ? 'plant'
-            : slot.field.requiredMedia === 'text/calendar'
-              ? 'calendar'
-              : 'document'
-        }
+        field={slot.field}
         onChange={(file, url) => update((next, d) => putFile(d, next, file, url))}
       />
     );

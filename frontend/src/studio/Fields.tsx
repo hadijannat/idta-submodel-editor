@@ -31,7 +31,7 @@ import {
 import ProcessVariables from './ProcessVariables';
 import { Control, Feedback, Icon, Modal } from './ui';
 import guidance from './nameplate-guidance.json';
-import type { Catalogue, Draft, Element, Mutate, Submodel } from './types';
+import type { Catalogue, Draft, Element, GuideField, Mutate, Submodel } from './types';
 
 const pages: Record<string, number> = guidance.pages;
 const notes: Record<string, string[]> = guidance.notes;
@@ -279,6 +279,7 @@ export function ValueInput({
 }
 
 interface TreeProps {
+  fileFields?: ReadonlyMap<Element, GuideField>;
   draft: Draft;
   catalogue: Catalogue;
   index: number;
@@ -608,6 +609,7 @@ function TreeRow(props: RowProps) {
         </div>
       ) : el.modelType === 'File' ? (
         <FileField
+          field={props.fileFields?.get(el)}
           title={title}
           el={el}
           draft={draft}

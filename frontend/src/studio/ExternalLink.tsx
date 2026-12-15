@@ -3,6 +3,21 @@ import { useText } from './locale';
 import { validProjectMedia } from './plant';
 import { Feedback } from './ui';
 
+// Check the authority as written before URL parsing can turn e.g. http:///file
+// into a different address. Keep the supplier's exact string and never fetch it.
+function isWebAddress(value: string) {
+  const authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
+  if (!authority || authority.includes('@') || authority.endsWith(':') || /[\s\\\x7f]/.test(value))
+    return false;
+  for (const char of value) if (char.charCodeAt(0) < 32) return false;
+  try {
+    const url = new URL(value);
+    return !!url.hostname && url.port !== '0';
+  } catch {
+    return false;
+  }
+}
+
 export function ExternalLink({
   initialUrl,
   initialMedia,
@@ -26,7 +41,7 @@ export function ExternalLink({
   const [url, setUrl] = useState(initialUrl);
   const [media, setMedia] = useState(initialMedia);
   type ControlName = 'url' | 'media';
-  const [error, setProblem] = useState<{ text: string; control: ControlName }>();
+  const [error, setProblem] = useState<{ text: string; control: ControlName | 'save' }>();
   const errorId = useId();
   function description(control: ControlName) {
     return (
@@ -37,9 +52,12 @@ export function ExternalLink({
   const mediaIssue = description('media');
 
   function save() {
-    if (!/^https?:\/\/[^\s]+$/i.test(url)) {
+    if (!isWebAddress(url)) {
       setProblem({
-        text: t('Use an absolute web link.', 'Vollständigen Weblink angeben.'),
+        text: t(
+          'Use an absolute web link with an HTTP or HTTPS host and no login details.',
+          'Vollständigen HTTP- oder HTTPS-Link mit Hostnamen und ohne Anmeldedaten angeben.'
+        ),
         control: 'url',
       });
       return;
@@ -70,7 +88,7 @@ export function ExternalLink({
           'The link could not be saved. Check the current draft.',
           'Der Link konnte nicht gespeichert werden. Entwurf prüfen.'
         ),
-        control: 'url',
+        control: 'save',
       });
       return;
     }
@@ -88,7 +106,7 @@ export function ExternalLink({
           value={url}
           placeholder="https://"
           onChange={(e) => {
-            if (error?.control === 'url') setProblem(undefined);
+            if (error?.control !== 'media') setProblem(undefined);
             setUrl(e.target.value);
           }}
         />
@@ -105,7 +123,7 @@ export function ExternalLink({
           aria-describedby={mediaIssue}
           placeholder={calendar ? 'text/calendar' : plant ? 'application/xml' : 'image/png'}
           onChange={(e) => {
-            if (error?.control === 'media') setProblem(undefined);
+            if (error?.control !== 'url') setProblem(undefined);
             setMedia(e.target.value);
           }}
         />
@@ -114,7 +132,13 @@ export function ExternalLink({
         <button type="button" className="button light" onClick={close}>
           {t('Cancel', 'Abbrechen')}
         </button>
-        <button type="button" className="button teal" disabled={disabled} onClick={save}>
+        <button
+          type="button"
+          className="button teal"
+          disabled={disabled}
+          onClick={save}
+          aria-describedby={error?.control === 'save' ? errorId : undefined}
+        >
           {t('Apply link', 'Link übernehmen')}
         </button>
       </div>

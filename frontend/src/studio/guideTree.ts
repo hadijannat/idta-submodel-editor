@@ -148,6 +148,7 @@ function specialise(spec: GuideField, item?: Element) {
 // remain discoverable in search without counting toward the active obligations.
 export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number) {
   const all: Slot[] = [];
+  const fileFields = new Map<Element, GuideField>();
   const missing: Slot[] = [];
   const extra: { parent: Slot; item: Element; index: number }[] = [];
   function visit(
@@ -181,6 +182,10 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
       filled: 0,
     };
     if (parent) all.push(slot);
+    // All fields edits the same elements. Reuse this guide binding, including
+    // repeated groups, without guessing the file kind from an imported name.
+    if (item?.modelType === 'File' && field.element.modelType === 'File')
+      fileFields.set(item, field);
     const group = isGroup(field.element);
     const selfManaged = field.element.entityType === 'SelfManagedEntity';
     const filled =
@@ -360,7 +365,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
     return slot;
   }
   const top = visit(root, sm, undefined, '', 0, 0, 'submodels[' + submodelIndex + ']', true, true);
-  return { top, all, missing, extra };
+  return { top, all, missing, extra, fileFields };
 }
 
 export type GuideTree = ReturnType<typeof guideTree>;
