@@ -8,7 +8,7 @@
 
 In Studio, open **IDTA catalogue** and search by number or name. Each row below covers the newest patch of a published major/minor line. Select the guide title for the specification PDF or the version for the source directory.
 
-In the [searchable index](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases), try `02017` for all Asset Interfaces Description releases, `02017 v1.2` for one release line or `02017@1.2.2` for an exact patch.
+In the [searchable index](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases), try `02017` for all Asset Interfaces Description releases, `02017 v1.2` for one release line or `02017@1.2.2` for an exact patch. Use **Check result** to find releases that need attention, such as a blocked original file or a buyer ZIP that could not be reopened.
 
 Two choices share the 02001 file. Choose the module type package or the process equipment assembly. The version list for 02004 also offers [Handover Documentation 2.0.3](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Handover%20Documentation/2/0/3).
 

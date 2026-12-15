@@ -62,10 +62,16 @@ function enhanceStudioGuides() {
   query.placeholder = 'e.g. 02017 or material';
   const filter = document.createElement('select');
   filter.add(new Option('All results', 'all'));
-  filter.add(new Option('Original opens', 'original'));
-  filter.add(new Option('Classic checks passed', 'classic'));
-  filter.add(new Option('Buyer ZIP passed', 'buyer'));
-  filter.add(new Option('Buyer ZIP blocked', 'blocked'));
+  const checks = new Map([
+    ['original', { label: 'Original opens', column: 3, result: 'opens' }],
+    ['unopened', { label: 'Original blocked', column: 3, result: 'blocked' }],
+    ['classic', { label: 'Classic checks passed', column: 4, result: 'passed' }],
+    ['check', { label: 'Classic checks need attention', column: 4, result: 'check' }],
+    ['buyer', { label: 'Buyer ZIP passed', column: 5, result: 'passed' }],
+    ['blocked', { label: 'Buyer ZIP blocked', column: 5, result: 'blocked' }],
+    ['ineligible', { label: 'Buyer ZIP ineligible', column: 5, result: 'n/a' }],
+  ]);
+  for (const [value, check] of checks) filter.add(new Option(check.label, value));
   const reset = document.createElement('button');
   reset.type = 'button';
   reset.textContent = 'Clear filters';
@@ -98,14 +104,10 @@ function enhanceStudioGuides() {
       if (/^v?\d+\.\d+(\.\d+)?$/.test(word)) versions.push(word.replace(/^v/, ''));
       else terms.push(word);
     }
+    const check = checks.get(filter.value);
     let shown = 0;
     for (const { row, values, text } of rows) {
-      const match =
-        filter.value === 'all' ||
-        (filter.value === 'original' && values[3] === 'opens') ||
-        (filter.value === 'classic' && values[4] === 'passed') ||
-        (filter.value === 'buyer' && values[5] === 'passed') ||
-        (filter.value === 'blocked' && values[5] === 'blocked');
+      const match = !check || values[check.column] === check.result;
       const release = versions.every(
         (version) => values[2] === version || values[2].startsWith(version + '.')
       );

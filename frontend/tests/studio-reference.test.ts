@@ -76,9 +76,12 @@ it('filters the docs table across instant navigation without changing source lin
   expect(rows()).toHaveLength(6);
   for (const [label, expected] of [
     ['Original opens', 5],
+    ['Original blocked', 1],
     ['Classic checks passed', 2],
+    ['Classic checks need attention', 4],
     ['Buyer ZIP passed', 1],
     ['Buyer ZIP blocked', 1],
+    ['Buyer ZIP ineligible', 4],
   ] as const) {
     await user.selectOptions(result, label);
     expect(rows()).toHaveLength(expected);
