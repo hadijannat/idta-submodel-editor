@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { download, size, standalone } from './api';
+import { titles } from './language';
 import { useText } from './locale';
 import { CheckOriginal, FileMatches } from './OriginalFiles';
 import { useFileLookup } from './useFileLookup';
@@ -71,7 +72,7 @@ export default function Browse({
     : count === 1
       ? t('release', 'Version')
       : t('releases', 'Versionen');
-  const guideHints: Record<Code, string> = {
+  const guideHints: Partial<Record<Code, string>> = {
     '02006': t('Identity, address and markings', 'Identität, Adresse und Kennzeichnungen'),
     '02003': t('Technical properties', 'Technische Eigenschaften'),
     '02004': t('Documents and versions', 'Dokumente und Versionen'),
@@ -387,7 +388,10 @@ export default function Browse({
                           )}
                         </span>
                         {guided && !['classic', 'attention', 'zip', 'both'].includes(coverage) ? (
-                          <small>{guideHints[guided]}</small>
+                          <small>
+                            {guideHints[guided] ??
+                              t(titles(catalogue[guided])[0], titles(catalogue[guided])[1])}
+                          </small>
                         ) : (
                           <small>
                             {classicPassed(release)

@@ -8,6 +8,7 @@ import {
   setQuantityUnit,
   variableIssue,
 } from './guided';
+import { titles } from './language';
 import { quickSearch } from './libraryIndex';
 import { children, lookup, setText, textOf } from './model';
 import type { Catalogue, Element, Submodel } from './types';
@@ -151,10 +152,16 @@ describe('Process values and material records', () => {
     setText(children(children(sm)[1])[1], 'Pumpe', 'de');
     expect(materialValues(sm, material)).toBe(2);
     const guides = {
-      '02034': { environment: { submodels: [material] } },
-      '02066': { environment: { submodels: [{ ...empty(), submodelElements: [duration, spec] }] } },
+      '02034': { number: '02034', version: '1.0.1', environment: { submodels: [material] } },
+      '02066': {
+        number: '02066',
+        version: '1.0.1',
+        environment: { submodels: [{ ...empty(), submodelElements: [duration, spec] }] },
+      },
     } as Catalogue;
+    const names = titles(guides['02034']);
     expect(quickSearch(guides, '02034', 'MaterialNumber')).toBe(true);
+    expect(names).toHaveLength(2);
     expect(quickSearch(guides, '02034', 'Produktname')).toBe(true);
     expect(quickSearch(guides, '02066', 'APT')).toBe(true);
     expect(quickSearch(guides, '02066', 'ProducedQuantity')).toBe(true);

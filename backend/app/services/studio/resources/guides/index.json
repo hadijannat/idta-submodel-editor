@@ -1,0 +1,342 @@
+{
+  "02002@1.0.4": {
+    "key": "02002@1.0.4",
+    "number": "02002",
+    "version": "1.0.4",
+    "title": "Contact information",
+    "titleDe": "Kontaktinformationen",
+    "start": [
+      "Add a contact for each role. Open Email or Phone to enter the address or number.",
+      "Je Rolle einen Kontakt anlegen. Unter E-Mail oder Telefon die Adresse oder Nummer eingeben."
+    ],
+    "source": "published/Contact Information/1/0/4/IDTA 02002-1-0-4_Template_ContactInformation.json",
+    "pdf": "published/Contact Information/1/0/2/IDTA 02002-1-0_Submodel_ContactInformation.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "9b5ceca6c1566ea26f71e02a8622fa3ee922e49f958c1a50fd5f9ee7365f5aa9",
+    "planSha256": "64d1729df72101055b4a29f3b21465e124d59893fd6ac280024a58014cafa7ce",
+    "semanticId": "https://admin-shell.io/zvei/nameplate/1/0/ContactInformations",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/zvei/nameplate/1/0/ContactInformations"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ContactInformation/1/0"
+  },
+  "02007@1.0.3": {
+    "key": "02007@1.0.3",
+    "number": "02007",
+    "version": "1.0.3",
+    "title": "Software nameplate",
+    "titleDe": "Software-Typenschild",
+    "start": [
+      "Choose the released software type, the installed instance or both. Use the version from the build.",
+      "Freigegebenen Softwaretyp, installierte Instanz oder beides wählen. Version aus dem Build übernehmen."
+    ],
+    "source": "published/Software Nameplate/1/0/3/IDTA 02007-1-0-3_Template_Software Nameplate.json",
+    "pdf": "published/Software Nameplate/1/0/IDTA 02007-1-0_Submodel_Software Nameplate.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "f676308f954a3d7845a9fa6a1648a5d67807534b9e887c27e32d3f50b4142b46",
+    "planSha256": "df15783961c0bd11cba8f524cb8d193e1a6fcc0140d755d33ba578e20c149c9b",
+    "semanticId": "https://admin-shell.io/idta/SoftwareNameplate/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SoftwareNameplate/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/SoftwareNameplate/1/0"
+  },
+  "02013@1.0.3": {
+    "key": "02013@1.0.3",
+    "number": "02013",
+    "version": "1.0.3",
+    "title": "Reliability",
+    "titleDe": "Zuverlässigkeit",
+    "start": [
+      "Enter the number of reliability sets. Pair each set with its operating conditions.",
+      "Anzahl der Zuverlässigkeitsdatensätze eingeben. Jedem Satz seine Betriebsbedingungen zuordnen."
+    ],
+    "source": "published/Reliability/1/0/3/IDTA 02013-1-0-3_Template_Reliability.json",
+    "pdf": "published/Reliability/1/0/IDTA 02013-1-0_Submodel_Reliability.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "7a4c23cfd1b0d88e2b376de3b0414bbb207a0b269e45be3fa3f68ee006ab16c5",
+    "planSha256": "338a7d7e128a651350f7981f4d4ca1c5f8f8724a10cdbbf8e30738b369e873a3",
+    "semanticId": "0112/2///62683#ACC008#001",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "0112/2///62683#ACC008#001"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/Reliability/1/0"
+  },
+  "02014@1.0.3": {
+    "key": "02014@1.0.3",
+    "number": "02014",
+    "version": "1.0.3",
+    "title": "Functional safety",
+    "titleDe": "Funktionale Sicherheit",
+    "start": [
+      "Use values from the safety data sheet. Record the device type and operating conditions for each set.",
+      "Werte aus dem Sicherheitsdatenblatt verwenden. Gerätetyp und Betriebsbedingungen je Satz angeben."
+    ],
+    "source": "published/Functional Safety/1/0/3/IDTA 02014-1-0-3_Template_FunctionalSafety.json",
+    "pdf": "published/Functional Safety/1/0/IDTA 02014-1-0_Submodel_FunctionalSafety.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "969e5ae1974566f0dd2eb4571a01e3d8a1d01a4f7b2fc44db9d4d2a9a40df9c7",
+    "planSha256": "d2a24a5a2c79f22a49a89aa3f2778bbfd4ee015d277ccd50c990ca21ac5a53d3",
+    "semanticId": "0112/2///62683#ACC007#001",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "0112/2///62683#ACC007#001"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/FunctionalSafety/1/0"
+  },
+  "02019@1.0.4": {
+    "key": "02019@1.0.4",
+    "number": "02019",
+    "version": "1.0.4",
+    "title": "Plant asset management",
+    "titleDe": "Anlagenmanagement",
+    "start": [
+      "Identify the asset and document revision, then add each monitoring method with its signals.",
+      "Asset und Dokumentstand angeben, dann die Überwachungsmethoden mit ihren Signalen ergänzen."
+    ],
+    "source": "published/Plant Asset Management Specification Sheet/1/0/4/IDTA 02019-1-0-4_Template_PlantAssetManagement.json",
+    "pdf": "published/Plant Asset Management Specification Sheet/1/0/IDTA 02019-1-0_Submodel_PlantAssetManagement.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "211bfeb2424d5eaaf75c0657a3bb81f13fae10a1dd562e9a048ce521961247d8",
+    "planSha256": "8f020f04f54592a4e56e50e79f1002da46c81be4246adbc3832b25bdee5cd5ac",
+    "semanticId": "0173-1#01-AGC973#003",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "0173-1#01-AGC973#003"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02019-1-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/PAMSpecificationSheet/1/0"
+  },
+  "02022@1.0.3": {
+    "key": "02022@1.0.3",
+    "number": "02022",
+    "version": "1.0.3",
+    "title": "Wireless communication",
+    "titleDe": "Drahtlose Kommunikation",
+    "start": [
+      "Start with the radio function, then record the network roles and the applicable licence.",
+      "Mit der Funkfunktion beginnen, dann Netzwerkrollen und zutreffende Zulassung erfassen."
+    ],
+    "source": "published/Wireless Communication/1/0/3/IDTA 02022-1-0-3_Template_Wireless Communication.json",
+    "pdf": "published/Wireless Communication/1/0/IDTA 02022-1-0_Submodel_Wireless Communication.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "ff900f924037363702a9a7de14009481d983462fc3cd0a3a9c4d45b4be0afd91",
+    "planSha256": "fa3bb30adfb6ed96c6b04f3728d98c1ced3e3a559f132a84262c15be0fe9e625",
+    "semanticId": "https://admin-shell.io/idta/WirelessCommunication/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/WirelessCommunication/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/WirelessCommunication/1/0"
+  },
+  "02029-1@1.0.2": {
+    "key": "02029-1@1.0.2",
+    "number": "02029-1",
+    "version": "1.0.2",
+    "title": "Measurement value",
+    "titleDe": "Messwert",
+    "start": [
+      "Record a reading with its unit, quantity and time. Set the quality from the measurement record.",
+      "Messwert mit Einheit, Messgröße und Zeit erfassen. Die Qualität dem Messprotokoll entnehmen."
+    ],
+    "source": "published/sensor4.0/Part 1 Measurement Value/1/0/2/IDTA 02029-1-0-2_Template_Sensor4.0_MeasurementValue.json",
+    "pdf": "published/sensor4.0/Part 1 Measurement Value/1/0/1/IDTA 02029-1_Template_Sensor4.0_MeasurementValue.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "bb4914fa9bd83b2ad082319977a2971617233d750e8a71d52e183e35b5e930dc",
+    "planSha256": "33777d09a4905b4b2e48a13480c48b0ea965964be483ac4b5c2eaa9e63c38786",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/measurementValue/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/measurementValue/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/measurementValue/1/0"
+  },
+  "02031-1@1.0": {
+    "key": "02031-1@1.0",
+    "number": "02031-1",
+    "version": "1.0",
+    "title": "Process parameters · Type",
+    "titleDe": "Prozessparameter · Typ",
+    "start": [
+      "Add each planned process with its identifier and duration. Keep the same process ID for execution records.",
+      "Je geplanten Prozess Kennung und Dauer eintragen. Dieselbe Prozess-ID im Ausführungsprotokoll nutzen."
+    ],
+    "source": "published/Process Parameters Type/1/0/IDTA 02031-1_Template_ProcessParameters_Type_forAASMetamodelV3.1.json",
+    "pdf": "published/Process Parameters Type/1/0/IDTA 02031-1_Submodel_ProcessParameters_Type.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "ac2ea31403b8eb1c477803c0b8b55b83ddec02895e4741e12ec1b779ce113415",
+    "planSha256": "d431818152110073bf5e180f9fbc55b460d5846dc13f1ca4bb0e106212a2288d",
+    "semanticId": "https://admin-shell-io/idta/SubmodelTemplate/ProcessParameters/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell-io/idta/SubmodelTemplate/ProcessParameters/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell-io/IDTA-02031-1",
+    "sourceId": "https://admin-shell-io/idta/SubmodelTemplate/ProcessParameters/1/0"
+  },
+  "02031-2@1.0": {
+    "key": "02031-2@1.0",
+    "number": "02031-2",
+    "version": "1.0",
+    "notes": [
+      "The JSON defines ProcessResult as a string and lists only 0. The specification on page 13 says integer. Confirm the result code with the recipient.",
+      "Die JSON-Vorlage definiert ProcessResult als Zeichenfolge und listet nur 0. Die Spezifikation auf Seite 13 nennt eine Ganzzahl. Den Ergebniscode mit dem Empfänger abstimmen."
+    ],
+    "title": "Executed processes",
+    "titleDe": "Ausgeführte Prozesse",
+    "start": [
+      "Record one run at a time. Add the actual processes, stages and any errors from that run.",
+      "Jeden Lauf einzeln erfassen. Ausgeführte Prozesse, Schritte und aufgetretene Fehler dieses Laufs hinzufügen."
+    ],
+    "source": "published/Process Parameters Instance/1/0/IDTA 02031-2_Template_ProcessParameters_Instance_forAASMetamodelV3.1.json",
+    "pdf": "published/Process Parameters Instance/1/0/IDTA 02031-2_Submodel_ProcessParameters_Instance.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "e46162e3802f65ccd087ee0c7cd7374b00d39e8a7ee627c7a0fad3f3626437a7",
+    "planSha256": "552afe83f0ff4dbeb5517094d50195acdb10cca015a1dbf1895512649dcbec1c",
+    "semanticId": "https://admin-shell.io/idta/ExecutedProcesses/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/ExecutedProcesses/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell-io/IDTA-02031-2",
+    "sourceId": "https://admin-shell.io/idta/ExecutedProcesses/1/0"
+  },
+  "02038-1@1.0.3": {
+    "key": "02038-1@1.0.3",
+    "number": "02038-1",
+    "version": "1.0.3",
+    "title": "Plastics and rubber moulds",
+    "titleDe": "Kunststoff- und Gummiformen",
+    "start": [
+      "Identify the mould and its manufacturer. Add the dates and article IDs that apply to this tool.",
+      "Form und Hersteller identifizieren. Zutreffende Termine und Artikelkennungen zum Werkzeug ergänzen."
+    ],
+    "source": "published/Plastic and Rubber Moulds/Part 1 Identification/1/0/3/IDTA 02038-1_Template_Plastic and Rubber Moulds-Identification.json",
+    "pdf": "published/Plastic and Rubber Moulds/Part 1 Identification/1/0/1/IDTA 02038-1_Submodel_Plastic and Rubber Moulds-Identification.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "c234b361964d8aec9b155efc9cdd7d3e142c39c16f09becc116e84d7e412ea30",
+    "planSha256": "dd4aff237d140065b1b4c1e06f0c43b9505e645cc59654e99240a76b865f683c",
+    "semanticId": "https://admin-shell.io/idta/euromap/SubmodelTemplate/Moulds/Identification/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/euromap/SubmodelTemplate/Moulds/Identification/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/euromap/Moulds/Identification/1/0"
+  },
+  "02046@1.0.2": {
+    "key": "02046@1.0.2",
+    "number": "02046",
+    "version": "1.0.2",
+    "title": "Workstation matching",
+    "titleDe": "Arbeitsplatzzuordnung",
+    "start": [
+      "Identify the workstation. Add the configuration records and only the personal data required for the handover.",
+      "Arbeitsplatz identifizieren. Konfigurationen und nur die für die Übergabe erforderlichen Personendaten ergänzen."
+    ],
+    "source": "published/Worskstation Worker Matching Data/1/0/2/IDTA 02046-1-0-2_Template_WWMD.json",
+    "pdf": "published/Worskstation Worker Matching Data/1/0/IDTA 02046-1-0_Submodel_WorkstationWorkerMatchingData.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "55d03854a62b7477a68b5ea18617ba7e4d9a8af2d981aeda1658e8fbe8472cfb",
+    "planSha256": "8768132e54576481a3d4d338b464857ee21d817bfc27da4989ac1a499c6794d2",
+    "semanticId": "https://admin-shell.io/idta/sm/workstationworkermatchingdata/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/sm/workstationworkermatchingdata/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/workstationMatching/1/0"
+  },
+  "02099-1@1.0.2": {
+    "key": "02099-1@1.0.2",
+    "number": "02099-1",
+    "version": "1.0.2",
+    "title": "Digital product passport · Metadata",
+    "titleDe": "Digitaler Produktpass · Metadaten",
+    "start": [
+      "Keep the passport ID distinct from the product ID. Choose the scope and enter the latest update time.",
+      "Pass-ID und Produkt-ID unterscheiden. Geltungsbereich auswählen und letzten Aktualisierungszeitpunkt eintragen."
+    ],
+    "source": "published/Digital Product Passport/Digital Product Passport Part-1/1/0/2/IDTA 02099-1_Template Digital Product Passport - Part 1.json",
+    "pdf": "published/Digital Product Passport/Digital Product Passport Part-1/1/0/2/IDTA 02099-1_Template Digital Product Passport - Part 1.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "45d3f5ee78f628941816f4f6e30221f535a91c318114f41143328881c887eb85",
+    "planSha256": "c4791e3eeb57ed45a1bdd1070dd45b5a4ff4fcedd385c91afbdb03538c263022",
+    "semanticId": "https://admin-shell.io/idta/cds/dppMetadata/1",
+    "reference": {
+      "type": "ModelReference",
+      "keys": [
+        {
+          "type": "Submodel",
+          "value": "https://admin-shell.io/idta/cds/dppMetadata/1"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/dppMetadata/1/0"
+  }
+}

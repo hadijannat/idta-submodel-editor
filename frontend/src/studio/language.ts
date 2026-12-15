@@ -1,4 +1,4 @@
-import type { Locale, Rule } from './types';
+import type { Guide, Locale, Rule } from './types';
 
 const labels: Record<string, [string, string]> = {
   ManufacturerName: ['Manufacturer name', 'Herstellername'],
@@ -137,6 +137,10 @@ export const formats = {
   json: 'JSON',
   xml: 'XML',
 };
+export function titles(entry: Guide) {
+  return 'key' in entry ? [entry.title, entry.titleDe] : templateTitles[entry.number];
+}
+
 export const templateTitles = {
   '02006': ['Digital Nameplate', 'Digitales Typenschild'],
   '02003': ['Technical Data', 'Technische Daten'],

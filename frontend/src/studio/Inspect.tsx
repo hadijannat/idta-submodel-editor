@@ -3,6 +3,7 @@ import { bytes, download, filename, saveJson, size, standalone, upload } from '.
 import { matchesReceipt, restoreDraft, saveDraft } from './backup';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats } from './language';
+import { useGuide } from './useGuide';
 import { useText } from './locale';
 import {
   codeOf,
@@ -170,6 +171,7 @@ export function OpenDialog({
   const template = subs.some((sm) => sm.kind === 'Template');
   const code = subs.length === 1 ? codeOf(catalogue, subs[0]) : undefined;
   const isPinned = !!code && original?.sha256 === catalogue[code].sha256;
+  const guide = useGuide(template && isPinned && code ? catalogue[code] : undefined);
   const matches = candidate
     ? drafts.filter((row) => shellOf(row)?.id && shellOf(row)?.id === shells[0]?.id)
     : [];
@@ -484,15 +486,25 @@ export function OpenDialog({
                 {t('Save input report', 'Prüfbericht speichern')}
               </button>
               {template && isPinned && code ? (
-                <button
-                  className="button primary"
-                  onClick={() =>
-                    submit(createDraft(catalogue[code], catalogue[code].title, 'Instance'))
-                  }
-                >
-                  {t('Create product', 'Produkt erstellen')}
-                  <Icon name="arrow" />
-                </button>
+                guide.error ? (
+                  <>
+                    <Feedback message={guide.error} />
+                    <button className="button light" onClick={guide.retry}>
+                      {t('Retry', 'Erneut versuchen')}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="button primary"
+                    disabled={!guide.ready}
+                    onClick={() =>
+                      guide.ready && submit(createDraft(guide.ready, guide.ready.title, 'Instance'))
+                    }
+                  >
+                    {t('Create product', 'Produkt erstellen')}
+                    <Icon name="arrow" />
+                  </button>
+                )
               ) : template || shells.length > 1 ? (
                 standalone ? (
                   <button className="button primary" onClick={close}>
@@ -599,7 +611,7 @@ export function Inspector({
                 <div className="change" key={i}>
                   <strong>
                     {current
-                      ? 'IDTA ' + code + ' · ' + current.title + ' v' + current.version
+                      ? 'IDTA ' + current.number + ' · ' + current.title + ' v' + current.version
                       : sm.idShort || sm.id}
                   </strong>
                   <small>{sm.administration?.templateId}</small>

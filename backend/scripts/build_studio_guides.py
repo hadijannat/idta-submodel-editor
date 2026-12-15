@@ -1,0 +1,223 @@
+"""Compile offline authoring plans from the exact published IDTA files.
+
+From backend run python -m scripts.build_studio_guides /path/to/submodel-templates.
+The upstream templates stay untouched. Only the installed plans are used at runtime.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gzip
+import io
+import json
+import re
+from pathlib import Path
+
+from app.services.studio.models import compact, parse_model, semantic, verify_model
+from app.services.studio.published import CHILDREN, DIRECTORY, LIST
+from app.services.studio.safety import digest
+from scripts.build_studio_catalogue import OUTPUT, UPSTREAM, repository
+
+PICKS = Path(__file__).with_name("studio-guides.json")
+CLIENT_PINS = PICKS.parents[2] / "frontend/src/studio/guidePins.json"
+LIMITS = {
+    "one": (1, 1),
+    "zerotoone": (0, 1),
+    "onetomany": (1, None),
+    "zerotomany": (0, None),
+    "three": (3, 3),
+    "twotomany": (2, None),
+}
+CARDINALITY = ("SMT/Cardinality", "SMT/SMT/Cardinality", "Cardinality", "Multiplicity")
+SUPPORTED = {*CHILDREN, "Property", "MultiLanguageProperty", "Range", "File"}
+
+
+def compile_field(
+    source: dict, choices: dict[str, list], *, in_list: bool = False
+) -> dict:
+    kind = source["modelType"]
+    if kind not in SUPPORTED:
+        raise ValueError(f"No authoring control for {kind}")
+    info = {q["type"]: q.get("value", "") for q in source.get("qualifiers", [])}
+    rule = next((info[k].strip().lower() for k in CARDINALITY if k in info), "")
+    minimum, maximum = LIMITS[rule] if rule else (0, 1)
+    if in_list:
+        # A prototype describes each row. Its presence does not cap the list at one.
+        maximum = None
+    plan = {"minimum": minimum}
+    if maximum is not None:
+        plan["maximum"] = maximum
+    name = source.get("idShort", "")
+    if not in_list and (maximum != 1 or re.search(r"__0+__$", name)):
+        match = re.search(r"__(0+)__$", name)
+        plan["stem"] = name[: match.start()] if match else name + "_"
+        plan["digits"] = len(match[1]) if match else 2
+    if kind == "Property":
+        options = info.get("SMT/AllowedValue", "")
+        if options:
+            plan["choices"] = [
+                s.strip() for s in re.split(r"[;|]", options) if s.strip()
+            ]
+        if pairs := choices.get(semantic(source)):
+            options = [p["value"] for p in pairs]
+            if not plan.get("choices"):
+                plan["choices"] = options
+            if len(set(options)) == len(options):
+                plan["valuePairs"] = pairs
+    if hint := info.get("SMT/ExampleValue") or info.get("ExampleValue"):
+        plan["example"] = hint
+    if unit := info.get("unit"):
+        plan["unit"] = unit
+
+    # Only declarative attributes belong in a new product. In particular valueId,
+    # examples, default values, min/max, media types and form qualifiers do not.
+    element = {
+        key: source[key]
+        for key in (
+            "modelType",
+            "idShort",
+            "category",
+            "displayName",
+            "description",
+            "semanticId",
+            "supplementalSemanticIds",
+            "valueType",
+            "administration",
+            "typeValueListElement",
+            "valueTypeListElement",
+            "orderRelevant",
+            "semanticIdListElement",
+        )
+        if key in source
+    }
+    if in_list:
+        element.pop("idShort", None)
+    if kind == "Submodel":
+        element["kind"] = "Instance"
+    plan["element"] = element
+    if kind in CHILDREN:
+        items = source.get(CHILDREN[kind], [])
+        if kind == LIST and len(items) != 1:
+            raise ValueError(f"Check list prototypes for {name}")
+        plan["children"] = [
+            compile_field(item, choices, in_list=kind == LIST) for item in items
+        ]
+    return plan
+
+
+def build(files: dict[str, bytes]) -> dict[str, bytes]:
+    library = json.loads(OUTPUT.read_bytes())
+    if library["commit"] != UPSTREAM:
+        raise ValueError("Rebuild the Studio catalogue first")
+    picks = json.loads(PICKS.read_bytes())
+    result = {}
+    manifest = {}
+    for entry in library["entries"]:
+        if entry["status"] != "published":
+            continue
+        release = entry["releases"][0]
+        code = entry["number"] + "@" + release["version"]
+        if code not in picks:
+            continue
+        pick = picks[code]
+        if code in manifest:
+            raise ValueError(f"Ambiguous guide key {code}")
+        original = next(f for f in release["files"] if f["name"] == pick["file"])
+        path = release["path"] + "/" + original["name"]
+        data = files[path]
+        if (
+            not original["opens"]
+            or original["sample"]
+            or digest(data) != original["sha256"]
+        ):
+            raise ValueError(f"Check original bytes for {path}")
+        environment, _ = parse_model(data, "json")
+        (source,) = environment["submodels"]
+        if (
+            source.get("kind") != "Template"
+            or not semantic(source)
+            or semantic(source) != release["checks"]["semanticId"]
+            or source["idShort"] != release["checks"]["idShort"]
+            or verify_model(environment, "3.1")
+        ):
+            raise ValueError(f"Check the model and release identity for {path}")
+        choices = {
+            cd["id"]: pairs
+            for cd in environment.get("conceptDescriptions", [])
+            for data in cd.get("embeddedDataSpecifications", [])
+            if (
+                pairs := data["dataSpecificationContent"]
+                .get("valueList", {})
+                .get("valueReferencePairs")
+            )
+        }
+        plan = compact(
+            {
+                "root": compile_field(source, choices),
+                "conceptDescriptions": environment.get("conceptDescriptions", []),
+            }
+        )
+        buf = io.BytesIO()
+        with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0, compresslevel=9) as stream:
+            stream.write(plan)
+        result[code + ".json.gz"] = buf.getvalue()
+        manifest[code] = {
+            "key": code,
+            "number": entry["number"],
+            "version": release["version"],
+            **({"notes": pick["notes"]} if pick.get("notes") else {}),
+            "title": pick["titles"][0],
+            "titleDe": pick["titles"][1],
+            "start": pick["start"],
+            "source": path,
+            "pdf": release["pdf"],
+            "commit": UPSTREAM,
+            "sha256": original["sha256"],
+            "planSha256": digest(plan),
+            "semanticId": semantic(source),
+            "reference": source["semanticId"],
+            "templateId": source.get("administration", {}).get("templateId"),
+            "sourceId": source["id"],
+        }
+    if set(manifest) != set(picks):
+        raise ValueError(f"Missing current releases: {set(picks) - set(manifest)}")
+    result["index.json"] = (
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+    ).encode()
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checkout", type=Path)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    outputs = build(repository(args.checkout))
+    # A cached client must not open a saved product with a different rule set.
+    registry = json.loads(outputs["index.json"])
+    pins = (
+        json.dumps({k: v["planSha256"] for k, v in registry.items()}, indent=2) + "\n"
+    )
+    if args.check:
+        if CLIENT_PINS.read_text() != pins:
+            raise SystemExit("The client guide pins differ from the installed plans.")
+        installed = {f.name for f in DIRECTORY.iterdir() if f.is_file()}
+        if set(outputs) != installed:
+            raise SystemExit("Installed guides differ from the selected releases.")
+        for name, data in outputs.items():
+            previous = (DIRECTORY / name).read_bytes()
+            # zlib releases may use different but equivalent compression.
+            if name.endswith(".gz"):
+                data, previous = gzip.decompress(data), gzip.decompress(previous)
+            if data != previous:
+                raise SystemExit(f"Guide differs from the pinned source: {name}")
+    else:
+        CLIENT_PINS.write_text(pins)
+        DIRECTORY.mkdir(exist_ok=True)
+        for name, data in outputs.items():
+            (DIRECTORY / name).write_bytes(data)
+    print(f"{len(outputs) - 1} published guides from {UPSTREAM}")
+
+
+if __name__ == "__main__":
+    main()

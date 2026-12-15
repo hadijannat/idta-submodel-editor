@@ -119,6 +119,11 @@ def file_info(path: str, data: bytes) -> dict:
 def sample_values(schema: dict, form: dict) -> None:
     """Use a real text file for required files, and preserve declared identifiers."""
     kind = schema.get("modelType")
+    # The required-value generator only fills business data. Like the classic
+    # form, pass through semantic references. Explicit null would clear them.
+    for key in ("semanticId", "semanticIdListElement"):
+        if schema.get(key):
+            form.setdefault(key, schema[key])
     if kind == "File" and form.get("value") == "file://example.txt":
         form["value"] = (
             f"https://raw.githubusercontent.com/admin-shell-io/submodel-templates/{UPSTREAM}/LICENSE.txt"
@@ -180,7 +185,9 @@ def transfer(data: bytes) -> tuple[str, list[str]]:
         report, product = review(payload, set(), include_data=False)
         if not product or not report["ready"]:
             groups = {
-                item["group"] for item in report["issues"] if item["severity"] == "error"
+                item["group"]
+                for item in report["issues"]
+                if item["severity"] == "error"
             }
             return "blocked", sorted(groups)
         bundle = deliver(dict(payload, expectedSha256=digest(product)), set())

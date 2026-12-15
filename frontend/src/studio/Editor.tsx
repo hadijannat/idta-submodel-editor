@@ -1,8 +1,9 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { fieldTarget, quantityUnit, quantityUnits } from './guided';
 import { indexIdentities, quickIssues } from './catalogue';
+import PublishedFields, { PublishedPreview } from './PublishedFields';
 import { AllFields, FieldGuide, FileField, ValueInput } from './Fields';
-import { countryName, label, templateTitles } from './language';
+import { countryName, label, titles } from './language';
 import { Language, useText } from './locale';
 import {
   assureField,
@@ -10,6 +11,8 @@ import {
   children,
   codeOf,
   langValues,
+  keyFor,
+  semantic,
   lookup,
   makeShell,
   nameplate,
@@ -50,7 +53,7 @@ interface Props {
   undo?: () => void;
   redo?: () => void;
 }
-const groups: Record<Exclude<Screen, 'fields'>, string[]> = {
+const groups: Record<Exclude<Screen, 'fields' | 'structure'>, string[]> = {
   maker: [
     'ManufacturerName',
     'CityName',
@@ -275,7 +278,9 @@ export default function Editor(props: Props) {
   const code = codeOf(catalogue, sm);
   const isNameplate = sm === np && !!np;
   const templates = Object.values(catalogue);
-  const title = code ? templateTitles[code][locale === 'en' ? 0 : 1] : titleFor(catalogue, sm);
+  const entry = code && catalogue[code];
+  const published = entry && 'key' in entry ? entry : undefined;
+  const title = entry ? titles(entry)[locale === 'en' ? 0 : 1] : titleFor(catalogue, sm);
   const tabs: [Screen, string][] = isNameplate
     ? [
         ['maker', t('Manufacturer', 'Hersteller')],
@@ -285,7 +290,11 @@ export default function Editor(props: Props) {
         ['fields', t('All fields', 'Alle Felder')],
       ]
     : [
-        ['fields', t('All fields', 'Alle Felder')],
+        [
+          'fields',
+          published ? t('Guided fields', 'Geführte Eingabe') : t('All fields', 'Alle Felder'),
+        ],
+        ...(published ? [['structure', t('All fields', 'Alle Felder')] as [Screen, string]] : []),
         ['identity', t('Identifiers', 'Kennungen')],
       ];
   const selected = tabs.some(([id]) => id === screen) ? screen : 'fields';
@@ -322,7 +331,7 @@ export default function Editor(props: Props) {
   const phase = tabs.findIndex(([id]) => id === selected);
   function issueAction(key: string) {
     const missing = templates.find((template) => template.number === key);
-    if (missing) return dialogTrigger(() => onAdd(missing.number));
+    if (missing) return dialogTrigger(() => onAdd(keyFor(missing)));
     if (key === 'source') return dialogTrigger(() => setSourceOpen(true));
     return () => jump(key);
   }
@@ -337,7 +346,8 @@ export default function Editor(props: Props) {
     if (sub && target && destination(key) === 'fields') {
       const i = Number(sub[1]);
       setIndex(i);
-      go('fields', fieldTarget(target, i, key));
+      const guideCode = codeOf(catalogue, target);
+      go('fields', guideCode && 'key' in catalogue[guideCode] ? key : fieldTarget(target, i, key));
       return;
     }
     const dest = destination(key);
@@ -476,7 +486,7 @@ export default function Editor(props: Props) {
     },
   ];
   const otherArrays = d.environment.submodels ?? [];
-  const reviewNext = selected === 'identity' || selected === 'fields';
+  const reviewNext = selected === 'identity' || selected === 'fields' || selected === 'structure';
   const nextTab = reviewNext ? dialogTrigger(onReview) : () => go(tabs[phase + 1][0]);
   return (
     <main className="container editor">
@@ -525,7 +535,11 @@ export default function Editor(props: Props) {
         <div>
           <div className="overline">
             {code
-              ? 'IDTA ' + code + '  ·  ' + t('Version ', 'Version ') + catalogue[code].version
+              ? 'IDTA ' +
+                catalogue[code].number +
+                '  ·  ' +
+                t('Version ', 'Version ') +
+                catalogue[code].version
               : t('Imported model', 'Importiertes Modell')}
           </div>
           <h1 id="studio-heading" tabIndex={-1}>
@@ -552,7 +566,7 @@ export default function Editor(props: Props) {
             </select>
           )}
           {templates.some(
-            (temp) => !otherArrays.some((item) => codeOf(catalogue, item) === temp.number)
+            (temp) => !otherArrays.some((item) => semantic(item) === temp.semanticId)
           ) && (
             <button className="button light" onClick={dialogTrigger(onAdd)}>
               <Icon name="plus" size={16} />
@@ -976,7 +990,17 @@ export default function Editor(props: Props) {
                 )}
               </>
             )}
-            {selected === 'fields' && (
+            {selected === 'fields' && published?.plan && (
+              <PublishedFields
+                key={index + ':' + focusRequest.sequence}
+                draft={d}
+                index={index}
+                guide={published}
+                mutate={mutate}
+                focus={focus}
+              />
+            )}
+            {((selected === 'fields' && !published) || selected === 'structure') && (
               <AllFields
                 key={index + ':' + (focus ? focusRequest.sequence : '')}
                 initialSearch={
@@ -1003,7 +1027,9 @@ export default function Editor(props: Props) {
           </div>
         </section>
         <aside className="side">
-          {sm && (code === '02034' || code === '02066') ? (
+          {sm && published?.plan ? (
+            <PublishedPreview sm={sm} guide={published} draft={d} />
+          ) : sm && (code === '02034' || code === '02066') ? (
             <GuidedPreview sm={sm} code={code} d={d} />
           ) : (
             <Preview d={d} />

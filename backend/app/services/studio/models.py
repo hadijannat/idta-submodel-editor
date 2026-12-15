@@ -16,6 +16,7 @@ import aas_core3_1
 from aas_core3 import jsonization as j30, verification as v30, xmlization as x30
 from aas_core3_1 import jsonization as j31, verification as v31, xmlization as x31
 
+from . import published
 from .package import unpack
 from .safety import MAX_MODEL, StudioError, digest, read_json, xml_root
 
@@ -258,10 +259,27 @@ def catalogue() -> dict[str, dict]:
     return result
 
 
+@lru_cache(maxsize=1)
+def _guide_index() -> dict[str, list[str]]:
+    index: dict[str, list[str]] = {}
+    for key, entry in {**catalogue(), **published.summaries()}.items():
+        index.setdefault(entry["semanticId"], []).append(key)
+    return index
+
+
 def template_of(sm: dict) -> str | None:
-    return next(
-        (key for key, t in catalogue().items() if t["semanticId"] == semantic(sm)), None
-    )
+    matches = _guide_index().get(semantic(sm), [])
+    return matches[0] if len(matches) == 1 else None
+
+
+def source_for(code: str) -> dict:
+    return catalogue().get(code) or published.summaries()[code]
+
+
+def definitions_for(code: str) -> list:
+    if code in catalogue():
+        return catalogue()[code]["environment"]["conceptDescriptions"]
+    return published.guide(code)["conceptDescriptions"]
 
 
 def nodes(obj: Any, path: str = "") -> Iterator[tuple[str, dict]]:
@@ -325,7 +343,11 @@ def _compare_fields(
         label = FIELD_NAMES.get(name, name)
         if number == "02066" and name in {"key", "currentValue", "comment"}:
             group = prefix.rsplit(".", 1)[-1]
-            label = {"key": "the key", "currentValue": "a value", "comment": "a comment"}[name]
+            label = {
+                "key": "the key",
+                "currentValue": "a value",
+                "comment": "a comment",
+            }[name]
             label += f" for {group}"
         # 02034 requires the collection itself. Its eight properties are optional.
         container = number == "02034" and name == "MaterialSystemProperties"
@@ -413,6 +435,37 @@ def template_checks(obj: dict) -> list[dict]:
                     warning=True,
                 )
             )
+            continue
+        if number in published.summaries():
+            meta = published.summaries()[number]
+            declared = sm.get("administration", {}).get("templateId")
+            if sm.get("semanticId") != meta["reference"] or (
+                declared is not None
+                and meta["templateId"]
+                and declared != meta["templateId"]
+            ):
+                result.append(
+                    issue(
+                        "template",
+                        f"Check the semantic reference and declared template ID against IDTA {meta['number']} v{meta['version']}.",
+                        f"{path}.administration.templateId",
+                    )
+                )
+            plan = published.guide(number)["root"]
+            result.extend(
+                issue("template", message, location)
+                for message, location in islice(
+                    published.check_fields(plan, sm, path), 100
+                )
+            )
+            if not any(
+                n["modelType"] in {"Property", "MultiLanguageProperty", "Range", "File"}
+                and present(n)
+                for _, n in nodes(sm)
+            ):
+                result.append(
+                    issue("template", "No product values entered.", path, warning=True)
+                )
             continue
         template = catalogue()[number]["environment"]["submodels"][0]
         # Table 1 of IDTA 02034 fixes this idShort in addition to the semantic ID.

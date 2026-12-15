@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogue, persistenceStatus, standalone } from './api';
 import BuyerDialog from './BuyerDialog';
 import { fieldTarget } from './guided';
+import { useGuide } from './useGuide';
 import { makeExamples } from './catalogue';
 import Editor from './Editor';
 import Home, { CreateDialog } from './Home';
@@ -16,6 +17,7 @@ import {
   duplicate,
   fields,
   nameplate,
+  keyFor,
   resolve,
 } from './model';
 import Review, { BatchDialog } from './Review';
@@ -100,6 +102,17 @@ export default function Studio() {
   const current = useRef(drafts);
   current.current = drafts;
   const draft = drafts.find((d) => d.id === active);
+  const needed =
+    catalogue &&
+    draft?.environment.submodels
+      ?.map((sm) => codeOf(catalogue, sm))
+      .map((key) => key && catalogue[key])
+      .find((item) => item && 'key' in item && !item.plan);
+  const { ready, error: guideError, retry: retryGuide } = useGuide(needed);
+  useEffect(() => {
+    if (!ready || !('key' in ready)) return;
+    setCatalogue((old) => old && { ...old, [ready.key]: ready });
+  }, [ready]);
   const failed = failure || conflicts[active] || (!draft ? Object.values(conflicts)[0] : '');
   const status = failed ? 'error' : writeStatus;
   const t = (en: string, de: string) => (prefs.locale === 'de' ? de : en);
@@ -461,7 +474,7 @@ export default function Studio() {
     if (!draft || !catalogue) return;
     const missing = Object.values(catalogue).find((template) => template.number === item.path);
     if (missing) {
-      open('add', missing.number);
+      open('add', keyFor(missing));
       return;
     }
     if (item.path === 'definitions') {
@@ -495,6 +508,10 @@ export default function Studio() {
     setIndex(i);
     const sm = draft.environment.submodels?.[i];
     const code = codeOf(catalogue, sm);
+    if (sm && code && 'key' in catalogue[code]) {
+      go('fields', item.path);
+      return;
+    }
     if (sm && (code === '02034' || code === '02066')) {
       go('fields', fieldTarget(sm, i, item.path));
       return;
@@ -624,6 +641,7 @@ export default function Studio() {
                 </button>
                 <button
                   className="button primary reviewTop"
+                  disabled={!!needed}
                   onClick={dialogTrigger(() => open('review'))}
                 >
                   <span className="wideLabel">{t('Review package', 'Paket prüfen')}</span>
@@ -678,7 +696,26 @@ export default function Studio() {
             {failed && draft && <BackupButton draft={draft} />}
           </div>
         )}
-        {busy ? (
+        {needed && draft ? (
+          <section className="container mainAlert stack">
+            {guideError ? (
+              <>
+                <Feedback message={guideError} />
+                <div className="row gap-sm wrap">
+                  <button className="button primary" onClick={retryGuide}>
+                    {t('Retry', 'Erneut versuchen')}
+                  </button>
+                  <BackupButton draft={draft} />
+                  <button className="button light" onClick={() => visit()}>
+                    {t('Products', 'Produkte')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <Loading label={t('Opening guide…', 'Vorlage wird geladen…')} />
+            )}
+          </section>
+        ) : busy ? (
           <Loading label={busy} />
         ) : draft ? (
           <Editor
@@ -736,19 +773,21 @@ export default function Studio() {
             original={dialog === 'copy' ? draft : undefined}
             addTo={dialog === 'add' ? draft : undefined}
             buyer={pendingBuyer}
-            submit={(code, name, kind) => {
+            submit={(guide, name, kind) => {
+              const code = keyFor(guide);
+              if ('key' in guide) setCatalogue({ ...catalogue, [guide.key]: guide });
               if (dialog === 'add' && draft) {
                 const idx = draft.environment.submodels?.length ?? 0;
                 try {
-                  attachTemplate(structuredClone(draft), catalogue[code]);
+                  attachTemplate(structuredClone(draft), guide);
                 } catch (e) {
                   close();
                   setError((e as Error).message);
                   return;
                 }
                 mutate(
-                  (next) => attachTemplate(next, catalogue[code]),
-                  t('Added ', 'Ergänzt ') + catalogue[code].title
+                  (next) => attachTemplate(next, guide),
+                  t('Added ', 'Ergänzt ') + guide.title
                 );
                 setIndex(idx);
                 go(code === '02006' ? 'maker' : 'fields');
@@ -757,7 +796,7 @@ export default function Studio() {
                 insert([duplicate(draft, name, kind)], t('Duplicated ', 'Kopiert ') + draft.label);
               else
                 insert(
-                  [createDraft(catalogue[code], name, kind, pendingBuyer)],
+                  [createDraft(guide, name, kind, pendingBuyer)],
                   t('Created product', 'Produkt erstellt')
                 );
             }}

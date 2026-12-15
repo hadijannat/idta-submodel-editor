@@ -24,20 +24,40 @@ Choose **IDTA catalogue** on **Products**, or **Browse all IDTA templates** whil
 
 If you already have an AASX or JSON file, choose **Find by local file** under **Releases**. Studio checks the bytes on your device against all 235 releases, including older patches, deprecated templates and samples. It keeps your filters and CSV unchanged. Choose a match to see the exact release, then use **Back to results** to return. Different names and even different releases can share identical bytes, so confirm the intended version with your supplier. An edited or reserialized file can have different bytes.
 
-If the catalogue cannot load, **Retry** requests the data again. **Guided templates** returns to the form with your entries intact. All five guides remain available after Studio has started.
+If the catalogue cannot load, **Retry** requests the data again. **Guided templates** returns to the form with your entries intact. The five quick starts load at startup. Other guides load separately from the local service when selected.
 
-![Five guided releases in the IDTA catalogue](supplier-studio-catalogue.png)
+![Choosing a guided release in the IDTA catalogue](supplier-studio-catalogue.png)
 
 The bundled [repository snapshot](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd) has 75 published and 9 deprecated release lines. A line groups one template or part by major and minor version. The 75 published lines cover 70 template or part folders. A number can have multiple parts or releases. **All statuses** plus **Include older patches** lists 235 releases with 394 AASX and 344 JSON files. Choose a result to inspect versions, the specification if available, original files and individual check results.
 
 | Choice | What it does |
 | --- | --- |
-| **Guided in Studio** | Selects the five releases bundled for guided editing. Studio matches number, version, semantic ID and source digest. Handover Documentation uses 2.0.3. On 2.0.4 select **View guided v2.0.3** to switch explicitly. |
+| **Guided in Studio** | Selects the 17 releases bundled for guided editing. Studio matches number, version, semantic ID and source digest. Handover Documentation uses 2.0.3. On 2.0.4 select **View guided v2.0.3** to switch explicitly. |
 | **Opens in Studio** | At least one original, non-sample AASX or JSON opened in the inspection test. Download a listed original, then choose **Open file**. **Check a local file** compares bytes on this device without uploading the file. A digest match alone says nothing about model validity. |
 | **Open in classic editor** | Opens the selected name, publication status and version in a separate browser tab. Your current product stays in Studio. The running service must provide that release. A missing or mismatched release identity stops the handoff. If the repository index is disabled, use the classic editor’s directory picker for manual selection. The standalone Mac app only includes Studio. |
 | **Compare IDTA website** | Compares 118 [Content Hub](https://industrialdigitaltwin.org/en/content-hub/submodels) entries captured on 14 December 2026 against the snapshot by identifier and major/minor version. It shows 65 matches, 10 status differences, 2 alternate identifiers and 41 entries without an exact match. An entry in development can appear on the website before release files exist. |
 
-The tests use synthetic values. On the newest patch of each published line, 74 of 75 opened an original, 61 passed the combined classic checks and 46 could be delivered and reopened through the separate buyer ZIP test starting from a classic export. These are **independent filters**. The intersection contains 44 published lines. Classic checks cover schema reading, template round trip, export, the uploaded `idShort`, strict BaSyx reading, instance checks and the AAS 3.1 model. A reader warning is shown separately. The buyer test requires an independent read and compares the reopened environment, file digest and buyer request. See the release details for blockers, including identifiers inherited from a template. A guided product starts with fresh identifiers and receives its own review. The counts measure these specific examples and do not certify customer import or comprehensive template conformance.
+The tests use synthetic values. On the newest patch of each published line, 74 of 75 opened an original, 61 passed the combined classic checks and 43 could be delivered and reopened through the separate buyer ZIP test starting from a classic export. These are **independent filters**. The intersection contains 41 published lines. Classic checks cover schema reading, template round trip, export, the uploaded `idShort`, strict BaSyx reading, instance checks and the AAS 3.1 model. A reader warning is shown separately. The buyer test requires an independent read and compares the reopened environment, file digest and buyer request. See the release details for blockers, including identifiers inherited from a template. A guided product starts with fresh identifiers and receives its own review. The counts measure these specific examples and do not certify customer import or comprehensive template conformance.
+
+## Work through a guided release
+
+**New product** offers five quick starts and **Show all guided templates**. Enter a template number or search in English or German. Studio shows the exact patch before creating the instance. Open **Field details** for the source description, data type, examples and semantic ID. Examples are hints only. New products start with fresh identifiers and no supplied measurements or media types.
+
+| Work to do | Guided releases |
+| --- | --- |
+| Identify a product, exchange specifications or supply documents | 02006 Digital Nameplate, 02003 Technical Data, 02004 Handover Documentation |
+| Share contact, software and connectivity details | 02002 Contact information, 02007 Software nameplate, 02022 Wireless communication |
+| Describe equipment and operating conditions | 02013 Reliability, 02014 Functional safety, 02019 Plant asset management |
+| Record a measurement or production run | 02029-1 Measurement value, 02031-1 Process parameters, 02031-2 Executed processes |
+| Prepare manufacturing data | 02034 Materials, 02038-1 Plastics and rubber moulds, 02046 Workstation matching, 02066 Process variables |
+| Identify a digital product passport | 02099-1 Digital product passport metadata |
+
+Try **02029-1** with a recorded reading. Select **Next missing field**, then enter its value, unit, quantity, timestamp and quality. Choose **Review package**. If the second reader changes the spelling of a number or timestamp, compare the formats with the recipient. For example, BaSyx can return `0` as `0.0` or `Z` as `+00:00`. Studio keeps the entered text. A buyer who requires the independent reader blocks delivery on such a difference.
+
+- Search for a nested field by label or semantic ID. Required values in an optional group become active when you add it. **Add another** creates a separate entry. The [IDTA template authoring guidance, section 9.4](https://industrialdigitaltwin.org/wp-content/uploads/2025/06/IDTA_How-to-write-a-SMT-v1.1.pdf#page=42) describes numbered names. An anonymous list member stays anonymous.
+- For a process parameter group without predefined members, add a property with a unique `idShort`, the agreed type and an optional semantic identifier. Use **All fields** to edit supported values in imported extensions. Studio preserves extensions and cannot validate the meaning agreed by trading partners.
+- **Review package** checks the supported field structure and cardinalities, types, declared semantic references and coded choices from the pinned template. An empty guide without mandatory values produces a warning. A completed progress bar covers required inputs only. Check business constraints, units, relationships between fields and PDF-specific conditions with the buyer. For example, 02031-2 defines `ProcessResult` as a string in JSON but an integer on page 13 of the PDF.
+- The independent comparison treats [IEC 61360 value lists](https://industrialdigitaltwin.io/aas-specifications/IDTA-01003-a/v3.1.1/specification.html) as sets of complete value and reference pairs. It still detects missing or changed pairs, changed reference key order and different list item order.
 
 ## Create a material record and add process variables
 
@@ -133,9 +153,9 @@ The [IDTA submodel templates](https://github.com/admin-shell-io/submodel-templat
 
 ## Reproduce the catalogue
 
-Deploy the updated backend before or alongside the web build. The current client requests the five guided sources with `GET /api/studio/templates?guides=v2`. Earlier clients calling `GET /api/studio/templates` still receive their original three guides, as does an explicit `guides=v1` request. These versions identify Studio's guide sets, independent of the IDTA release numbers. If the set is missing a guide or contains unexpected ones, the current client offers **Retry** before opening a draft.
+Deploy the updated backend before or alongside the web build. The current client requests five quick starts and a lightweight release index with `GET /api/studio/templates?guides=v3`. It loads one plan with `GET /api/studio/guides/{number}@{version}` and verifies the SHA-256 against its bundled pins before editing. The `guides=v2` endpoint still returns five quick starts. Earlier clients calling `GET /api/studio/templates` still receive their original three guides, as does an explicit `guides=v1` request. These versions identify Studio's guide sets, independent of the IDTA release numbers. If the set is missing a guide or contains unexpected ones, the current client offers **Retry** before opening a draft.
 
-After an update, reload Studio to refresh the catalogue stored in the open page. For a rollback, restore the previous web build before the previous service and reload. Keep a draft backup before rolling back. The previous version cannot guide the two new templates or check their new buyer requirements.
+After an update, reload Studio to refresh the catalogue stored in the open page. For a rollback, restore the previous web build before the previous service and reload. Keep a draft backup before rolling back. Previous builds know only the guides included with those builds. A mismatched client and service report a version error before opening a saved product.
 
 `GET /api/studio/catalogue` serves the bundled release metadata when the catalogue opens. Loading the guides and catalogue requires no connection to GitHub or the Content Hub. Source and PDF links open externally. The Mac build packages the same resources. Use the [source notices](https://github.com/hadijannat/idta-submodel-editor/blob/main/backend/app/services/studio/resources/NOTICE.md) for attribution and original file digests.
 
@@ -143,7 +163,8 @@ With the repository's backend and frontend development dependencies installed, r
 
 ```sh
 PYTHONPATH=backend python -m scripts.build_studio_catalogue /path/to/submodel-templates --check
+PYTHONPATH=backend python -m scripts.build_studio_guides /path/to/submodel-templates --check
 node frontend/scripts/build-idta-hub.mjs /path/to/submodels.html 2026-12-14 --check
 ```
 
-For an intentional update, review the upstream changes and adjust `UPSTREAM` in `backend/scripts/build_studio_catalogue.py`. Save the new [English Hub page](https://industrialdigitaltwin.org/en/content-hub/submodels) and use its actual retrieval date. Run the corresponding commands without `--check` to rebuild. Review the diff, guide source digests, exceptions, counts, links and notices. Rerun `backend/tests/test_studio_catalogue.py` and the Supplier Studio browser suite before publishing. A metadata refresh does not automatically upgrade a guided source.
+For an intentional update, review the upstream changes and adjust `UPSTREAM` in `backend/scripts/build_studio_catalogue.py`. Save the new [English Hub page](https://industrialdigitaltwin.org/en/content-hub/submodels) and use its actual retrieval date. Review the source file selections and instructions in `backend/scripts/studio-guides.json`. Run the corresponding commands without `--check` to rebuild the release catalogue, plans and client digests. Review the diff, guide source digests, exceptions, counts, links and notices. Rerun `backend/tests/test_studio_catalogue.py`, `backend/tests/test_studio_published.py`, frontend tests and the Supplier Studio browser suite before publishing. A metadata refresh does not automatically upgrade a guided source.

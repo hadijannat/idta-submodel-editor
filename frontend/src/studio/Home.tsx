@@ -9,13 +9,15 @@ import {
   langValues,
   lookup,
   nameplate,
+  semantic,
   textOf,
   titleFor,
 } from './model';
-import { templateTitles } from './language';
+import { titles } from './language';
+import { useGuide } from './useGuide';
 import { dialogTrigger } from './dialogTrigger';
 import { Control, Icon, Modal, Feedback } from './ui';
-import type { Buyer, Catalogue, Code, Draft, Locale } from './types';
+import type { Buyer, Catalogue, Code, Draft, Guide, Locale } from './types';
 import pump from './pump.svg';
 
 import { quickSearch } from './libraryIndex';
@@ -66,7 +68,15 @@ export default function Home({
     return drafts
       .slice()
       .sort((a, b) => b.updated - a.updated)
-      .map((d) => ({ d, issues: quickIssues(d, owners, catalogue) }));
+      .map((d) => ({
+        d,
+        issues: quickIssues(d, owners, catalogue),
+        pending: d.environment.submodels?.some((sm) => {
+          const key = codeOf(catalogue, sm);
+          const guide = key && catalogue[key];
+          return guide && 'key' in guide && !guide.plan;
+        }),
+      }));
   }, [drafts, catalogue]);
   const filtered = list.filter(({ d, issues }) => {
     if (scope === 'errors' && !issues.length) return false;
@@ -81,7 +91,7 @@ export default function Home({
       ...(d.environment.submodels?.flatMap((sm) => {
         const code = codeOf(catalogue, sm);
         if (!code) return [titleFor(catalogue, sm)];
-        const terms = ['IDTA ' + code, ...templateTitles[code]];
+        const terms = ['IDTA ' + catalogue[code].number, ...titles(catalogue[code])];
         if (code === '02034') {
           const material = lookup(sm, 'MaterialSystemProperties');
           terms.push(
@@ -237,7 +247,7 @@ export default function Home({
               <span>{t('Last edit', 'Letzte Änderung')}</span>
               <span />
             </div>
-            {filtered.map(({ d, issues }) => {
+            {filtered.map(({ d, issues, pending }) => {
               const sm = nameplate(d) ?? d.environment.submodels?.[0];
               const code = codeOf(catalogue, sm);
               return (
@@ -251,7 +261,7 @@ export default function Home({
                         <strong>{d.label}</strong>
                         <small>
                           {code
-                            ? templateTitles[code][locale === 'en' ? 0 : 1]
+                            ? titles(catalogue[code])[locale === 'en' ? 0 : 1]
                             : titleFor(catalogue, sm)}
                           {(d.environment.submodels?.length ?? 0) > 1
                             ? ' +' + ((d.environment.submodels?.length ?? 1) - 1)
@@ -265,6 +275,10 @@ export default function Home({
                       {issues.length ? (
                         <span className="badge amber">
                           {issues.length} {t('to fix', 'offen')}
+                        </span>
+                      ) : pending ? (
+                        <span className="badge neutral">
+                          {t('Review pending', 'Prüfung ausstehend')}
                         </span>
                       ) : (
                         <span className="badge">{t('Ready to check', 'Prüfbereit')}</span>
@@ -333,7 +347,7 @@ export function CreateDialog({
 }: {
   catalogue: Catalogue;
   close: () => void;
-  submit: (code: Code, label: string, kind: string) => void;
+  submit: (guide: Guide, label: string, kind: string) => void;
   original?: Draft;
   addTo?: Draft;
   browse?: boolean;
@@ -345,7 +359,10 @@ export function CreateDialog({
   const [query, setQuery] = useState('');
   const choices = (Object.keys(catalogue) as Code[])
     .sort((a, b) => (a === '02006' ? -1 : b === '02006' ? 1 : a.localeCompare(b)))
-    .filter((code) => !addTo?.environment.submodels?.some((sm) => codeOf(catalogue, sm) === code));
+    .filter(
+      (code) =>
+        !addTo?.environment.submodels?.some((sm) => semantic(sm) === catalogue[code].semanticId)
+    );
   const [code, setCode] = useState<Code>(
     preferred && choices.includes(preferred) ? preferred : (choices[0] ?? '02006')
   );
@@ -365,8 +382,15 @@ export function CreateDialog({
   }, [browsing, addTo]);
   const [kind, setKind] = useState('Instance');
   const [name, setName] = useState(original ? original.label + t(' copy', ' Kopie') : '');
-  const visible = choices.filter((key) => quickSearch(catalogue, key, query));
+  const [all, setAll] = useState(false);
+  const visible = choices.filter((key) =>
+    query.trim()
+      ? quickSearch(catalogue, key, query)
+      : all || key === code || !('key' in catalogue[key])
+  );
   const selected = visible.includes(code) ? code : visible[0];
+  const choice = selected && catalogue[selected];
+  const { ready, error, retry } = useGuide(browsing ? undefined : choice);
   return (
     <Modal
       wide={browsing}
@@ -400,7 +424,7 @@ export function CreateDialog({
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
-            if (selected && (addTo || name.trim())) submit(selected, name.trim(), kind);
+            if (ready && (addTo || name.trim())) submit(ready, name.trim(), kind);
           }}
         >
           {!addTo && (
@@ -465,6 +489,21 @@ export function CreateDialog({
                   />
                 </span>
               </label>
+              {!query.trim() && (all || visible.length < choices.length) && (
+                <button
+                  className="textButton guideToggle"
+                  type="button"
+                  aria-expanded={all}
+                  onClick={() => setAll(!all)}
+                >
+                  <Icon name={all ? 'up' : 'down'} size={15} />
+                  {all
+                    ? t('Show quick starts', 'Schnellstart anzeigen')
+                    : t('Show all guided templates', 'Alle geführten Vorlagen') +
+                      ' · ' +
+                      choices.length}
+                </button>
+              )}
               <div className="templateChoices">
                 {visible.map((key) => {
                   const item = catalogue[key];
@@ -491,9 +530,9 @@ export function CreateDialog({
                         size={20}
                       />
                       <span className="flex">
-                        {templateTitles[key][lang === 'en' ? 0 : 1]}
+                        {titles(item)[lang === 'en' ? 0 : 1]}
                         <small>
-                          IDTA {key} · v{item.version}
+                          IDTA {item.number} · v{item.version}
                         </small>
                       </span>
                       {selected === key && <Icon name="check" />}
@@ -501,6 +540,22 @@ export function CreateDialog({
                   );
                 })}
               </div>
+              {choice && 'key' in choice && (
+                <p className="caption">{choice.start[lang === 'en' ? 0 : 1]}</p>
+              )}
+              {error ? (
+                <div role="alert" className="stack gap-sm">
+                  <Feedback message={error} />
+                  <button type="button" className="button light" onClick={retry}>
+                    {t('Retry', 'Erneut versuchen')}
+                  </button>
+                </div>
+              ) : (
+                selected &&
+                !ready && (
+                  <span role="status">{t('Loading fields…', 'Felder werden geladen…')}</span>
+                )
+              )}
               {!visible.length && (
                 <Feedback
                   kind="hint"
@@ -528,7 +583,7 @@ export function CreateDialog({
             <button type="button" className="button light" onClick={close}>
               {t('Cancel', 'Abbrechen')}
             </button>
-            <button className="button primary" disabled={!selected || (!addTo && !name.trim())}>
+            <button className="button primary" disabled={!ready || (!addTo && !name.trim())}>
               {addTo
                 ? t('Add submodel', 'Hinzufügen')
                 : original

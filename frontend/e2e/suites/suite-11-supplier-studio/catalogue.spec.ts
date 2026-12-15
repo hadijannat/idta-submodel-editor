@@ -64,8 +64,8 @@ test('loads on demand, compares both inventories, exports only results and recov
     ['inspect', 74],
     ['blocked', 1],
     ['classic', 61],
-    ['zip', 46],
-    ['guided', 5],
+    ['zip', 43],
+    ['guided', 17],
   ] as const) {
     await coverage.selectOption(code);
     await expect(rows).toHaveCount(n);
@@ -217,7 +217,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   page,
 }) => {
   const catalog = page.waitForResponse(
-    (r) => r.url().endsWith('/api/studio/templates?guides=v2') && r.request().method() === 'GET'
+    (r) => r.url().endsWith('/api/studio/templates?guides=v3') && r.request().method() === 'GET'
   );
   await page.goto('/studio');
   const guides: Catalogue = await (await catalog).json();
@@ -509,6 +509,7 @@ test('preserves a saved product across older and unknown guide sets, then retrie
     if (responseKind === 'older') url.search = '';
     const response = await route.fetch({ url: url.href });
     const data = await response.json();
+    if (responseKind === 'partial') delete data['02029-1@1.0.2'];
     if (responseKind === 'unknown') data['09999'] = { ...data['02034'], number: '09999' };
     await route.fulfill({ response, json: data });
   });
@@ -517,7 +518,13 @@ test('preserves a saved product across older and unknown guide sets, then retrie
   await expect(mismatch).toBeVisible();
   responseKind = 'unknown';
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v2')),
+    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v3')),
+    button(page, 'Retry').click(),
+  ]);
+  await expect(mismatch).toBeVisible();
+  responseKind = 'partial';
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v3')),
     button(page, 'Retry').click(),
   ]);
   await expect(mismatch).toBeVisible();

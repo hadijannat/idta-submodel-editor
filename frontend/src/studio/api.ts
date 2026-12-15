@@ -1,3 +1,4 @@
+import guidePins from './guidePins.json';
 import { API_BASE_URL } from '../services/api';
 import {
   guideCodes,
@@ -5,6 +6,8 @@ import {
   type Catalogue,
   type Draft,
   type FilePart,
+  type Plan,
+  type PublishedGuide,
   type Report,
 } from './types';
 import { identities } from './model';
@@ -13,7 +16,7 @@ import type { Library } from './libraryIndex';
 export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
 const api = (standalone ? '' : API_BASE_URL) + '/api/studio';
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, sha256?: string): Promise<T> {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (init?.signal?.aborted) cancel();
@@ -36,6 +39,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
           'The editor could not complete this request. Try a smaller file.'
       );
     }
+    if (sha256) {
+      const raw = new Uint8Array(await response.arrayBuffer());
+      if ((await hash(raw)) !== sha256) throw new Error('The downloaded guide has changed.');
+      return JSON.parse(new TextDecoder().decode(raw));
+    }
     return await response.json();
   } catch (error) {
     if (controller.signal.reason?.name === 'TimeoutError')
@@ -56,11 +64,44 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+function isSummary(code: string, entry: PublishedGuide) {
+  return (
+    !!entry &&
+    code === entry.key &&
+    code === entry.number + '@' + entry.version &&
+    /^02\d{3}(?:-\d+)?@\d+\.\d+(?:\.\d+)?$/.test(code) &&
+    typeof entry.title === 'string' &&
+    typeof entry.titleDe === 'string' &&
+    typeof entry.source === 'string' &&
+    entry.source.startsWith('published/') &&
+    (entry.pdf === null || typeof entry.pdf === 'string') &&
+    /^[a-f0-9]{40}$/.test(entry.commit) &&
+    /^[a-f0-9]{64}$/.test(entry.sha256) &&
+    /^[a-f0-9]{64}$/.test(entry.planSha256) &&
+    typeof entry.semanticId === 'string' &&
+    entry.semanticId &&
+    entry.semanticId === entry.reference?.keys?.[0]?.value &&
+    Array.isArray(entry.start) &&
+    entry.start.length === 2 &&
+    entry.start.every((s) => typeof s === 'string') &&
+    !('plan' in entry)
+  );
+}
+
 export async function getCatalogue() {
-  const catalogue = await request<Catalogue>('/templates?guides=v2');
-  // The chooser iterates every returned guide. Reject unknown keys as well as missing ones.
+  const catalogue = await request<Catalogue>('/templates?guides=v3');
+  const extra = Object.entries(catalogue ?? {}).filter(
+    ([key]) => !guideCodes.some((k) => k === key)
+  );
+  // Older servers can ignore the version parameter. Do not silently open a saved
+  // product with different rules or accept an unrecognised client contract.
   if (
-    Object.keys(catalogue ?? {}).length !== guideCodes.length ||
+    extra.length !== Object.keys(guidePins).length ||
+    !extra.every(
+      ([key, entry]) =>
+        isSummary(key, entry as PublishedGuide) &&
+        guidePins[key as keyof typeof guidePins] === (entry as PublishedGuide).planSha256
+    ) ||
     !guideCodes.every((key) => {
       const t = catalogue[key];
       return t?.number === key && t.environment?.submodels?.[0]?.submodelElements?.length;
@@ -72,6 +113,22 @@ export async function getCatalogue() {
   }
   return catalogue;
 }
+export async function getPlan(entry: PublishedGuide, signal: AbortSignal) {
+  const plan = await request<Plan>(
+    '/guides/' + encodeURIComponent(entry.key),
+    { signal },
+    entry.planSha256
+  );
+  if (
+    plan.root?.element?.modelType !== 'Submodel' ||
+    plan.root.element.semanticId?.keys[0]?.value !== entry.semanticId ||
+    !Array.isArray(plan.root.children) ||
+    !Array.isArray(plan.conceptDescriptions)
+  )
+    throw new Error('This guide does not match the selected release.');
+  return plan;
+}
+
 export const getTemplateLibrary = (signal: AbortSignal) =>
   request<Library>('/catalogue', { signal });
 

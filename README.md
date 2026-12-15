@@ -16,7 +16,7 @@ Create compliant IDTA submodels quickly, starting from templates, spreadsheets, 
 
 The editor discovers IDTA templates, renders dynamic forms, validates data, and exports submodels as AASX/JSON/PDF. The core workflow runs locally without external API keys, while advanced capabilities (LLM-assisted extraction, dataspace publication, semantic web services, and PLC bridges) can be enabled incrementally.
 
-[Supplier Studio](docs/features/supplier-studio.md) at `/studio` lets suppliers search the IDTA catalogue, choose a release, prepare a product and reopen its buyer ZIP. Five guided templates cover Digital Nameplate, Technical Data, Handover Documentation, material master data (02034) and manufacturing process variables (02066). Other releases show their own inspection and classic editor results.
+[Supplier Studio](docs/features/supplier-studio.md) at `/studio` lets suppliers search the IDTA catalogue, choose a release, prepare a product and reopen its buyer ZIP. Choose from 17 guided releases, including Digital Nameplate, contact information, sensor measurements, process records and digital product passport metadata. The catalogue shows each release’s original file, classic editor and buyer ZIP results separately.
 
 ## Quick Start (2 Minutes)
 

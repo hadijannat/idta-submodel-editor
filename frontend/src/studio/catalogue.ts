@@ -17,6 +17,7 @@ import {
   textOf,
 } from './model';
 import { attachment, exampleFile, upload } from './api';
+import { caption, guideTree } from './guideTree';
 import { filled, materialValues, variableIssue, variableKey } from './guided';
 import type { Buyer, Catalogue, Draft, FilePart, Mapping, Sheet } from './types';
 
@@ -288,6 +289,17 @@ export function quickIssues(d: Draft, owners: IdentityIndex, catalogue: Catalogu
   let withMaterial = false;
   let withVariable = false;
   subs.forEach((sm, index) => {
+    const code = codes[index];
+    const guide = code && catalogue[code];
+    if (guide && 'key' in guide && guide.plan) {
+      const tree = guideTree(guide.plan.root, sm, index);
+      for (const field of tree.missing)
+        items.push({
+          key: field.path,
+          group: 'template',
+          message: 'Check ' + caption(field, 'en') + '.',
+        });
+    }
     if (codes[index] === '02034') {
       const spec = catalogue['02034'].environment.submodels![0];
       if (sm.idShort !== spec.idShort)

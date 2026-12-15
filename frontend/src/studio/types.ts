@@ -1,5 +1,7 @@
 export const guideCodes = ['02006', '02003', '02004', '02034', '02066'] as const;
-export type Code = (typeof guideCodes)[number];
+export type QuickCode = (typeof guideCodes)[number];
+export type PublishedCode = `${string}@${string}`;
+export type Code = QuickCode | PublishedCode;
 export type Locale = 'en' | 'de';
 export type Format = 'aasx-json' | 'aasx-xml' | 'json' | 'xml';
 export type Target = '3.1' | '3.0';
@@ -79,12 +81,48 @@ export interface Environment {
 export interface Template {
   title: string;
   version: string;
-  number: Code;
+  number: QuickCode;
   sha256: string;
   semanticId: string;
   environment: Environment;
 }
-export type Catalogue = Record<Code, Template>;
+export interface GuideField {
+  element: Element;
+  minimum: number;
+  maximum?: number;
+  children?: GuideField[];
+  choices?: string[];
+  valuePairs?: { value: string; valueId: Reference }[];
+  unit?: string;
+  example?: string;
+  stem?: string;
+  digits?: number;
+}
+export interface Plan {
+  root: GuideField;
+  conceptDescriptions: NonNullable<Environment['conceptDescriptions']>;
+}
+export interface PublishedGuide {
+  key: PublishedCode;
+  number: string;
+  version: string;
+  title: string;
+  titleDe: string;
+  start: [string, string];
+  notes?: [string, string];
+  semanticId: string;
+  sha256: string;
+  planSha256: string;
+  source: string;
+  commit: string;
+  pdf: string | null;
+  reference: Reference;
+  templateId: string | null;
+  sourceId: string;
+  plan?: Plan;
+}
+export type Guide = PublishedGuide | Template;
+export type Catalogue = Record<QuickCode, Template> & Record<PublishedCode, PublishedGuide>;
 export interface FilePart {
   path: string;
   data: string;
@@ -188,8 +226,11 @@ export interface Report {
   ids?: string[];
   parts: Omit<FilePart, 'data'>[];
   definitions?: number;
-  templates?: (Code | null)[];
-  templateSources?: Pick<Template, 'number' | 'title' | 'version' | 'semanticId' | 'sha256'>[];
+  templates?: (string | null)[];
+  templateSources?: (Pick<
+    PublishedGuide,
+    'number' | 'title' | 'version' | 'semanticId' | 'sha256'
+  > & { submodel?: number })[];
   roundtrip: boolean;
   reader: {
     engine?: string;
@@ -223,7 +264,7 @@ export interface TextSource {
 }
 export type Mapping = Record<string, number>;
 export type Mutate = (change: (draft: Draft) => void, action: string) => boolean;
-export type Screen = 'maker' | 'product' | 'files' | 'identity' | 'fields';
+export type Screen = 'maker' | 'product' | 'files' | 'identity' | 'fields' | 'structure';
 export type Preferences = {
   buyers: Buyer[];
   mappings: { name: string; columns: string[]; mapping: Mapping }[];

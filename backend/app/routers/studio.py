@@ -14,6 +14,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.config import get_settings
+from app.services.studio import published
 from app.services.studio.backup import restore
 from app.services.studio.delivery import batch, inspect, read_buyer, review
 from app.services.studio.handoff import deliver, open_delivery
@@ -42,11 +43,22 @@ _V2_GUIDES = (*_V1_GUIDES, "02034", "02066")
 
 
 @router.get("/templates")
-def templates(guides: Literal["v1", "v2"] = "v1") -> dict[str, dict]:
+def templates(guides: Literal["v1", "v2", "v3"] = "v1") -> dict[str, dict]:
     """Return only the guides supported by the requested client version."""
     available = catalogue()
     codes = _V1_GUIDES if guides == "v1" else _V2_GUIDES
-    return {code: available[code] for code in codes}
+    result = {code: available[code] for code in codes}
+    if guides == "v3":
+        result.update(published.summaries())
+    return result
+
+
+@router.get("/guides/{code}", response_class=Response)
+def published_guide(code: str) -> Response:
+    """Load one release on demand. Only installed plans are addressable."""
+    if code not in published.summaries():
+        raise HTTPException(404, "This published guide is not installed.")
+    return Response(content=published.plan_bytes(code), media_type="application/json")
 
 
 @router.get("/catalogue", response_class=Response)
