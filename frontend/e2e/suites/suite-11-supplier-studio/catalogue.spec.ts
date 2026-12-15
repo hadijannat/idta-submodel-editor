@@ -102,6 +102,42 @@ test('loads on demand, compares both inventories, exports only results and recov
   expect(requests).toBe(afterSuccess);
 });
 
+test('preserves form entries through a catalogue outage and rejects malformed data before retry', async ({
+  page,
+}) => {
+  const view = dialog(page);
+  let service: 'offline' | 'stale' | 'ready' = 'offline';
+  await page.route('**/api/studio/catalogue', (route) => {
+    if (service === 'offline') return route.fulfill({ status: 503 });
+    if (service === 'stale') return route.fulfill({ json: { entries: [] } });
+    return route.continue();
+  });
+  await page.goto('/studio');
+  await button(page, 'New product').click();
+  const label = view.getByLabel('Product label', { exact: true });
+  const type = view.getByRole('button', { name: /Product type/ });
+  await label.fill('Preserve this pump');
+  await type.click();
+  await button(page, 'Browse all IDTA templates').click();
+  const error = view.getByText(/catalogue could not be loaded/i);
+  await expect(error).toBeVisible();
+  await button(page, 'Guided templates').click();
+  await expect(label).toHaveValue('Preserve this pump');
+  await expect(label).toBeFocused();
+  await expect(type).toHaveAttribute('aria-pressed', 'true');
+  await expect(view.getByRole('button', { name: /IDTA 02\d{3} · v/ })).toHaveCount(5);
+  service = 'stale';
+  await button(page, 'Browse all IDTA templates').click();
+  await expect(error).toBeVisible();
+  service = 'ready';
+  await button(page, 'Retry').click();
+  await expect(view.getByRole('listitem')).toHaveCount(75);
+  await expect(view.getByRole('searchbox')).toBeFocused();
+  await button(page, 'Guided templates').click();
+  await expect(label).toHaveValue('Preserve this pump');
+  await expect(type).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('opens a specific earlier patch in classic and checks source bytes locally', async ({
   page,
 }) => {
@@ -349,6 +385,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
         await expect(field).toHaveValue('1.');
         await button(page, 'Remove trailing point').click();
         await expect(field).toHaveValue('1');
+        await expect(field).toBeFocused();
       }
       await field.fill(qty === 0 ? '0' : '458.5');
       const select = page.getByRole('combobox', {

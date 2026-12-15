@@ -22,6 +22,8 @@ Example products and test marks are fictional. Start from **New product** for re
 
 Choose **IDTA catalogue** on **Products**, or **Browse all IDTA templates** while creating a product or adding a submodel. The draft label, asset kind and buyer request stay in the form. Search by number, English or German guide name, top-level field, semantic ID, file name or SHA-256. For example, try `02034 MaterialNumber`, `02066 APWT` or `IDTA 02004 v2.0.3`. **Save CSV** exports only the visible results.
 
+If the catalogue cannot load, **Retry** requests the data again. **Guided templates** returns to the form with your entries intact. All five guides remain available after Studio has started.
+
 ![Five guided releases in the IDTA catalogue](supplier-studio-catalogue.png)
 
 The bundled [repository snapshot](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd) has 75 published and 9 deprecated release lines. A line groups one template or part by major and minor version. The 75 published lines cover 70 template or part folders. A number can have multiple parts or releases. **All statuses** plus **Include older patches** lists 235 releases with 394 AASX and 344 JSON files. Choose a result to inspect versions, the specification if available, original files and individual check results.

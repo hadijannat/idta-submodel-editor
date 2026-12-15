@@ -734,7 +734,11 @@ function TreeRow(props: RowProps) {
                 <button
                   type="button"
                   className="textButton"
-                  onClick={() => update((node) => setText(node, textOf(node).slice(0, -1)))}
+                  onClick={() => {
+                    if (update((node) => setText(node, textOf(node).slice(0, -1)))) {
+                      document.getElementById(id + '-en')?.focus();
+                    }
+                  }}
                 >
                   {t('Remove trailing point', 'Punkt am Ende entfernen')}
                 </button>

@@ -2,18 +2,16 @@ import { useEffect, useState } from 'react';
 import { getTemplateLibrary } from './api';
 import { isLibrary, type Library } from './libraryIndex';
 import { useText } from './locale';
-import type { LibraryProps } from './TemplateLibrary';
+import Browse, { type LibraryProps } from './TemplateLibrary';
 import { Feedback, Loading } from './ui';
-
-type Ready = { Browse: typeof import('./TemplateLibrary').default; library: Library };
 
 // Only the public, versioned catalogue is shared within this page. Never cache
 // a rejected request, a supplier file or any product-specific selection.
-let cached: Ready | undefined;
+let cached: Library | undefined;
 
 export default function LibraryDialog(props: LibraryProps) {
   const t = useText();
-  const [ready, setReady] = useState<Ready>();
+  const [ready, setReady] = useState<Library>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -23,11 +21,12 @@ export default function LibraryDialog(props: LibraryProps) {
       return;
     }
     const controller = new AbortController();
-    Promise.all([import('./TemplateLibrary'), getTemplateLibrary(controller.signal)])
-      .then(([{ default: Browse }, library]) => {
+    // Keep the view in Studio. A failed dynamic import can stay cached across retries.
+    getTemplateLibrary(controller.signal)
+      .then((library) => {
         if (controller.signal.aborted) return;
         if (!isLibrary(library)) throw new Error('Invalid template catalogue');
-        cached = { Browse, library };
+        cached = library;
         setReady(cached);
       })
       .catch(() => {
@@ -38,7 +37,7 @@ export default function LibraryDialog(props: LibraryProps) {
   return (
     <section className="templateLibrary">
       {ready ? (
-        <ready.Browse {...props} library={ready.library} />
+        <Browse {...props} library={ready} />
       ) : failed ? (
         <div className="stack">
           <Feedback
