@@ -497,6 +497,47 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   );
 });
 
+test('keeps the IDTA 02034 comparison on its own product in a mixed batch', async ({ page }) => {
+  await page.goto('/studio');
+  const view = dialog(page);
+  for (const [code, label] of [
+    ['02034', 'Gear housing'],
+    ['02006', 'Drive motor'],
+  ]) {
+    await button(page, 'New product').click();
+    await view.getByRole('searchbox').fill(code);
+    await view.getByLabel('Product label').fill(label);
+    await button(page, 'Create product').click();
+    if (code === '02034') {
+      await page.getByLabel('Material number', { exact: true }).fill('00008402');
+    } else {
+      await page.getByLabel('Manufacturer name', { exact: true }).fill('Example Motors');
+      await page.getByLabel('Postal code', { exact: true }).fill('07743');
+      await page.getByLabel('City', { exact: true }).fill('Jena');
+      await page.getByLabel('Country', { exact: true }).selectOption('DE');
+    }
+    await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+    await button(page, 'Supplier Studio home').click();
+  }
+  await button(page, 'Check catalogue').click();
+  await button(page, 'Run checks').click();
+  await expect(view.getByText('2 ready · 0 exceptions')).toBeVisible();
+  const housing = view.locator('.batchLine').filter({ hasText: 'Gear housing' });
+  const motor = view.locator('.batchLine').filter({ hasText: 'Drive motor' });
+  await expect(motor).toHaveCount(1);
+  await expect(motor.locator('.materialIds')).toHaveCount(0);
+  await housing.getByText(/Check 3 semantic IDs/).click();
+  const unit =
+    'https://admin-shell.io/idta/BackendSpecificMaterialInformation/MaterialSystemProperties/BaseUnitOfMeasure/1/0';
+  const unitPair = housing.locator('.materialIds > div').filter({ hasText: 'BaseUnitOfMeasure' });
+  await expect(unitPair.locator('dd')).toHaveText([unit.slice(1), unit]);
+  await expect(unitPair.locator('dd').first()).toBeVisible();
+  await button(page, 'Ready (2)').click();
+  await expect(button(page, 'Ready (2)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(housing.locator('.materialIds')).toHaveCount(1);
+  await expect(motor.locator('.materialIds')).toHaveCount(0);
+});
+
 test('preserves a saved product across older and unknown guide sets, then retries', async ({
   page,
 }) => {

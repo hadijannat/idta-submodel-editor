@@ -449,6 +449,33 @@ def test_mapping_note_ignores_nested_extensions_and_wrong_collection(client):
     )
 
 
+def test_mixed_batch_manifest_keeps_material_ids_with_their_own_product(client):
+    material = product("02034", "materials")
+    process = product("02066", "manufacturing")
+    shell = process["environment"]["assetAdministrationShells"][0]
+    shell["id"] = "urn:example:machine"
+    shell["assetInformation"]["globalAssetId"] = "urn:example:line"
+    response = client.post(
+        "/api/studio/review?kind=batch", json={"rows": [process, material]}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 2
+    with ZipFile(BytesIO(base64.b64decode(body["data"]))) as package:
+        rows = json.loads(package.read("manifest.json"))["products"]
+        assert rows == body["products"]
+        for row, number, ids in zip(
+            rows, ["02066", "02034"], [[], MATERIAL_ID_DIFFERENCES], strict=True
+        ):
+            report = row["report"]
+            assert report["templates"] == [number]
+            assert report["materialIdDifferences"] == ids
+            assert (
+                hashlib.sha256(package.read(row["file"])).hexdigest()
+                == report["sha256"]
+            )
+
+
 def test_field_type_and_semantic_identity_remain_strict(client):
     payload = product("02066")
     groups = payload["environment"]["submodels"][0]["submodelElements"]
