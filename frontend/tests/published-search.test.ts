@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   compareHub,
@@ -10,12 +10,11 @@ import {
   type Library,
 } from '../src/studio/libraryIndex';
 import hub from '../src/studio/idta-hub.json';
-import type { Code } from '../src/studio/types';
+import { guideCodes, type Code } from '../src/studio/types';
 import { index as guides, registry } from './publishedFixtures';
 
-const library: Library = JSON.parse(
-  readFileSync('../backend/app/services/studio/resources/idta-catalogue.json', 'utf8')
-);
+const resources = '../backend/app/services/studio/resources/';
+const library: Library = JSON.parse(readFileSync(resources + 'idta-catalogue.json', 'utf8'));
 const index = indexLibrary(library, registry);
 const search = (query: string, history = false) =>
   findRows(index, query, history ? 'all' : 'published', 'any', history);
@@ -42,6 +41,68 @@ describe('Supplier Studio release search', () => {
         ).toBe(true);
       }
     }
+  });
+
+  it('finds the specification for every patch by PDF name without guessing the template version', () => {
+    const rows = index.flat();
+    const filename = (row: (typeof rows)[number]) => row.release.pdf?.split('/').pop();
+    const files = new Set(rows.map(filename));
+    expect(files.size).toBe(90);
+    for (const pdf of files) {
+      if (!pdf) throw new Error('Missing specification filename');
+      expect(
+        search(pdf, true).map((r) => r.release.path),
+        pdf
+      ).toEqual(rows.filter((r) => filename(r) === pdf).map((r) => r.release.path));
+    }
+    for (const row of rows.filter((r) => r.current && r.entry.status === 'published')) {
+      for (const prefix of ['IDTA-', 'IDTA_', 'IDTA']) {
+        const label = prefix + row.entry.number + ' · v' + row.release.version;
+        expect(
+          search(label).map((r) => r.release.path),
+          label
+        ).toEqual([row.release.path]);
+      }
+    }
+  });
+
+  it('finds every bundled quick guide by the PDF of the installed patch', () => {
+    const files = readdirSync(resources).filter((file) => /\.(?:aasx|json\.gz)$/.test(file));
+    for (const code of guideCodes) {
+      const models = files.filter((file) => file.startsWith(code + '-'));
+      expect(models, code).toHaveLength(1);
+      const version = models[0].slice(code.length + 1).replace(/\.(?:aasx|json\.gz)$/, '');
+      const local = { ...registry, [code]: { ...registry[code], version } };
+      const pdf = search(code + '@' + version)[0]
+        .release.pdf?.split('/')
+        .pop();
+      if (!pdf) throw new Error('Missing specification for ' + code);
+      expect(quickSearch(local, pdf)(code), pdf).toBe(true);
+      expect(quickSearch(registry, pdf)(code), pdf).toBe(false);
+    }
+  });
+
+  it('distinguishes part numbers, printed revision codes and explicit repository patches', () => {
+    expect(choices('IDTA 02011-1-1')).toEqual(['02011@1.1.4']);
+    expect(choices('IDTA-02011-1')).toEqual(['02011@1.0.3']);
+    expect(choices('IDTA-02035-4')).toEqual(['02035-4@1.0.2']);
+    expect(choices('IDTA 02002-1-0-1')).toEqual(['02002@1.0.4']);
+    expect(choices('IDTA 02012-1-0')).toEqual(['02012@1.0.2']);
+    expect(choices('IDTA 02012-1-0-2')).toEqual(['02012@1.0.2']);
+    expect(choices('02002@1.0.1')).toEqual([]);
+    expect(search('02002@1.0.1').map((r) => r.release.version)).toEqual(['1.0.1']);
+    expect(search('IDTA 02011-1-1').map((r) => r.release.version)).toEqual(['1.1.4']);
+    expect(search('IDTA 02011-1-0')).toEqual([]);
+    expect(search('IDTA 02011-1-0', true).map((r) => r.entry.status)).toEqual(['deprecated']);
+    expect(search('IDTA 02017-1-0').map((r) => r.release.version)).toEqual(['1.0.1']);
+    expect(search('IDTA 02017-1-0 v1.2')).toEqual([]);
+    expect(search('IDTA 02037-1-0').map((r) => r.entry.number)).toEqual(['02037-1']);
+    expect(search('IDTA 02003_2-0-1').map((r) => r.release.version)).toEqual(['2.0.4']);
+    expect(search('IDTA 02035-60')).toEqual([]);
+    expect(search('IDTA 02017-1-0-99')).toEqual([]);
+    expect(choices('IDTA 02017-1-0_Submodel_Asset Interfaces Description.pdf')).toEqual([
+      '02017@1.0.1',
+    ]);
   });
 
   it('accepts all shipped guide keys and keeps the companion distinct from the MTP', () => {

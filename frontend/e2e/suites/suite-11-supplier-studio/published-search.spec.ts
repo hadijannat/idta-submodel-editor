@@ -77,3 +77,33 @@ test('opens the exact implementation selected by the Hub extension alias', async
   await expect(page.locator('.guideStart')).toBeVisible();
   await expect(page.getByText('IDTA 02011 · Version 1.0.3', { exact: true })).toBeVisible();
 });
+
+test('finds the guide from its printed specification without confusing parts and patches', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await button(page, 'New product').click();
+  const panel = dialog(page);
+  const query = panel.getByRole('searchbox');
+  const choices = panel.locator('.templateChoices .choice');
+  await panel.getByLabel('Product label').fill('Motor controller');
+  for (const [source, expected] of [
+    ['IDTA 02011-1-1', '02011 · v1.1.4'],
+    ['IDTA-02011-1', '02011 · v1.0.3'],
+    ['IDTA 02002-1-0-1', '02002 · v1.0.4'],
+    ['IDTA 02012-1-0', '02012 · v1.0.2'],
+    ['IDTA 02034-1-0 Submodel_CreationAndClassificationOfMaterial.pdf', '02034 · v1.0.1'],
+    ['IDTA_02006 · Version 4.0', '02006 · v4.0'],
+    ['IDTA-02035-4', '02035-4 · v1.0.2'],
+    ['IDTA-02035-1', '02035-1 · v1.0.1'],
+  ]) {
+    await query.fill(source);
+    await expect(choices, source).toHaveCount(1);
+    await expect(choices, source).toContainText(expected);
+    await expect(choices, source).toHaveAttribute('aria-pressed', 'true');
+  }
+  await expect(button(page, 'Create product')).toBeEnabled();
+  await query.fill('02002@1.0.1');
+  await expect(choices).toHaveCount(0);
+  await expect(button(page, 'Create product')).toBeDisabled();
+});

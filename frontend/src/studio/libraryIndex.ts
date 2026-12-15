@@ -164,27 +164,68 @@ function templateText(...terms: (string | undefined)[]) {
 }
 const lineVersion = (version: string) => version.split('.').slice(0, 2).join('.');
 
+// Quick starts ship the model itself, without the release catalogue. Keep
+// these five filenames tied to the exact releases and checked against the snapshot.
+const quickPdfs: Record<string, string> = {
+  '02003@2.0.4': 'IDTA 02003_2-0-1_Template_TechnicalData.pdf',
+  '02004@2.0.3': 'IDTA 02004-2-0_Submodel_Handover Documentation.pdf',
+  '02006@4.0': 'IDTA 02006-4-0_Submodel_Digital Nameplate.pdf',
+  '02034@1.0.1': 'IDTA 02034-1-0 Submodel_CreationAndClassificationOfMaterial.pdf',
+  '02066@1.0.1': 'IDTA 02066_Submodel_PVM.pdf',
+};
+
+function specificationMatch(pdf: string | null | undefined, code: string) {
+  const name = pdf?.split('/').pop();
+  const printed = /^IDTA[ _-]*(02\d{3}(?:[-_]\d+)*)/i.exec(name || '');
+  if (printed?.[1].replace(/_/g, '-') === code) return true;
+  // The covers of these two PDFs differ from their filenames. Scope the
+  // alternate identifiers to these documents, never to an inferred patch.
+  return (
+    (code === '02002-1-0-1' &&
+      pdf ===
+        'published/Contact Information/1/0/2/IDTA 02002-1-0_Submodel_ContactInformation.pdf') ||
+    (code === '02012-1-0' && pdf === 'published/DEXPI/1/0/2/IDTA 02012-1-0-2_Submodel_DEXPI.pdf')
+  );
+}
+
 function queryFilter(query: string) {
   const numbers: string[] = [];
   const versions: string[] = [];
   const terms: string[] = [];
   const companions: string[] = [];
-  const input = templateText(query).replace(/\bversion\s+(?=\d+\.\d+)/g, '');
+  const specifications: string[] = [];
+  const input = templateText(query)
+    .trim()
+    .replace(/^idta[-_](?=02\d{3})/, 'idta ')
+    .replace(/\bversion\s+(?=\d+\.\d+)/g, '');
+  const file = /\.(?:aasx|json|pdf)$/.test(input);
+  const pdfName = /^(?:idta[ _-]*\d|smt_).*\.pdf$/.test(input) ? searchText(query.trim()) : '';
   for (const word of input.split(/\s+/)) {
-    if (!word || word === '·') continue;
+    if (!word || word === '·' || pdfName) continue;
     // Only split a complete catalogue key. Keep @ inside IRIs and filenames.
     const key = /^(02\d{3}(?:-\d+)?|zvei)@v?(\d+\.\d+(?:\.\d+)?)(~pea)?$/.exec(word);
     if (key) {
       numbers.push(key[1]);
       versions.push(key[2]);
       if (key[3]) companions.push(key[1] + '@' + key[2] + key[3]);
-    } else if (word === 'zvei' || /^02\d{3}(?:-\d+)?$/.test(word)) numbers.push(word);
+    } else if (!file && /^02\d{3}[-_]\d+-\d+(?:-\d+)?$/.test(word))
+      specifications.push(word.replace(/_/g, '-'));
+    else if (word === 'zvei' || /^02\d{3}(?:-\d+)?$/.test(word)) numbers.push(word);
     else if (/^\d+\.\d+(?:\.\d+)?$/.test(word)) versions.push(word);
     else terms.push(word);
   }
   return {
     exactPatch: versions.some((version) => version.split('.').length === 3),
-    accepts(number: string, version: string, text: string, source: string, secondary?: string) {
+    accepts(
+      number: string,
+      version: string,
+      text: string,
+      source: string,
+      secondary?: string,
+      pdf?: string | null
+    ) {
+      if (pdfName) return searchText(pdf?.split('/').pop()) === pdfName;
+      if (!specifications.every((code) => specificationMatch(pdf, code))) return false;
       if (companions.some((companion) => companion !== secondary)) return false;
       const id = number.toLowerCase();
       return (
@@ -294,14 +335,7 @@ export function indexLibrary(library: Library, catalogue: Catalogue) {
 }
 export type LibraryRow = ReturnType<typeof indexLibrary>[number][number];
 export type Coverage =
-  | 'any'
-  | 'guided'
-  | 'inspect'
-  | 'blocked'
-  | 'classic'
-  | 'attention'
-  | 'zip'
-  | 'both';
+  'any' | 'guided' | 'inspect' | 'blocked' | 'classic' | 'attention' | 'zip' | 'both';
 export type Status = TemplateLine['status'] | 'all';
 export function findRows(
   index: LibraryRow[][],
@@ -316,7 +350,9 @@ export function findRows(
       const { entry, release, text, guided, formats, current } = row;
       if (status !== 'all' && entry.status !== status) return false;
       if (!current && !history && !filter.exactPatch && coverage !== 'guided') return false;
-      if (!filter.accepts(entry.number, release.version, text, entry.name, row.secondary))
+      if (
+        !filter.accepts(entry.number, release.version, text, entry.name, row.secondary, release.pdf)
+      )
         return false;
       switch (coverage) {
         case 'guided':
@@ -438,7 +474,8 @@ export function quickSearch(catalogue: Catalogue, query: string) {
         'key' in t ? (t.templateId ?? '') : t.environment.submodels?.[0].administration?.templateId
       ),
       'key' in t ? t.source : t.title,
-      code
+      code,
+      'key' in t ? t.pdf : quickPdfs[t.number + '@' + t.version]
     );
   };
 }

@@ -24,7 +24,11 @@ Example products and test marks are fictional. Start from **New product** for re
 
 Choose **IDTA catalogue** on **Products**, or **Browse all IDTA templates** while creating a product or adding a submodel. The draft label, asset kind and buyer request stay in the form. Search by number, English or German guide name, top-level field, semantic ID, file name or SHA-256. For example, try `02034 MaterialNumber`, `02066 APWT` or `IDTA 02004 v2.0.3`. **Save CSV** exports only the visible results.
 
-Paste a release into **New product** or **IDTA catalogue**. For example, `02017@1.2.2` selects a patch. `02017 v1.2` finds the release line. In **Releases**, choose **Include older patches** to see earlier versions of that line. A three-part version such as `02004@2.0.3` finds its earlier patch directly. The status filter still applies. **Compare IDTA website** searches the versions the website lists, which may omit the patch number.
+Paste a release into **New product** or **IDTA catalogue**. For example, `02017@1.2.2` selects a patch. `02017 v1.2` finds the release line. In **Releases**, choose **Include older patches** to see earlier versions of that line. A three-part version such as `02004@2.0.3` finds its earlier patch directly. The status filter still applies.
+
+You can also paste a specification’s PDF filename or printed ID. For example, `IDTA 02011-1-1` finds the general hierarchy guide and `IDTA-02011-1` finds the IEC 81346 extension. One document may cover several patches. Use `@` to request a specific template version.
+
+**Compare IDTA website** searches the versions the website lists, which may omit the patch number.
 
 The `02001@1.0.3` release contains two templates. When creating a product, choose **Module type package** or **Process equipment assembly**. The guide key `02001@1.0.3~pea` selects the assembly directly.
 
@@ -251,6 +255,8 @@ Each server process accepts two batch reviews at a time. If both are busy, try a
 The [IDTA submodel templates](https://github.com/admin-shell-io/submodel-templates) and adapted field guidance are credited to the Industrial Digital Twin Association and contributors under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The repository records upstream blob IDs, hashes and adaptations in `backend/app/services/studio/resources/NOTICE.md`. See the [AAS metamodel](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/index.html) and the [AASX package specification](https://industrialdigitaltwin.io/aas-specifications/IDTA-01005/v3.1/aasx.html) for the source rules.
 
 ## Assemble a battery passport
+
+For technical data, search for `02035-4`. The [Part 4 specification, section 1.2](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/4_Technical%20Data/1/0/2/IDTA%2002035-4_DBP-Part-4_TechnicalData.pdf#page=4) and its filename identify Part 4. The cover says `IDTA-02035-1`, which opens the battery nameplate in Studio.
 
 Start with **02035-1**. Choose **Add submodel** and add the remaining six parts to the same product. Use **Switch submodel** to move between them. The generic Handover Documentation and Carbon Footprint templates share semantic IDs with parts 2 and 3. Studio distinguishes them using the reference and exact template ID. An ambiguous import cannot pass review.
 
