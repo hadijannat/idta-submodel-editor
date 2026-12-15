@@ -10,7 +10,7 @@ import {
   type Library,
 } from '../src/studio/libraryIndex';
 import hub from '../src/studio/idta-hub.json';
-import { guideCodes, type Code } from '../src/studio/types';
+import { guideCodes } from '../src/studio/types';
 import { index as guides, registry } from './publishedFixtures';
 
 const resources = '../backend/app/services/studio/resources/';
@@ -18,8 +18,8 @@ const library: Library = JSON.parse(readFileSync(resources + 'idta-catalogue.jso
 const index = indexLibrary(library, registry);
 const search = (query: string, history = false) =>
   findRows(index, query, history ? 'all' : 'published', 'any', history);
-const choices = (query: string) =>
-  (Object.keys(guides) as Code[]).filter(quickSearch(registry, query));
+const publishedKeys = Object.values(guides).map((guide) => guide.key);
+const choices = (query: string) => publishedKeys.filter(quickSearch(registry, query));
 
 describe('Supplier Studio release search', () => {
   it('finds every repository release by its number and version, including previous patches', () => {
@@ -106,8 +106,9 @@ describe('Supplier Studio release search', () => {
   });
 
   it('accepts all shipped guide keys and keeps the companion distinct from the MTP', () => {
-    expect(Object.keys(guides)).toHaveLength(72);
+    expect(publishedKeys).toHaveLength(72);
     for (const [key, guide] of Object.entries(guides)) {
+      expect(guide.key).toBe(key);
       expect(quickSearch(registry, key)(guide.key), key).toBe(true);
       expect(
         search(key).map((r) => r.release.path),
