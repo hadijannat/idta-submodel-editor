@@ -26,7 +26,9 @@ from scripts.studio_guide_sources import (
     AI_MODEL,
     COORDINATES,
     DEVIATION,
+    MACHINING,
     MAINTENANCE,
+    PURCHASE_ORDER,
     MATERIALS,
     OMIT,
     source_model,
@@ -68,6 +70,11 @@ def fill(field: dict, ordinal: int = 1) -> dict:
         for child in field["children"]:
             if child.get("unavailable"):
                 continue
+            if (
+                field.get("canForm")
+                and child["element"].get("idShort") == "canv_payloadMapping"
+            ):
+                continue  # Exercise the object-mapped alternative separately.
             if group := child.get("exclusive"):
                 if group in chosen:
                     continue
@@ -75,6 +82,11 @@ def fill(field: dict, ordinal: int = 1) -> dict:
             members.extend(fill(child, i + 1) for i in range(max(1, child["minimum"])))
         if members:
             item[published.CHILDREN[kind]] = members
+        if names := field.get("requiredNames"):
+            for name, row in zip(names, members, strict=True):
+                row["value"][0]["value"] = name
+        if field.get("protocol"):
+            _link_test_schemes(item, item["idShort"])
     elif kind == "ReferenceElement":
         item["value"] = {
             "type": "ExternalReference",
@@ -100,6 +112,15 @@ def fill(field: dict, ordinal: int = 1) -> dict:
     elif kind == "Blob":
         item["value"] = base64.b64encode(b'{"sample":true}').decode("ascii")
         item["contentType"] = "application/json"
+    elif field.get("plantFile"):
+        item.update(
+            value="https://example.org/project.aml",
+            contentType="model/vnd.automationml+xml",
+        )
+    elif field.get("requiredMedia") == "text/calendar":
+        item.update(
+            value="https://example.org/production.ics", contentType="text/calendar"
+        )
     elif kind == "File":
         item["value"] = (
             "https://raw.githubusercontent.com/admin-shell-io/submodel-templates/"
@@ -115,23 +136,85 @@ def fill(field: dict, ordinal: int = 1) -> dict:
                 SAMPLES["xs:dateTime"],
                 "2026-03-17T08:30:00+00:00",
             )
-        else:
+        elif item["valueType"] in {"xs:float", "xs:double", "xs:decimal", "xs:string"}:
             item["min"], item["max"] = "1.5", "2.5"
+        else:
+            item["min"], item["max"] = "1", "2"
     else:
         assert kind == "Property"
         item["value"] = (field.get("choices") or [SAMPLES.get(item["valueType"], "1")])[
             0
         ]
+        if field.get("canIdentifier"):
+            item["value"] = "can://0x1f2b3a00"
+        if field.get("nonNegative"):
+            item["value"] = "22.0"
         for pair in field.get("valuePairs", []):
             if pair["value"] == item["value"]:
                 item["valueId"] = deepcopy(pair["valueId"])
     return item
 
 
+def _link_test_schemes(item: dict, interface: str) -> None:
+    if item["modelType"] == "SubmodelElementList" and item["idShort"] in (
+        "security",
+        "oneOf",
+        "allOf",
+    ):
+        for i, member in enumerate(item["value"]):
+            member["value"] = {
+                "type": "ModelReference",
+                "keys": [{"type": "Submodel", "value": "urn:example:submodel"}]
+                + [
+                    {"type": "SubmodelElementCollection", "value": key}
+                    for key in (
+                        interface,
+                        "EndpointMetadata",
+                        "securityDefinitions",
+                        ["nosec_sc", "basic_sc"][i],
+                    )
+                ],
+            }
+    for child in item.get(published.CHILDREN.get(item["modelType"], ""), []):
+        _link_test_schemes(child, interface)
+
+
+PLANT = "02075@1.0.2"
+HOST = "11b834a6-66bc-488b-92fa-c8d31d91a1ee"
+OWNER = "220621a0-3622-4c8f-a2f7-f7a1fcf11111"
+
+
+def _plant_example(sm: dict) -> None:
+    def reference(*keys: tuple[str, str]) -> dict:
+        return {
+            "type": "ModelReference",
+            "keys": [{"type": "Submodel", "value": sm["id"]}]
+            + [{"type": kind, "value": value} for kind, value in keys],
+        }
+
+    def fragment(value: str) -> dict:
+        return reference(
+            ("File", "AutomationMLData"), ("FragmentReference", "AML/" + value)
+        )
+
+    _, _, marker, attributes = sm["submodelElements"]
+    marker["value"] = fragment(HOST)
+    for i, member in enumerate(attributes["value"]):
+        prop, link = member["value"]
+        link["first"] = fragment(OWNER + "." + prop["idShort"])
+        link["second"] = reference(
+            ("SubmodelElementList", attributes["idShort"]),
+            ("SubmodelElementCollection", str(i)),
+            ("Property", prop["idShort"]),
+        )
+
+
 def product(code: str, fmt: str = "aasx-json") -> dict:
     guide = published.guide(code)
     sm = fill(guide["root"])
     sm["id"] = "urn:example:submodel"
+    if code == PLANT:
+        _plant_example(sm)
     env = {
         "assetAdministrationShells": [
             {
@@ -199,9 +282,16 @@ def test_only_selected_guides_ship_for_each_client():
         hashlib.sha256(json.dumps(previous_pins, sort_keys=True).encode()).hexdigest()
         == "54f175b5fc35a5b8dc095505014bf9e7da5396e52b8a8ee445b4a36acd65821d"
     )
-    current = client.get(path + "?guides=v5")
+    v5 = client.get(path + "?guides=v5").json()
+    assert len(v5) == 58
+    prior_pins = {k: v["planSha256"] for k, v in v5.items() if k not in catalogue()}
+    assert (
+        hashlib.sha256(json.dumps(prior_pins, sort_keys=True).encode()).hexdigest()
+        == "d0093120fe3b486b0ff3eab24f070eaa19b83b52b3b04b0072327dadafbc2f27"
+    )
+    current = client.get(path + "?guides=v6")
     assert len(current.content) - len(v2.content) < 150_000
-    assert len(GUIDES) == 53
+    assert len(GUIDES) == 72
     assert set(current.json()) == set(catalogue()) | set(GUIDES)
     assert client.get(path + "?guides=bogus").status_code == 422
     for name in ("index.json", "02099-1", "02002@0.0.0", "index%2F..%2Findex.json"):
@@ -294,6 +384,10 @@ def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fm
         "02021@1.0.3",
         "02037-1@1.0",
         "02048@1.0.1",
+        "02050@1.0.1",
+        "02062@1.0",
+        "02063@1.0.3",
+        "02078-2@1.0",
     }
     if entity_delta:
         strict, data = delivery.review(payload, set())
@@ -589,7 +683,13 @@ def test_generated_exceptions_apply_only_to_the_verified_source_bytes():
         for g in published.summaries().values()
         if g.get("omittedDefinitions")
     }
-    assert set(marked) == set(OMIT) | set(COORDINATES) | {MAINTENANCE, AI_MODEL}
+    assert set(marked) == set(OMIT) | set(COORDINATES) | {
+        MAINTENANCE,
+        AI_MODEL,
+        MACHINING,
+        PURCHASE_ORDER,
+    }
+    assert len(marked[MACHINING]) == 1 and len(marked[PURCHASE_ORDER]) == 10
     assert marked[MAINTENANCE] == [
         "https://admin-shell.io/idta/PredictiveMaintenance/RULCondition/1/0",
         DEVIATION,

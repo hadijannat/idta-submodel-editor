@@ -3,7 +3,7 @@ import { FileField, ValueInput } from './Fields';
 import { BlobInput } from './BlobInput';
 import { CapabilityRole, LinkedInput } from './LinkedFields';
 import { ReferenceInput } from './ReferenceInput';
-import { outsideBounds, type Slot } from './guideTree';
+import { outsideBounds, previewValue, schemeOptions, selectedScheme, type Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
 import type { Draft, Element, GuideField, Reference } from './types';
@@ -93,6 +93,59 @@ export function Input({
         onChange={(edit) => update(edit)}
       />
     );
+  if (slot.field.schemeReference) {
+    const options = schemeOptions(slot);
+    const chosen = selectedScheme(slot, options) ?? '';
+    return (
+      <div className="stack gap-xs">
+        <label className="field">
+          <span>{title}</span>
+          <select
+            id={id}
+            aria-required={slot.required || undefined}
+            aria-invalid={!!slot.choiceIssue}
+            value={chosen}
+            onChange={(event) => {
+              const ref = options.get(event.target.value);
+              update((next) => {
+                if (ref) next.value = ref;
+                else delete next.value;
+              });
+            }}
+          >
+            <option value="">{t('Select a scheme', 'Schema auswählen')}</option>
+            {[...options.keys()].map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {slot.choiceIssue && (
+          <Feedback
+            message={
+              slot.choiceIssue === 'duplicate'
+                ? t(
+                    'Choose a different scheme for each entry.',
+                    'Für jeden Eintrag ein anderes Schema wählen.'
+                  )
+                : t(
+                    'This reference does not resolve to an available scheme on this interface.',
+                    'Dieser Verweis führt zu keinem verfügbaren Schema dieser Schnittstelle.'
+                  )
+            }
+          />
+        )}
+        {el.value && <small>{previewValue(el)}</small>}
+        <small>
+          {t(
+            'Manage schemes under Endpoint metadata → Security definitions for this interface.',
+            'Schemata dieser Schnittstelle unter Endpunkt-Metadaten → Sicherheitsdefinitionen verwalten.'
+          )}
+        </small>
+      </div>
+    );
+  }
   if (el.modelType === 'ReferenceElement')
     return (
       <ReferenceInput
@@ -135,6 +188,13 @@ export function Input({
         el={el}
         title={title}
         draft={draft}
+        kind={
+          slot.field.plantFile
+            ? 'plant'
+            : slot.field.requiredMedia === 'text/calendar'
+              ? 'calendar'
+              : 'document'
+        }
         onChange={(file, url) => update((next, d) => putFile(d, next, file, url))}
       />
     );
@@ -248,19 +308,26 @@ export function Input({
         </small>
       </label>
     );
+  const constraint = slot.field.nonNegative
+    ? t('Non-negative number', 'Nicht negative Zahl')
+    : slot.field.canIdentifier
+      ? t('CAN identifier · 0x00000000 – 0x1fffffff', 'CAN-Kennung · 0x00000000 – 0x1fffffff')
+      : slot.field.bounds?.join(' – ');
   return (
     <ValueInput
       id={id}
       el={el}
       title={title}
       requiredValue={slot.required}
-      hint={[slot.field.unit || note, slot.field.bounds?.join(' – ')].filter(Boolean).join(' · ')}
+      hint={[slot.field.unit || note, constraint].filter(Boolean).join(' · ')}
       message={
-        slot.field.bounds && outsideBounds(slot.field, el)
-          ? t(
-              'Enter a value in this inclusive range · ',
-              'Wert innerhalb dieser Grenzen eingeben · '
-            ) + slot.field.bounds.join(' – ')
+        constraint && outsideBounds(slot.field, el)
+          ? !slot.field.bounds
+            ? constraint
+            : t(
+                'Enter a value in this inclusive range · ',
+                'Wert innerhalb dieser Grenzen eingeben · '
+              ) + slot.field.bounds.join(' – ')
           : undefined
       }
       placeholder={formats[el.valueType || '']}

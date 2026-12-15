@@ -16,7 +16,7 @@ Create compliant IDTA submodels quickly, starting from templates, spreadsheets, 
 
 The editor discovers IDTA templates, renders dynamic forms, validates data, and exports submodels as AASX/JSON/PDF. The core workflow runs locally without external API keys, while advanced capabilities (LLM-assisted extraction, dataspace publication, semantic web services, and PLC bridges) can be enabled incrementally.
 
-[Supplier Studio](docs/features/supplier-studio.md) at `/studio` lets suppliers search the IDTA catalogue, choose a release, prepare a product and reopen its buyer ZIP. Choose from 58 guides across 56 published release lines, including both Digital Nameplate versions, Handover Documentation, all seven battery passport parts, module types, process equipment assemblies and AI model nameplates. The catalogue shows each release’s original file, classic editor and buyer ZIP results separately.
+[Supplier Studio](docs/features/supplier-studio.md) at `/studio` lets suppliers search the IDTA catalogue, choose a release, prepare a product and reopen its buyer ZIP. All 75 published major/minor lines in the [pinned IDTA catalogue](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published) have a guide. The 77 choices include a second template for 02001 and an earlier Handover Documentation patch. The catalogue shows each release’s original file, classic editor and buyer ZIP results separately.
 
 ## Quick Start (2 Minutes)
 

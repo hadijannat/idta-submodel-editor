@@ -25,6 +25,30 @@ def client():
     return TestClient(app)
 
 
+def test_every_current_published_release_has_a_guide_for_its_exact_bytes(client):
+    entries = client.get("/api/studio/catalogue").json()["entries"]
+    guides = client.get("/api/studio/templates?guides=v6").json()
+    current = [e for e in entries if e["status"] == "published"]
+    assert len(current) == 75
+    assert len(guides) == 77
+    matched = set()
+    for entry in current:
+        release = entry["releases"][0]
+        hashes = {f["sha256"] for f in release["files"] if not f["sample"]}
+        found = {
+            key
+            for key, g in guides.items()
+            if g["number"] == entry["number"]
+            and g["version"] == release["version"]
+            and g["sha256"] in hashes
+        }
+        assert len(found) == (2 if entry["number"] == "02001" else 1), entry["name"]
+        assert not matched.intersection(found)
+        matched.update(found)
+    assert set(guides) - matched == {"02004"}
+    assert guides["02004"]["version"] == "2.0.3"
+
+
 def test_manifest_covers_parts_history_and_exact_guided_sources(client):
     response = client.get("/api/studio/catalogue")
     assert response.status_code == 200 and len(response.content) < 400_000

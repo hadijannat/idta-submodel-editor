@@ -11,7 +11,15 @@ from app.services.studio.safety import MAX_MODEL, digest
 MAINTENANCE = "f0690b71f9befccdfaf4aae29d79006bcfea5b8e99aeb0a8c1c6720c09093771"
 AI_MODEL = "f627fe008e804b253b326b6b60927887b75a0020cf7d23f27ecc9a7ffc6d4c2c"
 # Distinct identifiers with conflicting definitions and repeated occurrences.
-DUPLICATES = {MAINTENANCE: (1, 1), AI_MODEL: (1, 1)}
+MACHINING = "3041b196f82deeebc54a8e331a98373f7c0d95ddb5e7d3ebadce9c71a91fc325"
+PURCHASE_ORDER = "91284b1d71924f30f83fb01657a47140ce556830d99f56048b95d67fd8fbdc0d"
+CONNECTORS = "8393888a93f5e1dcc440a10216d81be08f5323fff4abc0d187af06dabb2c4d5b"
+DUPLICATES = {
+    MAINTENANCE: (1, 1),
+    AI_MODEL: (1, 1),
+    MACHINING: (1, 1),
+    PURCHASE_ORDER: (10, 30),
+}
 DEVIATION = "https://admin-shell.io/idta/PredictiveMaintenance/Standarddeviation/1/0"
 MTP = "2095d50306c94af5aa6eec8d5e7ed0032518f9e6eb850eea51161c8dbf6a60e4"
 IEC_STRUCTURE = "e2206d2474d8439a140d399ff61997e43f29cabaff5e3188612c5ce5d56240a6"
@@ -65,6 +73,24 @@ def _definitions(env: dict, sha: str) -> list[str]:
     return sorted(conflicts)
 
 
+def _connector_descriptions(env: dict) -> None:
+    """One description per language. Preserve each original paragraph and its order."""
+    changed = 0
+    for _, element in nodes(env["submodels"]):
+        original = element.get("description", [])
+        by_language: dict[str, list[str]] = {}
+        for text in original:
+            by_language.setdefault(text["language"], []).append(text["text"])
+        if len(by_language) != len(original):
+            element["description"] = [
+                {"language": lang, "text": "\n\n".join(parts)}
+                for lang, parts in by_language.items()
+            ]
+            changed += 1
+    if changed != 148:
+        raise ValueError("Check connector descriptions against 02062")
+
+
 def source_model(original: dict, data: bytes) -> tuple[dict, list[str]]:
     """Read one exact source. Fail on any unreviewed content or model error."""
     sha = digest(data)
@@ -83,6 +109,8 @@ def source_model(original: dict, data: bytes) -> tuple[dict, list[str]]:
     else:
         raise ValueError(f"Unsupported source for {original['name']}")
     excluded = _definitions(env, sha)
+    if sha == CONNECTORS:
+        _connector_descriptions(env)
     if sha in OMIT:
         cds = env["conceptDescriptions"]
         (invalid,) = [cd for cd in cds if cd["id"] == OMIT[sha]]

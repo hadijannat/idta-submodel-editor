@@ -104,7 +104,7 @@ function isSummary(code: string, entry: PublishedGuide) {
 }
 
 export async function getCatalogue() {
-  const catalogue = await request<Catalogue>('/templates?guides=v5');
+  const catalogue = await request<Catalogue>('/templates?guides=v6');
   const extra = Object.entries(catalogue ?? {}).filter(
     ([key]) => !guideCodes.some((k) => k === key)
   );
@@ -153,7 +153,7 @@ export type Separator = 'comma' | 'semicolon' | 'tab';
 
 export async function upload<T>(
   file: File,
-  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery',
+  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery' | 'plant',
   separator?: Separator
 ): Promise<T> {
   const max =

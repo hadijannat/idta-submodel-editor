@@ -209,6 +209,51 @@
       "Komponententyp referenzieren. Endpunkte sowie verfügbare Fähigkeiten und Betriebsarten eintragen."
     ]
   },
+  "02017@1.0.1": {
+    "file": "IDTA 02017-1-0-1_Template_Asset Interfaces Description_forAASMetamodelV3.1.json",
+    "titles": [
+      "Asset interfaces",
+      "Asset-Schnittstellen"
+    ],
+    "start": [
+      "Choose at least one interface. Describe its endpoint, applicable security schemes and interactions. Use references to schemes, never credentials.",
+      "Mindestens eine Schnittstelle wählen. Endpunkt, Sicherheitsverfahren und Interaktionen beschreiben. Verfahren referenzieren und keine Zugangsdaten eintragen."
+    ],
+    "notes": [
+      "For a combination, use either oneOf or allOf with at least two references. Studio builds model data only. It never contacts an endpoint.",
+      "Für eine Kombination entweder oneOf oder allOf mit mindestens zwei Verweisen wählen. Studio beschreibt das Modell und ruft keine Endpunkte auf."
+    ]
+  },
+  "02017@1.1.2": {
+    "file": "IDTA 02017-1-1-2_Template_Asset Interfaces Description.json",
+    "titles": [
+      "Asset interfaces",
+      "Asset-Schnittstellen"
+    ],
+    "start": [
+      "Add an interface for each protocol you use. Supply the endpoint, security references and available interactions. Keep credentials outside the model.",
+      "Je verwendetem Protokoll eine Schnittstelle anlegen. Endpunkt, Sicherheitsverweise und Interaktionen angeben. Zugangsdaten getrennt aufbewahren."
+    ],
+    "notes": [
+      "The JSON labels OPC UA and BACnet as MQTT. New instances use the protocol identifiers from Table 2. For a combined scheme choose oneOf or allOf with at least two references.",
+      "Die JSON-Vorlage kennzeichnet OPC UA und BACnet als MQTT. Neue Instanzen verwenden die Protokollkennungen aus Tabelle 2. Für eine Kombination oneOf oder allOf mit mindestens zwei Verweisen wählen."
+    ]
+  },
+  "02017@1.2.2": {
+    "file": "IDTA 02017_Template_Asset Interfaces Description.json",
+    "titles": [
+      "Asset interfaces",
+      "Asset-Schnittstellen"
+    ],
+    "start": [
+      "Choose the protocols in use. Add an endpoint, security definitions and interactions for each. Never enter access credentials.",
+      "Verwendete Protokolle auswählen. Jeweils Endpunkt, Sicherheitsdefinitionen und Interaktionen ergänzen. Keine Zugangsdaten eintragen."
+    ],
+    "notes": [
+      "The protocol groups are alternatives that can be combined. For CAN, enter the hexadecimal frame ID, offset and length. Studio does not connect to any endpoint.",
+      "Protokollgruppen lassen sich kombinieren. Bei CAN die hexadezimale Frame-ID, den Versatz und die Länge angeben. Studio stellt keine Verbindung zum Endpunkt her."
+    ]
+  },
   "02018@1.0.2": {
     "file": "IDTA_02018-1-0-2_Template_MaintenanceInstructions.json",
     "titles": [
@@ -542,6 +587,36 @@
       "Standardabweichung gemäß PDF als Zahl eingeben. Die Quelle nennt Modelltypen für diesen Messwert und verwendet die Kennung RULCondition für zwei Definitionen. Beide Kennungen entfallen bei den Definitionen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
     ]
   },
+  "02049@1.0.2": {
+    "file": "IDTA_02049_Template_QualityControlForMachining.json",
+    "titles": [
+      "Machining quality control",
+      "Qualitätskontrolle bei der Zerspanung"
+    ],
+    "start": [
+      "Describe the part and inspection features. Enter nominal values with units, then identify the test equipment and link the results.",
+      "Bauteil und Prüfmerkmale beschreiben. Sollwerte mit Einheiten angeben, Prüfmittel benennen und Ergebnisse verknüpfen."
+    ],
+    "notes": [
+      "One concept ID has conflicting definitions. Studio omits that definition. A buyer requiring original definitions blocks delivery.",
+      "Eine Begriffskennung hat widersprüchliche Definitionen. Studio lässt diese Definition aus. Geforderte Originaldefinitionen verhindern die Übergabe."
+    ]
+  },
+  "02050@1.0.1": {
+    "file": "IDTA-02050-1-0-1_Template_PurchaseOrder_forAASMetamodelV3.1.json",
+    "titles": [
+      "Purchase order",
+      "Bestellung"
+    ],
+    "start": [
+      "Start with the buyer’s order number, document type and date. Add the contracting parties and each ordered line. Check currencies and totals with the buyer.",
+      "Bestellnummer des Käufers, Dokumentart und Datum eintragen. Vertragspartner und Bestellpositionen ergänzen. Währungen und Summen mit dem Käufer prüfen."
+    ],
+    "notes": [
+      "The source repeats concept IDs. Identical definitions are kept once. Ten disputed definitions are omitted and prevent delivery if the buyer requires originals.",
+      "Die Vorlage wiederholt Begriffskennungen. Identische Definitionen werden einmal übernommen. Zehn widersprüchliche Definitionen entfallen und sperren die Übergabe bei geforderten Originalen."
+    ]
+  },
   "02053@1.0.3": {
     "file": "IDTA 02053-1-0-3_Template_ControlConfig.json",
     "titles": [
@@ -601,6 +676,158 @@
       "Hyperparameter und Example teilen eine Definitionskennung. Studio behält die Feldreferenzen und lässt die widersprüchliche Definition aus. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
     ]
   },
+  "02062@1.0": {
+    "file": "IDTA 02062-1-0_Template_Interface Connector.json",
+    "titles": [
+      "Interface connectors",
+      "Schnittstellen und Steckverbinder"
+    ],
+    "start": [
+      "Describe the connectors, their connection points and associated components. Supply the asset identity for self-managed entities.",
+      "Steckverbinder, Anschlusspunkte und zugehörige Komponenten beschreiben. Bei selbstverwalteten Entitäten die Asset-Kennung angeben."
+    ],
+    "notes": [
+      "The original contains repeated descriptions in the same language. Studio keeps each passage in order in one description per language.",
+      "Das Original enthält mehrere Beschreibungen in derselben Sprache. Studio übernimmt die Abschnitte in ihrer Reihenfolge in eine Beschreibung je Sprache."
+    ]
+  },
+  "02063@1.0.3": {
+    "file": "IDTA 02063-1-0-3_Template__IntelligentInformationForUse.json",
+    "titles": [
+      "Intelligent information for use",
+      "Intelligente Nutzungsinformationen"
+    ],
+    "start": [
+      "Enter the resource IRI and iiRDS version. Add the information units, objects and renditions that belong to this delivery.",
+      "Ressourcen-IRI und iiRDS-Version eingeben. Zugehörige Informationseinheiten, Objekte und Darstellungen ergänzen."
+    ]
+  },
+  "02064@1.0.1": {
+    "file": "IDTA 02064_Template_SafetyInstrumentedFunction.json",
+    "titles": [
+      "Safety instrumented function",
+      "Sicherheitstechnische Funktion"
+    ],
+    "start": [
+      "Copy the SIF identifier, description and requirements from the approved specification. Link the supporting records and have the responsible engineer review them.",
+      "SIF-Kennung, Beschreibung und Anforderungen aus der freigegebenen Spezifikation übertragen. Nachweise verknüpfen und von der zuständigen Fachperson prüfen lassen."
+    ],
+    "notes": [
+      "This guide records supplied engineering data. It does not calculate safety levels or approve a safety function.",
+      "Diese Vorlage erfasst vorliegende technische Daten. Sie berechnet keine Sicherheitsstufen und erteilt keine Freigaben."
+    ]
+  },
+  "02065-1@1.0.3": {
+    "file": "IDTA 02065-1_Template_DigitalQualityDocuments-part-1.json",
+    "titles": [
+      "Digital quality documents · Core elements",
+      "Digitale Qualitätsdokumente · Kernelemente"
+    ],
+    "start": [
+      "Enter the document ID together with its issuing domain. Assign a classification, then add each document instance and its source file.",
+      "Dokumentkennung mit zugehöriger Domäne eingeben. Klassifikation zuweisen und Dokumentinstanzen mit Quelldateien ergänzen."
+    ]
+  },
+  "02067@1.0.2": {
+    "file": "IDTA 02067_Template_ProductionCalendar.json",
+    "titles": [
+      "Production calendar",
+      "Produktionskalender"
+    ],
+    "start": [
+      "Provide the calendar or its parent reference as applicable. Attach a specification for each of the three named calendar extensions.",
+      "Bei Bedarf Kalender oder Verweis auf den übergeordneten Kalender angeben. Für jede der drei benannten Kalendererweiterungen eine Spezifikation beifügen."
+    ],
+    "notes": [
+      "Use X_BREAK, X_PRODUCTION_DAY and X_MAINTENANCE once each. If attaching an iCalendar file, check that it uses text/calendar.",
+      "X_BREAK, X_PRODUCTION_DAY und X_MAINTENANCE jeweils einmal verwenden. Bei einer iCalendar-Datei den Medientyp text/calendar prüfen."
+    ]
+  },
+  "02068@1.0.3": {
+    "file": "IDTA 02068_Template_Provision Of Company Data.json",
+    "titles": [
+      "Company data",
+      "Unternehmensdaten"
+    ],
+    "start": [
+      "Begin with the legal company name. Add company identifiers and only the account and contact information the recipient needs.",
+      "Mit dem rechtlichen Unternehmensnamen beginnen. Kennungen und nur die benötigten Konto- und Kontaktdaten ergänzen."
+    ]
+  },
+  "02075@1.0.2": {
+    "file": "IDTA 02075_Template_FactoryAutomationDataForPlantPlanning.json",
+    "titles": [
+      "Factory automation for plant planning",
+      "Fabrikautomatisierung für die Anlagenplanung"
+    ],
+    "start": [
+      "Add the AutomationML file, version and element reference. Pair each of the 21 attributes with its relationship in the AutomationML model.",
+      "AutomationML-Datei, Version und Elementverweis angeben. Die 21 Attribute jeweils mit der Beziehung zum AutomationML-Modell verknüpfen."
+    ],
+    "notes": [
+      "Each named attribute has its own field and data type. The specification makes list order irrelevant. Studio preserves the order of imported members.",
+      "Jedes benannte Attribut hat ein eigenes Feld und einen Datentyp. Laut Spezifikation ist die Reihenfolge unerheblich. Studio erhält die Reihenfolge importierter Einträge."
+    ]
+  },
+  "02076@1.0.3": {
+    "file": "IDTA 02076_Template_EnergyFlexibilityDataModel.json",
+    "titles": [
+      "Energy flexibility",
+      "Energieflexibilität"
+    ],
+    "start": [
+      "Choose the applicable flexibility space, measures or execution log. Enter the source version, time and identifiers. Check losses and units before delivery.",
+      "Flexibilitätsraum, Maßnahmen oder Ausführungsprotokoll wählen. Quellversion, Zeit und Kennungen eintragen. Verluste und Einheiten vor der Übergabe prüfen."
+    ]
+  },
+  "02078-1@1.0": {
+    "file": "IDTA 02078-1_Template_EoL Part 1 Management.json",
+    "titles": [
+      "End of life · Management",
+      "Nutzungsende · Management"
+    ],
+    "start": [
+      "Reference the component list. Use documented dismantling, repair, spare part and return information to complete each section.",
+      "Komponentenliste referenzieren. Die einzelnen Abschnitte mit belegten Angaben zu Demontage, Reparatur, Ersatzteilen und Rückgabe ausfüllen."
+    ]
+  },
+  "02078-2@1.0": {
+    "file": "IDTA 02078-2_Template_EoL Part 2 MaterialComposition.json",
+    "titles": [
+      "End of life · Material composition",
+      "Nutzungsende · Materialzusammensetzung"
+    ],
+    "start": [
+      "Enter the reporting threshold and product weight with their units. Identify each material, then add any applicable substance records and totals.",
+      "Berichtsschwelle und Produktgewicht mit Einheiten eintragen. Materialien benennen und bei Bedarf Stoffdaten und Summen ergänzen."
+    ]
+  },
+  "02078-3@1.0": {
+    "file": "IDTA 02078-3_Template_EoL Part 3 CircularityInformation.json",
+    "titles": [
+      "End of life · Circularity",
+      "Nutzungsende · Kreislauffähigkeit"
+    ],
+    "start": [
+      "Choose the assessments you can support. Record the investigator, date, method and report reference alongside each result.",
+      "Belegte Bewertungen auswählen. Prüfstelle, Datum, Verfahren und Berichtsverweis zum jeweiligen Ergebnis angeben."
+    ]
+  },
+  "02079@1.0.1": {
+    "file": "IDTA 02079_Template_SafetyInstrumentedSystemDevice.json",
+    "titles": [
+      "Safety instrumented system device",
+      "Gerät eines sicherheitstechnischen Systems"
+    ],
+    "start": [
+      "Enter the equipment tag and subsystem. Transfer requirements, test records and device information from approved sources.",
+      "Betriebsmittelkennzeichen und Teilsystem angeben. Anforderungen, Prüfnachweise und Gerätedaten aus freigegebenen Quellen übertragen."
+    ],
+    "notes": [
+      "Confirm the records with the responsible engineer. The field checks do not certify the device or its application.",
+      "Die Einträge mit der zuständigen Fachperson prüfen. Die Feldprüfung zertifiziert weder Gerät noch Anwendung."
+    ]
+  },
   "02080@1.0.2": {
     "file": "IDTA_02080_Template_Material Data for Plastic Waste.json",
     "titles": [
@@ -610,6 +837,21 @@
     "start": [
       "Record the declared data quality level. Add material and inspection details from the evidence you have. Verify the level separately against EN 18065.",
       "Angegebene Datenqualitätsstufe und belegte Material- und Prüfdaten erfassen. Die Stufe separat anhand von EN 18065 prüfen."
+    ]
+  },
+  "02096@1.0.1": {
+    "file": "IDTA 02096_Template_EquipmentUnderControl.json",
+    "titles": [
+      "Equipment under control",
+      "Zu steuernde Einrichtung"
+    ],
+    "start": [
+      "Identify the equipment by its tag. Use the approved assessment to record hazardous events and link the supporting reports.",
+      "Einrichtung mit ihrem Kennzeichen identifizieren. Gefährdungsereignisse aus der freigegebenen Bewertung übernehmen und die Berichte verknüpfen."
+    ],
+    "notes": [
+      "Review safety data with the responsible engineer. Studio records existing assessments and does not determine safety requirements.",
+      "Sicherheitsdaten mit der zuständigen Fachperson prüfen. Studio erfasst vorliegende Bewertungen und legt keine Sicherheitsanforderungen fest."
     ]
   },
   "02097@1.0": {
@@ -632,6 +874,21 @@
     "start": [
       "Keep the passport ID distinct from the product ID. Choose the scope and enter the latest update time.",
       "Pass-ID und Produkt-ID unterscheiden. Geltungsbereich auswählen und letzten Aktualisierungszeitpunkt eintragen."
+    ]
+  },
+  "02102@1.0": {
+    "file": "IDTA 02102_Template Fire Protection on Railway Vehicles.json",
+    "titles": [
+      "Fire protection on railway vehicles",
+      "Brandschutz in Schienenfahrzeugen"
+    ],
+    "start": [
+      "Enter the manufacturer and product designation. Add certificate identifiers and match each material to the supplied evidence.",
+      "Hersteller und Produktbezeichnung eintragen. Zertifikatskennungen ergänzen und Materialien den vorliegenden Nachweisen zuordnen."
+    ],
+    "notes": [
+      "Verify certificates and applicability with the issuer. A successful package check does not establish fire performance.",
+      "Zertifikate und Anwendbarkeit mit der ausstellenden Stelle prüfen. Eine erfolgreiche Paketprüfung bestätigt kein Brandverhalten."
     ]
   }
 }

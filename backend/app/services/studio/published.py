@@ -8,9 +8,10 @@ import re
 from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
-from .safety import MAX_MODEL, StudioError, digest, read_json
+from .safety import MAX_MODEL, StudioError, digest, media_type, read_json
 
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
 LIST = "SubmodelElementList"
@@ -44,6 +45,14 @@ def guide(code: str) -> dict:
     return json.loads(plan_bytes(code))
 
 
+def _protocol_matches(plan: dict, row: dict) -> bool:
+    # Each protocol in an AID release has the same semanticId. Only the
+    # binding URI distinguishes them. Extra semantic references are permitted.
+    return plan["element"]["supplementalSemanticIds"][0] in row.get(
+        "supplementalSemanticIds", []
+    )
+
+
 def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
     """Bind each member once within its own namespace. Exact names take precedence."""
     exact = {child["element"]["idShort"]: i for i, child in enumerate(plan["children"])}
@@ -75,7 +84,15 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
             index = next((i for i, regex in repeated if regex.fullmatch(name)), None)
         if index is None:
             index = next(
-                (i for i, ref in semantic_bindings if ref == row.get("semanticId")),
+                (
+                    i
+                    for i, ref in semantic_bindings
+                    if ref == row.get("semanticId")
+                    and (
+                        not plan.get("protocols")
+                        or _protocol_matches(plan["children"][i], row)
+                    )
+                ),
                 None,
             )
         if index is not None:
@@ -84,10 +101,26 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
 
 
 def _members(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
-    if plan["element"]["modelType"] == LIST:
+    if plan["element"]["modelType"] != LIST:
+        yield from _named_children(plan, rows)
+    elif len(plan["children"]) == 1:
         yield plan["children"][0], list(range(len(rows)))
     else:
-        yield from _named_children(plan, rows)
+        # Anonymous 02075 members are identified by their property, independent
+        # of position. A row containing two known properties cannot satisfy both.
+        matched: dict[str, list[int]] = {c["memberKey"]: [] for c in plan["children"]}
+        for pos, row in enumerate(rows):
+            if row["modelType"] != COLLECTION:
+                continue
+            keys = [
+                v.get("idShort")
+                for v in row.get("value", [])
+                if v.get("idShort") in matched
+            ]
+            if len(keys) == 1:
+                matched[keys[0]].append(pos)
+        for child in plan["children"]:
+            yield child, matched[child["memberKey"]]
 
 
 def _nonblank(value: str) -> bool:
@@ -166,12 +199,112 @@ def _valid_role(child: dict, row: dict) -> bool:
     )
 
 
-def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, str]]:
+def _named(row: dict, name: str) -> dict:
+    if row.get("modelType") != COLLECTION:
+        return {}
+    return next(
+        (child for child in row.get("value", []) if child.get("idShort") == name), {}
+    )
+
+
+def _scheme_paths(sm: dict, interface: dict) -> dict[str, dict]:
+    definitions = _named(_named(interface, "EndpointMetadata"), "securityDefinitions")
+    if definitions.get("modelType") != COLLECTION:
+        return {}
+    prefix = [
+        {"type": "Submodel", "value": sm["id"]},
+        {"type": COLLECTION, "value": interface.get("idShort", "")},
+        {"type": COLLECTION, "value": "EndpointMetadata"},
+        {"type": COLLECTION, "value": "securityDefinitions"},
+    ]
+    return {
+        name: {
+            "type": "ModelReference",
+            "keys": [*prefix, {"type": COLLECTION, "value": name}],
+        }
+        for entry in definitions.get("value", [])
+        if (name := entry.get("idShort"))
+        and entry.get("semanticId")
+        and _named(entry, "scheme").get("modelType") == "Property"
+    }
+
+
+def _cyclic_schemes(rows: list) -> bool:
+    """An indirect cycle cannot describe a usable combination of schemes."""
+    graph: TopologicalSorter[str] = TopologicalSorter()
+    for entry in rows:
+        for option in ("allOf", "oneOf"):
+            links = _named(entry, option)
+            if links.get("modelType") != LIST:
+                continue
+            for ref in links.get("value", []):
+                if ref["modelType"] == "ReferenceElement" and populated(ref):
+                    graph.add(entry["idShort"], ref["value"]["keys"][-1]["value"])
+    try:
+        graph.prepare()
+        return False
+    except CycleError:
+        return True
+
+
+def _non_negative(value: str) -> bool:
+    if not re.fullmatch(
+        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value
+    ):
+        return False
+    try:
+        # Unrounded sign even for negative values below floating point precision.
+        number = Decimal(value)
+        return number.is_finite() and number >= 0
+    except InvalidOperation:
+        return False
+
+
+def check_fields(
+    plan: dict,
+    current: dict,
+    path: str,
+    *,
+    schemes: dict[str, dict] | None = None,
+    combination: str | None = None,
+) -> Iterator[tuple[str, str]]:
     """Check declared members, including repeats. Keep vendor extensions intact."""
     field = CHILDREN[current["modelType"]]
     rows = current.get(field, [])
     active: dict[str, str] = {}
     members = _members(plan, rows)
+    selected_schemes: set[str] = set()
+    if plan.get("schemes") and _cyclic_schemes(rows):
+        yield "Remove the cycle between security schemes on this interface.", path
+    if plan.get("canForm"):
+        fields = {e.get("idShort") for e in rows}
+        direct = fields & {
+            "canv_offset",
+            "canv_length",
+            "canv_valueOffset",
+            "canv_enumeratedValues",
+        }
+        if direct and "canv_payloadMapping" in fields:
+            yield "Use a CAN payload mapping or direct CAN fields, not both.", path
+        elif direct and not {"canv_offset", "canv_length"} <= fields:
+            yield "Specify both CAN offset and length for a direct mapping.", path
+    if plan.get("combination"):
+        combination = current.get("idShort")
+    if names := plan.get("requiredNames"):
+        labels = [_named(row, "variableName").get("value") for row in rows]
+        assigned = [
+            label for label in labels if isinstance(label, str) and label.strip()
+        ]
+        missing = [name for name in names if name not in assigned]
+        if missing:
+            yield f"Add the calendar variables {', '.join(missing)}.", path
+        if len(set(assigned)) != len(assigned):
+            yield "Use each calendar variable name only once.", path
+    if current["modelType"] == LIST and len(plan["children"]) > 1:
+        bound_rows = list(members)
+        members = iter(bound_rows)
+        if sum(len(positions) for _, positions in bound_rows) != len(rows):
+            yield "Each AutomationML row needs exactly one recognised attribute.", path
     if variants := plan.get("requireAny"):
         bound_rows = list(members)
         members = iter(bound_rows)
@@ -189,7 +322,7 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
             yield f"Match {tag} to the selected constraint.", f"{path}.{tag}"
     for child, indices in members:
         spec = child["element"]
-        name = spec.get("idShort", "list item")
+        name = spec.get("idShort", child.get("memberKey", "list item"))
         if indices and (group := child.get("exclusive")):
             if group in active:
                 yield (
@@ -233,6 +366,14 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                 )
             ):
                 yield f"Check the type and semantic reference for {name}.", here
+            elif child.get("protocol") and (
+                not _protocol_matches(child, row)
+                or any(
+                    sibling is not child and _protocol_matches(sibling, row)
+                    for sibling in plan["children"]
+                )
+            ):
+                yield f"Check the protocol binding for {name}.", here
             elif row["modelType"] == LIST and row.get(
                 "orderRelevant", True
             ) != spec.get("orderRelevant", True):
@@ -244,7 +385,15 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
             elif row["modelType"] in CHILDREN:
                 if row.get("entityType") == "SelfManagedEntity" and not populated(row):
                     yield f"Enter the asset identity for {name}.", here
-                yield from check_fields(bound, row, here)
+                yield from check_fields(
+                    bound,
+                    row,
+                    here,
+                    schemes=_scheme_paths(current, row)
+                    if child.get("protocol")
+                    else schemes,
+                    combination=combination,
+                )
             elif child.get("roles") and not _valid_role(child, row):
                 yield f"Choose one boolean role for {name} or omit the role.", here
             # Omitting an optional choice is different from supplying a value
@@ -271,6 +420,38 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                     or name in plan.get("requireAny", ())
                 ):
                     yield f"Enter {name}.", here
+            elif child.get("schemeReference"):
+                reference = row["value"]
+                target = reference["keys"][-1]["value"]
+                if (
+                    not schemes
+                    or target == combination
+                    or target not in schemes
+                    or any(
+                        reference[key] != schemes[target][key]
+                        for key in ("type", "keys")
+                    )
+                ):
+                    yield "Select a different scheme defined on this interface.", here
+                elif target in selected_schemes:
+                    yield "Reference each scheme only once in this list.", here
+                selected_schemes.add(target)
+            elif (
+                child.get("requiredMedia")
+                and media_type(row.get("contentType", "")) != child["requiredMedia"]
+            ):
+                yield f"Supply a {child['requiredMedia']} file for {name}.", here
+            elif child.get("nonNegative") and not _non_negative(row["value"]):
+                yield f"Enter a non-negative number for {name}.", here
+            elif child.get("canIdentifier") and not re.fullmatch(
+                r"(?:can://)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})",
+                row["value"],
+                re.IGNORECASE,
+            ):
+                yield (
+                    "Enter a hexadecimal CAN identifier from 0x00000000 to 0x1fffffff.",
+                    here,
+                )
             elif bounds := child.get("bounds"):
                 low, high = bounds
                 try:

@@ -280,6 +280,7 @@ export function ValueInput({
 }
 
 export function FileField({
+  kind = 'document',
   id,
   el,
   draft,
@@ -291,12 +292,15 @@ export function FileField({
   el: Element;
   draft: Draft;
   title: string;
+  kind?: 'document' | 'calendar' | 'plant';
   onChange: (part?: FilePart, external?: { value: string; media: string }) => boolean;
   message?: string;
 }) {
   const t = useText();
   const value = textOf(el);
   const attached = draft.files.find((f) => f.path === partPath(value));
+  const calendar = kind === 'calendar';
+  const plant = kind === 'plant';
   const [editing, setEditing] = useState(false);
   const [url, setUrl] = useState(value.startsWith('/') ? '' : value);
   const [media, setMedia] = useState(el.contentType || '');
@@ -317,6 +321,22 @@ export function FileField({
     try {
       const item = await attachment(files[0]);
       if (selection.current !== version) return;
+      if (calendar !== (item.media === 'text/calendar') || plant !== /\.aml$/i.test(item.path)) {
+        setError(
+          calendar
+            ? t('Select an iCalendar file (.ics).', 'Eine iCalendar-Datei (.ics) auswählen.')
+            : plant
+              ? t(
+                  'Choose an AutomationML file (.aml).',
+                  'Eine AutomationML-Datei (.aml) auswählen.'
+                )
+              : t(
+                  'Select a PNG, JPEG, static SVG or PDF.',
+                  'PNG, JPEG, statisches SVG oder PDF auswählen.'
+                )
+        );
+        return;
+      }
       if (!onChange(item)) {
         setError(
           t(
@@ -355,7 +375,12 @@ export function FileField({
             <strong>
               {attached
                 ? attached.path.split('/').pop()
-                : value || t('Drop a file here', 'Datei hier ablegen')}
+                : value ||
+                  (calendar
+                    ? t('Drop an iCalendar file here', 'iCalendar-Datei hier ablegen')
+                    : plant
+                      ? t('Drop an AutomationML project here', 'AutomationML-Projekt hier ablegen')
+                      : t('Drop a file here', 'Datei hier ablegen'))}
             </strong>
             <small>
               {attached
@@ -364,16 +389,20 @@ export function FileField({
                   ? t('Missing from package', 'Fehlt im Paket')
                   : value
                     ? t('External link · not fetched', 'Externer Link · nicht geladen')
-                    : t(
-                        'PNG, JPEG, static SVG or PDF · 8 MiB',
-                        'PNG, JPEG, statisches SVG oder PDF · 8 MiB'
-                      )}
+                    : calendar
+                      ? 'iCalendar 2.0 · .ics · 8 MiB'
+                      : plant
+                        ? 'CAEX 2.15 / 3.0 · .aml · 8 MiB'
+                        : t(
+                            'PNG, JPEG, static SVG or PDF · 8 MiB',
+                            'PNG, JPEG, statisches SVG oder PDF · 8 MiB'
+                          )}
             </small>
           </div>
           <div className="row gap-xs">
             <FilePicker
               id={id}
-              accept=".jpg,.jpeg,.svg,.png,.pdf"
+              accept={calendar ? '.ics' : plant ? '.aml' : '.jpg,.jpeg,.svg,.png,.pdf'}
               label={
                 loading
                   ? t('Checking…', 'Prüfen…')
@@ -437,10 +466,14 @@ export function FileField({
             />
           </label>
           <label className="field">
-            <span>{t('Media type if known', 'Medientyp, falls bekannt')}</span>
+            <span>
+              {calendar
+                ? t('Media type', 'Medientyp')
+                : t('Media type if known', 'Medientyp, falls bekannt')}
+            </span>
             <input
               value={media}
-              placeholder="image/png"
+              placeholder={calendar ? 'text/calendar' : plant ? 'application/xml' : 'image/png'}
               onChange={(e) => setMedia(e.target.value)}
             />
           </label>
@@ -454,6 +487,15 @@ export function FileField({
               onClick={() => {
                 if (!/^https?:\/\/[^\s]+$/i.test(url)) {
                   setError(t('Use an absolute web link.', 'Vollständigen Weblink angeben.'));
+                  return;
+                }
+                if (calendar && media.split(';')[0].trim().toLowerCase() !== 'text/calendar') {
+                  setError(
+                    t(
+                      'Check the file and enter its media type. iCalendar requires text/calendar.',
+                      'Datei prüfen und den Medientyp eingeben. iCalendar erfordert text/calendar.'
+                    )
+                  );
                   return;
                 }
                 if (!onChange(undefined, { value: url, media })) {

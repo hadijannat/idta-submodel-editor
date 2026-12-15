@@ -59,6 +59,16 @@ export default function GuideRow({
             )}
           />
         )}
+      {slot.item &&
+        slot.field.protocol &&
+        slot.total > slot.slots.reduce((sum, s) => sum + s.total, 0) && (
+          <Feedback
+            message={t(
+              'Check the type and protocol identifier of this interface.',
+              'Typ und Protokollkennung der Schnittstelle prüfen.'
+            )}
+          />
+        )}
       {slot.alternative && slot.item && (
         <Feedback
           message={

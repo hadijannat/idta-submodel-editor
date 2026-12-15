@@ -123,6 +123,18 @@ export interface GuideField {
   roles?: { type: string; semanticId: Reference }[];
   requireAny?: string[];
   discriminator?: string;
+  protocols?: boolean;
+  protocol?: boolean;
+  schemes?: boolean;
+  combination?: boolean;
+  schemeReference?: boolean;
+  requiredNames?: string[];
+  requiredMedia?: string;
+  plantFile?: boolean;
+  memberKey?: string;
+  canIdentifier?: boolean;
+  canForm?: boolean;
+  nonNegative?: boolean;
 }
 export interface Plan {
   root: GuideField;

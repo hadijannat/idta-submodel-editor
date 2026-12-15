@@ -1,5 +1,5 @@
 import { label } from './language';
-import { addField, children, isGroup, langValues, semantic, textOf } from './model';
+import { addField, children, isGroup, langValues, lookup, semantic, textOf } from './model';
 import { searchText } from './libraryIndex';
 import type { Element, GuideField, Locale, Reference, Submodel } from './types';
 
@@ -16,7 +16,8 @@ export type Slot = {
   slots: Slot[];
   required: boolean;
   alternative?: Slot;
-  choiceIssue?: 'missing' | 'mismatch';
+  choiceIssue?: 'missing' | 'mismatch' | 'duplicate' | 'unknown';
+  missingNames?: string[];
   canAdd: boolean;
   canRemove: boolean;
   total: number;
@@ -28,7 +29,13 @@ export function caption(slot: Slot, locale: Locale) {
   const { element } = slot.field;
   const name =
     element.displayName?.find((row) => row.language === locale)?.text ||
-    label(element.idShort || slot.parent?.field.element.idShort || element.modelType, locale);
+    label(
+      element.idShort ||
+        slot.field.memberKey ||
+        slot.parent?.field.element.idShort ||
+        element.modelType,
+      locale
+    );
   const title = name.charAt(0).toUpperCase() + name.slice(1);
   return slot.ordinal ? title + ' ' + slot.ordinal : title;
 }
@@ -113,7 +120,15 @@ export function previewValue(item?: Element, locale: Locale = 'en'): string {
 // fractional precision at the upper edge even for 100.000000000000000001.
 export function outsideBounds(field: GuideField, item: Element) {
   const value = textOf(item);
-  if (!field.bounds || !value) return false;
+  if (!value) return false;
+  if (field.canIdentifier)
+    return !/^(?:can:\/\/)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})$/i.test(value);
+  if (field.nonNegative) {
+    // Check the mantissa, including values too small to represent as a JS number.
+    const parsed = /^([+-]?)(\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.exec(value);
+    return !parsed || (parsed[1] === '-' && /[1-9]/.test(parsed[2]));
+  }
+  if (!field.bounds) return false;
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return true;
   const [low, high] = field.bounds;
   const [whole, fraction = ''] = value.replace(/^[+-]/, '').split('.');
@@ -143,13 +158,30 @@ function specialise(spec: GuideField, item?: Element) {
   return { ...spec, children: [listMember(kind)] };
 }
 
+function matchesProtocol(field: GuideField, item: Element) {
+  const binding = field.element.supplementalSemanticIds?.[0];
+  return !!item.supplementalSemanticIds?.some((ref) => sameKey(ref, binding));
+}
+
 function bindings(spec: GuideField, item?: Element) {
   const fields = spec.children ?? [];
   const rows = item ? children(item) : [];
   const list = spec.element.modelType === 'SubmodelElementList';
   const indices = fields.map((): number[] => []);
   const unknown: number[] = [];
-  if (list) {
+  if (list && fields.length > 1) {
+    // The 21 AutomationML groups are anonymous, with one distinct property per row.
+    const keys = new Map(fields.map((f, i) => [f.memberKey, i]));
+    rows.forEach((row, i) => {
+      const matches = children(row).flatMap((child) => {
+        const pos = keys.get(child.idShort);
+        return pos === undefined ? [] : [pos];
+      });
+      if (row.modelType === 'SubmodelElementCollection' && matches.length === 1)
+        indices[matches[0]].push(i);
+      else unknown.push(i);
+    });
+  } else if (list) {
     rows.forEach((_, i) => indices[0].push(i));
   } else {
     const names = new Map(fields.map(({ element }, i) => [element.idShort, i]));
@@ -169,12 +201,60 @@ function bindings(spec: GuideField, item?: Element) {
         (el.semanticId?.keys.length === 1 ? concepts.get(semantic(el)) : undefined) ??
         repeated.find(({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length)))
           ?.i ??
-        namedByRole.find(({ ref }) => sameKey(ref, el.semanticId))?.i;
+        namedByRole.find(
+          ({ ref, i }) =>
+            sameKey(ref, el.semanticId) && (!spec.protocols || matchesProtocol(fields[i], el))
+        )?.i;
       if (pos === undefined) unknown.push(i);
       else indices[pos].push(i);
     });
   }
   return { indices, unknown, rows };
+}
+
+export function schemeOptions(slot: Slot) {
+  const [root, protocol] = ancestors(slot);
+  const endpoint = lookup(protocol?.item, 'EndpointMetadata');
+  const definitions = lookup(endpoint, 'securityDefinitions');
+  const owner = slot.parent?.parent;
+  const excluded = owner?.field.combination ? owner.item?.idShort : undefined;
+  const result = new Map<string, Reference>();
+  if (!protocol?.item?.idShort || definitions?.modelType !== 'SubmodelElementCollection')
+    return result;
+  for (const entry of children(definitions)) {
+    if (
+      !entry.idShort ||
+      entry.idShort === excluded ||
+      !entry.semanticId ||
+      entry.modelType !== 'SubmodelElementCollection' ||
+      lookup(entry, 'scheme')?.modelType !== 'Property'
+    )
+      continue;
+    result.set(entry.idShort, {
+      type: 'ModelReference',
+      keys: [
+        { type: 'Submodel', value: (root.item as Submodel).id },
+        ...[protocol.item.idShort, 'EndpointMetadata', 'securityDefinitions', entry.idShort].map(
+          (value) => ({ type: 'SubmodelElementCollection', value })
+        ),
+      ],
+    });
+  }
+  return result;
+}
+
+export function selectedScheme(slot: Slot, options: Map<string, Reference>) {
+  const ref = slot.item?.value as Reference | undefined;
+  const last = ref?.keys?.[ref.keys.length - 1]?.value;
+  if (!last) return '';
+  const expected = options.get(last);
+  if (!expected || !ref || ref.type !== expected.type || ref.keys.length !== expected.keys.length)
+    return '';
+  return ref.keys.every(
+    (k, i) => k.type === expected.keys[i].type && k.value === expected.keys[i].value
+  )
+    ? last
+    : '';
 }
 
 // The tree includes optional groups, even before they exist. Their children
@@ -234,7 +314,16 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
         (field.element.modelType === 'SubmodelElementList' &&
           (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
         (field.element.semanticId && semantic(field.element) !== semantic(item)) ||
-        (field.bounds && outsideBounds(field, item)) ||
+        (field.protocol &&
+          (!matchesProtocol(field, item) ||
+            parent?.field.children?.some(
+              (other) => other !== field && matchesProtocol(other, item)
+            ))) ||
+        (field.requiredMedia &&
+          filled &&
+          item.contentType?.split(';')[0].trim().toLowerCase() !== field.requiredMedia) ||
+        ((field.bounds || field.canIdentifier || field.nonNegative) &&
+          outsideBounds(field, item)) ||
         (field.choices && item.value !== undefined && !field.choices.includes(textOf(item))));
     if (active && (invalid || (selfManaged && item) || (required && (!group || !item)))) {
       slot.total = 1;
@@ -286,6 +375,59 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
         slot.filled += row.filled;
       }
     });
+    if (active && item && field.canForm) {
+      const direct = rows.filter((r) =>
+        ['canv_offset', 'canv_length', 'canv_valueOffset', 'canv_enumeratedValues'].includes(
+          r.idShort ?? ''
+        )
+      );
+      if (
+        direct.length &&
+        (lookup(item, 'canv_payloadMapping') ||
+          !lookup(item, 'canv_offset') ||
+          !lookup(item, 'canv_length'))
+      ) {
+        slot.choiceIssue = 'mismatch';
+        missing.push(slot);
+        slot.total++;
+      }
+    }
+    if (active && item && field.requiredNames) {
+      const labels = rows
+        .map((row) => textOf(lookup(row, 'variableName')))
+        .filter((name) => name.trim());
+      const assigned = new Set(labels);
+      slot.missingNames = field.requiredNames.filter((name) => !assigned.has(name));
+      if (labels.length !== assigned.size) slot.choiceIssue = 'duplicate';
+      else if (slot.missingNames.length) slot.choiceIssue = 'missing';
+      slot.total++;
+      if (slot.choiceIssue) missing.push(slot);
+      else slot.done++;
+    }
+    if (active && item && list && (field.children?.length ?? 0) > 1) {
+      if (unknown.length) slot.choiceIssue = 'unknown';
+      else if (indices.some((positions) => positions.length > 1)) slot.choiceIssue = 'duplicate';
+      if (slot.choiceIssue) {
+        missing.push(slot);
+        slot.total++;
+      }
+    }
+    if (active && item && field.children?.[0]?.schemeReference) {
+      // Evaluate all references against the same interface, including imports.
+      const options = schemeOptions(slot.slots[0]);
+      const seen = new Set<string>();
+      for (const row of slot.slots) {
+        if (!row.item || !row.done) continue;
+        const chosen = selectedScheme(row, options);
+        if (!chosen || seen.has(chosen)) {
+          row.choiceIssue = chosen ? 'duplicate' : 'mismatch';
+          row.done--;
+          slot.done--;
+          missing.push(row);
+        }
+        seen.add(chosen);
+      }
+    }
     if (active && item && field.requireAny) {
       const selected = slot.slots.filter(
         (s) => s.item && field.requireAny!.includes(s.field.element.idShort ?? '')
@@ -403,7 +545,7 @@ export function ensureSlot(sm: Submodel, slot: Slot) {
       // A specialised child is local to this list and reuses its only slot.
       const positions =
         indices[
-          parent.element.modelType === 'SubmodelElementList'
+          parent.element.modelType === 'SubmodelElementList' && !step.field.memberKey
             ? 0
             : parent.children!.indexOf(step.field)
         ];

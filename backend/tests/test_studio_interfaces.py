@@ -1,0 +1,309 @@
+"""Release-specific obligations from IDTA 02017, 02067, 02075 and 02076."""
+
+from copy import deepcopy
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services.studio import delivery, plant
+from app.services.studio.models import field, nodes, template_checks
+from app.services.studio.safety import AML_MEDIA, StudioError, verify_media
+
+from .test_studio import buyer, submit, unit, upload
+from .test_studio_published import HOST, OWNER, PLANT, _item, _plan_field, fill, product
+
+AID = "02017@1.2.2"
+CALENDAR = "02067@1.0.2"
+ICS = (
+    b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Calendar test//EN\r\n"
+    b"BEGIN:VEVENT\r\nUID:item-1@example.org\r\nDTSTAMP:20261010T130000Z\r\n"
+    b"DTSTART:20261011T150000Z\r\nSUMMARY:Schicht \xc3\r\n \xa4\r\n"
+    b"END:VEVENT\r\nEND:VCALENDAR\r\n"
+)
+
+
+def _errors(env: dict) -> list[str]:
+    return [i["message"] for i in template_checks(env) if i["severity"] == "error"]
+
+
+def _member(parent: dict, name: str) -> dict:
+    return next(row for row in parent["value"] if row["idShort"] == name)
+
+
+@pytest.mark.parametrize("release", ["1.0.1", "1.1.2", "1.2.2"])
+def test_endpoint_uses_one_or_more_protocols_and_its_own_schemes(release):
+    env = product("02017@" + release)["environment"]
+    sm = env["submodels"][0]
+    http = field(sm, "InterfaceTemplateForHTTP")
+    sm["submodelElements"] = [http]
+    endpoint = _member(http, "EndpointMetadata")
+    schemes = _member(endpoint, "securityDefinitions")
+    definition = _member(schemes, "nosec_sc")
+    schemes["value"] = [definition]
+    assert not _errors(env)
+    first = _member(endpoint, "security")["value"][0]
+    original = deepcopy(first["value"])
+    first["value"]["keys"][1]["value"] = "InterfaceTemplateForMQTT"
+    assert any("on this interface" in m for m in _errors(env))
+    first["value"] = deepcopy(original)
+    first["value"]["keys"][3]["type"] = "Property"
+    assert any("on this interface" in m for m in _errors(env))
+    first["value"] = deepcopy(original)
+    definition["idShort"] = "PublicEndpoint"
+    first["value"]["keys"][-1]["value"] = "PublicEndpoint"
+    http["idShort"] = "DataService"
+    first["value"]["keys"][1]["value"] = "DataService"
+    # The form-specific override must also follow both renames.
+    assert any("on this interface" in m for m in _errors(env))
+    for _, node in nodes(_member(http, "InteractionMetadata")):
+        if node.get("idShort") == "security":
+            node["value"][0]["value"] = deepcopy(first["value"])
+    assert not _errors(env)
+    _member(endpoint, "security")["value"].append(deepcopy(first))
+    assert any("only once" in m for m in _errors(env))
+    schemes["value"] = []
+    assert any("at least one" in m for m in _errors(env))
+    sm["submodelElements"] = []
+    assert any("at least one" in m for m in _errors(env))
+
+
+def test_protocol_identifier_is_unambiguous_and_combo_dependencies_are_acyclic():
+    env = product(AID)["environment"]
+    sm = env["submodels"][0]
+    http = field(sm, "InterfaceTemplateForHTTP")
+    http["supplementalSemanticIds"].append(
+        field(sm, "InterfaceTemplateForMQTT")["supplementalSemanticIds"][0]
+    )
+    assert any("protocol binding" in m for m in _errors(env))
+    http["supplementalSemanticIds"].pop()
+    assert not _errors(env)
+    definitions = _item(env, "securityDefinitions")
+    combo = _member(definitions, "combo_sc")
+    a = _member(combo, "oneOf")
+    b = deepcopy(combo)
+    b["idShort"] = "CorporateAccess"
+    definitions["value"].append(b)
+    a["value"][0]["value"]["keys"][-1]["value"] = b["idShort"]
+    assert not _errors(env)
+    _member(b, "oneOf")["value"][0]["value"]["keys"][-1]["value"] = "combo_sc"
+    assert any("cycle" in m for m in _errors(env))
+    definitions["value"].remove(b)
+    a["value"].pop(0)
+    assert any("minimum 2" in m for m in _errors(env))
+    a["value"][0]["value"]["keys"][-1]["value"] = "combo_sc"
+    assert any("different scheme" in m for m in _errors(env))
+    combo["value"].append(fill(_plan_field(AID, "allOf")))
+    assert any("only one" in m for m in _errors(env))
+
+
+def test_can_frame_limits_and_mutually_exclusive_encodings():
+    env = product(AID)["environment"]
+    form = next(
+        n
+        for _, n in nodes(env["submodels"])
+        if n.get("idShort") == "forms"
+        and any(item.get("idShort") == "canv_offset" for item in n["value"])
+    )
+    for name, value in (
+        ("canv_offset", "63"),
+        ("canv_length", "64"),
+        ("href", "0x1FFFFFFF"),
+    ):
+        _member(form, name)["value"] = value
+    assert not _errors(env)
+    for name, value in (
+        ("canv_offset", "64"),
+        ("canv_length", "0"),
+        ("href", "can://0x20000000"),
+    ):
+        item = _member(form, name)
+        previous = item["value"]
+        item["value"] = value
+        assert _errors(env)
+        item["value"] = previous
+    form["value"].remove(_member(form, "canv_length"))
+    assert any("both CAN" in m for m in _errors(env))
+    form["value"].append(fill(_plan_field(AID, "canv_payloadMapping")))
+    assert any("or direct" in m for m in _errors(env))
+    form["value"] = [
+        r
+        for r in form["value"]
+        if r["idShort"]
+        not in ("canv_offset", "canv_valueOffset", "canv_enumeratedValues")
+    ]
+    assert not _errors(env)
+
+
+def test_flexibility_numeric_constraints_are_lexical_and_bounded():
+    env = product("02076@1.0.3")["environment"]
+    for name in ("regenerationDuration", "voltageLevel"):
+        row = _item(env, name)
+        for value in ("-1e-500", "-1", "INF", "NaN", "-"):
+            row["value"] = value
+            assert any("non-negative" in m for m in _errors(env))
+        for value in ("-0", "1e-8", "+3.5"):
+            row["value"] = value
+            assert not _errors(env)
+    loss = _item(env, "energyLoss")
+    for value in ("0", "100"):
+        loss["value"] = value
+        assert not _errors(env)
+    loss["value"] = "101"
+    assert any("between 0 and 100" in m for m in _errors(env))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"",
+        b"BEGIN:VCALENDAR\r\nEND:VCALENDAR",
+        ICS.replace(b"2.0", b"1.0"),
+        ICS.replace(b"PRODID:", b"X-PRODID:"),
+        ICS.replace(b"VERSION:", b"VERSION:2.0\r\nVERSION:"),
+        ICS.replace(b"END:VEVENT", b"END:VTODO"),
+        ICS.replace(b"BEGIN:VEVENT", b"BEGIN:VCALENDAR"),
+        ICS.replace(b"\xc3", b"\x00"),
+        ICS.replace(b"\xc3", b"\xff"),
+        ICS + b"X-OUTSIDE:1",
+        ICS.replace(b"BEGIN:VEVENT", b"BEGIN:VEVENT\r\n" * 17).replace(
+            b"END:VEVENT", b"END:VEVENT\r\n" * 17
+        ),
+    ],
+)
+def test_invalid_calendar_envelopes_fail(bad):
+    with pytest.raises(StudioError):
+        verify_media(bad, "work.ics")
+
+
+def test_calendar_names_and_optional_file_round_trip():
+    client = TestClient(app)
+    assert verify_media(ICS.replace(b"\r\n", b"\n"), "plan.ics") == "text/calendar"
+    payload = product(CALENDAR)
+    env = payload["environment"]
+    sub = env["submodels"][0]
+    calendar = _item(env, "calendar")
+    sub["submodelElements"].remove(calendar)
+    assert not _errors(env)
+    sub["submodelElements"].append(calendar)
+    part = upload(client, "plan.ics", ICS, "attachment").json()
+    assert part["media"] == "text/calendar"
+    calendar.update(value=part["path"], contentType=part["media"])
+    payload["files"] = [part]
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data and report["reader"]["status"] == "passed"
+    assert delivery.inspect(data, "aasx")["files"] == [part]
+    calendar["contentType"] = "text/plain"
+    assert any("text/calendar" in m for m in _errors(env))
+    calendar["contentType"] = "text/calendar"
+    rows = _item(env, "specificationExtensionVariables")["value"]
+    rows.reverse()
+    assert not _errors(env)
+    extra = deepcopy(rows[0])
+    rows.append(extra)
+    name = _member(extra, "variableName")
+    assert any("once" in m for m in _errors(env))
+    name["value"] = "X_LOCAL"
+    assert not _errors(env)
+    _member(rows[0], "variableName")["value"] = "X_TEST"
+    assert any("X_MAINTENANCE" in m for m in _errors(env))
+
+
+def _xml(version="3.0"):
+    attrs = "".join(
+        f'<Attribute Name="{name}" />' for name in sorted(plant.property_names())
+    )
+    return (
+        f'<CAEXFile xmlns="http://www.dke.de/CAEX" SchemaVersion="{version}" FileName="test.aml">'
+        f'<InstanceHierarchy Name="Equipment"><InternalElement ID="{HOST}" Name="Plant">'
+        f'<InternalElement ID="{OWNER}" Name="Transfer">{attrs}</InternalElement>'
+        "</InternalElement></InstanceHierarchy></CAEXFile>"
+    ).encode()
+
+
+@pytest.mark.parametrize(
+    "filename,content", [("plan.ics", ICS), ("project.aml", _xml())]
+)
+def test_engineering_files_cannot_satisfy_an_artwork_requirement(filename, content):
+    client = TestClient(app)
+    payload = unit()
+    part = upload(client, filename, content, "attachment").json()
+    payload.update(files=[part], buyer=buyer("logo", "embedded"))
+    field(payload["environment"]["submodels"][0], "CompanyLogo").update(
+        value=part["path"], contentType=part["media"]
+    )
+    result = submit(client, payload)
+    assert not result["ready"]
+    assert any(
+        i["group"] == "buyer" and i["path"] == "CompanyLogo" for i in result["issues"]
+    )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_02075_index_binding_case_and_attached_project_are_verified(fmt):
+    client = TestClient(app)
+    raw = _xml()
+    part = upload(client, "project.aml", raw, "attachment").json()
+    assert part["media"] == AML_MEDIA
+    project = upload(client, "project.aml", raw, "plant").json()
+    assert project["version"] == "2"
+    assert len(project["elements"][1]["attributes"]) == 21
+    assert project["elements"][0]["id"] == HOST
+    payload = product(PLANT, fmt)
+    sub = payload["environment"]["submodels"][0]
+    file, version, marker, items = sub["submodelElements"]
+    file.update(value=part["path"], contentType=part["media"])
+    payload["files"] = [part]
+    report, data = delivery.review(payload, set())
+    assert not data and any("version 2" in i["message"] for i in report["issues"])
+    version["value"] = "2"
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data and report["reader"]["status"] == "passed", report[
+        "issues"
+    ][:4]
+    assert delivery.inspect(data, "aasx")["files"] == [part]
+    rows = items["value"]
+    rows.reverse()
+    assert not _errors(payload["environment"])
+    report, data = delivery.review(payload, set())
+    assert not data and any("index" in i["message"] for i in report["issues"])
+    for i, member in enumerate(rows):
+        rel = member["value"][1]
+        rel["second"]["keys"][2]["value"] = str(i)
+    rel["first"], rel["second"] = rel["second"], rel["first"]
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data
+    article = next(
+        e["value"][1] for e in rows if e["value"][0]["idShort"] == "ArticleNumber"
+    )
+    article["second"]["keys"][3]["value"] = "articleNumber"
+    article["first"]["keys"][2]["value"] = "AML/" + HOST + ".ArticleNumber"
+    marker["value"]["keys"][2]["value"] = "AML/00000000-0000-4000-8000-000000000001"
+    report, data = delivery.review(payload, set())
+    assert not data
+    assert len([i for i in report["issues"] if "ArticleNumber" in i["message"]]) == 2
+    assert any("element to its ID" in i["message"] for i in report["issues"])
+    rows.append(deepcopy(rows[-1]))
+    assert any("number of entries" in m for m in _errors(payload["environment"]))
+    rows[-1]["value"].append(rows[0]["value"][0])
+    assert any("exactly one" in m for m in _errors(payload["environment"]))
+
+
+def test_plant_project_checks_only_direct_names_and_a_bounded_envelope():
+    client = TestClient(app)
+    raw = _xml("2.15")
+    for media in ("text/plain", "application/xml", AML_MEDIA):
+        assert verify_media(raw, "machine.aml", declared=media) == media
+    assert verify_media(b"raw text", "unrelated.txt", declared="text/plain") is None
+    assert plant.project(raw).version == "1"
+    multi = raw.replace(
+        b'<Attribute Name="onOff" />', b'<Attribute Name="onOff" />' * 2
+    )
+    assert "onOff" not in plant.project(multi).options()["elements"][1]["attributes"]
+    for bad in (
+        b"<project/>",
+        b"<!DOCTYPE CAEXFile>" + raw,
+        _xml("1.0"),
+        raw.replace(OWNER.encode(), HOST.encode()),
+    ):
+        assert upload(client, "plant.aml", bad, "plant").status_code == 422

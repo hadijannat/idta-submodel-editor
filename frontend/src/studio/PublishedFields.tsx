@@ -3,6 +3,7 @@ import { EntityIdentity, ListType } from './LinkedFields';
 import GuideRow from './GuideRow';
 import { EntryPageRequest } from './useEntryPage';
 import ParameterFields from './ParameterFields';
+import PlantLinks from './PlantLinks';
 import {
   ancestors,
   caption,
@@ -16,7 +17,7 @@ import {
 } from './guideTree';
 import { sourceUrl } from './libraryIndex';
 import { Language, useText } from './locale';
-import { addField, removeAt } from './model';
+import { addField, removeAt, lookup, partPath, textOf } from './model';
 import type { Draft, Element, Mutate, PublishedGuide } from './types';
 import { Feedback, Icon } from './ui';
 import './publishedFields.css';
@@ -109,6 +110,10 @@ export default function PublishedFields({
   const t = useText();
   const { top, all, missing, extra } = tree;
   const first = focus ? targetSlot(all, focus) : undefined;
+  const sm = draft.environment.submodels?.[index];
+  const projectPath = guide.number === '02075' && partPath(textOf(lookup(sm, 'AutomationMLData')));
+  const project =
+    projectPath && draft.files.find((f) => f.path === projectPath && /\.aml$/i.test(f.path));
   const [section, setSection] = useState(first?.parent?.key ?? '');
   const [query, setQuery] = useState('');
   const [jump, setJump] = useState<{ key: string } | undefined>(first && { key: first.key });
@@ -137,7 +142,7 @@ export default function PublishedFields({
     // a sibling is selected. Show the choice, preserving the existing values.
     slot = ancestors(slot).find((s) => !s.item && s.alternative) ?? slot;
     setRaw(false);
-    if (slot.choiceIssue) {
+    if (slot.choiceIssue && !slot.field.schemeReference) {
       browse(slot);
       return;
     }
@@ -314,28 +319,96 @@ export default function PublishedFields({
               )}
             </small>
           )}
+          {current === top && project && sm && (
+            <PlantLinks
+              key={JSON.stringify([draft.id, sm.id, project.path, project.sha256])}
+              file={project}
+              sm={sm}
+              index={index}
+              mutate={mutate}
+            />
+          )}
           {current.field.requireAny && (
             <Feedback
               kind={current.choiceIssue ? undefined : 'hint'}
               message={
-                (current.field.discriminator
+                (current.field.protocols
                   ? t(
-                      'Choose one constraint and match Constraint type to it. ',
-                      'Eine Bedingung wählen und den Bedingungstyp darauf abstimmen. '
+                      'Choose at least one interface. Configure its endpoint, then define and link its security schemes. ',
+                      'Mindestens eine Schnittstelle wählen. Endpunkt konfigurieren, Sicherheitsschemata definieren und verknüpfen. '
                     )
-                  : current.slots.some((s) => s.field.exclusive)
+                  : current.field.schemes
                     ? t(
-                        'Choose one property representation. ',
-                        'Eine Darstellung für die Eigenschaft wählen. '
+                        'Define at least one scheme used by this interface. Store configuration only, never credentials. ',
+                        'Mindestens ein Schema für diese Schnittstelle definieren. Nur Einstellungen, keine Zugangsdaten speichern. '
                       )
-                    : t(
-                        'Choose one or both constraint groups. ',
-                        'Eine oder beide Bedingungsgruppen wählen. '
-                      )) +
+                    : current.field.combination
+                      ? t(
+                          'Choose one list and link at least two other schemes. ',
+                          'Eine Liste wählen und mindestens zwei andere Schemata verknüpfen. '
+                        )
+                      : current.field.discriminator
+                        ? t(
+                            'Choose one constraint and match Constraint type to it. ',
+                            'Eine Bedingung wählen und den Bedingungstyp darauf abstimmen. '
+                          )
+                        : current.slots.some((s) => s.field.exclusive)
+                          ? t(
+                              'Choose one property representation. ',
+                              'Eine Darstellung für die Eigenschaft wählen. '
+                            )
+                          : t(
+                              'Choose one or both constraint groups. ',
+                              'Eine oder beide Bedingungsgruppen wählen. '
+                            )) +
                 current.slots
                   .filter((s) => current.field.requireAny!.includes(s.field.element.idShort ?? ''))
                   .map((s) => caption(s, locale))
                   .join(' · ')
+              }
+            />
+          )}
+          {current.field.canForm && (
+            <Feedback
+              kind={current.choiceIssue ? undefined : 'hint'}
+              message={t(
+                'Choose a payload mapping for an object, or pair a direct offset with a length. Remove the other mapping before review.',
+                'Für ein Objekt eine Nutzdatenzuordnung wählen oder Offset und Länge zusammen angeben. Vor der Prüfung die andere Zuordnung entfernen.'
+              )}
+            />
+          )}
+          {current.field.requiredNames && (
+            <Feedback
+              kind={current.choiceIssue ? undefined : 'hint'}
+              message={
+                (current.choiceIssue === 'duplicate'
+                  ? t('Use each name only once. ', 'Jeden Namen nur einmal verwenden. ')
+                  : '') +
+                (current.missingNames?.length
+                  ? t(
+                      'Add an entry with a specification file for each missing variable · ',
+                      'Für jede fehlende Variable einen Eintrag mit Spezifikationsdatei hinzufügen · '
+                    ) + current.missingNames.join(' · ')
+                  : t(
+                      'Include all three variables. You may add more. ',
+                      'Alle drei Variablen angeben. Weitere sind möglich. '
+                    ) + current.field.requiredNames.join(' · '))
+              }
+            />
+          )}
+          {current.field.children?.[0]?.memberKey && (
+            <Feedback
+              kind={current.choiceIssue ? undefined : 'hint'}
+              message={
+                current.choiceIssue
+                  ? t(
+                      'Check the imported rows. Each must contain one recognised AutomationML attribute. Each attribute must occur once.',
+                      'Importierte Zeilen prüfen. Jede Zeile muss ein bekanntes AutomationML-Attribut enthalten. Jedes Attribut muss einmal vorkommen.'
+                    )
+                  : t(
+                      'For each of the 21 attributes, enter its value and both ends of its relationship. Order does not matter.',
+                      'Für jedes der 21 Attribute den Wert und beide Enden der Beziehung angeben. Die Reihenfolge ist beliebig.'
+                    )
               }
             />
           )}

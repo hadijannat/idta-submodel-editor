@@ -10,6 +10,9 @@ import {
   guideTree,
   previewValue,
   roleOf,
+  outsideBounds,
+  schemeOptions,
+  selectedScheme,
   targetSlot,
 } from '../src/studio/guideTree';
 import {
@@ -21,6 +24,7 @@ import {
   compareDefinitions,
   definitionConflicts,
   includesTemplate,
+  lookup,
   restorableReferences,
   setText,
   attachTemplate,
@@ -28,6 +32,7 @@ import {
 } from '../src/studio/model';
 import type { Catalogue, Plan, PublishedGuide } from '../src/studio/types';
 import pins from '../src/studio/guidePins.json';
+import { attributeList, linkPlant, plantLinks } from '../src/studio/plant';
 
 // Read exactly the plans that ship in the backend. The browser only downloads
 // a single selection and cannot import these files from the frontend bundle.
@@ -410,4 +415,155 @@ it('recognizes the conflicting rack field by either source IRI after renaming', 
   expect(inspect().missing.some((s) => s.item === member)).toBe(true);
   key.value = 'urn:example:vendor:drive';
   expect(inspect().extra.some((s) => s.item === member)).toBe(true);
+});
+
+describe('asset interfaces and production data', () => {
+  it.each(['1.0.1', '1.1.2', '1.2.2'])('keeps interface schemes local for %s', (version) => {
+    const g = guide('02017@' + version);
+    const sm = instanceOf(g);
+    const inspect = () => guideTree(g.plan.root, sm, 0);
+    expect(children(sm)).toHaveLength(0);
+    expect(inspect().top.choiceIssue).toBe('missing');
+    const scheme = inspect().all.find((s) => s.field.element.idShort === 'nosec_sc');
+    if (!scheme) throw new Error('Missing sample scheme');
+    const definition = ensureSlot(sm, scheme);
+    definition.idShort = 'Public';
+    const row = inspect().all.find((s) => s.item && s.field.schemeReference);
+    if (!row?.item) throw new Error('No security reference');
+    const options = schemeOptions(row);
+    expect([...options.keys()]).toEqual(['Public']);
+    row.item.value = options.get('Public');
+    expect(selectedScheme(row, options)).toBe('Public');
+    expect(inspect().top.choiceIssue).toBeUndefined();
+    const copied = structuredClone(children(sm)[0]);
+    copied.idShort = 'DataService';
+    sm.submodelElements?.push(copied);
+    const other = inspect().all.find(
+      (s) =>
+        s.field.schemeReference && s.item && s.path.startsWith('submodels[0].submodelElements[1]')
+    );
+    expect(other?.choiceIssue).toBe('mismatch');
+    const protocol = inspect().top.slots.find(
+      (s) => s.field.element.idShort === 'InterfaceTemplateForMQTT'
+    );
+    if (!protocol?.field.element.supplementalSemanticIds) throw new Error('Missing binding');
+    copied.supplementalSemanticIds?.push(protocol.field.element.supplementalSemanticIds[0]);
+    expect(inspect().missing.some((s) => s.item === copied)).toBe(true);
+  });
+
+  it('distinguishes the OPC UA and BACnet templates from MQTT in 02017 1.1.2', () => {
+    const g = guide('02017@1.1.2');
+    const bindings = new Map(
+      g.plan.root.children?.map(({ element: e }) => [
+        e.idShort,
+        e.supplementalSemanticIds?.[0].keys[0].value,
+      ])
+    );
+    expect(bindings.get('InterfaceTemplateForOPCUA')).toBe(
+      'http://opcfoundation.org/UA/WoT-Binding/'
+    );
+    expect(bindings.get('InterfaceTemplateForBacnet')).toBe('http://www.w3.org/2022/bacnet');
+    expect(bindings.get('InterfaceTemplateForMQTT')).toBe('http://www.w3.org/2011/mqtt');
+  });
+
+  it('checks CAN identifiers, pairs and the inclusive bounds', () => {
+    const g = guide('02017@1.2.2');
+    const sm = instanceOf(g);
+    const check = () => guideTree(g.plan.root, sm, 0);
+    const form = check().all.find((s) => s.field.canForm);
+    if (!form) throw new Error('Missing CAN form');
+    const href = form.slots.find((s) => s.field.canIdentifier);
+    if (!href) throw new Error('Missing CAN identifier');
+    const item = ensureSlot(sm, href);
+    for (const value of ['0x0', 'can://0x1FFFFFFF', '0x00000000'])
+      expect(outsideBounds(href.field, { ...item, value })).toBe(false);
+    for (const value of ['0x20000000', '0xg', '0x100000000', '-1', '1.0'])
+      expect(outsideBounds(href.field, { ...item, value })).toBe(true);
+    function add(name: string) {
+      const slot = check().all.find(
+        (s) => s.parent?.field.canForm && s.field.element.idShort === name
+      );
+      if (!slot) throw new Error(name);
+      return ensureSlot(sm, slot);
+    }
+    const issue = () => check().all.find((s) => s.field.canForm)?.choiceIssue;
+    add('canv_offset').value = '0';
+    expect(issue()).toBe('mismatch');
+    const length = add('canv_length');
+    length.value = '64';
+    expect(issue()).toBeUndefined();
+    length.value = '65';
+    expect(check().missing.some((s) => s.item === length)).toBe(true);
+    add('canv_payloadMapping');
+    expect(issue()).toBe('mismatch');
+  });
+
+  it('starts three blank calendar variables and accepts a custom fourth', () => {
+    const g = guide('02067@1.0.2');
+    const sm = instanceOf(g);
+    const check = () => guideTree(g.plan.root, sm, 0);
+    const names = check().all.filter((s) => s.field.element.idShort === 'variableName');
+    const group = () => check().top.slots.find((s) => s.field.requiredNames);
+    expect(names.map((s) => s.item?.value)).toEqual([undefined, undefined, undefined]);
+    expect(group()?.missingNames).toEqual(['X_BREAK', 'X_PRODUCTION_DAY', 'X_MAINTENANCE']);
+    ['X_MAINTENANCE', 'X_BREAK', 'X_PRODUCTION_DAY'].forEach((value, i) => {
+      ensureSlot(sm, names[i]).value = value;
+    });
+    expect(group()?.choiceIssue).toBeUndefined();
+    const list = group();
+    if (!list?.item) throw new Error('Missing variable list');
+    const next = addField(list.item, list.slots[0].field);
+    const label = lookup(next, 'variableName');
+    if (!label) throw new Error('Missing variable name');
+    label.value = 'X_BREAK';
+    expect(group()?.choiceIssue).toBe('duplicate');
+    label.value = 'X_EVENING';
+    expect(group()?.choiceIssue).toBeUndefined();
+  });
+
+  it('links only empty AutomationML relationships using current list indices', () => {
+    const g = guide('02075@1.0.2');
+    const sm = instanceOf(g);
+    const group = lookup(sm, attributeList);
+    if (!group) throw new Error('Missing attribute list');
+    const rows = children(group);
+    expect(rows).toHaveLength(21);
+    rows.reverse();
+    const host = '1a4c73db-b404-40d1-a142-897769c22d0d';
+    const owner = {
+      id: '2f4c73db-b404-40d1-a142-897769c22d0d',
+      label: 'Connector',
+      attributes: ['onOff', 'ArticleNumber', 'NominalVoltage'],
+    };
+    const changes = plantLinks(sm, host, owner, '2');
+    expect(changes?.matches.map((m) => m.name)).toEqual([
+      'NominalVoltage',
+      'ArticleNumber',
+      'onOff',
+    ]);
+    const item = changes?.matches[0].rel;
+    if (!item) throw new Error('Expected three matches');
+    const preserved = {
+      type: 'ExternalReference',
+      keys: [{ type: 'GlobalReference', value: 'urn:test:owner' }],
+    };
+    item.first = preserved;
+    linkPlant(sm, host, owner, '2');
+    expect(item.first).toEqual(preserved);
+    expect(item.second).toBeUndefined();
+    const article = lookup(rows[19], 'RelationBetweenPropertyAndAttribute');
+    expect(article?.first?.keys[2].value).toBe('AML/' + owner.id + '.ArticleNumber');
+    expect(article?.second?.keys.slice(-2)).toEqual([
+      { type: 'SubmodelElementCollection', value: '19' },
+      { type: 'Property', value: 'ArticleNumber' },
+    ]);
+    expect(plantLinks(sm, host, owner, '2')?.matches).toHaveLength(0);
+    expect(plantLinks(sm, owner.id, owner, '2')).toBeUndefined();
+    expect(plantLinks(sm, host, owner, '1')).toBeUndefined();
+    const tree = guideTree(g.plan.root, sm, 0);
+    expect(tree.extra).toEqual([]);
+    expect(tree.all.find((s) => s.field.memberKey === 'onOff')?.item).toBe(rows[20]);
+    rows[20].value = [...children(rows[20]), children(rows[0])[0]];
+    expect(guideTree(g.plan.root, sm, 0).extra.some((s) => s.item === rows[20])).toBe(true);
+  });
 });

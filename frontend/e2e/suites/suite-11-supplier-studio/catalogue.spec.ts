@@ -64,10 +64,10 @@ test('loads on demand, compares both inventories, exports only results and recov
     ['inspect', 74],
     ['blocked', 1],
     ['classic', 61],
-    ['zip', 31],
-    ['both', 29],
+    ['zip', 19],
+    ['both', 19],
     // Both 02001 templates share a release row. Both 02004 patches have their own row.
-    ['guided', 57],
+    ['guided', 76],
   ] as const) {
     await coverage.selectOption(code);
     await expect(rows).toHaveCount(n);
@@ -219,7 +219,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   page,
 }) => {
   const catalog = page.waitForResponse(
-    (r) => r.url().endsWith('/api/studio/templates?guides=v5') && r.request().method() === 'GET'
+    (r) => r.url().endsWith('/api/studio/templates?guides=v6') && r.request().method() === 'GET'
   );
   await page.goto('/studio');
   const guides: Catalogue = await (await catalog).json();
@@ -520,13 +520,13 @@ test('preserves a saved product across older and unknown guide sets, then retrie
   await expect(mismatch).toBeVisible();
   responseKind = 'unknown';
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v5')),
+    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v6')),
     button(page, 'Retry').click(),
   ]);
   await expect(mismatch).toBeVisible();
   responseKind = 'partial';
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v5')),
+    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v6')),
     button(page, 'Retry').click(),
   ]);
   await expect(mismatch).toBeVisible();

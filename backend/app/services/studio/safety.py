@@ -19,19 +19,25 @@ from xml.etree import ElementTree as ET
 import pdfplumber
 from PIL import Image, PngImagePlugin, UnidentifiedImageError
 
+from .calendar_file import check_calendar
+
 MIB = 1024 * 1024
 MAX_MODEL = 6 * MIB
 MAX_FILE = 8 * MIB
 MAX_TOTAL = 20 * MIB
 MAX_PARTS = 256
 MAX_DEPTH = 64
-MEDIA = {
+ARTWORK = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".svg": "image/svg+xml",
     ".pdf": "application/pdf",
 }
+# AutomationML e.V., Best Practice Recommendation Container v1.0, root AML part.
+AML_MEDIA = "model/vnd.automationml+xml"
+AML_TYPES = {AML_MEDIA, "text/plain", "application/xml", "text/xml"}
+MEDIA = {**ARTWORK, ".ics": "text/calendar", ".aml": AML_MEDIA}
 
 
 class StudioError(ValueError):
@@ -126,6 +132,20 @@ def xml_root(data: bytes) -> ET.Element:
         return root
     except (ET.ParseError, UnicodeError) as exc:
         raise StudioError("Use well-formed UTF-8 XML.") from exc
+
+
+def plant_root(data: bytes) -> ET.Element:
+    """Check only the CAEX envelope. No schema, library or link is fetched."""
+    if not data or len(data) > MAX_FILE:
+        raise StudioError("Select a non-empty AutomationML file up to 8 MiB.")
+    if data.count(b"<") > 200_000:
+        raise StudioError("The AutomationML structure is too large to inspect.")
+    root = xml_root(data)
+    if root.tag not in ("CAEXFile", "{http://www.dke.de/CAEX}CAEXFile") or root.get(
+        "SchemaVersion"
+    ) not in ("2.15", "3.0"):
+        raise StudioError("Choose an AutomationML project using CAEX 2.15 or 3.0.")
+    return root
 
 
 def safe_path(path: str) -> str:
@@ -380,6 +400,11 @@ def verify_media(
     expected = MEDIA.get(PurePosixPath(filename).suffix.lower())
     if declared is not None:
         declared_type = media_type(declared)
+        if expected == AML_MEDIA and declared_type in AML_TYPES:
+            # Preserve the incoming declaration, including the recommendation's
+            # text/plain example. Never treat arbitrary text or XML as a project.
+            plant_root(data)
+            return declared_type
         if expected and expected != declared_type:
             raise StudioError(
                 f"The content type of {filename} differs from its filename."
@@ -388,8 +413,19 @@ def verify_media(
             return None
         expected = declared_type
     if not expected:
-        raise StudioError("Choose a PNG, JPEG, static SVG or PDF.")
-    if expected == "application/pdf":
+        raise StudioError(
+            "Choose a PNG, JPEG, static SVG, PDF, iCalendar or AutomationML file."
+        )
+    if expected == AML_MEDIA:
+        plant_root(data)
+    elif expected == "text/calendar":
+        try:
+            check_calendar(data)
+        except ValueError as exc:
+            raise StudioError(
+                "Choose a UTF-8 iCalendar 2.0 file with a complete calendar component."
+            ) from exc
+    elif expected == "application/pdf":
         if not data.startswith(b"%PDF-") or b"%%EOF" not in data[-2048:]:
             raise StudioError("This file is not a complete PDF.")
         try:
