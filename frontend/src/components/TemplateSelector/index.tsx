@@ -9,8 +9,8 @@ import { useTemplateList } from '../../hooks/useTemplateList';
 interface TemplateSelectorProps {
   /** Called when a template is selected */
   onSelect: (template: TemplateInfo, version?: string) => void;
-  /** Currently selected template name */
-  selectedTemplate?: string;
+  /** Selection to mark when returning from the editor. */
+  selectedTemplate?: TemplateInfo | null;
 }
 
 /**
@@ -30,22 +30,28 @@ export const TemplateSelector: React.FC<TemplateSelectorProps> = ({
       version: params.get('version'),
     };
   });
-  const [showDeprecated, setShowDeprecated] = useState(request?.status === 'deprecated');
-  const statusFilter = showDeprecated ? 'all' : 'published';
-  const {
-    templates,
-    loading,
-    error,
-    search,
-    setSearch,
-    refresh,
-    cached,
-  } = useTemplateList({ status: statusFilter });
-
-  const linked = request && templates.find(item =>
-    item.name === request.name && item.status === request.status &&
-    !!request.version && item.versions?.includes(request.version)
+  const [showDeprecated, setShowDeprecated] = useState(
+    (selectedTemplate?.status ?? request?.status) === 'deprecated'
   );
+  const statusFilter = showDeprecated ? 'all' : 'published';
+  const { templates, loading, error, search, setSearch, refresh, reload, cached } = useTemplateList(
+    { status: statusFilter }
+  );
+
+  const groupSizes = new Map<string, number>();
+  for (const { group } of templates) {
+    if (group) groupSizes.set(group, (groupSizes.get(group) ?? 0) + 1);
+  }
+
+  const linked =
+    request &&
+    templates.find(
+      (item) =>
+        item.name === request.name &&
+        item.status === request.status &&
+        !!request.version &&
+        item.versions?.includes(request.version)
+    );
   useEffect(() => {
     if (linked && request?.version && !loading && !error) {
       onSelect(linked, request.version);
@@ -57,7 +63,9 @@ export const TemplateSelector: React.FC<TemplateSelectorProps> = ({
       {request && !linked && !loading && !error && (
         <div className="template-selector-error" role="alert">
           <p>The requested release is unavailable in this editor. Choose a template below.</p>
-          <button type="button" onClick={() => setRequest(null)}>Dismiss</button>
+          <button className="btn" type="button" onClick={() => setRequest(null)}>
+            Dismiss
+          </button>
         </div>
       )}
       <div className="template-selector-header">
@@ -81,7 +89,7 @@ export const TemplateSelector: React.FC<TemplateSelectorProps> = ({
             disabled={loading}
             title="Refresh from GitHub"
           >
-            {loading ? 'Loading...' : '↻ Refresh'}
+            ↻ Refresh
           </button>
         </div>
       </div>
@@ -103,92 +111,87 @@ export const TemplateSelector: React.FC<TemplateSelectorProps> = ({
       {error && (
         <div className="template-selector-error" role="alert">
           <p>Error loading templates: {error}</p>
-          <button type="button" onClick={refresh}>
-            Retry
+          <button type="button" className="btn" onClick={reload}>
+            Retry loading list
           </button>
         </div>
       )}
 
       {!loading && !error && templates.length > 0 && (
-        <p className="template-selector-cache-notice">
+        <p className="template-selector-cache-notice" role="status">
           {templates.length} template{templates.length === 1 ? '' : 's'}
-          {cached ? ' (cached list)' : ''} · the newest release of each template is used
-          unless you pick another version in the next step
+          {cached ? ' (cached list)' : ''} · the newest release of each template is used unless you
+          pick another version in the next step
         </p>
       )}
 
-      <div className="template-list" role="listbox" aria-label="Available templates">
-        {loading && templates.length === 0 ? (
-          <div className="template-list-loading">
-            <span className="spinner" />
+      <div
+        className="template-list"
+        role="region"
+        aria-label="Available templates"
+        aria-busy={loading}
+      >
+        {loading ? (
+          <div className="template-list-loading" role="status">
+            <span className="spinner" aria-hidden="true" />
             Loading templates...
           </div>
-        ) : templates.length === 0 ? (
-          <div className="template-list-empty">
+        ) : error ? null : templates.length === 0 ? (
+          <div className="template-list-empty" role="status">
             <p>No templates found</p>
             {search && <p>Try adjusting your search</p>}
           </div>
         ) : (
-          templates.map((template, index) => (
-            <React.Fragment key={`${template.status ?? 'published'}:${template.name}`}>
-            {template.group && templates[index - 1]?.group !== template.group && (
-              <div className="template-group-heading">
-                {template.group}
-                <span className="template-group-count">
-                  {(() => {
-                    const count = templates.filter(
-                      (entry) => entry.group === template.group
-                    ).length;
-                    return `${count} ${count === 1 ? 'part' : 'parts'}`;
-                  })()}
-                </span>
-              </div>
-            )}
-            <div
-              className={`template-item ${template.group ? 'template-item-part' : ''} ${selectedTemplate === template.name ? 'selected' : ''}`}
-              role="option"
-              aria-selected={selectedTemplate === template.name}
-              onClick={() => onSelect(template)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelect(template);
-                }
-              }}
-              tabIndex={0}
-            >
-              <div className="template-item-header">
-                {template.idta_number && (
-                  <span className="template-idta-number">
-                    IDTA {template.idta_number}
+          templates.map((template, index) => {
+            const partCount = template.group && groupSizes.get(template.group);
+            const current =
+              selectedTemplate?.name === template.name &&
+              (selectedTemplate.status ?? 'published') === (template.status ?? 'published');
+            return (
+              <React.Fragment key={`${template.status ?? 'published'}:${template.name}`}>
+                {template.group && templates[index - 1]?.group !== template.group && (
+                  <div className="template-group-heading">
+                    {template.group}
+                    <span className="template-group-count">
+                      {partCount} {partCount === 1 ? 'part' : 'parts'}
+                    </span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className={`template-item ${template.group ? 'template-item-part' : ''} ${current ? 'selected' : ''}`}
+                  aria-current={current || undefined}
+                  onClick={() => onSelect(template)}
+                >
+                  <span className="template-item-header">
+                    {template.idta_number && (
+                      <span className="template-idta-number">IDTA {template.idta_number}</span>
+                    )}
+                    {template.status === 'deprecated' && (
+                      <span className="template-status template-status-deprecated">Deprecated</span>
+                    )}
+                    <span className="template-title">
+                      {template.group && template.part
+                        ? template.part
+                        : template.title || template.name}
+                    </span>
+                    {template.latest_version && (
+                      <span className="template-version" title="Latest release in this directory">
+                        v{template.latest_version}
+                      </span>
+                    )}
                   </span>
-                )}
-                {template.status === 'deprecated' && (
-                  <span className="template-status template-status-deprecated">
-                    Deprecated
+                  <span className="template-item-name">{template.name}</span>
+                  <span className="template-item-meta">
+                    {template.versions && template.versions.length > 1 && (
+                      <span>{template.versions.length} releases</span>
+                    )}
+                    {template.has_specification && <span>Specification PDF</span>}
                   </span>
-                )}
-                <span className="template-title">
-                  {template.group && template.part
-                    ? template.part
-                    : template.title || template.name}
-                </span>
-                {template.latest_version && (
-                  <span className="template-version" title="Latest published release">
-                    v{template.latest_version}
-                  </span>
-                )}
-              </div>
-              <div className="template-item-name">{template.name}</div>
-              <div className="template-item-meta">
-                {template.versions && template.versions.length > 1 && (
-                  <span>{template.versions.length} releases</span>
-                )}
-                {template.has_specification && <span>Specification PDF</span>}
-              </div>
-            </div>
-            </React.Fragment>
-          ))
+                </button>
+              </React.Fragment>
+            );
+          })
         )}
       </div>
     </div>

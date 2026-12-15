@@ -131,7 +131,8 @@ async function downloadFile(
 export async function listTemplates(
   search?: string,
   idtaNumber?: string,
-  status?: 'published' | 'deprecated' | 'all'
+  status?: 'published' | 'deprecated' | 'all',
+  signal?: AbortSignal
 ): Promise<TemplateListResponse> {
   const params = new URLSearchParams();
   if (search) params.set('search', search);
@@ -140,7 +141,8 @@ export async function listTemplates(
 
   const query = params.toString();
   return apiFetch<TemplateListResponse>(
-    `/api/templates${query ? `?${query}` : ''}`
+    `/api/templates${query ? `?${query}` : ''}`,
+    { signal }
   );
 }
 

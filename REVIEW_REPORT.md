@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Classic editor template selection · 2026-12-15
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | A delayed response could replace the active search results, including when clearing a query or switching between published and deprecated templates. A late cache refresh could also issue an outdated request. | `frontend/src/hooks/useTemplateList.ts` hides old choices during the debounce, aborts superseded list reads through `frontend/src/services/api.ts` and ignores late completions. Hook tests cover errors, refresh, manual reload and unmount. Chromium and WebKit released six held connections when the query changed. |
+| P2 | The selector marked two directories as current when they shared the same name. The test helper accepted stale cards after a fixed delay. | `frontend/src/components/TemplateSelector/index.tsx` checks both name and publication status. The Playwright page object waits for a settled result or reports a load error. `template-search.spec.ts` covers late responses, keyboard selection, both status filters and recovery from a 503 without clearing the cache. |
+| P2 | Long names and controls extended beyond the panel at 320 pixels. Secondary text was hard to read. | The selector rules in `frontend/src/App.css` wrap controls and metadata, improve contrast and preserve focus outlines. At 320 px the browser test requires visible results and checks both the panel bounds and internal overflow. |
+
 ### Supplier Studio release index and onboarding · 2026-12-15
 
 | Priority | Finding | Resolution and evidence |
