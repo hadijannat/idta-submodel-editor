@@ -1,4 +1,5 @@
-export type Code = '02006' | '02003' | '02004';
+export const guideCodes = ['02006', '02003', '02004', '02034', '02066'] as const;
+export type Code = (typeof guideCodes)[number];
 export type Locale = 'en' | 'de';
 export type Format = 'aasx-json' | 'aasx-xml' | 'json' | 'xml';
 export type Target = '3.1' | '3.0';
@@ -11,6 +12,8 @@ export type Rule =
   | 'definitions'
   | 'technical'
   | 'handover'
+  | 'materials'
+  | 'manufacturing'
   | 'reader';
 export interface Buyer {
   schemaVersion: 1;
@@ -37,6 +40,7 @@ export interface Element {
   displayName?: LangString[];
   description?: LangString[];
   semanticId?: Reference;
+  supplementalSemanticIds?: Reference[];
   qualifiers?: { type: string; value?: string; kind?: string }[];
   valueType?: string;
   value?: string | Element[] | LangString[] | Reference;
@@ -95,6 +99,11 @@ export interface Issue {
   group: 'identity' | 'files' | 'buyer' | 'model' | 'template' | 'reader' | 'input';
   severity: 'warning' | 'error';
 }
+export interface MaterialIdDifference {
+  element: string;
+  template: string;
+  pdf: string;
+}
 export interface SourceCheck {
   sha256: string;
   size: number;
@@ -104,6 +113,7 @@ export interface SourceCheck {
   engine: string;
   issues: Issue[];
   legacyIec61360?: number;
+  materialIdDifferences?: MaterialIdDifference[];
 }
 export interface Delivery {
   file: string;
@@ -174,6 +184,7 @@ export interface Report {
   engine: string;
   issues: Issue[];
   legacyIec61360?: number;
+  materialIdDifferences?: MaterialIdDifference[];
   ids?: string[];
   parts: Omit<FilePart, 'data'>[];
   definitions?: number;

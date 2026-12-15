@@ -2,7 +2,7 @@
  * Hook for managing submodel form state with React Hook Form and Zod validation.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, UseFormReturn, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -29,6 +29,8 @@ interface UseSubmodelFormOptions {
   templateStatus?: 'published' | 'deprecated';
   /** Template version to load */
   templateVersion?: string | null;
+  /** Legacy directory pickers can lack identity metadata when the index is off. */
+  allowUnindexedVersion?: boolean;
   /** Pre-loaded schema (skip API call) */
   initialSchema?: SubmodelUISchema;
   /** Called when form is submitted successfully */
@@ -427,8 +429,9 @@ function generateElementDefaults(element: UIElementSchema): ElementFormData {
 export function useSubmodelForm(
   options: UseSubmodelFormOptions = {}
 ): UseSubmodelFormReturn {
-  const { templateName, initialSchema, templateStatus, templateVersion } =
-    options;
+  const {
+    templateName, initialSchema, templateStatus, templateVersion, allowUnindexedVersion = false,
+  } = options;
 
   const [schema, setSchema] = useState<SubmodelUISchema | null>(
     initialSchema || null
@@ -533,27 +536,38 @@ export function useSubmodelForm(
     setDraftInfo({ hasDraft: false });
   }, [draftAutoSave]);
 
-  // Load schema from API
+  // A slow response for an earlier release must not replace the selected schema.
+  const schemaRequest = useRef(0);
   const loadSchema = useCallback(
     async (
       name: string,
       status?: 'published' | 'deprecated',
       version?: string | null
     ) => {
+      const request = ++schemaRequest.current;
       setLoading(true);
       setError(null);
-
       try {
         const loadedSchema = await getTemplateSchema(name, status, version);
+        if (request !== schemaRequest.current) return;
+        const source = loadedSchema.template;
+        const matches = source
+          ? source.version === version && source.name === name && (!status || source.status === status)
+          : allowUnindexedVersion;
+        if (version && !matches) {
+          throw new Error('The editor could not confirm the requested release. Choose a template again.');
+        }
         setSchema(loadedSchema);
       } catch (err) {
+        if (request !== schemaRequest.current) return;
+        setSchema(null);
         const message = err instanceof Error ? err.message : 'Failed to load schema';
         setError(message);
       } finally {
-        setLoading(false);
+        if (request === schemaRequest.current) setLoading(false);
       }
     },
-    []
+    [allowUnindexedVersion]
   );
 
   // Load on mount if templateName provided

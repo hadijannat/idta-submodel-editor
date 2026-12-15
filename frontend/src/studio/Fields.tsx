@@ -21,6 +21,15 @@ import {
   textOf,
 } from './model';
 import { dialogTrigger } from './dialogTrigger';
+import {
+  materialValues,
+  variableIssue,
+  variableKey,
+  quantityUnit,
+  quantityUnits,
+  setQuantityUnit,
+} from './guided';
+import ProcessVariables from './ProcessVariables';
 import { Control, Drop, Feedback, FilePicker, Icon, Modal } from './ui';
 import guidance from './nameplate-guidance.json';
 import type { Catalogue, Draft, Element, FilePart, Mutate, Submodel } from './types';
@@ -29,6 +38,41 @@ const pages: Record<string, number> = guidance.pages;
 const notes: Record<string, string[]> = guidance.notes;
 const sourceURL =
   'https://github.com/admin-shell-io/submodel-templates/blob/main/published/Digital%20nameplate/4/0/IDTA%2002006-4-0_Submodel_Digital%20Nameplate.pdf';
+
+const materialHelp: Record<string, [string, string]> = {
+  MaterialType: [
+    'Use the material type code from your source system.',
+    'Die Materialart als Code aus dem Quellsystem übernehmen.',
+  ],
+  BaseUnitOfMeasure: [
+    'Name the base unit used to manage stock. Add the equivalent term in each requested language.',
+    'Die Basismengeneinheit für die Bestandsführung je angeforderter Sprache angeben.',
+  ],
+  MaterialStatus: [
+    'Enter the status code used in materials management or production planning.',
+    'Statuscode aus der Materialwirtschaft oder Produktionsplanung angeben.',
+  ],
+  Industry: [
+    'Use the industry sector key from the material record.',
+    'Branchenschlüssel aus dem Materialstammsatz übernehmen.',
+  ],
+  ProductName: [
+    'Use the product name shown to the buyer. Add translations separately.',
+    'Produktnamen für den Kunden angeben. Übersetzungen einzeln ergänzen.',
+  ],
+  MaterialNumber: [
+    'Copy the full material number as text, including any leading zeros.',
+    'Die vollständige Materialnummer als Text inklusive führender Nullen übernehmen.',
+  ],
+  Description: [
+    'Enter the material short text. Keep each translation in its own language field.',
+    'Materialkurztext eingeben. Jede Übersetzung in einem eigenen Sprachfeld erfassen.',
+  ],
+  Plant: [
+    'Enter the plant identifier assigned to this material in your source system.',
+    'Das Werk angeben, dem das Material im Quellsystem zugeordnet ist.',
+  ],
+};
 
 export function Help({
   el,
@@ -50,8 +94,31 @@ export function Help({
   return (
     <Modal title={label(key, locale)} eyebrow={t('Field guide', 'Feldhilfe')} onClose={close}>
       {description && <p>{description}</p>}
+      {code === '02034' && Array.isArray(materialHelp[key]) && <p>{t(...materialHelp[key])}</p>}
+      {code === '02066' && key === 'comment' && (
+        <p>
+          {t(
+            'Describe what this variable measures in your process and the period it covers. Add translations as needed.',
+            'Beschreiben Sie Messgröße und Bezugszeitraum für Ihren Prozess. Ergänzen Sie bei Bedarf Übersetzungen.'
+          )}
+        </p>
+      )}
+      {code === '02066' && key === 'currentValue' && (
+        <p>
+          {el.valueType === 'xs:duration'
+            ? t(
+                'PT1H30M means one hour and thirty minutes. Use P0D for a measured zero with BaSyx. Seconds allow up to 12 fractional digits.',
+                'PT1H30M steht für eine Stunde und dreißig Minuten. Für eine gemessene Null mit BaSyx P0D verwenden. Sekunden erlauben bis zu 12 Nachkommastellen.'
+              )
+            : t(
+                'Enter a decimal with a point. Choose the measured unit only if known. This adds a QUDT supplemental reference without converting the value.',
+                'Dezimalzahl mit Punkt eingeben. Nur eine bekannte Einheit wählen. Sie wird als zusätzliche QUDT-Referenz hinterlegt, ohne den Wert umzurechnen.'
+              )}
+        </p>
+      )}
       {code === '02006' &&
-        notes[key]?.map((note) => (
+        Array.isArray(notes[key]) &&
+        notes[key].map((note) => (
           <p className="intro" key={note}>
             {note}
           </p>
@@ -91,7 +158,7 @@ export function Help({
           </div>
         )}
       </dl>
-      {code === '02006' && pages[key] && (
+      {code === '02006' && typeof pages[key] === 'number' && (
         <a
           href={sourceURL + '#page=' + pages[key]}
           className="textButton"
@@ -448,6 +515,33 @@ function TreeRow(props: RowProps) {
   const sm = draft.environment.submodels![index];
   const code = codeOf(catalogue, sm);
   const id = 'element-' + index + '-' + path.join('-');
+  const group = path.length === 2 ? children(sm)[path[0]] : undefined;
+  const variable =
+    code === '02066' && group && template
+      ? lookup(pin(catalogue, code), group.idShort || '')
+      : undefined;
+  const unit =
+    variable && key === 'currentValue' && el.valueType === 'xs:decimal'
+      ? quantityUnit(el)
+      : undefined;
+  const issue = variable && group ? variableIssue(group, variable, key) : undefined;
+  const guidance =
+    issue === 'key'
+      ? t('Use the standard key ', 'Standardkürzel verwenden · ') + variableKey(variable!)
+      : issue === 'duration'
+        ? t(
+            'Enter a duration such as PT1H30M. Use at most 12 fractional digits for seconds.',
+            'Eine Dauer wie PT1H30M eingeben. Sekunden mit höchstens 12 Nachkommastellen angeben.'
+          )
+        : issue === 'decimal'
+          ? t('Enter a decimal such as 125.5.', 'Dezimalzahl mit Punkt eingeben, z. B. 125.5.')
+          : undefined;
+  const example =
+    variable && key === 'currentValue'
+      ? el.valueType === 'xs:duration'
+        ? 'PT1H30M'
+        : '125.5'
+      : undefined;
   function update(change: (next: Element, d: Draft) => void, reason?: string) {
     return mutate(
       (d) => {
@@ -519,7 +613,7 @@ function TreeRow(props: RowProps) {
           {t('Add item', 'Eintrag hinzufügen')}
         </button>
       )}
-      {unused.length > 0 && (
+      {unused.length > 0 && !(code === '02066' && path.length === 0) && (
         <label className="field">
           <span>
             {t('Add an optional field or group', 'Optionales Feld oder Gruppe hinzufügen')}
@@ -527,9 +621,18 @@ function TreeRow(props: RowProps) {
           <select
             value=""
             onChange={(e) => {
+              if (!e.target.value) return;
               const value = unused[Number(e.target.value)];
-              if (value)
-                update((node) => append(node, value), t('Added ', 'Ergänzt ') + value.idShort);
+              if (!value) return;
+              update(
+                (node) => {
+                  append(node, value);
+                  // Restore a missing standard key only by explicit user action.
+                  if (code === '02066' && value.idShort === 'key' && textOf(value))
+                    setText(lookup(node, 'key')!, textOf(value));
+                },
+                t('Added ', 'Ergänzt ') + value.idShort
+              );
             }}
           >
             <option value="">{t('Choose a field…', 'Feld auswählen…')}</option>
@@ -550,11 +653,20 @@ function TreeRow(props: RowProps) {
   if (isGroup(el))
     return (
       <div className="groupRow">
-        <details open={!!query || required(template) || path.length > 1}>
-          <summary>
+        <details open={!!query || required(template) || path.length > 1 || code === '02066'}>
+          <summary id={id}>
             <Icon name="right" size={15} />
+            {code === '02066' && template && (
+              <span className="variableCode">{variableKey(template)}</span>
+            )}
             <strong>{title}</strong>
-            <span className="count">{kid.length}</span>
+            <span className="count">
+              {code === '02066' && template
+                ? spec.filter((child) => !variableIssue(el, template, child.idShort!)).length +
+                  ' / ' +
+                  spec.length
+                : kid.length}
+            </span>
           </summary>
           <div className="stack gap-md treeBranch">
             {content}
@@ -590,6 +702,17 @@ function TreeRow(props: RowProps) {
               el={el}
               title={title + (required(template) ? ' *' : '')}
               language={language}
+              message={guidance}
+              hint={
+                variable && key === 'currentValue'
+                  ? el.valueType
+                  : variable && key === 'key'
+                    ? variableKey(variable)
+                    : code === '02034' && key === 'MaterialNumber'
+                      ? t('Keep leading zeros', 'Führende Nullen erhalten')
+                      : undefined
+              }
+              placeholder={example}
               onValue={(value) => {
                 if (!value && el.modelType === 'MultiLanguageProperty' && !extra.includes(language))
                   setExtra([...extra, language]);
@@ -597,6 +720,63 @@ function TreeRow(props: RowProps) {
               }}
             />
           ))}
+          {variable &&
+            key === 'currentValue' &&
+            el.valueType === 'xs:decimal' &&
+            /^[+-]?\d+\.$/.test(textOf(el)) && (
+              <div className="stack gap-xs">
+                <small>
+                  {t(
+                    'This XML decimal is valid, but the AAS checker requires a digit after the point. For a whole number you can remove the point.',
+                    'Diese XML-Dezimalzahl ist gültig. Die AAS-Prüfung benötigt eine Ziffer nach dem Punkt. Bei einer ganzen Zahl können Sie den Punkt entfernen.'
+                  )}
+                </small>
+                <button
+                  type="button"
+                  className="textButton"
+                  onClick={() => {
+                    if (update((node) => setText(node, textOf(node).slice(0, -1)))) {
+                      document.getElementById(id + '-en')?.focus();
+                    }
+                  }}
+                >
+                  {t('Remove trailing point', 'Punkt am Ende entfernen')}
+                </button>
+              </div>
+            )}
+          {unit === null ? (
+            <small>
+              {t(
+                'Existing supplemental references retained. See Technical details.',
+                'Vorhandene zusätzliche Referenzen bleiben erhalten. Siehe Technische Details.'
+              )}
+            </small>
+          ) : (
+            unit !== undefined && (
+              <label className="field">
+                <span>
+                  {t('Quantity unit', 'Mengeneinheit')} · {variableKey(variable!)}
+                </span>
+                <select
+                  value={unit}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    update(
+                      (node) => setQuantityUnit(node, value),
+                      t('Updated unit', 'Einheit aktualisiert')
+                    );
+                  }}
+                >
+                  <option value="">{t('Unspecified', 'Keine Angabe')}</option>
+                  {quantityUnits.map(([id, en, de]) => (
+                    <option key={id} value={id}>
+                      {t(en, de)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )
+          )}
           {el.modelType === 'MultiLanguageProperty' && (
             <div className="row gap-xs">
               <input
@@ -677,29 +857,97 @@ export function AllFields(props: TreeProps) {
       />
     );
   const code = codeOf(catalogue, sm);
+  const source = pin(catalogue, code);
   const needle = query.trim().toLowerCase();
   const matches = fields(sm).filter(({ node }) => fieldMatches(node, needle));
   return (
     <div className="stack">
-      <label className="search">
-        <Icon name="search" />
-        <input
-          type="search"
-          aria-label={t('Search fields', 'Felder suchen')}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t(
-            'Find a field, value or semantic ID',
-            'Feld, Wert oder semantische ID suchen'
+      {code === '02034' && source && (
+        <section className="guidedPanel">
+          <div className="guidedHeading">
+            <h3>{t('Material record', 'Materialstamm')}</h3>
+            <span>
+              {materialValues(sm, source)} /{' '}
+              {children(lookup(source, 'MaterialSystemProperties')!).length}{' '}
+              {t('filled', 'ausgefüllt')}
+            </span>
+          </div>
+          {sm.idShort !== source.idShort && (
+            <div className="stack gap-xs">
+              <p>
+                {t(
+                  'The submodel name must match IDTA 02034.',
+                  'Der Teilmodellname muss IDTA 02034 entsprechen.'
+                )}
+              </p>
+              <button
+                type="button"
+                className="button light"
+                onClick={() =>
+                  props.mutate(
+                    (d) => {
+                      d.environment.submodels![index].idShort = source.idShort;
+                    },
+                    t(
+                      'Restored material submodel name',
+                      'Material-Teilmodellname wiederhergestellt'
+                    )
+                  )
+                }
+              >
+                {t('Use ', 'Übernehmen · ')}
+                {source.idShort}
+              </button>
+            </div>
           )}
+          <p>
+            {t(
+              'Use the codes from your ERP, PDM or PIM system. Keep leading zeros in the material number. The collection is required and each field is optional. Add translations for the unit, product name and description as needed.',
+              'Verwenden Sie die Schlüssel aus ERP, PDM oder PIM. Führende Nullen der Materialnummer beibehalten. Die Gruppe ist erforderlich, alle Felder sind optional. Einheit, Produktname und Beschreibung können mehrsprachig sein.'
+            )}
+          </p>
+          <p>
+            <strong>{t('Before delivery', 'Vor der Lieferung')}</strong>
+            {' · '}
+            {t(
+              'The 1.0.1 template and PDF use different IDs for the submodel, base unit and industry. Compare the IDs in Review package.',
+              'Vorlage 1.0.1 und PDF verwenden unterschiedliche IDs für Teilmodell, Basismengeneinheit und Branche. Unter „Paket prüfen“ vergleichen.'
+            )}
+          </p>
+        </section>
+      )}
+      {code === '02066' && source && (
+        <ProcessVariables
+          model={sm}
+          spec={source}
+          index={index}
+          mutate={props.mutate}
+          clearFilter={() => setQuery('')}
         />
-      </label>
-      <div className="fieldNotice">
-        {t(
-          '* Required in this group. Complex references are preserved for inspection.',
-          '* Pflichtfeld in dieser Gruppe. Komplexe Referenzen bleiben zur Ansicht erhalten.'
-        )}
-      </div>
+      )}
+      {(code !== '02066' || !!children(sm).length || !!query) && (
+        <label className="search">
+          <Icon name="search" />
+          <input
+            type="search"
+            aria-label={t('Search fields', 'Felder suchen')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t(
+              'Find a field, value or semantic ID',
+              'Feld, Wert oder semantische ID suchen'
+            )}
+          />
+        </label>
+      )}
+      {code !== '02034' && code !== '02066' && (
+        <div className="fieldNotice">
+          {t(
+            '* Required in this group. Complex references are preserved for inspection.',
+            '* Pflichtfeld in dieser Gruppe. Komplexe Referenzen bleiben zur Ansicht erhalten.'
+          )}
+        </div>
+      )}
       {needle && !matches.length ? (
         <Feedback
           message={t(

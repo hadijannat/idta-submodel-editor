@@ -88,12 +88,26 @@ def submit(client: TestClient, payload: dict) -> dict:
     return result.json()
 
 
+def test_cached_clients_keep_their_original_guides_after_a_service_update(client):
+    url = "/api/studio/templates"
+    original = client.get(url).json()
+    assert set(original) == {"02006", "02003", "02004"}
+    current = client.get(url, params={"guides": "v2"}).json()
+    assert set(current) == {*original, "02034", "02066"}
+    assert {key: current[key] for key in original} == original
+    assert client.get(url).json() == original
+    assert client.get(url, params={"guides": "v1"}).json() == original
+    assert client.get(url, params={"guides": "unknown"}).status_code == 422
+
+
 def test_templates_are_pinned_to_original_source_bytes(client):
-    templates = client.get("/api/studio/templates").json()
+    templates = client.get("/api/studio/templates?guides=v2").json()
     assert {k: v["sha256"] for k, v in templates.items()} == {
         "02006": "92e1f46a36d37ed6393ee882700b6d3163c61031d8d28097ba046db3b7f2dd3d",
         "02003": "e4b08344b587053dff4dc5095966b1d32ba91b5f97a0769d4cb59e8f48631327",
         "02004": "ddf667485194f4e1bc5acb1ff53beee93de823c73a97ff7f717a0d14277c10ef",
+        "02034": "e1c0b33b33a487d590920afc22ea9b6cfba56a63cd61703745f3f7d2cb548db6",
+        "02066": "88f597bef847d0b6d64b2e01bc9cd9200ff60d8d8d426d4185781f16b7f0d795",
     }
     template = templates["02006"]["environment"]
     files = [node for _, node in nodes(template) if node["modelType"] == "File"]

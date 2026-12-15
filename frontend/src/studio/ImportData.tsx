@@ -90,8 +90,8 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
     const replacing = new Set(products.map((d) => d.id));
     const all = [...products, ...drafts.filter((d) => !replacing.has(d.id))];
     const owners = indexIdentities(all);
-    return products.map((d) => quickIssues(d, owners));
-  }, [products, drafts]);
+    return products.map((d) => quickIssues(d, owners, catalogue));
+  }, [products, drafts, catalogue]);
   const ready = scan.filter((issues) => !issues.length).length;
   async function load(input?: File, separator?: Separator) {
     const generation = ++latest.current;

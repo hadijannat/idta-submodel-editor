@@ -99,6 +99,8 @@ function templates(): Catalogue {
     '02006': base,
     '02003': technical,
     '02004': { ...technical, number: '02004', semanticId: 'urn:test:docs' },
+    '02034': { ...technical, number: '02034', semanticId: 'urn:test:materials' },
+    '02066': { ...technical, number: '02066', semanticId: 'urn:test:variables' },
   };
 }
 const file: FilePart = {
@@ -134,7 +136,9 @@ describe('product identity and preservation', () => {
       elements.splice(first ? 0 : elements.length, 0, part);
       expect(lookup(sm, 'SerialNumber')).toBe(original);
       d.buyer = examples[0];
-      expect(quickIssues(d, indexIdentities([d])).some((i) => i.key === 'SerialNumber')).toBe(true);
+      expect(
+        quickIssues(d, indexIdentities([d]), templates()).some((i) => i.key === 'SerialNumber')
+      ).toBe(true);
       elements.splice(elements.indexOf(original), 1);
       expect(lookup(sm, 'SerialNumber')).toBeUndefined();
       setText(assureField(d, templates(), 'SerialNumber'), 'PRODUCT-1');
@@ -334,7 +338,9 @@ describe('catalogue and recipient rules', () => {
       sha256: 'source',
     });
     expect(rows[1].sourceRow?.row).toBe(3);
-    expect(quickIssues(rows[1], indexIdentities(rows)).some((i) => i.group === 'input')).toBe(true);
+    expect(
+      quickIssues(rows[1], indexIdentities(rows), templates()).some((i) => i.group === 'input')
+    ).toBe(true);
   });
 
   it('marks both colliding rows without altering the input IDs', () => {
@@ -348,7 +354,7 @@ describe('catalogue and recipient rules', () => {
     for (const row of rows) {
       expect(shellOf(row)?.id).toBe('urn:same');
       expect(
-        quickIssues(row, indexIdentities(rows))
+        quickIssues(row, indexIdentities(rows), templates())
           .filter((i) => i.group === 'identity')
           .map((i) => i.key)
       ).toEqual(['shell']);
@@ -362,9 +368,11 @@ describe('catalogue and recipient rules', () => {
       [['A', 'Motor', '001', 'https://example.com', 'missing.png', 'unexpected']]
     );
     d.buyer = examples[0];
-    expect(quickIssues(d, indexIdentities([d])).filter((i) => i.group === 'buyer')).toHaveLength(0);
+    expect(
+      quickIssues(d, indexIdentities([d]), templates()).filter((i) => i.group === 'buyer')
+    ).toHaveLength(0);
     d.buyer = examples[1];
-    const issues = quickIssues(d, indexIdentities([d]));
+    const issues = quickIssues(d, indexIdentities([d]), templates());
     expect(issues.filter((i) => i.group === 'buyer').map((i) => i.key)).toEqual([
       'TypeNameOfProduct.de',
     ]);
@@ -441,7 +449,7 @@ describe('order updates', () => {
       proposeUpdate(templates(), incoming, index, indexIdentities([incoming]), mapping)
     ).toBeUndefined();
     const conflicts = (draft: typeof peer) =>
-      quickIssues(draft, index)
+      quickIssues(draft, index, templates())
         .filter((i) => i.group === 'identity')
         .map((i) => i.key);
     expect(conflicts(previous)).toEqual(['asset']);
@@ -490,7 +498,7 @@ it('flags the second marking when only the first has been filled', () => {
   const spec = lookup(templates()['02006'].environment.submodels![0], 'Markings')!;
   append(group, children(spec)[0]);
   expect(
-    quickIssues(d, indexIdentities([d])).filter((item) => item.key === 'Markings[1]')
+    quickIssues(d, indexIdentities([d]), templates()).filter((item) => item.key === 'Markings[1]')
   ).toHaveLength(2);
 });
 

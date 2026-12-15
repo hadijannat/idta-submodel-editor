@@ -1,0 +1,360 @@
+import type { Catalogue, Code } from './types';
+import { label, templateTitles } from './language';
+import { children } from './model';
+import { variableKey } from './guided';
+
+export interface TemplateSource {
+  name: string;
+  bytes: number;
+  sha256: string;
+  opens: boolean;
+  sample: boolean;
+}
+export interface Release {
+  version: string;
+  path: string;
+  primary: string;
+  pdf: string | null;
+  files: TemplateSource[];
+  checks: {
+    schema: boolean;
+    idShort?: string;
+    semanticId?: string;
+    readWarnings?: number;
+    blockers: string[];
+    fields?: string[];
+    preserved: boolean;
+    exported: boolean;
+    reopened: boolean;
+    reader: boolean;
+    instance: boolean;
+    model: boolean;
+    transfer: 'reopened' | 'blocked' | 'ineligible';
+  };
+}
+export interface TemplateLine {
+  number: string;
+  name: string;
+  title: string;
+  status: 'published' | 'deprecated';
+  releases: Release[];
+}
+export interface Library {
+  commit: string;
+  entries: TemplateLine[];
+}
+const textList = (values: unknown) =>
+  Array.isArray(values) && values.every((value) => typeof value === 'string');
+
+function validChecks(c: Release['checks']) {
+  return (
+    !!c &&
+    [c.schema, c.preserved, c.exported, c.reopened, c.reader, c.instance, c.model].every(
+      (flag) => typeof flag === 'boolean'
+    ) &&
+    (c.idShort === undefined || typeof c.idShort === 'string') &&
+    (c.semanticId === undefined || typeof c.semanticId === 'string') &&
+    (c.readWarnings === undefined ||
+      (Number.isSafeInteger(c.readWarnings) && c.readWarnings >= 0)) &&
+    (c.fields === undefined || textList(c.fields)) &&
+    textList(c.blockers) &&
+    ['ineligible', 'blocked', 'reopened'].includes(c.transfer)
+  );
+}
+
+// A stale server may return a different manifest. Keep the guided form usable on failure.
+export function isLibrary(data: Library) {
+  return (
+    typeof data?.commit === 'string' &&
+    /^[a-f0-9]{40}$/.test(data.commit) &&
+    Array.isArray(data.entries) &&
+    data.entries.length > 0 &&
+    data.entries.every(
+      (e) =>
+        typeof e?.number === 'string' &&
+        typeof e.title === 'string' &&
+        typeof e.name === 'string' &&
+        ['published', 'deprecated'].includes(e.status) &&
+        Array.isArray(e.releases) &&
+        e.releases.length > 0 &&
+        e.releases.every(
+          (r) =>
+            typeof r?.version === 'string' &&
+            typeof r.path === 'string' &&
+            (r.pdf === null || typeof r.pdf === 'string') &&
+            typeof r.primary === 'string' &&
+            Array.isArray(r.files) &&
+            r.files.every(
+              (f) =>
+                typeof f?.name === 'string' &&
+                typeof f.opens === 'boolean' &&
+                typeof f.sample === 'boolean' &&
+                typeof f.sha256 === 'string' &&
+                Number.isSafeInteger(f.bytes) &&
+                f.bytes > 0 &&
+                /^[a-f0-9]{64}$/.test(f.sha256)
+            ) &&
+            r.files.some((f) => f.name === r.primary) &&
+            validChecks(r.checks)
+        )
+    )
+  );
+}
+export interface HubEntry {
+  number: string;
+  title: string;
+  version: string;
+  status: string;
+}
+
+export const upstream = 'https://github.com/admin-shell-io/submodel-templates';
+export function sourceUrl(commit: string, path: string, type: 'tree' | 'blob' = 'blob') {
+  return [upstream, type, commit, ...path.split('/').map(encodeURIComponent)].join('/');
+}
+export function classicUrl(entry: TemplateLine, release: Release) {
+  return (
+    '/?' +
+    new URLSearchParams({
+      template: entry.name,
+      version: release.version,
+      status: entry.status,
+    })
+  );
+}
+export function identifier(number: string) {
+  return number === 'ZVEI' ? number : 'IDTA ' + number;
+}
+
+const aliases: Record<string, string> = {
+  '02003': 'technical data technische daten',
+  '02004': 'handover documentation übergabedokumentation',
+  '02006': 'digitales typenschild nameplate',
+  '02034': 'material master erp pdm plm pim materialstamm materialnummer',
+  '02066': 'kpi kpis pvm oee prozessvariablen produktionskennzahlen iso 22400',
+  '02099-1': 'dpp digitaler produktpass',
+};
+export function searchText(...terms: (string | undefined)[]) {
+  return terms
+    .join(' ')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/idta(?=\d)/g, 'idta ')
+    .replace(/\bv(?=\d+\.\d+)/g, '');
+}
+export function matches(text: string, query: string) {
+  return searchText(query)
+    .trim()
+    .split(/\s+/)
+    .every((token) => text.includes(token));
+}
+
+// An explicit ID or patch is a constraint, never a substring of a digest or filename.
+function queryFilter(query: string) {
+  const tokens = searchText(query).trim().split(/\s+/);
+  const number = tokens.find((s) => /^02\d{3}(?:-\d+)?$/.test(s));
+  const version = tokens.find((s) => /^\d+\.\d+\.\d+$/.test(s));
+  return {
+    version,
+    accepts(id: string, patch: string, text: string) {
+      return (
+        (!number || id === number || id.startsWith(number + '-')) &&
+        (!version || patch === version) &&
+        tokens.every((token) => text.includes(token))
+      );
+    },
+  };
+}
+
+function guidedTerms(catalogue: Catalogue, code: Code) {
+  const root = catalogue[code].environment.submodels?.[0];
+  const terms = [...templateTitles[code]];
+  if (root && (code === '02034' || code === '02066')) {
+    for (const group of children(root)) {
+      if (code === '02066') terms.push(variableKey(group));
+      for (const field of [group, ...children(group)]) {
+        const name = field.idShort || '';
+        terms.push(name, label(name, 'en'), label(name, 'de'));
+      }
+    }
+  }
+  return terms;
+}
+
+export function classicPassed({ checks: c }: Release) {
+  return c.schema && c.preserved && c.exported && c.reopened && c.reader && c.instance && c.model;
+}
+
+export function indexLibrary(library: Library, catalogue: Catalogue) {
+  return library.entries.map((entry) => {
+    const pin = Object.values(catalogue).find(
+      (t) => entry.status === 'published' && t.number === entry.number
+    );
+    return entry.releases.map((release, index) => {
+      const guided =
+        pin &&
+        pin.version === release.version &&
+        pin.semanticId === release.checks.semanticId &&
+        release.files.some((f) => f.opens && !f.sample && f.sha256 === pin.sha256)
+          ? pin.number
+          : undefined;
+      const formats = Array.from(
+        new Set(
+          release.files
+            .filter((f) => f.opens && !f.sample)
+            .map((f) => (f.name.toLowerCase().endsWith('.aasx') ? 'AASX' : 'JSON'))
+        )
+      ).sort();
+      const text = searchText(
+        identifier(entry.number),
+        entry.title,
+        entry.name,
+        aliases[entry.number],
+        release.version,
+        release.checks.idShort,
+        release.checks.semanticId,
+        ...(release.checks.fields ?? []),
+        ...release.files.flatMap((f) => [f.name, f.sha256]),
+        ...(guided ? guidedTerms(catalogue, guided) : [])
+      );
+      return { entry, release, guided, formats, text, current: index === 0 };
+    });
+  });
+}
+export type LibraryRow = ReturnType<typeof indexLibrary>[number][number];
+export type Coverage =
+  | 'any'
+  | 'guided'
+  | 'inspect'
+  | 'blocked'
+  | 'classic'
+  | 'attention'
+  | 'zip'
+  | 'both';
+export type Status = TemplateLine['status'] | 'all';
+export function findRows(
+  index: LibraryRow[][],
+  query: string,
+  status: Status,
+  coverage: Coverage,
+  history: boolean
+) {
+  const filter = queryFilter(query);
+  return index.flatMap((versions) => {
+    const selected = versions.filter(({ entry, release, text, guided, formats, current }) => {
+      if (status !== 'all' && entry.status !== status) return false;
+      if (!current && !history && !filter.version && coverage !== 'guided') return false;
+      if (!filter.accepts(entry.number, release.version, text)) return false;
+      switch (coverage) {
+        case 'guided':
+          return !!guided;
+        case 'inspect':
+          return !!formats.length;
+        case 'blocked':
+          return !formats.length;
+        case 'classic':
+          return classicPassed(release);
+        case 'attention':
+          return !classicPassed(release);
+        case 'zip':
+          return release.checks.transfer === 'reopened';
+        case 'both':
+          return classicPassed(release) && release.checks.transfer === 'reopened';
+        default:
+          return true;
+      }
+    });
+    return selected;
+  });
+}
+
+const lineVersion = (version: string) => version.split('.').slice(0, 2).join('.');
+export function compareHub(hub: HubEntry[], index: LibraryRow[][]) {
+  return hub.map((item) => {
+    // Hub and Git use different identifiers for the extension and the DPP.
+    // Related series and other versions are deliberately left unmatched.
+    const number =
+      ({ '02011-1': '02011', '02099': '02099-1' } as Record<string, string>)[item.number] ||
+      item.number;
+    const candidates = index.filter(
+      ([row]) =>
+        row.entry.number === number &&
+        lineVersion(row.release.version) === lineVersion(item.version) &&
+        (number !== '02011' || row.entry.name.includes('81346') === (item.number === '02011-1'))
+    );
+    const row = candidates.length === 1 ? candidates[0][0] : undefined;
+    const relation = !row
+      ? 'unmatched'
+      : item.number !== number
+        ? 'identifier'
+        : item.status.toLowerCase() !== row.entry.status
+          ? 'status'
+          : 'matched';
+    return {
+      item,
+      row,
+      relation,
+      text: searchText(item.title, identifier(item.number), item.version, item.status),
+    };
+  });
+}
+
+// Keep exact IDTA numbers, file hashes and versions as text. Neutralise spreadsheet formulas.
+function cell(value: string) {
+  const safe = /^[\s\p{Cc}]*[=+\-@]/u.test(value) ? "'" + value : value;
+  return '"' + safe.replace(/"/g, '""') + '"';
+}
+export function csv(rows: string[][]) {
+  return '\ufeff' + rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
+}
+export function releaseCsv(rows: LibraryRow[], commit: string) {
+  const header = [
+    'Identifier',
+    'Template',
+    'Status',
+    'Release',
+    'Guided',
+    'Studio inspection',
+    'Classic export checks',
+    'Buyer ZIP test',
+    'ZIP blockers',
+    'Read warnings',
+    'Semantic ID',
+    'Source release',
+    'Primary AASX SHA-256',
+  ];
+  return csv([
+    header,
+    ...rows.map(({ entry, release, guided, formats }) => [
+      identifier(entry.number),
+      entry.title,
+      entry.status,
+      'v' + release.version,
+      guided ? 'Yes' : 'No',
+      formats.join(' + ') || 'None',
+      classicPassed(release) ? 'Pass' : 'Check details',
+      release.checks.transfer,
+      release.checks.blockers.join(' + '),
+      String(release.checks.readWarnings ?? ''),
+      release.checks.semanticId ?? '',
+      sourceUrl(commit, release.path, 'tree'),
+      release.files.find((f) => f.name === release.primary)?.sha256 || '',
+    ]),
+  ]);
+}
+export function quickSearch(catalogue: Catalogue, code: Code, query: string) {
+  const t = catalogue[code];
+  return queryFilter(query).accepts(
+    code,
+    t.version,
+    searchText(
+      identifier(code),
+      ...guidedTerms(catalogue, code),
+      aliases[code],
+      t.title,
+      t.version,
+      t.semanticId,
+      t.environment.submodels?.[0].administration?.templateId
+    )
+  );
+}

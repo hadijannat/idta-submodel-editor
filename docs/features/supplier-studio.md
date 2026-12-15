@@ -18,6 +18,48 @@ Example products and test marks are fictional. Start from **New product** for re
 
 ![Package review with model, buyer, file and independent reader results](supplier-studio-review.png)
 
+## Find the right IDTA release
+
+Choose **IDTA catalogue** on **Products**, or **Browse all IDTA templates** while creating a product or adding a submodel. The draft label, asset kind and buyer request stay in the form. Search by number, English or German guide name, top-level field, semantic ID, file name or SHA-256. For example, try `02034 MaterialNumber`, `02066 APWT` or `IDTA 02004 v2.0.3`. **Save CSV** exports only the visible results.
+
+If you already have an AASX or JSON file, choose **Find by local file** under **Releases**. Studio checks the bytes on your device against all 235 releases, including older patches, deprecated templates and samples. It keeps your filters and CSV unchanged. Choose a match to see the exact release, then use **Back to results** to return. Different names and even different releases can share identical bytes, so confirm the intended version with your supplier. An edited or reserialized file can have different bytes.
+
+If the catalogue cannot load, **Retry** requests the data again. **Guided templates** returns to the form with your entries intact. All five guides remain available after Studio has started.
+
+![Five guided releases in the IDTA catalogue](supplier-studio-catalogue.png)
+
+The bundled [repository snapshot](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd) has 75 published and 9 deprecated release lines. A line groups one template or part by major and minor version. The 75 published lines cover 70 template or part folders. A number can have multiple parts or releases. **All statuses** plus **Include older patches** lists 235 releases with 394 AASX and 344 JSON files. Choose a result to inspect versions, the specification if available, original files and individual check results.
+
+| Choice | What it does |
+| --- | --- |
+| **Guided in Studio** | Selects the five releases bundled for guided editing. Studio matches number, version, semantic ID and source digest. Handover Documentation uses 2.0.3. On 2.0.4 select **View guided v2.0.3** to switch explicitly. |
+| **Opens in Studio** | At least one original, non-sample AASX or JSON opened in the inspection test. Download a listed original, then choose **Open file**. **Check a local file** compares bytes on this device without uploading the file. A digest match alone says nothing about model validity. |
+| **Open in classic editor** | Opens the selected name, publication status and version in a separate browser tab. Your current product stays in Studio. The running service must provide that release. A missing or mismatched release identity stops the handoff. If the repository index is disabled, use the classic editor’s directory picker for manual selection. The standalone Mac app only includes Studio. |
+| **Compare IDTA website** | Compares 118 [Content Hub](https://industrialdigitaltwin.org/en/content-hub/submodels) entries captured on 14 December 2026 against the snapshot by identifier and major/minor version. It shows 65 matches, 10 status differences, 2 alternate identifiers and 41 entries without an exact match. An entry in development can appear on the website before release files exist. |
+
+The tests use synthetic values. On the newest patch of each published line, 74 of 75 opened an original, 61 passed the combined classic checks and 46 could be delivered and reopened through the separate buyer ZIP test starting from a classic export. These are **independent filters**. The intersection contains 44 published lines. Classic checks cover schema reading, template round trip, export, the uploaded `idShort`, strict BaSyx reading, instance checks and the AAS 3.1 model. A reader warning is shown separately. The buyer test requires an independent read and compares the reopened environment, file digest and buyer request. See the release details for blockers, including identifiers inherited from a template. A guided product starts with fresh identifiers and receives its own review. The counts measure these specific examples and do not certify customer import or comprehensive template conformance.
+
+## Create a material record and add process variables
+
+1. Select **02034** → **Use guided template**. Provide a product label and choose **Individual unit** or **Product type**. In the new record, enter the material number as text to preserve leading zeros. Use the actual codes from the source system. The `MaterialSystemProperties` collection is required. Each of its eight fields is optional. The base unit, product name and description accept translations. The guide keeps the exact semantic ID from the published 1.0.1 JSON and checks the fixed submodel name from [IDTA 02034, Tables 1 and 2](https://industrialdigitaltwin.org/wp-content/uploads/2024/06/IDTA-02034-1-0-Submodel_CreationAndClassificationOfMaterial.pdf#page=10).
+2. Select **Add submodel** → **02066**. Search by name or standard key. Of 19 optional variables, 13 take durations and 6 take decimal quantities. Adding a group supplies its key. Enter the measured value and a comment. For example, `PT8H30M` means eight hours and thirty minutes. For a measured zero, enter `P0D` for time or `0` for quantity. A blank reading remains missing. [IDTA 02066, Table 1](https://industrialdigitaltwin.org/en/wp-content/uploads/sites/2/2026/04/IDTA-02066_Submodel_PVM.pdf#page=12) allows one to twelve fractional digits after a decimal point in seconds. A buyer who requires exact BaSyx read-back may need a narrower representation. For example, BaSyx returns `PT0S` as `P0D` and `PT60M` as `PT1H`. **Fix** takes you to the original duration. Confirm the equivalent value with your source before changing it. Studio never rounds a measurement to pass a buyer check.
+3. For a whole quantity, use `1` or `1.0`. [XML Schema](https://www.w3.org/TR/xmlschema11-2/#decimal) also allows `1.`, but the bundled AAS checkers reject this spelling. Choose **Remove trailing point** to edit it explicitly. Choose a unit only if known. [IDTA 02066, section 1.6.3](https://industrialdigitaltwin.org/en/wp-content/uploads/sites/2/2026/04/IDTA-02066_Submodel_PVM.pdf#page=12) lists six units. The published 1.0.1 files omit the six unit definitions. The optional selector uses an external [QUDT](https://qudt.org/vocab/unit/) reference on `currentValue.supplementalSemanticIds` for pieces (`NUM`), kilograms (`KiloGM`), square metres (`M2`), metres (`M`), litres (`L`) or cubic metres (`M3`). It leaves the number unchanged and preserves imported references it cannot edit. Studio records values supplied by the user. It neither reads machinery nor computes KPIs.
+4. Choose **Review package**. An empty guide produces a warning. A buyer may explicitly require **At least one material value** (`materials`) or **At least one process variable** (`manufacturing`). Missing required data blocks that delivery. Use **Fix** to return to the specific group and field. **Buyer ZIP** packages the checked product, its results and any buyer rules.
+
+![Selected production time and quantity in the process variable editor](supplier-studio-variables.png)
+
+### Compare material identifiers with your buyer
+
+Open **Review package** and expand **IDTA 02034**. Each pair shows the exact ID in the file and its spelling in the PDF. Select the ID to copy it. Studio keeps the [1.0.1 JSON identifiers](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Creation%20and%20Classification%20of%20Materials/1/0/1/IDTA%2002034-1-0-1%20Template_BackendSpecificMaterialInformation_forAASMetamodelV3.1.json). A receiver that indexes the [PDF identifiers in Tables 1 and 2](https://industrialdigitaltwin.org/wp-content/uploads/2024/06/IDTA-02034-1-0-Submodel_CreationAndClassificationOfMaterial.pdf#page=10) may need an explicit mapping.
+
+| Element | Published JSON 1.0.1 | PDF 1.0 |
+| --- | --- | --- |
+| `BackendSpecificMaterialInformation` | Ends with `/1/0` | Ends with `/1/0/` |
+| `BaseUnitOfMeasure` | Begins with `ttps://` | Begins with `https://` |
+| `Industry` | Repeats the entire identifier twice | Uses the identifier once |
+
+The comparison covers references present in the submodel, including empty fields. It lists each affected element once. The buyer ZIP includes the pairs in `Review.txt` and `checks.json` under `report.materialIdDifferences`. These differences do not grant an exception to the pinned template checks. Confirm the receiving system’s mapping before sending a package.
+
 ## Prepare a product
 
 | Task | Where to start |
@@ -34,7 +76,7 @@ On a narrow screen, select **Supplier Studio** to return to **Products** and use
 
 When you cancel **New product** or close **History** or **Use a datasheet**, focus returns to the button that opened the dialog. You can press Escape to dismiss the dialog and continue with the keyboard. If you delete a draft or add the last available submodel, focus moves to the heading of the resulting page.
 
-## Check a catalogue
+## Check a product catalogue
 
 Choose **Import a catalogue** on an empty workspace, or go to **Products** → **Import data** when drafts already exist. Use UTF-8 CSV or a single-sheet XLSX with headings in the first row and one product per row. Check the column preview. You can choose comma, semicolon or tab even after Studio detects a CSV separator. Changing the separator reads the original file again and resets the column mapping. Convert formulas to values. Use text cells for identifiers with significant leading zeroes. Choose the source columns, attach any referenced files and review the preview. Save the mapping to reuse it with the same headings. Studio saves the mapping and products together. If another tab has already used the mapping name for different columns, choose **Edit mapping**, rename it or turn off saving, and preview the rows again.
 
@@ -88,3 +130,20 @@ Browser drafts, history, mappings and preferences use IndexedDB in the current o
 Each server process accepts two batch reviews at a time. If both are busy, try again shortly. Cancelling a batch stops further products after the current check finishes. Server configuration may impose smaller limits. Keep the original file when working with an unfamiliar package.
 
 The [IDTA submodel templates](https://github.com/admin-shell-io/submodel-templates) and adapted field guidance are credited to the Industrial Digital Twin Association and contributors under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The repository records upstream blob IDs, hashes and adaptations in `backend/app/services/studio/resources/NOTICE.md`. See the [AAS metamodel](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/index.html) and the [AASX package specification](https://industrialdigitaltwin.io/aas-specifications/IDTA-01005/v3.1/aasx.html) for the source rules.
+
+## Reproduce the catalogue
+
+Deploy the updated backend before or alongside the web build. The current client requests the five guided sources with `GET /api/studio/templates?guides=v2`. Earlier clients calling `GET /api/studio/templates` still receive their original three guides, as does an explicit `guides=v1` request. These versions identify Studio's guide sets, independent of the IDTA release numbers. If the set is missing a guide or contains unexpected ones, the current client offers **Retry** before opening a draft.
+
+After an update, reload Studio to refresh the catalogue stored in the open page. For a rollback, restore the previous web build before the previous service and reload. Keep a draft backup before rolling back. The previous version cannot guide the two new templates or check their new buyer requirements.
+
+`GET /api/studio/catalogue` serves the bundled release metadata when the catalogue opens. Loading the guides and catalogue requires no connection to GitHub or the Content Hub. Source and PDF links open externally. The Mac build packages the same resources. Use the [source notices](https://github.com/hadijannat/idta-submodel-editor/blob/main/backend/app/services/studio/resources/NOTICE.md) for attribution and original file digests.
+
+With the repository's backend and frontend development dependencies installed, run the following from the editor repository root. The upstream checkout must contain commit `e629f8ecfa05253b0e3b3e9aa1e2307404855bdd`. The Python script reads Git objects directly and runs the probes locally. To verify the website snapshot, supply the saved English HTML from the indicated retrieval date. The exact HTML digest is recorded with the rows.
+
+```sh
+PYTHONPATH=backend python -m scripts.build_studio_catalogue /path/to/submodel-templates --check
+node frontend/scripts/build-idta-hub.mjs /path/to/submodels.html 2026-12-14 --check
+```
+
+For an intentional update, review the upstream changes and adjust `UPSTREAM` in `backend/scripts/build_studio_catalogue.py`. Save the new [English Hub page](https://industrialdigitaltwin.org/en/content-hub/submodels) and use its actual retrieval date. Run the corresponding commands without `--check` to rebuild. Review the diff, guide source digests, exceptions, counts, links and notices. Rerun `backend/tests/test_studio_catalogue.py` and the Supplier Studio browser suite before publishing. A metadata refresh does not automatically upgrade a guided source.

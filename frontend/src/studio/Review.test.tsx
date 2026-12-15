@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review, { BatchDialog } from './Review';
+import { MaterialIdentifiers } from './MaterialIdentifiers';
+import { Language } from './locale';
 import { check, checkBatch, download, printReport, saveJson } from './api';
 import type { Draft, Report } from './types';
 
@@ -82,6 +84,28 @@ afterEach(() => {
 });
 
 const button = (name: string) => screen.findByRole('button', { name });
+
+describe('material ID comparison', () => {
+  it('omits empty and older reports', () => {
+    const { container, rerender } = render(<MaterialIdentifiers />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<MaterialIdentifiers rows={[]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('localizes a single difference and keeps identifiers as text', () => {
+    const rows = [{ element: 'Material', template: 'urn:other', pdf: 'urn:<example>' }];
+    const { container } = render(
+      <Language.Provider value="de">
+        <MaterialIdentifiers rows={rows} />
+      </Language.Provider>
+    );
+    expect(screen.getByText(/Eine semantische ID/)).toBeInTheDocument();
+    expect(screen.getByText('urn:<example>')).toBeInTheDocument();
+    expect(container.querySelector('mark, example')).toBeNull();
+    expect(screen.getByText(/Tabellen 1 und 2/)).toHaveAttribute('rel', 'noreferrer');
+  });
+});
 
 describe('review actions', () => {
   it.each(['Save report', 'Print report'])(

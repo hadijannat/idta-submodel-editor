@@ -103,6 +103,8 @@ function App() {
     templateName: selectedTemplate?.name,
     templateStatus,
     templateVersion: selectedVersion ?? null,
+    // Legacy listings have no indexed versions and cannot be selected by a catalogue link.
+    allowUnindexedVersion: !!selectedTemplate && !selectedTemplate.versions?.length,
   });
 
   const watchedValues = useWatch({ control: form.control }) as
@@ -202,9 +204,9 @@ function App() {
     [schema, utilityTools]
   );
 
-  const handleTemplateSelect = useCallback((template: TemplateInfo) => {
+  const handleTemplateSelect = useCallback((template: TemplateInfo, version?: string) => {
     setSelectedTemplate(template);
-    setSelectedVersion(null);
+    setSelectedVersion(version ?? null);
     setWizardStep(2);
   }, []);
 
@@ -325,7 +327,7 @@ function App() {
         return;
       }
 
-      setSelectedVersion(null);
+      setTemplateVersions([]);
       try {
         const versions = await getTemplateVersions(
           selectedTemplate.name,
@@ -335,8 +337,8 @@ function App() {
         setTemplateVersions(versions);
       } catch {
         if (!active) return;
+        // Release metadata can be unavailable even when the pinned schema loaded.
         setTemplateVersions([]);
-        setSelectedVersion(null);
       }
     };
 

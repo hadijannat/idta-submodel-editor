@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.services.studio.backup import restore
 from app.services.studio.delivery import batch, inspect, read_buyer, review
 from app.services.studio.handoff import deliver, open_delivery
-from app.services.studio.models import catalogue
+from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
 from app.services.studio.safety import (
     MAX_FILE,
@@ -35,9 +35,27 @@ router = APIRouter(prefix="/api/studio", tags=["supplier-studio"])
 _batch_slots = BoundedSemaphore(2)
 
 
+# Each Studio client has labels and editors for a fixed set of guides. A cached
+# client predating guide negotiation expects exactly the original three.
+_V1_GUIDES = ("02006", "02003", "02004")
+_V2_GUIDES = (*_V1_GUIDES, "02034", "02066")
+
+
 @router.get("/templates")
-def templates():
-    return catalogue()
+def templates(guides: Literal["v1", "v2"] = "v1") -> dict[str, dict]:
+    """Return only the guides supported by the requested client version."""
+    available = catalogue()
+    codes = _V1_GUIDES if guides == "v1" else _V2_GUIDES
+    return {code: available[code] for code in codes}
+
+
+@router.get("/catalogue", response_class=Response)
+def template_catalogue() -> Response:
+    """Static release metadata, loaded only when the user opens the catalogue."""
+    return Response(
+        content=(RESOURCES / "idta-catalogue.json").read_bytes(),
+        media_type="application/json",
+    )
 
 
 def _upload(name: str, data: bytes, purpose: str, separator: str | None) -> dict:

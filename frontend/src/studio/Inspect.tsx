@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { bytes, download, filename, saveJson, size, standalone, upload } from './api';
 import { matchesReceipt, restoreDraft, saveDraft } from './backup';
+import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats } from './language';
 import { useText } from './locale';
 import {
@@ -355,6 +356,7 @@ export function OpenDialog({
                 )}
               </small>
             )}
+            <MaterialIdentifiers rows={original.materialIdDifferences} />
             {!!original.issues.length && (
               <div className="scrollList bordered">
                 {original.issues.map((p, i) => (

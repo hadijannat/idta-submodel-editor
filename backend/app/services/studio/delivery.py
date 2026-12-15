@@ -14,12 +14,14 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx, json as basyx_json
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from .material import material_id_differences
 from .models import (
     ENGINES,
     FORMATS,
     catalogue,
     compact,
     field,
+    has_guided_values,
     issue,
     legacy_iec_count,
     nodes,
@@ -66,9 +68,11 @@ class Buyer(BaseModel):
             "definitions",
             "technical",
             "handover",
+            "materials",
+            "manufacturing",
             "reader",
         ]
-    ] = Field(max_length=9)
+    ] = Field(max_length=11)
 
     @field_validator("languages")
     @classmethod
@@ -359,9 +363,32 @@ def _buyer_checks(obj: dict, buyer: Buyer, parts: list[Part]) -> list[dict]:
                         "TypeNameOfProduct." + locale,
                     )
                 )
-    for flag, code in (("technical", "02003"), ("handover", "02004")):
-        if flag in buyer.require and code not in templates:
+    for flag, code in (
+        ("technical", "02003"),
+        ("handover", "02004"),
+        ("materials", "02034"),
+        ("manufacturing", "02066"),
+    ):
+        if flag not in buyer.require:
+            continue
+        if code not in templates:
             result.append(issue("buyer", f"Add {catalogue()[code]['title']}.", code))
+        elif code in {"02034", "02066"}:
+            matches = [
+                (i, sm)
+                for i, sm in enumerate(obj.get("submodels", []))
+                if template_of(sm) == code
+            ]
+            if not any(has_guided_values(sm, code) for _, sm in matches):
+                result.append(
+                    issue(
+                        "buyer",
+                        "Enter at least one material value."
+                        if code == "02034"
+                        else "Add at least one process variable with a value.",
+                        f"submodels[{matches[0][0]}]",
+                    )
+                )
     if "definitions" in buyer.require:
         supplied = {cd["id"]: cd for cd in obj.get("conceptDescriptions", [])}
         for number in templates:
@@ -436,6 +463,41 @@ def _first_change(left: Any, right: Any, path: str = "environment") -> str | Non
     return None
 
 
+def _source_difference(obj: dict, independent: dict) -> str | None:
+    """Compare as sets, then report root indices in the supplier's original order."""
+    source = _comparison_view(obj)
+    diff = _first_change(source, _comparison_view(independent))
+    match = re.match(
+        r"environment\.(submodels|assetAdministrationShells|conceptDescriptions)\[(\d+)\]",
+        diff or "",
+    )
+    if diff and match:
+        name, index = match.groups()
+        identifier = source[name][int(index)]["id"]
+        for i, item in enumerate(obj[name]):
+            if item["id"] == identifier:
+                return f"environment.{name}[{i}]" + diff[match.end():]
+    return diff
+
+
+def _reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
+    if target == "3.0" and fmt == "aasx-xml" and reader.get("reason") == "KeyError":
+        return (
+            "BaSyx 2.1 requires the 3.1 XML namespace. "
+            "For a second read of AAS 3.0, use an AASX with JSON."
+        )
+    diff = reader.get("firstDifference")
+    if diff and diff.endswith(".value") and any(
+        el.get("valueType") == "xs:duration" and f"{path}.value" == diff
+        for path, el in nodes(obj, "environment")
+    ):
+        return (
+            "BaSyx did not return this duration exactly. Check the original measurement. "
+            "For zero use P0D. For exactly one hour use PT1H. No value was changed."
+        )
+    return "The independent reader could not confirm the entire model, identifiers and attachments."
+
+
 def _independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
     info = {
         "engine": "BaSyx Python " + version("basyx-python-sdk"),
@@ -471,9 +533,7 @@ def _independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
         rendered = io.StringIO()
         basyx_json.write_aas_json_file(rendered, store)
         independent = read_json(rendered.getvalue().encode())
-        first_change = _first_change(
-            _comparison_view(obj), _comparison_view(independent)
-        )
+        first_change = _source_difference(obj, independent)
         model_match = first_change is None
         match = expected == observed and wanted == actual and model_match
         return {
@@ -532,6 +592,7 @@ def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
             "engine": ENGINES[target],
             "issues": issues[:150],
             "legacyIec61360": legacy_iec_count(obj, target),
+            "materialIdDifferences": material_id_differences(obj),
         },
     }
 
@@ -569,6 +630,7 @@ def review(
     report["ids"] = identities(obj)
     report["definitions"] = len(obj.get("conceptDescriptions", []))
     report["legacyIec61360"] = legacy_iec_count(obj, target)
+    report["materialIdDifferences"] = material_id_differences(obj)
     report["templates"] = [template_of(sm) for sm in obj.get("submodels", [])]
     report["templateSources"] = [
         {
@@ -635,11 +697,7 @@ def review(
         report["issues"].append(
             issue(
                 "buyer" if required else "reader",
-                "BaSyx 2.1 requires the 3.1 XML namespace. For a second read of AAS 3.0, use an AASX with JSON."
-                if target == "3.0"
-                and fmt == "aasx-xml"
-                and report["reader"].get("reason") == "KeyError"
-                else "The independent reader could not confirm the entire model, identifiers and attachments.",
+                _reader_message(report["reader"], obj, target, fmt),
                 report["reader"].get("firstDifference") or "",
                 warning=not required,
             )

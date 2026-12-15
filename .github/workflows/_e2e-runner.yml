@@ -135,12 +135,15 @@ jobs:
         if: ${{ !inputs.use_compose }}
         run: |
           cd frontend
-          npx serve -s dist -l 8080 &
+          # Preview serves the built artifact with the same /api proxy as the editor.
+          npm run preview -- --port 8080 --strictPort &
           for i in {1..15}; do
-            curl -s http://localhost:8080 && break
+            curl -fsS http://localhost:8080/ -o /dev/null && break
             echo "Waiting for frontend... ($i/15)"
             sleep 2
           done
+          # A static SPA fallback can also return HTTP 200 for a missing API route.
+          curl -fsS http://localhost:8080/api/settings | python -m json.tool > /dev/null
 
       - name: Start services with compose profiles
         if: ${{ inputs.use_compose }}

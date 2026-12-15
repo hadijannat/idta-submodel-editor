@@ -16,6 +16,8 @@ Create compliant IDTA submodels quickly, starting from templates, spreadsheets, 
 
 The editor discovers IDTA templates, renders dynamic forms, validates data, and exports submodels as AASX/JSON/PDF. The core workflow runs locally without external API keys, while advanced capabilities (LLM-assisted extraction, dataspace publication, semantic web services, and PLC bridges) can be enabled incrementally.
 
+[Supplier Studio](docs/features/supplier-studio.md) at `/studio` lets suppliers search the IDTA catalogue, choose a release, prepare a product and reopen its buyer ZIP. Five guided templates cover Digital Nameplate, Technical Data, Handover Documentation, material master data (02034) and manufacturing process variables (02066). Other releases show their own inspection and classic editor results.
+
 ## Quick Start (2 Minutes)
 
 ```bash
@@ -158,7 +160,7 @@ npm run test:e2e:plc
 ```
 
 Notes:
-- Playwright config does not auto-start services; start backend/frontend first.
+- Start the backend and frontend before Playwright. For a CI-style check of `dist`, run `npm run build` then `npm run preview -- --port 8080 --strictPort` from `frontend` with the backend on port 8000. Vite preview proxies `/api` during local testing. Production deployments use the nginx proxy or set `VITE_API_URL` at build time.
 - Choose one E2E path per run unless intentionally doing full coverage.
 - Useful overrides: `E2E_PROFILE`, `DEMO_BASE_URL`, `VITE_API_URL`, `PW_HEADLESS=false`.
 

@@ -47,7 +47,7 @@ export function useTemplateList(
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [total, setTotal] = useState(0);
   const [cached, setCached] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(autoLoad);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState(initialSearch);
   const initialLoadRef = useRef(true);

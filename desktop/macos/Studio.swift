@@ -198,7 +198,7 @@ final class StudioApp: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigati
       return
     }
     if action.navigationType == .linkActivated && url.scheme == "https"
-      && ["github.com", "industrialdigitaltwin.io", "creativecommons.org"].contains(url.host ?? "")
+      && ["github.com", "industrialdigitaltwin.io", "industrialdigitaltwin.org", "creativecommons.org"].contains(url.host ?? "")
     {
       NSWorkspace.shared.open(url)
     }

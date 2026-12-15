@@ -10,6 +10,7 @@ import {
   saveJson,
   size,
 } from './api';
+import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats } from './language';
 import { useText } from './locale';
 import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
@@ -431,6 +432,7 @@ export default function Review({
               </div>
             )}
           </dl>
+          <MaterialIdentifiers rows={report.materialIdDifferences} />
           <div className="printOnly printModel">
             <h3>{t('Product identifiers', 'Produktkennungen')}</h3>
             <dl className="facts">
@@ -787,6 +789,7 @@ export function BatchDialog({
                     {item.report.legacyIec61360}
                   </small>
                 )}
+                <MaterialIdentifiers rows={item.report.materialIdDifferences} />
                 {item.report.issues.length > 0 && <Problems items={item.report.issues} />}
               </div>
             ))}

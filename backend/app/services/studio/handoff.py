@@ -55,6 +55,22 @@ def deliver(payload: dict, peers: set[str]) -> dict:
                 "See IDTA 01003-a v3.1.1 and confirm the receiving tool accepts these aliases.",
             ]
         )
+    if report["materialIdDifferences"]:
+        summary.extend(
+            [
+                "",
+                "IDTA 02034 · Confirm the semantic ID mapping with the recipient.",
+                "The file preserves the template IDs. The PDF uses different IDs in Tables 1 and 2.",
+            ]
+        )
+        for row in report["materialIdDifferences"]:
+            summary.extend(
+                [
+                    f"  {row['element']}",
+                    f"    Template 1.0.1   {row['template']}",
+                    f"    PDF   {row['pdf']}",
+                ]
+            )
     if report["issues"]:
         summary.extend(["", "Review these warnings before use"])
         summary.extend(

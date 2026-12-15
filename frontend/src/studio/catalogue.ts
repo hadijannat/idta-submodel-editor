@@ -2,6 +2,7 @@ import {
   assureField,
   changeId,
   children,
+  codeOf,
   createDraft,
   examples,
   fields,
@@ -16,6 +17,7 @@ import {
   textOf,
 } from './model';
 import { attachment, exampleFile, upload } from './api';
+import { filled, materialValues, variableIssue, variableKey } from './guided';
 import type { Buyer, Catalogue, Draft, FilePart, Mapping, Sheet } from './types';
 
 export const columns = [
@@ -227,7 +229,7 @@ export function proposeUpdate(
   }
 }
 
-export function quickIssues(d: Draft, owners: IdentityIndex) {
+export function quickIssues(d: Draft, owners: IdentityIndex, catalogue: Catalogue) {
   const np = nameplate(d);
   const items: {
     key: string;
@@ -280,6 +282,38 @@ export function quickIssues(d: Draft, owners: IdentityIndex) {
         });
     }
   }
+  const subs = d.environment.submodels ?? [];
+  const codes = subs.map((sm) => codeOf(catalogue, sm));
+  const process = catalogue['02066'].environment.submodels![0];
+  let withMaterial = false;
+  let withVariable = false;
+  subs.forEach((sm, index) => {
+    if (codes[index] === '02034') {
+      const spec = catalogue['02034'].environment.submodels![0];
+      if (sm.idShort !== spec.idShort)
+        items.push({
+          key: 'submodels[' + index + '].idShort',
+          group: 'template',
+          message: 'Use the material name ' + spec.idShort + '.',
+        });
+      withMaterial ||= materialValues(sm, spec) > 0;
+    }
+    if (codes[index] !== '02066') return;
+    for (const group of children(sm)) {
+      const spec = lookup(process, group.idShort || '');
+      if (!spec) continue;
+      withVariable ||= filled(lookup(group, 'currentValue'));
+      for (const item of children(spec)) {
+        const name = item.idShort!;
+        if (variableIssue(group, spec, name))
+          items.push({
+            key: 'submodels[' + index + '].' + group.idShort + '.' + name,
+            group: 'template',
+            message: variableKey(spec) + ' · Check ' + name + '.',
+          });
+      }
+    }
+  });
   if (d.buyer) {
     if (
       !np &&
@@ -318,20 +352,23 @@ export function quickIssues(d: Draft, owners: IdentityIndex) {
           });
       }
     }
-    for (const rule of ['technical', 'handover'] as const) {
-      if (
-        d.buyer.require.includes(rule) &&
-        !d.environment.submodels?.some(
-          (sm) =>
-            semantic(sm) ===
-            (rule === 'technical' ? '0173-1#01-AHX837#002' : '0173-1#01-AHF578#003')
-        )
-      )
+    for (const [rule, code] of [
+      ['technical', '02003'],
+      ['handover', '02004'],
+      ['materials', '02034'],
+      ['manufacturing', '02066'],
+    ] as const) {
+      if (!d.buyer.require.includes(rule)) continue;
+      const i = codes.indexOf(code);
+      if (i < 0) {
+        items.push({ key: code, group: 'buyer', message: 'Add ' + catalogue[code].title + '.' });
+      } else if ((code === '02034' && !withMaterial) || (code === '02066' && !withVariable)) {
         items.push({
-          key: rule === 'technical' ? '02003' : '02004',
+          key: 'submodels[' + i + ']',
           group: 'buyer',
-          message: 'Add ' + (rule === 'technical' ? 'Technical Data.' : 'Handover Documentation.'),
+          message: code === '02034' ? 'Enter a material value.' : 'Enter a process variable.',
         });
+      }
     }
   }
   // A product being edited can be newer than its entry in the saved catalogue.

@@ -737,17 +737,17 @@ test('focuses the added submodel when the last template removes the Add button',
 }) => {
   await openSample(page);
   const add = button(page, 'Add submodel');
-  for (const code of ['02003', '02004']) {
+  for (const code of ['02003', '02004', '02034', '02066']) {
     await add.click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('searchbox').fill(code);
     await dialog.getByRole('button', { name: 'Add submodel' }).click();
     await expect(dialog).toHaveCount(0);
-    if (code === '02003') await expect(add).toBeFocused();
+    if (code !== '02066') await expect(add).toBeFocused();
   }
   await expect(add).toHaveCount(0);
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Handover Documentation' })
+    page.getByRole('heading', { level: 1, name: 'Process Variables for Manufacturing KPIs' })
   ).toBeFocused();
 });
 
