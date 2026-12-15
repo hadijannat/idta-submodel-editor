@@ -32,14 +32,12 @@ test('distinguishes IDTA release lines, old patches and Hub identifiers in the c
   await expect(rows).toHaveCount(0);
 });
 
-test('pasting the API key for a shared guide selects only the requested model', async ({
-  page,
-}) => {
+test('pasting the shared guide key requests only the selected model', async ({ page }) => {
   const plans: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
     if (path.includes('/api/studio/guides/'))
-      plans.push(decodeURIComponent(path.split('/').pop()!));
+      plans.push(decodeURIComponent(path.slice(path.lastIndexOf('/') + 1)));
   });
   await page.goto('/studio');
   await button(page, 'New product').click();
