@@ -126,8 +126,8 @@ def populated(row: dict) -> bool:
     if row["modelType"] == "Range":
         return bool(row.get("min") or row.get("max"))
     if row["modelType"] == "MultiLanguageProperty":
-        return any(item["text"].strip() for item in row.get("value", []))
-    return bool(row.get("value", "").strip())
+        return any(_nonblank(item["text"]) for item in row.get("value", []))
+    return _nonblank(row.get("value", ""))
 
 
 def _typed_list(child: dict, row: dict) -> dict | None:

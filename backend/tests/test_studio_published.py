@@ -948,3 +948,40 @@ def test_optional_probability_checks_every_supplied_code_before_presence(fmt):
                 for issue in report["issues"]
             )
             assert probability["value"] == value
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize(
+    "code, name",
+    [
+        ("02012@1.0.2", "TagName"),
+        ("02019@1.0.4", "PAMSpecificationSheetIdentification"),
+        ("02029-1@1.0.2", "Unit"),
+        ("02036@1.0.1", "ReasonClassificationSystem"),
+        ("02036@1.0.1", "ManufacturerName"),
+    ],
+)
+def test_required_text_rejects_pasted_blank_values_in_both_serialisations(
+    fmt, code, name
+):
+    payload = product(code, fmt)
+    row = _item(payload["environment"], name)
+    # A nonblank translation in any language is sufficient.
+    translated = row["modelType"] == "MultiLanguageProperty"
+    for text in ("\ufeff", " \ufeff\u00a0\ufeff ", "Werk Mitte"):
+        row["value"] = (
+            [{"language": "en", "text": "\ufeff"}, {"language": "de", "text": text}]
+            if translated
+            else text
+        )
+        expected = deepcopy(row)
+        report, data = delivery.review(payload, set())
+        assert row == expected
+        if text == "Werk Mitte":
+            assert report["ready"] and data, report["issues"][:4]
+        else:
+            assert not report["ready"] and data is None
+            assert any(
+                f"Enter {name}." in i["message"] and i["severity"] == "error"
+                for i in report["issues"]
+            )
