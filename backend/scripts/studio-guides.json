@@ -1,4 +1,34 @@
 {
+  "02001@1.0.3": {
+    "file": "IDTA_02001-1-0-3_Submodel_MTPv1.0-rc2-with-documentation1_en.json",
+    "titles": [
+      "Module type package",
+      "Modultyp-Paket"
+    ],
+    "start": [
+      "Attach the module type package. Link its documentation or bill of materials with ordered references.",
+      "Modultyp-Paket einbinden. Dokumentation oder Stückliste über geordnete Verweise zuordnen."
+    ],
+    "notes": [
+      "This source contains two templates. Choose the module type or the equipment assembly. The four examples stay in the original file.",
+      "Diese Datei enthält zwei Vorlagen. Modultyp oder Anlagenmodul auswählen. Die vier Beispiele bleiben in der Originaldatei."
+    ]
+  },
+  "02001@1.0.3~pea": {
+    "file": "IDTA_02001-1-0-3_Submodel_MTPv1.0-rc2-with-documentation1_en.json",
+    "titles": [
+      "Process equipment assembly",
+      "Prozesstechnisches Anlagenmodul"
+    ],
+    "start": [
+      "Start with the module file and its display name. Link the equipment to its sources and documentation.",
+      "Mit Moduldatei und Anzeigename beginnen. Quellen und Dokumentation mit dem Anlagenmodul verknüpfen."
+    ],
+    "notes": [
+      "This source contains two templates. Choose the module type or the equipment assembly. The four examples stay in the original file.",
+      "Diese Datei enthält zwei Vorlagen. Modultyp oder Anlagenmodul auswählen. Die vier Beispiele bleiben in der Originaldatei."
+    ]
+  },
   "02002@1.0.4": {
     "file": "IDTA 02002-1-0-4_Template_ContactInformation.json",
     "titles": [
@@ -87,6 +117,54 @@
       "Endpunkt- und Anwendungs-URI aus der Serverkonfiguration übernehmen. Zertifikate nur mit Freigabe zur Weitergabe einfügen."
     ]
   },
+  "02010@1.0.3": {
+    "file": "IDTA 02010-1-0-3_Template_ServiceRequestNotification.json",
+    "titles": [
+      "Service request notification",
+      "Serviceanfrage"
+    ],
+    "start": [
+      "Record who reported the issue, identify the affected asset and add the supporting file.",
+      "Meldende Stelle und betroffenes Asset erfassen. Zugehörige Datei hinzufügen."
+    ]
+  },
+  "02011@1.0.3": {
+    "file": "IDTA 02011-1-1-2 _Template_BoM_ExtensionbasedonIEC81346.json",
+    "titles": [
+      "IEC 81346 structure",
+      "Struktur nach IEC 81346"
+    ],
+    "start": [
+      "Enter an asset ID for each self-managed entity, then add aspect codes and links between nodes.",
+      "Für jede selbstverwaltete Entität eine Asset-ID eintragen. Aspektkennzeichen und Verknüpfungen zwischen Knoten ergänzen."
+    ],
+    "notes": [
+      "The source leaves self-managed entities unidentified. Supply their own asset IDs before review. No sample IDs are copied.",
+      "Die Vorlage enthält selbstverwaltete Entitäten ohne Kennung. Vor der Prüfung eigene Asset-IDs eintragen. Beispielkennungen werden nicht übernommen."
+    ]
+  },
+  "02011@1.1.4": {
+    "file": "IDTA 02011-1-1-4_Template_HSEBoM.json",
+    "titles": [
+      "Hierarchical structures and bills of materials",
+      "Hierarchien und Stücklisten"
+    ],
+    "start": [
+      "Start with the entry node and its asset ID. Add child nodes, quantities and part relationships.",
+      "Mit Einstiegsknoten und Asset-ID beginnen. Untergeordnete Knoten, Mengen und Teilebeziehungen ergänzen."
+    ]
+  },
+  "02012@1.0.2": {
+    "file": "IDTA 02012-1-0-2_Template_DEXPI.json",
+    "titles": [
+      "DEXPI process and instrumentation diagram",
+      "DEXPI-Rohrleitungs- und Instrumentenfließbild"
+    ],
+    "start": [
+      "Identify the plant, then describe its equipment and the endpoints of each process relationship.",
+      "Anlage identifizieren. Betriebsmittel und die Endpunkte der Prozessbeziehungen beschreiben."
+    ]
+  },
   "02013@1.0.3": {
     "file": "IDTA 02013-1-0-3_Template_Reliability.json",
     "titles": [
@@ -109,6 +187,39 @@
       "Werte aus dem Sicherheitsdatenblatt verwenden. Gerätetyp und Betriebsbedingungen je Satz angeben."
     ]
   },
+  "02015@2.0.3": {
+    "file": "IDTA 02015-2-0-3 _Template_ControlComponentType.json",
+    "titles": [
+      "Control component type",
+      "Steuerungskomponententyp"
+    ],
+    "start": [
+      "Describe supported interfaces and profiles, then add error codes and the skills this type provides.",
+      "Schnittstellen und Profile beschreiben. Fehlercodes und Fähigkeiten des Typs ergänzen."
+    ]
+  },
+  "02016@2.0.2": {
+    "file": "IDTA 02016-2-0-2 _Template_ControlComponentInstance.json",
+    "titles": [
+      "Control component instance",
+      "Steuerungskomponenteninstanz"
+    ],
+    "start": [
+      "Reference the component type. Add endpoints and indicate which skills and modes are available.",
+      "Komponententyp referenzieren. Endpunkte sowie verfügbare Fähigkeiten und Betriebsarten eintragen."
+    ]
+  },
+  "02018@1.0.2": {
+    "file": "IDTA_02018-1-0-2_Template_MaintenanceInstructions.json",
+    "titles": [
+      "Maintenance instructions",
+      "Wartungsanweisungen"
+    ],
+    "start": [
+      "Record the maintenance status. For each interval, add the tasks, tools, spares and consumables.",
+      "Wartungsstatus angeben. Für jedes Intervall Aufgaben, Werkzeuge, Ersatzteile und Verbrauchsmittel erfassen."
+    ]
+  },
   "02019@1.0.4": {
     "file": "IDTA 02019-1-0-4_Template_PlantAssetManagement.json",
     "titles": [
@@ -118,6 +229,36 @@
     "start": [
       "Identify the asset and document revision, then add each monitoring method with its signals.",
       "Asset und Dokumentstand angeben, dann die Überwachungsmethoden mit ihren Signalen ergänzen."
+    ]
+  },
+  "02020@1.0.3": {
+    "file": "IDTA 02020_Template_Capability_Description.json",
+    "titles": [
+      "Capability description",
+      "Fähigkeitsbeschreibung"
+    ],
+    "start": [
+      "Describe the capability and its properties. Connect related capabilities using a subject and an object.",
+      "Fähigkeit und Eigenschaften beschreiben. Zusammenhänge über Subjekt und Objekt verknüpfen."
+    ],
+    "notes": [
+      "A capability declares an ability without a scalar value. For a property list choose a uniform item type and add at least one entry. Use the source model for nested lists.",
+      "Eine Fähigkeit hat keinen skalaren Wert. Für eine Eigenschaftsliste einen einheitlichen Eintragstyp auswählen und mindestens einen Eintrag anlegen. Für verschachtelte Listen das Quellmodell verwenden."
+    ]
+  },
+  "02021@1.0.3": {
+    "file": "IDTA 02021-1-0-3_Template_Sizing of Power Drive Trains.json",
+    "titles": [
+      "Power drive train sizing",
+      "Antriebsauslegung"
+    ],
+    "start": [
+      "Describe the sizing project and the driven load. Record the transmission and sizing results.",
+      "Projekt und Last beschreiben. Übertragung und Ergebnisse der Auslegung angeben."
+    ],
+    "notes": [
+      "MovingPart is optional. Its numeric type conflicts with the published text values Rack and Pinion. Leave it out until a mapping is published.",
+      "MovingPart ist optional. Sein Zahlentyp widerspricht den Textwerten Rack und Pinion. Bis zur Veröffentlichung einer Zuordnung weglassen."
     ]
   },
   "02022@1.0.3": {
@@ -140,6 +281,43 @@
     "start": [
       "Record the calculation method before the CO₂ equivalent. Pair the reference unit with its quantity and life cycle stage.",
       "Zuerst die Berechnungsmethode, dann das CO₂-Äquivalent erfassen. Bezugseinheit mit Menge und Lebenszyklusphase verknüpfen."
+    ]
+  },
+  "02026@1.0.3": {
+    "file": "IDTA 02026-1-0-3_Template_ProvisionOf3DModels.json",
+    "titles": [
+      "Provision of 3D models",
+      "Bereitstellung von 3D-Modellen"
+    ],
+    "start": [
+      "Add a 3D file with its version and format. Describe the geometry, reference frame and bounds.",
+      "3D-Datei mit Version und Format angeben. Geometrie, Bezugssystem und Grenzen beschreiben."
+    ],
+    "notes": [
+      "AAS 3.1 requires longer short IDs. New instances use AxisX, AxisY and AxisZ with the original semantic IDs. Invalid one-letter definitions are excluded. A request for unchanged definitions blocks delivery.",
+      "AAS 3.1 erfordert längere Kurzkennungen. Neue Instanzen verwenden AxisX, AxisY und AxisZ mit unveränderten semantischen IDs. Ungültige Definitionen mit einstelliger Kurzkennung entfallen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ]
+  },
+  "02027@1.0.2": {
+    "file": "IDTA 02027-1-0-2_Template_AIMC.json",
+    "titles": [
+      "Asset interface mappings",
+      "Zuordnung von Asset-Schnittstellen"
+    ],
+    "start": [
+      "Reference an interface and describe each source-to-sink relationship using a pair of references.",
+      "Schnittstelle angeben und für jede Zuordnung Quelle und Ziel referenzieren."
+    ]
+  },
+  "02027@2.0.1": {
+    "file": "IDTA 02027_Template_AIMC_without_examplevalues.json",
+    "titles": [
+      "Asset interface mappings",
+      "Zuordnung von Asset-Schnittstellen"
+    ],
+    "start": [
+      "Add sources and sinks with their identifiers, polling intervals and any transformation data.",
+      "Quellen und Ziele mit Kennungen, Abfrageintervallen und gegebenenfalls Transformationsdaten anlegen."
     ]
   },
   "02029-1@1.0.2": {
@@ -275,6 +453,32 @@
       "Demontageanleitung und Ersatzteillieferanten angeben. Rezyklatanteil, Sicherheitsmaßnahmen und Hinweise zum Lebensende erfassen."
     ]
   },
+  "02036@1.0.1": {
+    "file": "IDTA_02036_Template_ProductChangeNotifications.json",
+    "titles": [
+      "Product change notifications",
+      "Produktänderungsmitteilungen"
+    ],
+    "start": [
+      "Add a manufacturer, change ID and affected items for each record. If declaring an event, enter the observed model path, direction and state.",
+      "Für jeden Vorgang Hersteller, Änderungskennung und betroffene Artikel angeben. Bei Ereignissen Modellpfad, Richtung und Zustand eintragen."
+    ],
+    "notes": [
+      "Event data describes a declaration only. Studio does not publish or subscribe to events.",
+      "Die Angaben beschreiben nur die Ereignisdeklaration. Studio versendet und abonniert keine Ereignisse."
+    ]
+  },
+  "02037-1@1.0": {
+    "file": "IDTA 02037-1-0_Template_AutomationEngineeringSchematic.json",
+    "titles": [
+      "Automation schematic",
+      "Automatisierungsschaltplan"
+    ],
+    "start": [
+      "Name the schematic and authoring tool. Identify each device and connection, then link their functions and connectors.",
+      "Schaltplan und Werkzeug benennen. Geräte und Verbindungen identifizieren. Funktionen und Anschlüsse zuordnen."
+    ]
+  },
   "02038-1@1.0.3": {
     "file": "IDTA 02038-1_Template_Plastic and Rubber Moulds-Identification.json",
     "titles": [
@@ -284,6 +488,21 @@
     "start": [
       "Identify the mould and its manufacturer. Add the dates and article IDs that apply to this tool.",
       "Form und Hersteller identifizieren. Zutreffende Termine und Artikelkennungen zum Werkzeug ergänzen."
+    ]
+  },
+  "02045@1.0.2": {
+    "file": "IDTA 02045-1-0-2_Template_DataModelForAssetLocation.json",
+    "titles": [
+      "Asset location",
+      "Asset-Standort"
+    ],
+    "start": [
+      "Record the address or coordinate system. Add visited areas and traces only where sharing is authorized.",
+      "Adresse oder Koordinatensystem erfassen. Besuchte Bereiche und Verläufe nur bei erlaubter Weitergabe ergänzen."
+    ],
+    "notes": [
+      "AAS 3.1 requires longer short IDs. New instances use AxisX, AxisY and AxisZ with the original semantic IDs. Invalid one-letter definitions are excluded. A request for unchanged definitions blocks delivery.",
+      "AAS 3.1 erfordert längere Kurzkennungen. Neue Instanzen verwenden AxisX, AxisY und AxisZ mit unveränderten semantischen IDs. Ungültige Definitionen mit einstelliger Kurzkennung entfallen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
     ]
   },
   "02046@1.0.2": {
@@ -306,6 +525,80 @@
     "start": [
       "Identify the vehicle and its order code. Use the matching vehicle configuration files for geometry, load and navigation details.",
       "Fahrzeug und Bestellcode angeben. Geometrie, Last und Navigation aus den zugehörigen Konfigurationsdateien übernehmen."
+    ]
+  },
+  "02048@1.0.1": {
+    "file": "IDTA 02048_Template_PredictiveMaintenance.json",
+    "titles": [
+      "Predictive maintenance",
+      "Vorausschauende Instandhaltung"
+    ],
+    "start": [
+      "Enter the prediction basis and remaining useful life. Include the engineering unit and the time of the estimate.",
+      "Prognosegrundlage und Restnutzungsdauer erfassen. Einheit und Zeitpunkt der Schätzung angeben."
+    ],
+    "notes": [
+      "Enter standard deviation as a number, as specified in the PDF. The source lists model types for this measurement and reuses the RULCondition ID for two definitions. Both IDs are omitted from the definitions. Requiring all originals blocks delivery.",
+      "Standardabweichung gemäß PDF als Zahl eingeben. Die Quelle nennt Modelltypen für diesen Messwert und verwendet die Kennung RULCondition für zwei Definitionen. Beide Kennungen entfallen bei den Definitionen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ]
+  },
+  "02053@1.0.3": {
+    "file": "IDTA 02053-1-0-3_Template_ControlConfig.json",
+    "titles": [
+      "Control configuration and parameters",
+      "Steuerungskonfiguration und Parameter"
+    ],
+    "start": [
+      "Reference the nameplate. Set units and cycle times before adding channels, axes and drives.",
+      "Typenschild referenzieren. Einheiten und Zykluszeiten festlegen, dann Kanäle, Achsen und Antriebe ergänzen."
+    ]
+  },
+  "02056@1.0.3": {
+    "file": "IDTA 02056-1-0-3_Template_Data Retention Policies.json",
+    "titles": [
+      "Data retention policies",
+      "Regeln zur Datenaufbewahrung"
+    ],
+    "start": [
+      "Identify the covered concepts, retention period and issuer. Reference any inherited or overridden policies.",
+      "Geltende Begriffe, Aufbewahrungsdauer und Aussteller angeben. Übernommene oder ersetzte Regeln referenzieren."
+    ]
+  },
+  "02058@1.0.2": {
+    "file": "IDTA 02058-1-0-2_Template_AIDataset_forAASMetamodelV3.1.json",
+    "titles": [
+      "AI dataset",
+      "KI-Datensatz"
+    ],
+    "start": [
+      "Identify the dataset and version. Describe storage, labels, size, metrics and boundary conditions.",
+      "Datensatz und Version identifizieren. Speicherung, Kennzeichnungen, Größe, Metriken und Randbedingungen beschreiben."
+    ]
+  },
+  "02059@1.0.2": {
+    "file": "IDTA 02059-1-0-2_Template_AIDeployment_forAASMetamodelV3.1.json",
+    "titles": [
+      "AI deployment",
+      "KI-Bereitstellung"
+    ],
+    "start": [
+      "Connect the model nameplate and deployed file. Document inputs, outputs and runtime requirements.",
+      "Modelltypenschild und bereitgestellte Datei verknüpfen. Ein- und Ausgaben sowie Laufzeitanforderungen dokumentieren."
+    ]
+  },
+  "02060@1.0.2": {
+    "file": "IDTA 02060-1-0-2_Template_AIModelNameplate.json",
+    "titles": [
+      "AI model nameplate",
+      "KI-Modelltypenschild"
+    ],
+    "start": [
+      "Identify the model and learning method. Describe input dimensions, outputs, training results and linked datasets.",
+      "Modell und Lernverfahren identifizieren. Eingabedimensionen, Ausgaben, Trainingsergebnisse und Datensätze beschreiben."
+    ],
+    "notes": [
+      "Hyperparameter and Example share a definition ID. Studio preserves the field references and omits the conflicting definition. Requiring all originals blocks delivery.",
+      "Hyperparameter und Example teilen eine Definitionskennung. Studio behält die Feldreferenzen und lässt die widersprüchliche Definition aus. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
     ]
   },
   "02080@1.0.2": {

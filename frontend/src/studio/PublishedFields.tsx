@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { EntityIdentity, ListType } from './LinkedFields';
 import GuideRow from './GuideRow';
 import ParameterFields from './ParameterFields';
 import {
@@ -119,6 +120,11 @@ export default function PublishedFields({
     // a sibling is selected. Show the choice, preserving the existing values.
     slot = ancestors(slot).find((s) => !s.item && s.alternative) ?? slot;
     setRaw(false);
+    if (slot.item?.entityType === 'SelfManagedEntity') {
+      browse(slot);
+      setJump({ key: slot.key });
+      return;
+    }
     setQuery('');
     setSection(slot.parent?.key ?? '');
     setOffset(Math.max(0, slot.parent?.slots.indexOf(slot) ?? 0));
@@ -284,6 +290,22 @@ export default function PublishedFields({
               )}
             </small>
           )}
+          {current.item?.modelType === 'Entity' &&
+            (current.item.entityType === 'CoManagedEntity' ? (
+              <p>
+                {t(
+                  'This entity is managed by the parent asset. Reference it by its path in this model.',
+                  'Diese Entität wird vom übergeordneten Asset verwaltet. Im Modell über ihren Pfad referenzieren.'
+                )}
+              </p>
+            ) : (
+              <div data-guide-key={current.key}>
+                <EntityIdentity item={current.item} update={(fn) => edit(current, fn)} />
+              </div>
+            ))}
+          {current.item && current.field.itemTypes && (
+            <ListType slot={current} update={(fn) => edit(current, fn)} />
+          )}
           {current.slots.length > PAGE_SIZE && (
             <nav className="row spread wrap gap-sm" aria-label={t('Field pages', 'Feldseiten')}>
               <button
@@ -326,19 +348,6 @@ export default function PublishedFields({
               update={(fn) => edit(slot, fn)}
             />
           ))}
-          {current.item?.modelType === 'Entity' && (
-            <p>
-              {current.item.entityType === 'CoManagedEntity'
-                ? t(
-                    'This entity is managed by the parent asset. Reference it by its path in this model.',
-                    'Diese Entität wird vom übergeordneten Asset verwaltet. Im Modell über ihren Pfad referenzieren.'
-                  )
-                : t(
-                    'This entity has its own asset identity.',
-                    'Diese Entität hat eine eigene Asset-Identität.'
-                  )}
-            </p>
-          )}
           {!current.slots.length && current.item?.modelType === 'SubmodelElementCollection' && (
             <ParameterFields
               key={current.key}

@@ -648,6 +648,11 @@ h3 {
   min-height: 51px;
 }
 .productSelect {
+  /* WebKit can count unselected option text toward page width. Keep the
+     native menu and leave space around the control for its focus outline. */
+  overflow: clip;
+  padding: 6px;
+  margin: -6px;
   display: flex;
   align-items: center;
   gap: 6px;

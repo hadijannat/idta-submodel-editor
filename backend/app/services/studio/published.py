@@ -70,14 +70,54 @@ def _members(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
         yield from _named_children(plan, rows)
 
 
-def _populated(row: dict) -> bool:
-    if row["modelType"] == "ReferenceElement":
-        return bool(row.get("value", {}).get("keys"))
+def populated(row: dict) -> bool:
+    kind = row["modelType"]
+    if kind == "Capability":
+        # The declaration itself is the capability. No scalar is defined.
+        return True
+    if kind == "Entity":
+        ids = row.get("specificAssetIds", [])
+        return (bool(row.get("globalAssetId", "").strip()) and not ids) or (
+            not row.get("globalAssetId")
+            and bool(ids)
+            and all(a["name"].strip() and a["value"].strip() for a in ids)
+        )
+    if kind == "BasicEventElement":
+        ref = row.get("observed", {})
+        return bool(
+            ref.get("type") == "ModelReference"
+            and ref.get("keys")
+            and row.get("direction")
+            and row.get("state")
+        )
+    if kind in {"ReferenceElement", "RelationshipElement"}:
+        ends = ("value",) if kind == "ReferenceElement" else ("first", "second")
+        return all(
+            bool(row.get(end, {}).get("keys"))
+            and all(key["value"].strip() for key in row[end]["keys"])
+            for end in ends
+        )
     if row["modelType"] == "Range":
         return bool(row.get("min") or row.get("max"))
     if row["modelType"] == "MultiLanguageProperty":
         return any(item["text"].strip() for item in row.get("value", []))
     return bool(row.get("value", "").strip())
+
+
+def _typed_list(child: dict, row: dict) -> dict | None:
+    """Specialise a flat capability property list without mutating its plan."""
+    kind = row.get("typeValueListElement")
+    if kind not in child["itemTypes"]:
+        return None
+    spec = {**child["element"], "typeValueListElement": kind}
+    member = {"modelType": kind}
+    if kind == "MultiLanguageProperty":
+        spec.pop("valueTypeListElement", None)
+        if "valueTypeListElement" in row:
+            return None
+    else:
+        member["valueType"] = spec["valueTypeListElement"]
+    return {**child, "element": spec, "children": [{"minimum": 1, "element": member}]}
 
 
 def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, str]]:
@@ -103,6 +143,21 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
         for i in indices:
             row = rows[i]
             here = f"{path}.{field}[{i}]"
+            if child.get("unavailable"):
+                yield (
+                    f"Omit {name}. Its numeric type conflicts with the published text values.",
+                    here,
+                )
+                continue
+            if child.get("numbered") and not re.fullmatch(
+                r"Policy[0-9]{2,3}", row.get("idShort", "")
+            ):
+                yield "Use Policy followed by two or three digits.", here
+            bound = _typed_list(child, row) if child.get("itemTypes") else child
+            if bound is None:
+                yield f"Choose a supported list item type for {name}.", here
+                continue
+            spec = bound["element"]
             if any(
                 key in spec and spec[key] != row.get(key)
                 for key in (
@@ -125,9 +180,18 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                     here,
                 )
             elif row["modelType"] in CHILDREN:
-                yield from check_fields(child, row, here)
-            elif not _populated(row):
-                if child["minimum"] or current["modelType"] == LIST:
+                if row.get("entityType") == "SelfManagedEntity" and not populated(row):
+                    yield f"Enter the asset identity for {name}.", here
+                yield from check_fields(bound, row, here)
+            elif not populated(row):
+                if row["modelType"] == "RelationshipElement":
+                    yield f"Enter both ends of {name} or remove the relationship.", here
+                elif row["modelType"] == "BasicEventElement":
+                    yield (
+                        f"Enter the observed model path, direction and state for {name}.",
+                        here,
+                    )
+                elif child["minimum"] or current["modelType"] == LIST:
                     yield f"Enter {name}.", here
             elif bounds := child.get("bounds"):
                 low, high = bounds

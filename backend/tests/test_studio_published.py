@@ -22,7 +22,15 @@ from app.services.studio.models import (
 )
 from app.services.studio.safety import StudioError
 from scripts.build_studio_catalogue import UPSTREAM
-from scripts.studio_guide_sources import MATERIALS, OMIT, source_model
+from scripts.studio_guide_sources import (
+    AI_MODEL,
+    COORDINATES,
+    DEVIATION,
+    MAINTENANCE,
+    MATERIALS,
+    OMIT,
+    source_model,
+)
 
 MEASUREMENT = "02029-1@1.0.2"
 DPP = "02099-1@1.0.2"
@@ -46,12 +54,20 @@ SAMPLES = {
 def fill(field: dict, ordinal: int = 1) -> dict:
     item = deepcopy(field["element"])
     kind = item["modelType"]
-    if "stem" in field and (item["idShort"].endswith("__") or ordinal > 1):
+    if (
+        "stem" in field
+        and (item["idShort"].endswith("__") or field.get("numbered") or ordinal > 1)
+        and kind != "Submodel"
+    ):
         item["idShort"] = field["stem"] + str(ordinal).zfill(field["digits"])
     if kind in published.CHILDREN:
+        if item.get("entityType") == "SelfManagedEntity":
+            item["globalAssetId"] = "urn:example:asset:" + item["idShort"]
         members = []
         chosen = set()
         for child in field["children"]:
+            if child.get("unavailable"):
+                continue
             if group := child.get("exclusive"):
                 if group in chosen:
                     continue
@@ -64,6 +80,23 @@ def fill(field: dict, ordinal: int = 1) -> dict:
             "type": "ExternalReference",
             "keys": [{"type": "GlobalReference", "value": "urn:example:document:1"}],
         }
+    elif kind == "RelationshipElement":
+        for end in ("first", "second"):
+            item[end] = {
+                "type": "ExternalReference",
+                "keys": [{"type": "GlobalReference", "value": "urn:example:" + end}],
+            }
+    elif kind == "BasicEventElement":
+        item.update(
+            direction="output",
+            state="on",
+            observed={
+                "type": "ModelReference",
+                "keys": [{"type": "Submodel", "value": "urn:example:submodel"}],
+            },
+        )
+    elif kind == "Capability":
+        pass
     elif kind == "Blob":
         item["value"] = base64.b64encode(b'{"sample":true}').decode("ascii")
         item["contentType"] = "application/json"
@@ -77,7 +110,13 @@ def fill(field: dict, ordinal: int = 1) -> dict:
     elif kind == "MultiLanguageProperty":
         item["value"] = [{"language": "en", "text": "Test"}]
     elif kind == "Range":
-        item["min"], item["max"] = "1.5", "2.5"
+        if item["valueType"] == "xs:dateTime":
+            item["min"], item["max"] = (
+                SAMPLES["xs:dateTime"],
+                "2026-03-17T08:30:00+00:00",
+            )
+        else:
+            item["min"], item["max"] = "1.5", "2.5"
     else:
         assert kind == "Property"
         item["value"] = (field.get("choices") or [SAMPLES.get(item["valueType"], "1")])[
@@ -147,9 +186,15 @@ def test_only_selected_guides_ship_for_each_client():
         hashlib.sha256(json.dumps(legacy_pins, sort_keys=True).encode()).hexdigest()
         == "2c3204f6760d5d2dd4eb539cc0840e4870363cf0bcf31d4d0298cf770addbadd"
     )
-    current = client.get(path + "?guides=v4")
+    previous = client.get(path + "?guides=v4").json()
+    assert (
+        len(previous) == 35
+        and "02035-1@1.0.1" in previous
+        and "02001@1.0.3" not in previous
+    )
+    current = client.get(path + "?guides=v5")
     assert len(current.content) - len(v2.content) < 150_000
-    assert len(GUIDES) == 30
+    assert len(GUIDES) == 53
     assert set(current.json()) == set(catalogue()) | set(GUIDES)
     assert client.get(path + "?guides=bogus").status_code == 422
     for name in ("index.json", "02099-1", "02002@0.0.0", "index%2F..%2Findex.json"):
@@ -160,7 +205,8 @@ def test_only_selected_guides_ship_for_each_client():
 def test_guide_matches_one_published_file_and_contains_no_example_data(code):
     entry = published.summaries()[code]
     assert "plan" not in entry and "environment" not in entry
-    assert entry["key"] == code == entry["number"] + "@" + entry["version"]
+    assert entry["key"] == code
+    assert code.removesuffix("~pea") == entry["number"] + "@" + entry["version"]
     assert entry["commit"] == UPSTREAM
     manifest = json.loads((RESOURCES / "idta-catalogue.json").read_bytes())
     matches = [
@@ -179,6 +225,8 @@ def test_guide_matches_one_published_file_and_contains_no_example_data(code):
     assert hashlib.sha256(result.content).hexdigest() == entry["planSha256"]
     plan = result.json()
     assert plan == published.guide(code)
+    ids = [cd["id"] for cd in plan["conceptDescriptions"]]
+    assert len(set(ids)) == len(ids)
     assert plan["root"]["element"]["semanticId"] == entry["reference"]
     for _, row in nodes(plan["root"]):
         assert not row.keys() & {
@@ -225,9 +273,28 @@ def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fm
             for i in blocked["issues"]
         )
         payload["buyer"]["require"] = ["reader"]
+    entity_delta = code in {
+        "02010@1.0.3",
+        "02011@1.0.3",
+        "02011@1.1.4",
+        "02021@1.0.3",
+        "02037-1@1.0",
+        "02048@1.0.1",
+    }
+    if entity_delta:
+        strict, data = delivery.review(payload, set())
+        assert not strict["ready"] and data is None
+        assert strict["reader"]["status"] == "different"
+        assert strict["reader"]["firstDifference"].endswith(".specificAssetIds")
+        assert any(
+            "specificAssetIds" in i["message"] and i["severity"] == "error"
+            for i in strict["issues"]
+        )
+        # A separate, non-strict request still requires exact source round-trip.
+        payload["buyer"]["require"] = []
     result, data = delivery.review(payload, set())
     assert result["ready"] and result["roundtrip"] and data, result["issues"][:4]
-    assert result["reader"]["status"] == "passed"
+    assert result["reader"]["status"] == ("different" if entity_delta else "passed")
     meta = published.summaries()[code]
     assert result["templates"] == [meta["number"]]
     assert result["templateSources"] == [
@@ -508,8 +575,18 @@ def test_generated_exceptions_apply_only_to_the_verified_source_bytes():
         for g in published.summaries().values()
         if g.get("omittedDefinitions")
     }
-    assert marked == {sha: [cd] for sha, cd in OMIT.items()}
-    for sha in OMIT:
+    assert set(marked) == set(OMIT) | set(COORDINATES) | {MAINTENANCE, AI_MODEL}
+    assert marked[MAINTENANCE] == [
+        "https://admin-shell.io/idta/PredictiveMaintenance/RULCondition/1/0",
+        DEVIATION,
+    ]
+    assert marked[AI_MODEL] == [
+        "https://admin-shell.io/idta/AIModelNameplate/AITypeSpecificInformation/Hyperparameter/1/0"
+    ]
+    assert {sha: marked[sha] for sha in OMIT} == {sha: [cd] for sha, cd in OMIT.items()}
+    for sha, (_, count) in COORDINATES.items():
+        assert len(set(marked[sha])) == count
+    for sha in marked:
         entry = {"sha256": sha, "name": "tampered", "sample": False, "opens": True}
         with pytest.raises(ValueError, match="original bytes"):
             source_model(entry, b"{}")

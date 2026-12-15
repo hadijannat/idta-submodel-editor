@@ -17,7 +17,7 @@ from app.services.studio.models import compact, semantic
 from app.services.studio.published import CHILDREN, DIRECTORY, LIST
 from app.services.studio.safety import digest
 from scripts.build_studio_catalogue import OUTPUT, UPSTREAM, repository
-from scripts.studio_guide_sources import MATERIALS, source_model
+from scripts.studio_guide_sources import MATERIALS, MTP, source_model
 
 PICKS = Path(__file__).with_name("studio-guides.json")
 CLIENT_PINS = PICKS.parents[2] / "frontend/src/studio/guidePins.json"
@@ -38,6 +38,9 @@ SUPPORTED = {
     "File",
     "Blob",
     "ReferenceElement",
+    "RelationshipElement",
+    "Capability",
+    "BasicEventElement",
 }
 
 
@@ -61,6 +64,8 @@ def compile_field(
         match = re.search(r"__(0+)__$", name)
         plan["stem"] = name[: match.start()] if match else name + "_"
         plan["digits"] = len(match[1]) if match else 2
+    if info.get("AllowedIdShort") == r"Policy[\d]{2,3}" and name == "Policy":
+        plan.update(stem="Policy", digits=2, numbered=True, maximum=999)
     if exclusive := info.get("SMT/EitherOr"):
         if re.fullmatch(r"[a-zA-Z0-9]+", exclusive):
             plan["exclusive"] = exclusive
@@ -82,11 +87,39 @@ def compile_field(
             plan["choices"] = [
                 s.strip() for s in re.split(r"[;|]", options) if s.strip()
             ]
-        if (suggestions := info.get("FormChoices")) and "PresetIdShort" in info:
+        if (suggestions := info.get("FormChoices")) and (
+            "PresetIdShort" in info
+            or name
+            in {
+                "ArcheType",
+                "Disabled",
+                "Direction",
+                "ConstraintType",
+                "ControllerType",
+            }
+        ):
             plan["suggestions"] = [
                 s.strip() for s in suggestions.split(";") if s.strip()
             ]
-        if pairs := choices.get(semantic(source)):
+        if (
+            semantic(source)
+            == "https://admin-shell.io/idta/PowerDriveTrainSizing/RackMovingPart/1/0"
+        ):
+            # The PDF and JSON require a long but provide two text values. No
+            # published numeric mapping exists, so never guess one.
+            if (
+                source.get("valueType") != "xs:long"
+                or minimum
+                or {p["value"] for p in choices[semantic(source)]} != {"Pinion", "Rack"}
+            ):
+                raise ValueError("Recheck the MovingPart source conflict")
+            plan["unavailable"] = True
+        elif (
+            semantic(source)
+            == "https://admin-shell.io/idta/PredictiveMaintenance/ModelType/1/0"
+        ):
+            plan["suggestions"] = ["physical", "data-driven", "hybrid"]
+        elif pairs := choices.get(semantic(source)):
             options = [p["value"] for p in pairs]
             if not plan.get("choices"):
                 plan["choices"] = options
@@ -123,13 +156,26 @@ def compile_field(
         element.pop("idShort", None)
     if kind == "Submodel":
         element["kind"] = "Instance"
+        if name.endswith("__00__"):
+            element["idShort"] = name.removesuffix("__00__") + "01"
     plan["element"] = element
     if kind in CHILDREN:
         items = source.get(CHILDREN[kind], [])
         if kind == LIST and not items:
             # Empty lists can declare a fully typed member without an example.
             member = {"modelType": source["typeValueListElement"]}
-            if member["modelType"] in ("Property", "Range"):
+            if (
+                member["modelType"] == "SubmodelElement"
+                and name == "PropertySubmodelList"
+            ):
+                # IDTA 02020 Table 12. A flat instance specialises the abstract
+                # element type to one homogeneous set of capability properties.
+                plan["itemTypes"] = ["Property", "Range", "MultiLanguageProperty"]
+                element.update(
+                    typeValueListElement="Property", valueTypeListElement="xs:string"
+                )
+                member = {"modelType": "Property", "valueType": "xs:string"}
+            elif member["modelType"] in ("Property", "Range"):
                 member["valueType"] = source["valueTypeListElement"]
             if "semanticIdListElement" in source:
                 member["semanticId"] = source["semanticIdListElement"]
@@ -139,6 +185,8 @@ def compile_field(
         plan["children"] = [
             compile_field(item, choices, in_list=kind == LIST) for item in items
         ]
+        if plan.get("itemTypes"):
+            plan["children"][0]["minimum"] = 1
     return plan
 
 
@@ -153,66 +201,85 @@ def build(files: dict[str, bytes]) -> dict[str, bytes]:
         if entry["status"] != "published":
             continue
         release = entry["releases"][0]
-        code = entry["number"] + "@" + release["version"]
-        if code not in picks:
-            continue
-        pick = picks[code]
-        if code in manifest:
-            raise ValueError(f"Ambiguous guide key {code}")
-        original = next(f for f in release["files"] if f["name"] == pick["file"])
-        path = release["path"] + "/" + original["name"]
-        data = files[path]
-        environment, excluded = source_model(original, data)
-        if excluded and not pick.get("notes"):
-            raise ValueError("Explain omitted definitions in the guide")
-        (source,) = environment["submodels"]
-        if (
-            source.get("kind") != "Template"
-            or not semantic(source)
-            or semantic(source) != release["checks"]["semanticId"]
-            or source["idShort"] != release["checks"]["idShort"]
-        ):
-            raise ValueError(f"Check the model and release identity for {path}")
-        choices = {
-            cd["id"]: pairs
-            for cd in environment.get("conceptDescriptions", [])
-            for data in cd.get("embeddedDataSpecifications", [])
+        key = entry["number"] + "@" + release["version"]
+        codes = [key, key + "~pea"] if key == "02001@1.0.3" else [key]
+        for code in codes:
+            if code not in picks:
+                continue
+            pick = picks[code]
+            if code in manifest:
+                raise ValueError(f"Ambiguous guide key {code}")
+            original = next(f for f in release["files"] if f["name"] == pick["file"])
+            path = release["path"] + "/" + original["name"]
+            data = files[path]
+            environment, excluded = source_model(original, data)
+            if excluded and not pick.get("notes"):
+                raise ValueError("Explain omitted definitions in the guide")
+            candidates = [
+                m for m in environment["submodels"] if m.get("kind") == "Template"
+            ]
+            expected = release["checks"]
+            if original["sha256"] == MTP:
+                if len(candidates) != 2:
+                    raise ValueError("Check both MTP templates")
+                if code.endswith("~pea"):
+                    expected = {
+                        "idShort": "ProcessEquipmentAssembly",
+                        "semanticId": "https://admin-shell.io/vdi/2658/1/0/PEASubmodel",
+                    }
+                candidates = [
+                    m for m in candidates if m["idShort"] == expected["idShort"]
+                ]
+            (source,) = candidates
             if (
-                pairs := data["dataSpecificationContent"]
-                .get("valueList", {})
-                .get("valueReferencePairs")
-            )
-        }
-        plan = compact(
-            {
-                "root": compile_field(source, choices),
-                "conceptDescriptions": environment.get("conceptDescriptions", []),
+                source.get("kind") != "Template"
+                or not semantic(source)
+                or semantic(source) != expected["semanticId"]
+                or source["idShort"] != expected["idShort"]
+            ):
+                raise ValueError(f"Check the model and release identity for {path}")
+            choices = {
+                cd["id"]: pairs
+                for cd in environment.get("conceptDescriptions", [])
+                for data in cd.get("embeddedDataSpecifications", [])
+                if (
+                    pairs := data["dataSpecificationContent"]
+                    .get("valueList", {})
+                    .get("valueReferencePairs")
+                )
             }
-        )
-        buf = io.BytesIO()
-        with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0, compresslevel=9) as stream:
-            stream.write(plan)
-        result[code + ".json.gz"] = buf.getvalue()
-        manifest[code] = {
-            "key": code,
-            "number": entry["number"],
-            "version": release["version"],
-            **({"omittedDefinitions": excluded} if excluded else {}),
-            **({"embeddedModel": True} if original["sha256"] == MATERIALS else {}),
-            **({"notes": pick["notes"]} if pick.get("notes") else {}),
-            "title": pick["titles"][0],
-            "titleDe": pick["titles"][1],
-            "start": pick["start"],
-            "source": path,
-            "pdf": release["pdf"],
-            "commit": UPSTREAM,
-            "sha256": original["sha256"],
-            "planSha256": digest(plan),
-            "semanticId": semantic(source),
-            "reference": source["semanticId"],
-            "templateId": source.get("administration", {}).get("templateId"),
-            "sourceId": source["id"],
-        }
+            plan = compact(
+                {
+                    "root": compile_field(source, choices),
+                    "conceptDescriptions": environment.get("conceptDescriptions", []),
+                }
+            )
+            buf = io.BytesIO()
+            with gzip.GzipFile(
+                fileobj=buf, mode="wb", mtime=0, compresslevel=9
+            ) as stream:
+                stream.write(plan)
+            result[code + ".json.gz"] = buf.getvalue()
+            manifest[code] = {
+                "key": code,
+                "number": entry["number"],
+                "version": release["version"],
+                **({"omittedDefinitions": excluded} if excluded else {}),
+                **({"embeddedModel": True} if original["sha256"] == MATERIALS else {}),
+                **({"notes": pick["notes"]} if pick.get("notes") else {}),
+                "title": pick["titles"][0],
+                "titleDe": pick["titles"][1],
+                "start": pick["start"],
+                "source": path,
+                "pdf": release["pdf"],
+                "commit": UPSTREAM,
+                "sha256": original["sha256"],
+                "planSha256": digest(plan),
+                "semanticId": semantic(source),
+                "reference": source["semanticId"],
+                "templateId": source.get("administration", {}).get("templateId"),
+                "sourceId": source["id"],
+            }
     if set(manifest) != set(picks):
         raise ValueError(f"Missing current releases: {set(picks) - set(manifest)}")
     result["index.json"] = (

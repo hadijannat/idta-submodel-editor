@@ -70,6 +70,13 @@ describe('installed guides', () => {
       const excluded = new Set<string>();
       const selectedGroups = new Set<string>();
       for (const slot of tree.all) {
+        if (slot.field.unavailable) {
+          expect(slot.field.element.idShort).toBe('MovingPart');
+          expect(slot.required).toBe(false);
+          expect(() => ensureSlot(sm, slot)).toThrow(/conflicting source/);
+          excluded.add(slot.key);
+          continue;
+        }
         const alternative = slot.field.exclusive && slot.parent!.key + ':' + slot.field.exclusive;
         if (excluded.has(slot.parent!.key) || (alternative && selectedGroups.has(alternative))) {
           excluded.add(slot.key);

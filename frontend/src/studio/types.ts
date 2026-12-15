@@ -50,6 +50,12 @@ export interface Element {
   max?: string;
   contentType?: string;
   statements?: Element[];
+  first?: Reference;
+  second?: Reference;
+  observed?: Reference;
+  direction?: 'input' | 'output';
+  state?: 'on' | 'off';
+  specificAssetIds?: { name: string; value: string; [key: string]: unknown }[];
   entityType?: 'CoManagedEntity' | 'SelfManagedEntity';
   globalAssetId?: string;
   embeddedDataSpecifications?: {
@@ -104,6 +110,9 @@ export interface GuideField {
   example?: string;
   stem?: string;
   digits?: number;
+  numbered?: boolean;
+  unavailable?: boolean;
+  itemTypes?: string[];
 }
 export interface Plan {
   root: GuideField;

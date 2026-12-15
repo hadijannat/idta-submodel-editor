@@ -1,4 +1,68 @@
 {
+  "02001@1.0.3": {
+    "key": "02001@1.0.3",
+    "number": "02001",
+    "version": "1.0.3",
+    "notes": [
+      "This source contains two templates. Choose the module type or the equipment assembly. The four examples stay in the original file.",
+      "Diese Datei enthält zwei Vorlagen. Modultyp oder Anlagenmodul auswählen. Die vier Beispiele bleiben in der Originaldatei."
+    ],
+    "title": "Module type package",
+    "titleDe": "Modultyp-Paket",
+    "start": [
+      "Attach the module type package. Link its documentation or bill of materials with ordered references.",
+      "Modultyp-Paket einbinden. Dokumentation oder Stückliste über geordnete Verweise zuordnen."
+    ],
+    "source": "published/MTP/1/0/3/IDTA_02001-1-0-3_Submodel_MTPv1.0-rc2-with-documentation1_en.json",
+    "pdf": "published/MTP/1/0/IDTA 02001-1-0_Submodel_MTP.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "2095d50306c94af5aa6eec8d5e7ed0032518f9e6eb850eea51161c8dbf6a60e4",
+    "planSha256": "eb0cc63dd280c71459ee0ccdff241bb4d10ae8524a21ba1bbd3cda0f05115bc4",
+    "semanticId": "https://admin-shell.io/vdi/2658/1/0/MTPSubmodel",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/vdi/2658/1/0/MTPSubmodel"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ModuleTypePackage/1/0"
+  },
+  "02001@1.0.3~pea": {
+    "key": "02001@1.0.3~pea",
+    "number": "02001",
+    "version": "1.0.3",
+    "notes": [
+      "This source contains two templates. Choose the module type or the equipment assembly. The four examples stay in the original file.",
+      "Diese Datei enthält zwei Vorlagen. Modultyp oder Anlagenmodul auswählen. Die vier Beispiele bleiben in der Originaldatei."
+    ],
+    "title": "Process equipment assembly",
+    "titleDe": "Prozesstechnisches Anlagenmodul",
+    "start": [
+      "Start with the module file and its display name. Link the equipment to its sources and documentation.",
+      "Mit Moduldatei und Anzeigename beginnen. Quellen und Dokumentation mit dem Anlagenmodul verknüpfen."
+    ],
+    "source": "published/MTP/1/0/3/IDTA_02001-1-0-3_Submodel_MTPv1.0-rc2-with-documentation1_en.json",
+    "pdf": "published/MTP/1/0/IDTA 02001-1-0_Submodel_MTP.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "2095d50306c94af5aa6eec8d5e7ed0032518f9e6eb850eea51161c8dbf6a60e4",
+    "planSha256": "e752f19becfaf69e3a16799fbaa424b1f1d0e65139b3267c2c1016f8ed4777ff",
+    "semanticId": "https://admin-shell.io/vdi/2658/1/0/PEASubmodel",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/vdi/2658/1/0/PEASubmodel"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ModuleTypePackageInstance/1/0"
+  },
   "02002@1.0.4": {
     "key": "02002@1.0.4",
     "number": "02002",
@@ -223,6 +287,122 @@
     "templateId": null,
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/opcuaserverdatasheet/1/0"
   },
+  "02010@1.0.3": {
+    "key": "02010@1.0.3",
+    "number": "02010",
+    "version": "1.0.3",
+    "title": "Service request notification",
+    "titleDe": "Serviceanfrage",
+    "start": [
+      "Record who reported the issue, identify the affected asset and add the supporting file.",
+      "Meldende Stelle und betroffenes Asset erfassen. Zugehörige Datei hinzufügen."
+    ],
+    "source": "published/Service Request Notification/1/0/3/IDTA 02010-1-0-3_Template_ServiceRequestNotification.json",
+    "pdf": "published/Service Request Notification/1/0/2/IDTA 02010-1-0_Submodel_ServiceRequestNotification.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "069967e4d79be6f3dbc766332b7563bd436f9156cc0df29f28e322fefdf2c51f",
+    "planSha256": "5617f05dd62e4fb32115a39811cfb661dc3cc769d128cfcc024bb5908fe1daf1",
+    "semanticId": "0173-1#01-AHX443#001",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "0173-1#01-AHX443#001"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ServiceRequestNotification/1/0"
+  },
+  "02011@1.1.4": {
+    "key": "02011@1.1.4",
+    "number": "02011",
+    "version": "1.1.4",
+    "title": "Hierarchical structures and bills of materials",
+    "titleDe": "Hierarchien und Stücklisten",
+    "start": [
+      "Start with the entry node and its asset ID. Add child nodes, quantities and part relationships.",
+      "Mit Einstiegsknoten und Asset-ID beginnen. Untergeordnete Knoten, Mengen und Teilebeziehungen ergänzen."
+    ],
+    "source": "published/Hierarchical Structures enabling Bills of Material/1/1/4/IDTA 02011-1-1-4_Template_HSEBoM.json",
+    "pdf": "published/Hierarchical Structures enabling Bills of Material/1/1/2/IDTA 02011-1-1_Submodel_HierarchicalStructuresEnablingBoM.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "9037bd2b50c7b850aa614c91727c4022e702b849e7e193b200481448bc774c82",
+    "planSha256": "b8aaa58ad50951680837aa2aa093b0f32b39abdc23b973c550dc62949a8ad0cf",
+    "semanticId": "https://admin-shell.io/idta/HierarchicalStructures/1/1/Submodel",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/HierarchicalStructures/1/1/Submodel"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/HierarchicalStructuresBoM/1/1"
+  },
+  "02011@1.0.3": {
+    "key": "02011@1.0.3",
+    "number": "02011",
+    "version": "1.0.3",
+    "notes": [
+      "The source leaves self-managed entities unidentified. Supply their own asset IDs before review. No sample IDs are copied.",
+      "Die Vorlage enthält selbstverwaltete Entitäten ohne Kennung. Vor der Prüfung eigene Asset-IDs eintragen. Beispielkennungen werden nicht übernommen."
+    ],
+    "title": "IEC 81346 structure",
+    "titleDe": "Struktur nach IEC 81346",
+    "start": [
+      "Enter an asset ID for each self-managed entity, then add aspect codes and links between nodes.",
+      "Für jede selbstverwaltete Entität eine Asset-ID eintragen. Aspektkennzeichen und Verknüpfungen zwischen Knoten ergänzen."
+    ],
+    "source": "published/Hierarchical Structures enabling Bills of Material/Extension based on IEC 81346/1/0/3/IDTA 02011-1-1-2 _Template_BoM_ExtensionbasedonIEC81346.json",
+    "pdf": "published/Hierarchical Structures enabling Bills of Material/Extension based on IEC 81346/1/0/IDTA 02011-1_Submodel_BoM_Extension based on IEC 81346.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "e2206d2474d8439a140d399ff61997e43f29cabaff5e3188612c5ce5d56240a6",
+    "planSha256": "db8fa58bbe8b83df2a1be527fd1b16d7ed4d859684159e138a35a8bbeabaa408",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/HierarchicalStructures/ExtensionIEC81346/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/HierarchicalStructures/ExtensionIEC81346/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/HierarchicalStructures/ExtensionIEC81346/1/0"
+  },
+  "02012@1.0.2": {
+    "key": "02012@1.0.2",
+    "number": "02012",
+    "version": "1.0.2",
+    "title": "DEXPI process and instrumentation diagram",
+    "titleDe": "DEXPI-Rohrleitungs- und Instrumentenfließbild",
+    "start": [
+      "Identify the plant, then describe its equipment and the endpoints of each process relationship.",
+      "Anlage identifizieren. Betriebsmittel und die Endpunkte der Prozessbeziehungen beschreiben."
+    ],
+    "source": "published/DEXPI/1/0/2/IDTA 02012-1-0-2_Template_DEXPI.json",
+    "pdf": "published/DEXPI/1/0/2/IDTA 02012-1-0-2_Submodel_DEXPI.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "072f603a806220eb939e6970f2662be3cb441e90d8260523e382d072d6fe622a",
+    "planSha256": "95382a7b9b8cad44e1a006acdeb85046f9aa4848ccf1a33a9589a22ff5cdbad6",
+    "semanticId": "https://admin-shell.io/idta/DEXPI/1/0/Submodel",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/DEXPI/1/0/Submodel"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/DEXPI/1/0"
+  },
   "02013@1.0.3": {
     "key": "02013@1.0.3",
     "number": "02013",
@@ -279,6 +459,90 @@
     "templateId": null,
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/FunctionalSafety/1/0"
   },
+  "02015@2.0.3": {
+    "key": "02015@2.0.3",
+    "number": "02015",
+    "version": "2.0.3",
+    "title": "Control component type",
+    "titleDe": "Steuerungskomponententyp",
+    "start": [
+      "Describe supported interfaces and profiles, then add error codes and the skills this type provides.",
+      "Schnittstellen und Profile beschreiben. Fehlercodes und Fähigkeiten des Typs ergänzen."
+    ],
+    "source": "published/Control Component Type/2/0/3/IDTA 02015-2-0-3 _Template_ControlComponentType.json",
+    "pdf": "published/Control Component Type/2/0/IDTA 02015-2-0 _Submodel_CCType.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "1a20a1e9a15e0783f6195ae175d000927dd419d7622b372389ac218219a6c3b0",
+    "planSha256": "8aad6cce2e4e9729ee3fbd72fa2f375afb3055c3a2a2804c0cdee3190e158df0",
+    "semanticId": "https://admin-shell.io/idta/ControlComponent/Type/2/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/ControlComponent/Type/2/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/IDTA02015-2-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ControlComponentType/2/0"
+  },
+  "02016@2.0.2": {
+    "key": "02016@2.0.2",
+    "number": "02016",
+    "version": "2.0.2",
+    "title": "Control component instance",
+    "titleDe": "Steuerungskomponenteninstanz",
+    "start": [
+      "Reference the component type. Add endpoints and indicate which skills and modes are available.",
+      "Komponententyp referenzieren. Endpunkte sowie verfügbare Fähigkeiten und Betriebsarten eintragen."
+    ],
+    "source": "published/Control Component Instance/2/0/2/IDTA 02016-2-0-2 _Template_ControlComponentInstance.json",
+    "pdf": "published/Control Component Instance/2/0/IDTA 02016-2-0 _Submodel_CCInstance.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "ce7cbfc137178f9b4b8f79c3656a47c87c583c0741b9b4a1b3271d5ae3383ef3",
+    "planSha256": "292f4e0d29cdca12e5a3e9b4cf20cb95dc474a699f05b37e09ca2640e53678bb",
+    "semanticId": "https://admin-shell.io/idta/ControlComponent/Instance/2/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/ControlComponent/Instance/2/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/02016-2-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ControlComponent/Instance/2/0"
+  },
+  "02018@1.0.2": {
+    "key": "02018@1.0.2",
+    "number": "02018",
+    "version": "1.0.2",
+    "title": "Maintenance instructions",
+    "titleDe": "Wartungsanweisungen",
+    "start": [
+      "Record the maintenance status. For each interval, add the tasks, tools, spares and consumables.",
+      "Wartungsstatus angeben. Für jedes Intervall Aufgaben, Werkzeuge, Ersatzteile und Verbrauchsmittel erfassen."
+    ],
+    "source": "published/Maintenance Instructions/1/0/2/IDTA_02018-1-0-2_Template_MaintenanceInstructions.json",
+    "pdf": "published/Maintenance Instructions/1/0/1/IDTA_02018_Submodel_MaintenanceInstructions.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "a41c59a8d09970a7d0a25608f74321f92d2e6a409c495763069a6fc8d3523c2b",
+    "planSha256": "d05d1074154687176a9d9127b8e3770f8c665379b1ce7f2b257625e0186ced96",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/MaintenanceInstructions/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/MaintenanceInstructions/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell-io/idta-02018",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/MaintenanceInstructions/1/0"
+  },
   "02019@1.0.4": {
     "key": "02019@1.0.4",
     "number": "02019",
@@ -306,6 +570,70 @@
     },
     "templateId": "https://admin-shell.io/idta-02019-1-0",
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/PAMSpecificationSheet/1/0"
+  },
+  "02020@1.0.3": {
+    "key": "02020@1.0.3",
+    "number": "02020",
+    "version": "1.0.3",
+    "notes": [
+      "A capability declares an ability without a scalar value. For a property list choose a uniform item type and add at least one entry. Use the source model for nested lists.",
+      "Eine Fähigkeit hat keinen skalaren Wert. Für eine Eigenschaftsliste einen einheitlichen Eintragstyp auswählen und mindestens einen Eintrag anlegen. Für verschachtelte Listen das Quellmodell verwenden."
+    ],
+    "title": "Capability description",
+    "titleDe": "Fähigkeitsbeschreibung",
+    "start": [
+      "Describe the capability and its properties. Connect related capabilities using a subject and an object.",
+      "Fähigkeit und Eigenschaften beschreiben. Zusammenhänge über Subjekt und Objekt verknüpfen."
+    ],
+    "source": "published/Capability Description/1/0/3/IDTA 02020_Template_Capability_Description.json",
+    "pdf": "published/Capability Description/1/0/3/IDTA 02020_Submodel_Capability_Description.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "84ef928e8ee51e969c28b2a7b05c418e60e90cf12f8263f0ea69f03e7427432f",
+    "planSha256": "d62049a8e518b950d9a3591d9ae238fc34a118f2a802dc97ec24e21c6ddf83e4",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/CapabilityDescription/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/CapabilityDescription/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/CapabilityDescription/1/0"
+  },
+  "02021@1.0.3": {
+    "key": "02021@1.0.3",
+    "number": "02021",
+    "version": "1.0.3",
+    "notes": [
+      "MovingPart is optional. Its numeric type conflicts with the published text values Rack and Pinion. Leave it out until a mapping is published.",
+      "MovingPart ist optional. Sein Zahlentyp widerspricht den Textwerten Rack und Pinion. Bis zur Veröffentlichung einer Zuordnung weglassen."
+    ],
+    "title": "Power drive train sizing",
+    "titleDe": "Antriebsauslegung",
+    "start": [
+      "Describe the sizing project and the driven load. Record the transmission and sizing results.",
+      "Projekt und Last beschreiben. Übertragung und Ergebnisse der Auslegung angeben."
+    ],
+    "source": "published/Sizing of Power Drive Trains/1/0/3/IDTA 02021-1-0-3_Template_Sizing of Power Drive Trains.json",
+    "pdf": "published/Sizing of Power Drive Trains/1/0/IDTA 02021-1-0_Submodel_Sizing of Power Drive Trains.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "903160ab6fe51ace78210c866f5c650e9f8c430dfa2debebcad1e8921a1f80fb",
+    "planSha256": "cded27def1254656b6cc7caf49c07ce30166580d3a63138f26693c462c1c866a",
+    "semanticId": "https://admin-shell.io/idta/PowerDriveTrainSizing/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/PowerDriveTrainSizing/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/SizingofPowerDriveTrains/1/0"
   },
   "02022@1.0.3": {
     "key": "02022@1.0.3",
@@ -362,6 +690,111 @@
     },
     "templateId": "https://admin-shell.io/IDTA02023-1-0",
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/CarbonFootprint/1/0"
+  },
+  "02026@1.0.3": {
+    "key": "02026@1.0.3",
+    "number": "02026",
+    "version": "1.0.3",
+    "omittedDefinitions": [
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartRefSystem/NormOrientationVector/Z/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartRefSystem/CartOffsetVector/X/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartRefSystem/CartOffsetVector/Y/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartRefSystem/CartOffsetVector/Z/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartRefSystem/NormOrientationVector/X/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartRefSystem/NormOrientationVector/Y/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartRefSystem/NormOrientationVector/Z/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartBoundingVector/X/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartBoundingVector/Y/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartBoundingBox/CartBoundingVector/Z/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartRefSystem/CartOffsetVector/X/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartRefSystem/CartOffsetVector/Y/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartRefSystem/CartOffsetVector/Z/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartRefSystem/NormOrientationVector/X/1/0",
+      "https://admin-shell.io/idta/Models3D/Model3D/Geometry/CartRefSystem/NormOrientationVector/Y/1/0"
+    ],
+    "notes": [
+      "AAS 3.1 requires longer short IDs. New instances use AxisX, AxisY and AxisZ with the original semantic IDs. Invalid one-letter definitions are excluded. A request for unchanged definitions blocks delivery.",
+      "AAS 3.1 erfordert längere Kurzkennungen. Neue Instanzen verwenden AxisX, AxisY und AxisZ mit unveränderten semantischen IDs. Ungültige Definitionen mit einstelliger Kurzkennung entfallen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ],
+    "title": "Provision of 3D models",
+    "titleDe": "Bereitstellung von 3D-Modellen",
+    "start": [
+      "Add a 3D file with its version and format. Describe the geometry, reference frame and bounds.",
+      "3D-Datei mit Version und Format angeben. Geometrie, Bezugssystem und Grenzen beschreiben."
+    ],
+    "source": "published/Provision of 3D Models/1/0/3/IDTA 02026-1-0-3_Template_ProvisionOf3DModels.json",
+    "pdf": "published/Provision of 3D Models/1/0/IDTA_02026-1-0_Submodel_ProvisionOf3DModels.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "ca30730ea38620fd59b47117014040711be740899e147136ab46600319bb7b62",
+    "planSha256": "3174bed422c9f43eb83c1a8c1a6cef876ac9ab5f4a843ee2d0b7607bf27c9ad2",
+    "semanticId": "https://admin-shell.io/idta/Models3D/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/Models3D/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ProvisionOf3DModels/1/0"
+  },
+  "02027@1.0.2": {
+    "key": "02027@1.0.2",
+    "number": "02027",
+    "version": "1.0.2",
+    "title": "Asset interface mappings",
+    "titleDe": "Zuordnung von Asset-Schnittstellen",
+    "start": [
+      "Reference an interface and describe each source-to-sink relationship using a pair of references.",
+      "Schnittstelle angeben und für jede Zuordnung Quelle und Ziel referenzieren."
+    ],
+    "source": "published/Asset Interfaces Mapping Configuration/1/0/2/IDTA 02027-1-0-2_Template_AIMC.json",
+    "pdf": "published/Asset Interfaces Mapping Configuration/1/0/IDTA 02027-1-0_Submodel_AssetInterfacesMappingConfiguration.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "15d9e4369278d2823541d14ae9be90a2dda16fa0e4d7c59b88af7579436ab33e",
+    "planSha256": "23c6cff8bde9643998985e69162411807a2a75588e99f1e5fc32e87e179b0e79",
+    "semanticId": "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/1/0/Submodel"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/AssetInterfacesMappingConfiguration/1/0/"
+  },
+  "02027@2.0.1": {
+    "key": "02027@2.0.1",
+    "number": "02027",
+    "version": "2.0.1",
+    "title": "Asset interface mappings",
+    "titleDe": "Zuordnung von Asset-Schnittstellen",
+    "start": [
+      "Add sources and sinks with their identifiers, polling intervals and any transformation data.",
+      "Quellen und Ziele mit Kennungen, Abfrageintervallen und gegebenenfalls Transformationsdaten anlegen."
+    ],
+    "source": "published/Asset Interfaces Mapping Configuration/2/0/1/IDTA 02027_Template_AIMC_without_examplevalues.json",
+    "pdf": "published/Asset Interfaces Mapping Configuration/2/0/1/IDTA 02027_Submodel Asset Interfaces Mapping Configuration.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "45078ddf9fcf11917b1f7076f0dafdf931f3c20137045424c788ba956a4c3702",
+    "planSha256": "415cd511a6145488d93f762e5ff351d1834b305d41eca1d9585326dcc01f64ed",
+    "semanticId": "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/AssetInterfacesMappingConfiguration/2/0/Submodel"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/IDTA02027-2-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/AssetInterfacesMappingConfiguration/2/0"
   },
   "02029-1@1.0.2": {
     "key": "02029-1@1.0.2",
@@ -690,6 +1123,66 @@
     "templateId": "https://admin-shell.io/idta-02035-7",
     "sourceId": "urn:samm:io.admin-shell.idta.batterypass.circularity:1.0.0#Circularity/submodel"
   },
+  "02036@1.0.1": {
+    "key": "02036@1.0.1",
+    "number": "02036",
+    "version": "1.0.1",
+    "notes": [
+      "Event data describes a declaration only. Studio does not publish or subscribe to events.",
+      "Die Angaben beschreiben nur die Ereignisdeklaration. Studio versendet und abonniert keine Ereignisse."
+    ],
+    "title": "Product change notifications",
+    "titleDe": "Produktänderungsmitteilungen",
+    "start": [
+      "Add a manufacturer, change ID and affected items for each record. If declaring an event, enter the observed model path, direction and state.",
+      "Für jeden Vorgang Hersteller, Änderungskennung und betroffene Artikel angeben. Bei Ereignissen Modellpfad, Richtung und Zustand eintragen."
+    ],
+    "source": "published/Product Change Notifications/1/0/1/IDTA_02036_Template_ProductChangeNotifications.json",
+    "pdf": "published/Product Change Notifications/1/0/1/IDTA_02036_Submodel_ProductChangeNotifications.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "6f17e2c652a9d2a3056a0e5391530db38881c3e5420903efa73b234a784fc543",
+    "planSha256": "f42db8c81eeab5a820e636eb31b31b2e7dd01b73c4008ae57ead5e331bd3ccde",
+    "semanticId": "0173-1#01-AHE582#003",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "0173-1#01-AHE582#003"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta_02036",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/productchangenotifications/1/0"
+  },
+  "02037-1@1.0": {
+    "key": "02037-1@1.0",
+    "number": "02037-1",
+    "version": "1.0",
+    "title": "Automation schematic",
+    "titleDe": "Automatisierungsschaltplan",
+    "start": [
+      "Name the schematic and authoring tool. Identify each device and connection, then link their functions and connectors.",
+      "Schaltplan und Werkzeug benennen. Geräte und Verbindungen identifizieren. Funktionen und Anschlüsse zuordnen."
+    ],
+    "source": "published/Automation Engineering/Part 1 Schematic/1/0/IDTA 02037-1-0_Template_AutomationEngineeringSchematic.json",
+    "pdf": "published/Automation Engineering/Part 1 Schematic/1/0/IDTA 02037-1-0_Submodel_AutomationEngineeringSchematic.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "1bfece004f3af4435423dceaede6fa0970d419eb3d9388a9aa8e09cb6a68f632",
+    "planSha256": "813998b618144b0b0cfd15abb84b0d1be5ecc9755afa027c0aa6b6e504faf065",
+    "semanticId": "https://admin-shell.io/idta/cds/AutomationEngineeringSchematic/1",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/cds/AutomationEngineeringSchematic/1"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta/SubmodelTemplate/AutomationEngineering/Schematic/1/0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/AutomationEngineering/Schematic/1/0"
+  },
   "02038-1@1.0.3": {
     "key": "02038-1@1.0.3",
     "number": "02038-1",
@@ -717,6 +1210,43 @@
     },
     "templateId": null,
     "sourceId": "https://admin-shell.io/idta/euromap/Moulds/Identification/1/0"
+  },
+  "02045@1.0.2": {
+    "key": "02045@1.0.2",
+    "number": "02045",
+    "version": "1.0.2",
+    "omittedDefinitions": [
+      "https://admin-shell.io/idta/prop/z/1/0",
+      "https://admin-shell.io/idta/prop/x/1/0",
+      "https://admin-shell.io/idta/prop/y/1/0"
+    ],
+    "notes": [
+      "AAS 3.1 requires longer short IDs. New instances use AxisX, AxisY and AxisZ with the original semantic IDs. Invalid one-letter definitions are excluded. A request for unchanged definitions blocks delivery.",
+      "AAS 3.1 erfordert längere Kurzkennungen. Neue Instanzen verwenden AxisX, AxisY und AxisZ mit unveränderten semantischen IDs. Ungültige Definitionen mit einstelliger Kurzkennung entfallen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ],
+    "title": "Asset location",
+    "titleDe": "Asset-Standort",
+    "start": [
+      "Record the address or coordinate system. Add visited areas and traces only where sharing is authorized.",
+      "Adresse oder Koordinatensystem erfassen. Besuchte Bereiche und Verläufe nur bei erlaubter Weitergabe ergänzen."
+    ],
+    "source": "published/Data Model for Asset Location/1/0/2/IDTA 02045-1-0-2_Template_DataModelForAssetLocation.json",
+    "pdf": "published/Data Model for Asset Location/1/0/IDTA 02045-1-0_Submodel_Data Model for Asset Location.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "1cbffeb17125d78de39f736d5a792f6b9eb8cc8e4d0b992b601a8338bc66d786",
+    "planSha256": "59131aee2658cfc6586cedf8f0b0306c60f7fb0a32a103cb148f63f15f30dc6b",
+    "semanticId": "https://admin-shell.io/idta/smt/assetlocation/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/smt/assetlocation/1/0"
+        }
+      ]
+    },
+    "templateId": "AssetLocation",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/DataModelforAssetLocation/1/0"
   },
   "02046@1.0.2": {
     "key": "02046@1.0.2",
@@ -773,6 +1303,189 @@
     },
     "templateId": "https://admin-shell.io/idta-02047-1-0",
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/technicaldataagv/1/0"
+  },
+  "02048@1.0.1": {
+    "key": "02048@1.0.1",
+    "number": "02048",
+    "version": "1.0.1",
+    "omittedDefinitions": [
+      "https://admin-shell.io/idta/PredictiveMaintenance/RULCondition/1/0",
+      "https://admin-shell.io/idta/PredictiveMaintenance/Standarddeviation/1/0"
+    ],
+    "notes": [
+      "Enter standard deviation as a number, as specified in the PDF. The source lists model types for this measurement and reuses the RULCondition ID for two definitions. Both IDs are omitted from the definitions. Requiring all originals blocks delivery.",
+      "Standardabweichung gemäß PDF als Zahl eingeben. Die Quelle nennt Modelltypen für diesen Messwert und verwendet die Kennung RULCondition für zwei Definitionen. Beide Kennungen entfallen bei den Definitionen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ],
+    "title": "Predictive maintenance",
+    "titleDe": "Vorausschauende Instandhaltung",
+    "start": [
+      "Enter the prediction basis and remaining useful life. Include the engineering unit and the time of the estimate.",
+      "Prognosegrundlage und Restnutzungsdauer erfassen. Einheit und Zeitpunkt der Schätzung angeben."
+    ],
+    "source": "published/Predictive Maintenance/1/0/1/IDTA 02048_Template_PredictiveMaintenance.json",
+    "pdf": "published/Predictive Maintenance/1/0/IDTA 02048_Submodel_PredictiveMaintenance.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "f0690b71f9befccdfaf4aae29d79006bcfea5b8e99aeb0a8c1c6720c09093771",
+    "planSha256": "422c6662e23925e3910ae7648768bb611cb22084271244b73413399c79ee6b09",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/PredictiveMaintenance/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/PredictiveMaintenance/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/PredictiveMaintenance/1/0"
+  },
+  "02053@1.0.3": {
+    "key": "02053@1.0.3",
+    "number": "02053",
+    "version": "1.0.3",
+    "title": "Control configuration and parameters",
+    "titleDe": "Steuerungskonfiguration und Parameter",
+    "start": [
+      "Reference the nameplate. Set units and cycle times before adding channels, axes and drives.",
+      "Typenschild referenzieren. Einheiten und Zykluszeiten festlegen, dann Kanäle, Achsen und Antriebe ergänzen."
+    ],
+    "source": "published/Control Configuration and Parametrization for NC and CNC Machines/1/0/3/IDTA 02053-1-0-3_Template_ControlConfig.json",
+    "pdf": "published/Control Configuration and Parametrization for NC and CNC Machines/1/0/IDTA 02053-1-0_Submodel_ControlConfig.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "3f9a30339e14b9337808fe43153c0e029b6b80fe9e83d3b813d7d70c9a531def",
+    "planSha256": "5ee2bdf250cb67ee6bec7e2ed079c1bceefb59885ca96f64dc335682e9f5e738",
+    "semanticId": "https://admin-shell.io/idta/ControlConfig/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/ControlConfig/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02053-1-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ControlConfigurationofCNCMachines/1/0"
+  },
+  "02056@1.0.3": {
+    "key": "02056@1.0.3",
+    "number": "02056",
+    "version": "1.0.3",
+    "title": "Data retention policies",
+    "titleDe": "Regeln zur Datenaufbewahrung",
+    "start": [
+      "Identify the covered concepts, retention period and issuer. Reference any inherited or overridden policies.",
+      "Geltende Begriffe, Aufbewahrungsdauer und Aussteller angeben. Übernommene oder ersetzte Regeln referenzieren."
+    ],
+    "source": "published/Data Retention Policies/1/0/3/IDTA 02056-1-0-3_Template_Data Retention Policies.json",
+    "pdf": "published/Data Retention Policies/1/0/IDTA 02056-1-0_Submodel_Data Retention Policies.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "71e9f625a0791c81f7600c5b6b1fba618cd7e98daab32de4659cd645fd29a9e1",
+    "planSha256": "98dd1f4f3abe81288b045eaa31105d7d5e867802bc90e9de9eeb8106c826b6dd",
+    "semanticId": "https://admin-shell.io/idta/DataRetentionPolicies/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/DataRetentionPolicies/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/DataRetentionPolicies/1/0"
+  },
+  "02058@1.0.2": {
+    "key": "02058@1.0.2",
+    "number": "02058",
+    "version": "1.0.2",
+    "title": "AI dataset",
+    "titleDe": "KI-Datensatz",
+    "start": [
+      "Identify the dataset and version. Describe storage, labels, size, metrics and boundary conditions.",
+      "Datensatz und Version identifizieren. Speicherung, Kennzeichnungen, Größe, Metriken und Randbedingungen beschreiben."
+    ],
+    "source": "published/Artificial Intelligence Dataset/1/0/2/IDTA 02058-1-0-2_Template_AIDataset_forAASMetamodelV3.1.json",
+    "pdf": "published/Artificial Intelligence Dataset/1/0/IDTA 02058-1-0_Submodel_AIDataset.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "82ca2f676effa6f1561888441271e10cf9e838f8f7a38177106074dbb468b4ae",
+    "planSha256": "6d1d95d53614c2cbf8ec1dd166e7e3b1fcd1c0ea87ad6185ccc6d65dafe135cf",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/AIDataset/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/AIDataset/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/AIDataset/1/0"
+  },
+  "02059@1.0.2": {
+    "key": "02059@1.0.2",
+    "number": "02059",
+    "version": "1.0.2",
+    "title": "AI deployment",
+    "titleDe": "KI-Bereitstellung",
+    "start": [
+      "Connect the model nameplate and deployed file. Document inputs, outputs and runtime requirements.",
+      "Modelltypenschild und bereitgestellte Datei verknüpfen. Ein- und Ausgaben sowie Laufzeitanforderungen dokumentieren."
+    ],
+    "source": "published/Artificial Intelligence Deployment/1/0/2/IDTA 02059-1-0-2_Template_AIDeployment_forAASMetamodelV3.1.json",
+    "pdf": "published/Artificial Intelligence Deployment/1/0/IDTA 02059-1-0_Submodel_AIDeployment.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "e9bc3bb9a890dd8ee15c7b2127bf18c7b658d4d6366f24b3b6940a9fb8db0960",
+    "planSha256": "0a25c77e65e78a7f84139cc5fa9b88e8e0d89413f5a9da88d350b310b255fb0d",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/AIDeployment/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/AIDeployment/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/AIDeployment/1/0"
+  },
+  "02060@1.0.2": {
+    "key": "02060@1.0.2",
+    "number": "02060",
+    "version": "1.0.2",
+    "omittedDefinitions": [
+      "https://admin-shell.io/idta/AIModelNameplate/AITypeSpecificInformation/Hyperparameter/1/0"
+    ],
+    "notes": [
+      "Hyperparameter and Example share a definition ID. Studio preserves the field references and omits the conflicting definition. Requiring all originals blocks delivery.",
+      "Hyperparameter und Example teilen eine Definitionskennung. Studio behält die Feldreferenzen und lässt die widersprüchliche Definition aus. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ],
+    "title": "AI model nameplate",
+    "titleDe": "KI-Modelltypenschild",
+    "start": [
+      "Identify the model and learning method. Describe input dimensions, outputs, training results and linked datasets.",
+      "Modell und Lernverfahren identifizieren. Eingabedimensionen, Ausgaben, Trainingsergebnisse und Datensätze beschreiben."
+    ],
+    "source": "published/Artificial Intelligence Model Nameplate/1/0/2/IDTA 02060-1-0-2_Template_AIModelNameplate.json",
+    "pdf": "published/Artificial Intelligence Model Nameplate/1/0/IDTA 02060-1-0_Submodel_AIModelNameplate.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "f627fe008e804b253b326b6b60927887b75a0020cf7d23f27ecc9a7ffc6d4c2c",
+    "planSha256": "8ea4348bccad036c81dfe0d7de9c9119c27ea94378eca75e4aaab346f958c7f3",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/AIModelNameplate/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/AIModelNameplate/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/AIModelNameplate/1/0"
   },
   "02080@1.0.2": {
     "key": "02080@1.0.2",

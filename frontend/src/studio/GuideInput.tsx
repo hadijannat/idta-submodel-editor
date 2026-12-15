@@ -1,6 +1,7 @@
 import { useContext, useState } from 'react';
 import { FileField, ValueInput } from './Fields';
 import { BlobInput } from './BlobInput';
+import { LinkedInput } from './LinkedFields';
 import { ReferenceInput } from './ReferenceInput';
 import { outsideBounds, type Slot } from './guideTree';
 import { Language, useText } from './locale';
@@ -47,6 +48,39 @@ export function Input({
           'Abweichender Elementtyp. Originaldaten prüfen.'
         )}
       />
+    );
+  if (slot.field.unavailable)
+    return (
+      <div className="stack gap-xs">
+        <strong>{title}</strong>
+        <Feedback
+          message={t(
+            'The published text values Rack and Pinion conflict with the numeric field. Leave this optional field out.',
+            'Die Textwerte Rack und Pinion widersprechen dem Zahlenfeld. Dieses optionale Feld weglassen.'
+          )}
+        />
+        {slot.item && <small>{textOf(slot.item)}</small>}
+      </div>
+    );
+  if (el.modelType === 'RelationshipElement' || el.modelType === 'BasicEventElement')
+    return <LinkedInput item={el} title={title} update={update} />;
+  if (el.modelType === 'Capability')
+    return (
+      <div className="stack gap-xs">
+        <strong>{title}</strong>
+        {slot.item ? (
+          <small>
+            {t(
+              'Capability declared. Its properties and relationships describe the ability.',
+              'Fähigkeit deklariert. Eigenschaften und Beziehungen beschreiben sie.'
+            )}
+          </small>
+        ) : (
+          <button type="button" className="textButton" onClick={() => update(() => {})}>
+            {t('Declare capability', 'Fähigkeit deklarieren')}
+          </button>
+        )}
+      </div>
     );
   if (el.modelType === 'Blob')
     return (
@@ -184,6 +218,7 @@ export function Input({
         <input
           id={id}
           aria-required={slot.required || undefined}
+          aria-describedby={id + '-requirement'}
           list={id + '-options'}
           value={textOf(el)}
           onChange={(e) => update((next) => setText(next, e.target.value))}

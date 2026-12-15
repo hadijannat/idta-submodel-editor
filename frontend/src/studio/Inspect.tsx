@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { bytes, download, filename, saveJson, size, standalone, upload } from './api';
 import { matchesReceipt, restoreDraft, saveDraft } from './backup';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
-import { formats } from './language';
+import { formats, titles } from './language';
 import { useGuide } from './useGuide';
 import { useText } from './locale';
 import {
@@ -136,6 +136,7 @@ export function OpenDialog({
   const [error, setError] = useState('');
   const [candidate, setCandidate] = useState<Draft>();
   const [delivery, setDelivery] = useState<Delivery>();
+  const [selection, setSelection] = useState('');
   const [useRequest, setUseRequest] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
   async function load(file: File) {
@@ -144,6 +145,7 @@ export function OpenDialog({
     setError('');
     setOverwrite(false);
     setDelivery(undefined);
+    setSelection('');
     setUseRequest(false);
     try {
       if (/\.studio\.json$/i.test(file.name)) {
@@ -169,9 +171,16 @@ export function OpenDialog({
   const shells = candidate?.environment.assetAdministrationShells ?? [];
   const subs = candidate?.environment.submodels ?? [];
   const template = subs.some((sm) => sm.kind === 'Template');
-  const code = subs.length === 1 ? codeOf(catalogue, subs[0]) : undefined;
-  const isPinned = !!code && original?.sha256 === catalogue[code].sha256;
-  const guide = useGuide(template && isPinned && code ? catalogue[code] : undefined);
+  // A published source can contain both templates and sample instances.
+  // Pin the bytes first and only offer the matching template submodels.
+  const pinned = subs.flatMap((sm) => {
+    if (sm.kind !== 'Template') return [];
+    const key = codeOf(catalogue, sm);
+    return key && catalogue[key].sha256 === original?.sha256 ? [key] : [];
+  });
+  const code = pinned.length === 1 ? pinned[0] : pinned.find((key) => key === selection);
+  const isPinned = pinned.length > 0;
+  const guide = useGuide(code ? catalogue[code] : undefined);
   const matches = candidate
     ? drafts.filter((row) => shellOf(row)?.id && shellOf(row)?.id === shells[0]?.id)
     : [];
@@ -419,7 +428,25 @@ export function OpenDialog({
             ) : (
               <CompareReceipt source={original} />
             )}
-            {template ? (
+            {pinned.length > 1 ? (
+              <label className="field">
+                <span>{t('Template in this file', 'Vorlage in dieser Datei')}</span>
+                <select value={selection} onChange={(e) => setSelection(e.target.value)}>
+                  <option value="">{t('Choose a template', 'Vorlage wählen')}</option>
+                  {pinned.map((key) => (
+                    <option key={key} value={key}>
+                      {t(titles(catalogue[key])[0], titles(catalogue[key])[1])}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  {t(
+                    'Start a blank product with new identifiers. Example instances stay in the original file.',
+                    'Ein leeres Produkt mit neuen Kennungen erstellen. Beispiele bleiben in der Originaldatei.'
+                  )}
+                </small>
+              </label>
+            ) : template ? (
               <Feedback
                 kind="hint"
                 message={
@@ -485,7 +512,7 @@ export function OpenDialog({
                 <Icon name="download" />
                 {t('Save input report', 'Prüfbericht speichern')}
               </button>
-              {template && isPinned && code ? (
+              {template && isPinned ? (
                 guide.error ? (
                   <>
                     <Feedback message={guide.error} />
