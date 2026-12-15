@@ -15,8 +15,8 @@ it('filters the docs table across instant navigation without changing source lin
   const table = `<table>
     <thead><tr><th>IDTA</th><th>Title</th><th>Source</th><th>Original</th><th>Classic</th><th>ZIP</th></tr></thead>
     <tbody>
-      <tr><td>02017</td><td><a href="/pdf-old">Asset interfaces</a></td><td><a href="/v1">1.0.1</a></td><td>Opens</td><td>Passed</td><td>Blocked</td></tr>
-      <tr><td>02017</td><td><a href="/pdf">Asset interfaces</a></td><td><a href="/v2">1.2.2</a></td><td>Opens</td><td>Passed</td><td>Passed</td></tr>
+      <tr><td>02017</td><td><a href="/pdf-old" title="Asset Interfaces Description">Asset interfaces</a></td><td><a href="/v1">1.0.1</a></td><td>Opens</td><td>Passed</td><td>Blocked</td></tr>
+      <tr><td>02017</td><td><a href="/pdf" title="Asset Interfaces Description">Asset interfaces</a></td><td><a href="/v2">1.2.2</a></td><td>Opens</td><td>Passed</td><td>Passed</td></tr>
       <tr><td>02035-6</td><td>Battery</td><td>1.0.2</td><td>Blocked</td><td>Check</td><td>N/A</td></tr>
       <tr><td>02011</td><td>IEC 81346 structure</td><td>1.0.3</td><td>Opens</td><td>Check</td><td>N/A</td></tr>
       <tr><td>02011</td><td>Hierarchical structures</td><td>1.1.4</td><td>Opens</td><td>Check</td><td>N/A</td></tr>
@@ -47,6 +47,8 @@ it('filters the docs table across instant navigation without changing source lin
   expect(rows()[0]).toHaveTextContent('02099-1');
   await user.clear(search);
   for (const [terms, count] of [
+    ['Asset Interfaces Description', 2],
+    ['description 02017 v1.2', 1],
     ['IDTA02017 v1.2', 1],
     ['02017@1.2.2', 1],
     ['1.2.20', 0],

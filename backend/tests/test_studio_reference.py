@@ -4,6 +4,7 @@ import csv
 import json
 import re
 from collections import Counter
+from html import escape
 from urllib.parse import unquote
 
 import pytest
@@ -22,7 +23,9 @@ def test_published_reference_is_current_and_links_each_release():
     for entry, row in zip(published, rows, strict=True):
         release = entry["releases"][0]
         assert row[0] == "| " + entry["number"]
-        assert unquote(row[1]).endswith(f"/blob/{snapshot['commit']}/{release['pdf']})")
+        pdf, title = row[1].rsplit(' "', 1)
+        assert unquote(pdf).endswith(f"/blob/{snapshot['commit']}/{release['pdf']}")
+        assert title == escape(entry["title"]).replace("|", "&#124;") + '")'
         assert row[2].startswith(f"[{release['version']}](")
         assert unquote(row[2]).endswith(
             f"/tree/{snapshot['commit']}/{release['path']})"

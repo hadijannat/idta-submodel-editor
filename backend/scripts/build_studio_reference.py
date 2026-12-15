@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
@@ -43,6 +44,7 @@ def render() -> str:
             raise ValueError(f"Missing or ambiguous guide for {release['path']}")
         installed.difference_update(keys)
         title = " / ".join(guides[k]["title"] for k in keys).replace("|", r"\|")
+        specification = escape(entry["title"], quote=True).replace("|", "&#124;")
         original = any(f["opens"] and not f["sample"] for f in release["files"])
         checks = release["checks"]
         passed = all(checks[field] for field in CLASSIC)
@@ -51,7 +53,8 @@ def render() -> str:
         classic += passed
         buyer += checks["transfer"] == "reopened"
         rows.append(
-            f"| {entry['number']} | [{title}]({link('blob', release['pdf'])}) "
+            f"| {entry['number']} | [{title}]({link('blob', release['pdf'])} "
+            f'"{specification}") '
             f"| [{release['version']}]({link('tree', release['path'])}) "
             f"| {'Opens' if original else 'Blocked'} "
             f"| {'Passed' if passed else 'Check'} | {transfer} |"
@@ -84,7 +87,7 @@ def render() -> str:
 
 In Studio, open **IDTA catalogue** and search by number or name. Each row below covers the newest patch of a published major/minor line. Select the guide title for the specification PDF or the version for the source directory.
 
-In the [searchable index](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases), try `02017` for all Asset Interfaces Description releases, `02017 v1.2` for one release line or `02017@1.2.2` for an exact patch. Use **Check result** to find releases that need attention, such as a blocked original file or a buyer ZIP that could not be reopened.
+The [searchable index](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases) matches both Studio labels and full IDTA titles. Try `02017` for all Asset Interfaces Description releases, `02017 v1.2` for one release line or `02017@1.2.2` for an exact patch. Use **Check result** to find releases that need attention, such as a blocked original file or a buyer ZIP that could not be reopened.
 
 Two choices share the 02001 file. Choose the module type package or the process equipment assembly. The version list for 02004 also offers [Handover Documentation {older["version"]}]({link("tree", earlier["path"])}).
 

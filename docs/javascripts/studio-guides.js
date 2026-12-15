@@ -37,9 +37,9 @@ function enhanceStudioGuides() {
     const [number, title, version] = Array.from(row.cells)
       .slice(0, 3)
       .map((cell) => cell.textContent.trim());
-    row.cells[1]
-      .querySelector('a')
-      ?.setAttribute('aria-label', title + ' · IDTA ' + number + ' ' + version + ' PDF');
+    const pdf = row.cells[1].querySelector('a');
+    pdf?.setAttribute('aria-label', title + ' · IDTA ' + number + ' ' + version + ' PDF');
+    const specification = pdf?.title.toLowerCase() || '';
     row.cells[2]
       .querySelector('a')
       ?.setAttribute('aria-label', version + ' · IDTA ' + number + ' source files');
@@ -49,7 +49,7 @@ function enhanceStudioGuides() {
     return {
       row,
       values,
-      text: 'idta ' + values[0] + ' ' + alias + ' ' + values[1] + ' v' + values[2],
+      text: ['idta', values[0], alias, values[1], specification, 'v' + values[2]].join(' '),
     };
   });
   table.setAttribute('data-studio-releases', '');
