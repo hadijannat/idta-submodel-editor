@@ -207,12 +207,14 @@ For files in an imported package, Studio checks recognized PNG, JPEG, SVG and PD
 
 On 15 December 2026 we tested 73 synthetic products against two isolated Linux ARM64 containers. One pump combined the five quick starts. Each other product used one of the 72 on-demand guides. We exported each as AASX with JSON and with XML, checked all 146 file digests, reopened their buyer ZIPs and verified both serializations with `aas-core3.1`. The separate BaSyx Python reader matched 124 packages and reported a difference in 22.
 
-For each receiver we started a fresh container per package. We queried shells, submodels and concept descriptions, matched records by ID, then compared field presence, values and array order. An added default or a reordered array counts as a difference. The comparison covers model records. Binary attachment retrieval needs a separate check.
+For each receiver we started a fresh container per package. We queried shells, submodels and concept descriptions, matched records by ID, then compared field presence, values and array order. An added default or a reordered array counts as a difference. The table covers model records. We checked binary attachments separately.
 
 | Receiver | AASX with JSON | AASX with XML |
 | --- | --- | --- |
 | Eclipse BaSyx AAS Environment, `POST /upload` | 73 uploads accepted. All 4,392 IDs returned. 47 products matched exactly. | 73 uploads accepted. All 4,392 IDs returned. 11 products matched exactly. |
 | AASX Server Blazor demo, SQLite startup import | The demo skipped all 73 packages. Its sample remained available. | 73 imports recorded. 72 submodel queries succeeded. None of the 72 complete responses matched exactly. |
+
+**Files in the pump example.** The nameplate and technical data share a logo. The marking and handover document each have their own file. In fresh instances we retrieved all four references through the attachment API. The three files matched the package bytes at all four paths in BaSyx with either format and in the demo with XML. The demo had no pump to query after it skipped JSON. The other 72 synthetic products contained no embedded files.
 
 On the demo, one 02021 concept ID also belonged to the preloaded sample. We repeated the import in an empty directory to distinguish the two. For **02060 v1.0.2**, both the list and individual submodel requests returned HTTP 400. A diagnostic copy without the optional `AIDataset.TimeStamp` date-time range was readable. Either bound alone reproduced the error. The original XML package retained the range. Keep the original data and check the receiver before handoff.
 
