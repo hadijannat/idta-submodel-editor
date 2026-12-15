@@ -59,6 +59,14 @@ export default function GuideRow({
             )}
           />
         )}
+      {slot.protocolIssue && (
+        <Feedback
+          message={t(
+            'Check the type and protocol identifier of this interface.',
+            'Typ und Protokollkennung der Schnittstelle prüfen.'
+          )}
+        />
+      )}
       {slot.alternative && slot.item && (
         <Feedback
           message={
@@ -92,6 +100,9 @@ export default function GuideRow({
           <span className="flex">
             {name}
             <small>
+              {(slot.parent?.field.schemes || slot.field.protocol) &&
+                slot.item?.idShort &&
+                slot.item.idShort + ' · '}
               {slot.item
                 ? entered(slot.filled)
                 : required + t(' · Add group', ' · Gruppe hinzufügen')}

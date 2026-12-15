@@ -1,5 +1,15 @@
-import { useMemo, useState } from 'react';
-import { bytes, download, filename, saveJson, size, standalone, upload } from './api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  bytes,
+  download,
+  filename,
+  getPlan,
+  rejectedSourceGuide,
+  saveJson,
+  size,
+  standalone,
+  upload,
+} from './api';
 import { matchesReceipt, restoreDraft, saveDraft } from './backup';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats, titles } from './language';
@@ -22,7 +32,16 @@ import {
 } from './model';
 import { ChangeList } from './Review';
 import { Control, Drop, Feedback, FilePicker, Icon, Loading, Modal } from './ui';
-import type { Catalogue, Delivery, Draft, Mutate, Opened, SourceCheck, Guide } from './types';
+import type {
+  Catalogue,
+  Delivery,
+  Draft,
+  Mutate,
+  Opened,
+  SourceCheck,
+  Guide,
+  PublishedGuide,
+} from './types';
 
 export function BackupButton({ draft }: { draft: Draft }) {
   const t = useText();
@@ -135,24 +154,55 @@ export function OpenDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [candidate, setCandidate] = useState<Draft>();
+  const [alternative, setAlternative] = useState<PublishedGuide>();
   const [delivery, setDelivery] = useState<Delivery>();
   const [selection, setSelection] = useState('');
   const [useRequest, setUseRequest] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
+  const pendingRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingRequest.current?.abort(), []);
+  async function startBlank(entry: PublishedGuide) {
+    if (pendingRequest.current || loading) return;
+    const controller = new AbortController();
+    pendingRequest.current = controller;
+    setLoading(true);
+    try {
+      const plan = await getPlan(entry, controller.signal);
+      if (controller.signal.aborted) return;
+      const verified = { ...entry, plan };
+      submit(createDraft(verified, entry.title, 'Instance'), undefined, verified);
+    } catch (e) {
+      if (!controller.signal.aborted) setError((e as Error).message);
+    } finally {
+      pendingRequest.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
   async function load(file: File) {
-    if (loading) return;
+    if (pendingRequest.current || loading) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    pendingRequest.current = controller;
     setLoading(true);
     setError('');
     setOverwrite(false);
+    setAlternative(undefined);
     setDelivery(undefined);
     setSelection('');
     setUseRequest(false);
     try {
       if (/\.studio\.json$/i.test(file.name)) {
-        setCandidate(await restoreDraft(file));
+        const restored = await restoreDraft(file, signal);
+        if (!signal.aborted) setCandidate(restored);
         return;
       }
-      const data = await upload<Opened>(file, /\.zip$/i.test(file.name) ? 'delivery' : 'open');
+      const data = await upload<Opened>(
+        file,
+        /\.zip$/i.test(file.name) ? 'delivery' : 'open',
+        undefined,
+        signal
+      );
+      if (signal.aborted) return;
       const opened = importDraft(data, file.name);
       if (data.delivery && opened.origin) {
         opened.origin.archiveSha256 = data.delivery.archiveSha256;
@@ -162,9 +212,15 @@ export function OpenDialog({
       }
       setCandidate(opened);
     } catch (e) {
+      if (signal.aborted) return;
+      // Preserve the reader error even if the browser cannot hash the source.
+      const match = await rejectedSourceGuide(e, file, catalogue, signal).catch(() => undefined);
+      if (signal.aborted) return;
+      setAlternative(match);
       setError((e as Error).message);
     } finally {
-      setLoading(false);
+      pendingRequest.current = null;
+      if (!signal.aborted) setLoading(false);
     }
   }
   const original = candidate?.origin;
@@ -229,35 +285,74 @@ export function OpenDialog({
     >
       {!candidate ? (
         <>
-          <p className="intro">
-            {t(
-              'Inspect an existing product or template before creating a draft. The original file is never overwritten.',
-              'Produkt oder Vorlage vor dem Import prüfen. Die Originaldatei bleibt unverändert.'
-            )}
-          </p>
+          {!alternative && (
+            <p className="intro">
+              {t(
+                'Inspect an existing product or template before creating a draft. The original file is never overwritten.',
+                'Produkt oder Vorlage vor dem Import prüfen. Die Originaldatei bleibt unverändert.'
+              )}
+            </p>
+          )}
+          <Feedback message={error} />
+          {alternative && (
+            <section className="soft stack gap-sm">
+              <strong>
+                IDTA {alternative.number} · v{alternative.version} ·{' '}
+                {t(alternative.title, alternative.titleDe)}
+              </strong>
+              <p>
+                {t(
+                  'Exact IDTA file match. The package stays closed. Start a blank product with new IDs, without importing values, files or links.',
+                  'Exakte IDTA-Datei erkannt. Das Paket bleibt geschlossen. Ein leeres Produkt erhält neue IDs. Werte, Dateien und Links werden nicht importiert.'
+                )}
+              </p>
+              {alternative.notes && <small>{t(...alternative.notes)}</small>}
+              <button
+                type="button"
+                className="button primary"
+                disabled={loading}
+                onClick={() => void startBlank(alternative)}
+              >
+                {loading
+                  ? t('Loading guide…', 'Vorlage laden…')
+                  : t('Start blank guide', 'Mit leerer Vorlage starten')}
+                <Icon name="arrow" />
+              </button>
+              <small className="mono digest">SHA-256 · {alternative.sha256}</small>
+            </section>
+          )}
           <Drop onFiles={(files) => void load(files[0])}>
-            <div className="uploadZone">
-              <Icon name="folder" size={34} />
-              <h3>{t('Drop your file here', 'Datei hier ablegen')}</h3>
-              <p>AASX · JSON · XML · {t('Buyer ZIP', 'Kunden-ZIP')} · .studio.json</p>
+            <div className={alternative ? 'row wrap' : 'uploadZone'}>
+              {!alternative && (
+                <>
+                  <Icon name="folder" size={34} />
+                  <h3>{t('Drop your file here', 'Datei hier ablegen')}</h3>
+                  <p>AASX · JSON · XML · {t('Buyer ZIP', 'Kunden-ZIP')} · .studio.json</p>
+                </>
+              )}
               <FilePicker
                 disabled={loading}
-                label={t('Choose file', 'Datei wählen')}
+                label={
+                  alternative
+                    ? t('Choose another file', 'Andere Datei wählen')
+                    : t('Choose file', 'Datei wählen')
+                }
                 accept=".aasx,.json,.xml,.zip"
                 onFiles={(f) => void load(f[0])}
               />
             </div>
           </Drop>
-          {loading && (
+          {loading && !alternative && (
             <Loading label={t('Reading the model and attachments…', 'Modell und Anhänge lesen…')} />
           )}
-          <p className="caption">
-            {t(
-              'One AAS environment per package. AAS 3.0 and 3.1 XML are detected by namespace. JSON is checked against 3.1 by default.',
-              'Eine AAS-Umgebung je Paket. XML wird nach Namensraum erkannt. JSON wird standardmäßig gegen 3.1 geprüft.'
-            )}
-          </p>
-          <Feedback message={error} />
+          {!alternative && (
+            <p className="caption">
+              {t(
+                'One AAS environment per package. AAS 3.0 and 3.1 XML are detected by namespace. JSON is checked against 3.1 by default.',
+                'Eine AAS-Umgebung je Paket. XML wird nach Namensraum erkannt. JSON wird standardmäßig gegen 3.1 geprüft.'
+              )}
+            </p>
+          )}
         </>
       ) : candidate.restoredFrom ? (
         <>

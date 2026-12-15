@@ -14,7 +14,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.config import get_settings
-from app.services.studio import published
+from app.services.studio import plant, published
 from app.services.studio.backup import restore
 from app.services.studio.delivery import batch, inspect, read_buyer, review
 from app.services.studio.handoff import deliver, open_delivery
@@ -91,8 +91,38 @@ _V4_PLANS = (
 )
 
 
+_V5_PLANS = (
+    *_V4_PLANS,
+    "02001@1.0.3",
+    "02001@1.0.3~pea",
+    "02010@1.0.3",
+    "02011@1.1.4",
+    "02011@1.0.3",
+    "02012@1.0.2",
+    "02015@2.0.3",
+    "02016@2.0.2",
+    "02018@1.0.2",
+    "02020@1.0.3",
+    "02021@1.0.3",
+    "02026@1.0.3",
+    "02027@1.0.2",
+    "02027@2.0.1",
+    "02036@1.0.1",
+    "02037-1@1.0",
+    "02045@1.0.2",
+    "02048@1.0.1",
+    "02053@1.0.3",
+    "02056@1.0.3",
+    "02058@1.0.2",
+    "02059@1.0.2",
+    "02060@1.0.2",
+)
+
+
 @router.get("/templates")
-def templates(guides: Literal["v1", "v2", "v3", "v4", "v5"] = "v1") -> dict[str, dict]:
+def templates(
+    guides: Literal["v1", "v2", "v3", "v4", "v5", "v6"] = "v1",
+) -> dict[str, dict]:
     """Return only the guides supported by the requested client version."""
     available = catalogue()
     codes = _V1_GUIDES if guides == "v1" else _V2_GUIDES
@@ -102,6 +132,8 @@ def templates(guides: Literal["v1", "v2", "v3", "v4", "v5"] = "v1") -> dict[str,
     if guides == "v4":
         result.update({k: published.summaries()[k] for k in _V4_PLANS})
     if guides == "v5":
+        result.update({k: published.summaries()[k] for k in _V5_PLANS})
+    if guides == "v6":
         result.update(published.summaries())
     return result
 
@@ -131,6 +163,8 @@ def _upload(name: str, data: bytes, purpose: str, separator: str | None) -> dict
         return restore(data)
     if purpose == "source" and fmt in ("csv", "xlsx", "pdf"):
         return source(data, fmt, separator=separator)
+    if purpose == "plant" and fmt == "aml":
+        return plant.project(data, for_picker=True).options()
     if purpose == "attachment":
         media = verify_media(data, name)
         if not media or "/" in name or "\\" in name:
@@ -183,7 +217,7 @@ async def open_file(
     response: Response,
     separator: Literal["comma", "semicolon", "tab"] | None = None,
     purpose: Literal[
-        "open", "source", "attachment", "request", "draft", "delivery"
+        "open", "source", "attachment", "request", "draft", "delivery", "plant"
     ] = "open",
 ):
     response.headers["Cache-Control"] = "no-store"
@@ -193,6 +227,7 @@ async def open_file(
         "delivery": MAX_TOTAL + 2 * MIB,
         "source": MAX_FILE,
         "attachment": MAX_FILE,
+        "plant": MAX_FILE,
         "request": 64 * 1024,
     }[purpose]
     limit = min(limit, get_settings().max_upload_size_mb * MIB)

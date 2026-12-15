@@ -1,11 +1,36 @@
 import { expect, type Page } from '@playwright/test';
-import type { Element, Environment, Report } from '../../../src/studio/types';
+import type { Element, Environment, Plan, Report } from '../../../src/studio/types';
 
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 export const field = (page: Page, id: string) => page.locator('[data-field="' + id + '"]');
 export const dialog = (page: Page) => page.getByRole('dialog');
 export const saved = (page: Page) =>
   expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+
+export async function openPlan(page: Page, code: string): Promise<Plan> {
+  const response = page.waitForResponse(
+    (r) => r.url().includes('/api/studio/templates?guides=') && r.request().method() === 'GET'
+  );
+  await page.goto('/studio');
+  const api = await response;
+  const meta = (await api.json())[code];
+  const source = await page.request.get(new URL('/api/studio/guides/' + meta.key, api.url()).href);
+  expect(source.ok()).toBe(true);
+  return source.json();
+}
+
+export async function openFields(page: Page, plan: Plan, rows: Element[]) {
+  const sm = { ...plan.root.element, id: 'urn:example:sub', submodelElements: rows };
+  await button(page, 'Open file').click();
+  await dialog(page)
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'equipment.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ submodels: [sm] })),
+    });
+  await button(page, 'Open as new draft').click();
+}
 
 export async function select(page: Page, number: string, version?: string) {
   const panel = dialog(page);

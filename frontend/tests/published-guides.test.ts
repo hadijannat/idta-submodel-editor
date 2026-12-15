@@ -1,56 +1,91 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getPlan } from '../src/studio/api';
-import {
-  caption,
-  ensureSlot,
-  fieldSearch,
-  guideTree,
-  previewValue,
-  roleOf,
-  targetSlot,
-} from '../src/studio/guideTree';
+import { getPlan, rejectedSourceGuide, upload } from '../src/studio/api';
+import embedded from '../src/studio/embeddedSources.json';
+import { caption, ensureSlot, guideTree, previewValue, targetSlot } from '../src/studio/guideTree';
 import {
   addField,
   children,
   codeOf,
   createDraft,
   instanceOf,
-  compareDefinitions,
-  definitionConflicts,
-  includesTemplate,
-  restorableReferences,
   setText,
-  attachTemplate,
   removeAt,
 } from '../src/studio/model';
-import type { Catalogue, Plan, PublishedGuide } from '../src/studio/types';
 import pins from '../src/studio/guidePins.json';
+import { bytes, guide, index, registry } from './publishedFixtures';
 
-// Read exactly the plans that ship in the backend. The browser only downloads
-// a single selection and cannot import these files from the frontend bundle.
-const root = '../backend/app/services/studio/resources/guides/';
-const index: Record<string, PublishedGuide> = JSON.parse(readFileSync(root + 'index.json', 'utf8'));
-const bytes = (key: string) => gunzipSync(readFileSync(root + key + '.json.gz'));
-const guide = (key: string) => ({
-  ...index[key],
-  plan: JSON.parse(bytes(key).toString()) as Plan,
-});
 const runs = '02031-2@1.0';
 const dpp = '02099-1@1.0.2';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('installed guides', () => {
+  it('offers the separate embedded guide only after an exact rejected source match', async () => {
+    const [pin] = embedded;
+    expect(embedded.map((p) => p.key)).toEqual(
+      Object.keys(index).filter((code) => index[code].embeddedModel)
+    );
+    expect(index[pin.key].sha256).toBe(pin.sha256);
+    const file = new File([new Uint8Array(pin.bytes)], 'renamed.aasx');
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementation(
+        async () => new Response(JSON.stringify({ message: 'Not importable' }), { status: 422 })
+      );
+    vi.stubGlobal('fetch', fetch);
+    const failure = await upload(file, 'open').catch((e: unknown) => e);
+    await expect(
+      rejectedSourceGuide(new Error('offline'), file, registry)
+    ).resolves.toBeUndefined();
+    await expect(
+      rejectedSourceGuide(failure, new File(['x'], 'other.aasx'), registry)
+    ).resolves.toBeUndefined();
+    const cancelled = new AbortController();
+    cancelled.abort();
+    await expect(
+      rejectedSourceGuide(failure, file, registry, cancelled.signal)
+    ).resolves.toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
+    await expect(rejectedSourceGuide(failure, file, registry)).resolves.toBeUndefined();
+    // Simulate only the browser digest to test the positive route without
+    // redistributing the upstream archive. Real bytes are checked offline.
+    const expected = Uint8Array.from(Buffer.from(pin.sha256, 'hex')).buffer;
+    const digest = vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(expected);
+    try {
+      const inFlight = new AbortController();
+      const pending = rejectedSourceGuide(failure, file, registry, inFlight.signal);
+      inFlight.abort();
+      await expect(pending).resolves.toBeUndefined();
+      expect(digest).not.toHaveBeenCalled();
+      await expect(rejectedSourceGuide(failure, file, registry)).resolves.toBe(index[pin.key]);
+      for (const change of [
+        { embeddedModel: false },
+        { key: '02004@2.0.4' as const },
+        { sha256: 'f'.repeat(64) },
+        { planSha256: '0'.repeat(64) },
+      ]) {
+        const edited = { ...registry, [pin.key]: { ...index[pin.key], ...change } };
+        await expect(rejectedSourceGuide(failure, file, edited)).resolves.toBeUndefined();
+      }
+      const other = await upload(file, 'attachment').catch((e: unknown) => e);
+      await expect(rejectedSourceGuide(other, file, registry)).resolves.toBeUndefined();
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      digest.mockRestore();
+    }
+  });
+
   it('pins the complete set of client plans', () => {
     expect(Object.keys(pins).sort()).toEqual(Object.keys(index).sort());
   });
   it.each(Object.keys(pins))(
     'loads %s by digest without copying examples into a product',
     async (key) => {
-      const fetch = vi.fn(async () => new Response(bytes(key)));
+      const fetch = vi.fn<typeof globalThis.fetch>(
+        async () => new Response(new Uint8Array(bytes(key)))
+      );
       vi.stubGlobal('fetch', fetch);
       const plan = await getPlan(index[key], new AbortController().signal);
       expect(fetch.mock.calls[0][0]).toContain('/api/studio/guides/' + encodeURIComponent(key));
@@ -62,7 +97,7 @@ describe('installed guides', () => {
       expect(sm.id).not.toBe(selected.sourceId);
       expect(sm.id).not.toBe(instanceOf(selected).id);
       expect(sm.kind).toBe('Instance');
-      expect(codeOf(index as Catalogue, sm)).toBe(key);
+      expect(codeOf(registry, sm)).toBe(key);
       expect(tree.extra).toEqual([]);
       expect(tree.all.some((s) => previewValue(s.item))).toBe(false);
       expect(tree.all.some((s) => /__0+__$/.test(s.item?.idShort || ''))).toBe(false);
@@ -103,7 +138,7 @@ describe('installed guides', () => {
       vi
         .fn()
         .mockResolvedValueOnce(new Response('broken'))
-        .mockResolvedValueOnce(new Response(bytes(runs)))
+        .mockResolvedValueOnce(new Response(new Uint8Array(bytes(runs))))
     );
     const signal = new AbortController().signal;
     await expect(getPlan(index[runs], signal)).rejects.toThrow(/guide has changed/);
@@ -201,213 +236,4 @@ it('includes every installed module in progress and allows removal above the min
   expect(missing()).toBeUndefined();
   expect(check().all.find((s) => s.item === first)?.canRemove).toBe(false);
   expect(first.value).toBe('Drive');
-});
-
-it('preserves the original product when two published definitions conflict', () => {
-  const draft = createDraft(guide('02031-1@1.0'), 'Line 8', 'Type');
-  const before = structuredClone(draft);
-  expect(() => attachTemplate(draft, guide(runs))).toThrow(
-    /conflicts with an existing concept description/
-  );
-  expect(draft).toEqual(before);
-});
-
-it('bounds broad results but still finds an exact repeat outside the first page', () => {
-  const selected = guide(runs);
-  const sm = instanceOf(selected);
-  for (let i = 0; i < 101; i++) addField(sm, selected.plan.root.children![0]);
-  const all = guideTree(selected.plan.root, sm, 0).all;
-  const search = fieldSearch(all, 'en');
-  expect(search('run', 51)).toHaveLength(51);
-  expect(search('Run102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
-  expect(search('run 102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
-});
-
-describe('combining published releases', () => {
-  const battery = Object.keys(index)
-    .filter((k) => k.startsWith('02035-'))
-    .sort();
-  const installed = Object.fromEntries(battery.map((code) => [code, guide(code)])) as Catalogue;
-
-  it('combines all seven battery parts only after the actual conflicts have been reviewed', () => {
-    const draft = createDraft(guide(battery[0]), 'Demonstrator', 'Instance');
-    for (const key of battery.slice(1)) {
-      const incoming = guide(key);
-      const conflicts = definitionConflicts(draft, incoming);
-      if (incoming.number === '02035-4') {
-        expect(conflicts).toHaveLength(2);
-        const before = structuredClone(draft);
-        expect(() => attachTemplate(draft, incoming)).toThrow('conflicts');
-        expect(() => attachTemplate(draft, incoming, conflicts.slice(0, 1))).toThrow('conflicts');
-        const stale = structuredClone(conflicts);
-        stale[0].current.idShort = 'AnotherDefinition';
-        expect(() => attachTemplate(draft, incoming, stale)).toThrow('conflicts');
-        expect(draft).toEqual(before);
-      } else expect(conflicts).toHaveLength(0);
-      attachTemplate(draft, incoming, conflicts);
-      for (const { current } of conflicts) {
-        expect(draft.environment.conceptDescriptions!.filter((c) => c.id === current.id)).toEqual([
-          current,
-        ]);
-      }
-    }
-    const env = draft.environment;
-    expect(env.submodels!.map((sm) => codeOf(installed, sm))).toEqual(battery);
-    expect(env.assetAdministrationShells![0].submodels).toHaveLength(7);
-    const ids = env.conceptDescriptions!.map((cd) => cd.id);
-    expect(new Set(ids).size).toEqual(ids.length);
-    const diff = compareDefinitions(draft, installed);
-    expect(diff.ambiguous).toHaveLength(2);
-    expect(diff.omitted).toHaveLength(2);
-    expect(diff.changed).toEqual([]);
-    env.conceptDescriptions = env.conceptDescriptions!.filter(
-      (cd) => !diff.ambiguous.includes(cd.id)
-    );
-    expect(compareDefinitions(draft, installed).missing).toEqual([]);
-    expect(restorableReferences(draft, installed)).toEqual([]);
-  });
-
-  it.each([
-    ['02035-2@1.0.2', '02004@2.0.4'],
-    ['02035-3@1.0.2', '02023@1.0.3'],
-  ])('uses the exact template ID to distinguish %s from %s', (k, other) => {
-    const draft = createDraft(guide(k), 'Battery', 'Instance');
-    const sm = draft.environment.submodels![0];
-    const c = index as Catalogue;
-    expect(codeOf(c, sm)).toBe(k);
-    expect(includesTemplate([sm], guide(k))).toBe(true);
-    expect(includesTemplate([sm], guide(other))).toBe(false);
-    attachTemplate(draft, guide(other), definitionConflicts(draft, guide(other)));
-    expect(draft.environment.submodels!.map((s) => codeOf(c, s))).toEqual([k, other]);
-    delete sm.administration!.templateId;
-    expect(codeOf(c, sm)).toBeUndefined();
-    expect(includesTemplate([sm], guide(other))).toBe(true);
-  });
-
-  it('limits mutually exclusive options to their own parent and catches stale selections', () => {
-    const { plan } = guide('02032@1.0.1');
-    const sm = instanceOf(guide('02032@1.0.1'));
-    const all = guideTree(plan.root, sm, 0).all;
-    const tube = all.find((s) => s.field.element.idShort === 'Tube')!;
-    const bar = all.find((s) => s.field.element.idShort === 'RoundBar')!;
-    ensureSlot(sm, tube);
-    expect(() => ensureSlot(sm, bar)).toThrow('other alternative');
-    const live = guideTree(plan.root, sm, 0).all.find((s) => s.key === bar.key)!;
-    expect(live.alternative?.key).toBe(tube.key);
-    expect(() => ensureSlot(sm, live)).toThrow('other alternative');
-    const shape = ensureSlot(sm, tube.parent!);
-    addField(shape, bar.field);
-    const invalid = guideTree(plan.root, sm, 0);
-    expect(invalid.missing.some((s) => s.key === tube.key)).toBe(true);
-    expect(invalid.missing.find((s) => s.key === tube.key)?.canRemove).toBe(true);
-  });
-});
-
-describe('IDTA 02020 capability choices', () => {
-  function setup() {
-    const selected = guide('02020@1.0.3');
-    const sm = instanceOf(selected);
-    const tree = () => guideTree(selected.plan.root, sm, 0);
-    const slot = (id: string) => tree().all.find((s) => s.field.element.idShort === id)!;
-    return { sm, tree, slot };
-  }
-  it('prioritises the exact name and checks role type, semantic identity and mutually exclusive truth values', () => {
-    const { tree, slot } = setup();
-    expect(fieldSearch(tree().all, 'en')('Capability', 51)[0].field.element.idShort).toBe(
-      'Capability'
-    );
-    const { field, item } = slot('Capability');
-    expect(roleOf(field, item!).selected).toBe('');
-    const [required, offered] = field.roles!;
-    const role = { kind: 'ValueQualifier', valueType: 'xs:boolean', value: '1' };
-    item!.qualifiers = [
-      { ...required, ...role },
-      { type: 'Other', value: 'example' },
-    ];
-    expect(roleOf(field, item!).selected).toBe('Required');
-    item!.qualifiers.push({ ...offered, ...role });
-    expect(roleOf(field, item!).selected).toBe('invalid');
-    expect(tree().missing.map((s) => s.item)).toContain(item);
-    item!.qualifiers[0].value = 'false';
-    expect(roleOf(field, item!).selected).toBe('Offered');
-    item!.qualifiers[2].semanticId = required.semanticId;
-    expect(roleOf(field, item!).selected).toBe('invalid');
-  });
-  it('keeps choices scoped to the container and blocks other representations until removal', () => {
-    const { tree, sm, slot } = setup();
-    expect(tree().missing).toHaveLength(0);
-    const group = ensureSlot(sm, slot('PropertyContainer'));
-    expect(slot('PropertyContainer').choiceIssue).toBe('missing');
-    const range = ensureSlot(sm, slot('PropertyRange'));
-    expect(slot('PropertyContainer').choiceIssue).toBeUndefined();
-    expect(tree().missing.map((s) => s.item)).toContain(range);
-    range.min = '0';
-    expect(tree().missing).toHaveLength(0);
-    expect(() => ensureSlot(sm, slot('PropertyProperty'))).toThrow(/other alternative/);
-    range.idShort = 'StrokeLength';
-    expect(slot('PropertyRange').item).toBe(range);
-    expect(children(group)).toEqual([range]);
-    expect(tree().extra).toHaveLength(0);
-    ensureSlot(sm, slot('ConstraintSet'));
-    expect(slot('ConstraintSet').choiceIssue).toBe('missing');
-    const tag = ensureSlot(sm, slot('ConstraintType'));
-    expect(slot('PropertyConstraintContainer').choiceIssue).toBe('missing');
-    setText(tag, 'OperationConstraint');
-    ensureSlot(sm, slot('BasicConstraint'));
-    expect(slot('PropertyConstraintContainer').choiceIssue).toBe('mismatch');
-    setText(tag, 'BasicConstraint');
-    expect(slot('PropertyConstraintContainer').choiceIssue).toBeUndefined();
-  });
-});
-
-it('keeps policy names numbered after an imported member and blocks a malformed alias', () => {
-  const selected = guide('02056@1.0.3');
-  const sm = instanceOf(selected);
-  const tree = () => guideTree(selected.plan.root, sm, 0);
-  const target = tree().all.find((s) => s.field.numbered)!;
-  const first = ensureSlot(sm, target);
-  expect(first.idShort).toBe('Policy01');
-  const second = addField(target.parent!.item!, target.field);
-  expect(second.idShort).toBe('Policy02');
-  second.idShort = 'PolicyX';
-  expect(tree().missing.map((s) => s.item)).toContain(second);
-  expect(tree().extra).toHaveLength(0);
-});
-
-it('distinguishes a missing optional field from an unlisted imported code', () => {
-  const g = guide('02019@1.0.4');
-  const sm = instanceOf(g);
-  const inspect = () => guideTree(g.plan.root, sm, 0);
-  const field = inspect().all.find((s) => s.field.element.idShort === 'FailureProbability');
-  if (!field) throw new Error('Missing probability field');
-  const item = ensureSlot(sm, field);
-  const missing = () => inspect().missing.some((s) => s.item === item);
-  expect(missing()).toBe(false);
-  for (const value of ['   ', '\ufeff', 'unknown']) {
-    item.value = value;
-    expect(missing()).toBe(true);
-  }
-  setText(item, 'low');
-  expect(missing()).toBe(false);
-  setText(item, '');
-  expect(missing()).toBe(false);
-});
-
-it('recognizes the conflicting rack field by either source IRI after renaming', () => {
-  const g = guide('02021@1.0.3');
-  const sm = instanceOf(g);
-  const inspect = () => guideTree(g.plan.root, sm, 0);
-  const slot = inspect().all.find((s) => s.field.unavailable);
-  if (!slot?.parent?.parent) throw new Error('Missing rack drive field');
-  const rack = ensureSlot(sm, slot.parent);
-  const member = { ...structuredClone(slot.field.element), idShort: 'DrivePart', value: '1' };
-  (rack.statements ??= []).push(member);
-  expect(inspect().missing.some((s) => s.item === member)).toBe(true);
-  rack.idShort = 'FeedAxle';
-  ensureSlot(sm, slot.parent.parent).idShort = 'DriveAssembly';
-  const key = member.semanticId!.keys[0];
-  key.value = 'https://admin-shell.io/idta/PowerDriveTrainSizing/MovingPart/1/0';
-  expect(inspect().missing.some((s) => s.item === member)).toBe(true);
-  key.value = 'urn:example:vendor:drive';
-  expect(inspect().extra.some((s) => s.item === member)).toBe(true);
 });

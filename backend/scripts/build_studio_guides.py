@@ -17,6 +17,15 @@ from app.services.studio.models import compact, semantic
 from app.services.studio.published import CHILDREN, DIRECTORY, LIST
 from app.services.studio.safety import digest
 from scripts.build_studio_catalogue import OUTPUT, UPSTREAM, repository
+from scripts.studio_guide_rules import (
+    INTERFACES,
+    PRODUCTION_CALENDAR,
+    PLANT_DATA,
+    interface_source,
+    interface_rules,
+    property_rules,
+    multi_member_list,
+)
 from scripts.studio_guide_sources import MATERIALS, MTP, source_model
 
 PICKS = Path(__file__).with_name("studio-guides.json")
@@ -102,6 +111,8 @@ def _capability_rules(source: dict, plan: dict) -> None:
 def compile_field(
     source: dict, choices: dict[str, list], *, in_list: bool = False, sha: str = ""
 ) -> dict:
+    if sha in INTERFACES:
+        source = interface_source(source, sha)
     kind = source["modelType"]
     if kind not in SUPPORTED:
         raise ValueError(f"No authoring control for {kind}")
@@ -126,22 +137,18 @@ def compile_field(
             plan["exclusive"] = exclusive
     if level := info.get("RequiredAtDQL"):
         plan["qualityLevel"] = level
+    if sha == PLANT_DATA and name == "AutomationMLVersion":
+        # AR AMLinAAS V1.0 section 3.2 and the 02075 element description.
+        plan["choices"] = ["1", "2"]
+    if sha == PLANT_DATA and name == "AutomationMLData":
+        plan["plantFile"] = True
+    if sha == PRODUCTION_CALENDAR and kind == "File" and name == "calendar":
+        # 02067 Table 1 specifies text/calendar only when the file is populated.
+        plan["requiredMedia"] = "text/calendar"
     if kind == "Blob" and source.get("contentType"):
         plan["mediaHint"] = source["contentType"]
     if kind == "Property":
-        if interval := info.get("SMT/AllowedRange"):
-            bounds = re.fullmatch(r"\[\s*([0-9]+)\s*,\s*([0-9]+)\s*\]", interval)
-            if not bounds or source["valueType"] != "xs:decimal":
-                raise ValueError(f"Check the allowed range for {name}")
-            low, high = map(int, bounds.groups())
-            if not low <= high <= 2**53 - 1:
-                raise ValueError(f"Check the interval endpoints for {name}")
-            plan["bounds"] = [low, high]
-        options = info.get("SMT/AllowedValue", "")
-        if options:
-            plan["choices"] = [
-                s.strip() for s in re.split(r"[;|]", options) if s.strip()
-            ]
+        property_rules(plan, source, info, sha)
         if (suggestions := info.get("FormChoices")) and (
             "PresetIdShort" in info
             or name
@@ -243,12 +250,12 @@ def compile_field(
             if "semanticIdListElement" in source:
                 member["semanticId"] = source["semanticIdListElement"]
             items = [member]
-        if kind == LIST and len(items) != 1:
-            raise ValueError(f"Check list prototypes for {name}")
         plan["children"] = [
             compile_field(item, choices, in_list=kind == LIST, sha=sha)
             for item in items
         ]
+        if kind == LIST and len(items) != 1:
+            multi_member_list(plan, source, sha)
         if plan.get("itemTypes"):
             plan["children"][0]["minimum"] = 1
     if sha == DRIVE_SIZING and name in ("RackDrive", "TransformationMechanism"):
@@ -256,6 +263,8 @@ def compile_field(
         plan["matchConcepts"] = [semantic(source)]
     if sha == CAPABILITY:
         _capability_rules(source, plan)
+    if sha in INTERFACES:
+        interface_rules(plan, source)
     return plan
 
 
@@ -362,13 +371,32 @@ def main() -> None:
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    outputs = build(repository(args.checkout))
+    files = repository(args.checkout)
+    outputs = build(files)
     # A cached client must not open a saved product with a different rule set.
     registry = json.loads(outputs["index.json"])
     pins = (
         json.dumps({k: v["planSha256"] for k, v in registry.items()}, indent=2) + "\n"
     )
+    # Only an exact, reviewed source can lead from a rejected package to a
+    # separate blank guide. The reader still refuses to rewrite that package.
+    embedded_path = CLIENT_PINS.with_name("embeddedSources.json")
+    embedded = (
+        json.dumps(
+            [
+                {"key": k, "bytes": len(files[v["source"]]), "sha256": v["sha256"]}
+                for k, v in registry.items()
+                if v.get("embeddedModel")
+            ],
+            indent=2,
+        )
+        + "\n"
+    )
     if args.check:
+        if embedded_path.read_text() != embedded:
+            raise SystemExit(
+                "The embedded source pins differ from the selected releases."
+            )
         if CLIENT_PINS.read_text() != pins:
             raise SystemExit("The client guide pins differ from the installed plans.")
         installed = {f.name for f in DIRECTORY.iterdir() if f.is_file()}
@@ -382,6 +410,7 @@ def main() -> None:
             if data != previous:
                 raise SystemExit(f"Guide differs from the pinned source: {name}")
     else:
+        embedded_path.write_text(embedded)
         CLIENT_PINS.write_text(pins)
         DIRECTORY.mkdir(exist_ok=True)
         for name, data in outputs.items():

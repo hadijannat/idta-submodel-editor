@@ -93,14 +93,16 @@ export function Control({
   );
 }
 export function Feedback({
+  id,
   message,
   kind = 'error',
 }: {
+  id?: string;
   message: string;
   kind?: 'error' | 'ok' | 'hint';
 }) {
   return message ? (
-    <div className={'feedback ' + kind} role={kind === 'error' ? 'alert' : 'status'}>
+    <div id={id} className={'feedback ' + kind} role={kind === 'error' ? 'alert' : 'status'}>
       <Icon name={kind === 'error' ? 'alert' : kind === 'ok' ? 'check' : 'info'} size={17} />
       <span>{message}</span>
     </div>
@@ -172,6 +174,7 @@ export function Modal({
 }
 export function FilePicker({
   id,
+  errorId,
   accept,
   label,
   onFiles,
@@ -181,6 +184,7 @@ export function FilePicker({
   disabled = false,
 }: {
   id?: string;
+  errorId?: string;
   accept: string;
   label: string;
   onFiles: (files: File[]) => void;
@@ -195,6 +199,8 @@ export function FilePicker({
       <button
         type="button"
         id={id}
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
         className={className}
         disabled={disabled}
         onClick={() => ref.current?.click()}
@@ -205,6 +211,8 @@ export function FilePicker({
       <input
         ref={ref}
         type="file"
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
         hidden
         disabled={disabled}
         tabIndex={-1}

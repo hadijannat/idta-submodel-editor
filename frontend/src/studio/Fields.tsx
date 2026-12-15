@@ -1,5 +1,5 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { attachment, bytes, download, size } from './api';
+import { useContext, useMemo, useState } from 'react';
+import { FileField } from './FileField';
 import { countries, label, languageName } from './language';
 import { Language, useText } from './locale';
 import {
@@ -11,7 +11,6 @@ import {
   langValues,
   lookup,
   pin,
-  partPath,
   putFile,
   removeAt,
   required,
@@ -30,9 +29,9 @@ import {
   setQuantityUnit,
 } from './guided';
 import ProcessVariables from './ProcessVariables';
-import { Control, Drop, Feedback, FilePicker, Icon, Modal } from './ui';
+import { Control, Feedback, Icon, Modal } from './ui';
 import guidance from './nameplate-guidance.json';
-import type { Catalogue, Draft, Element, FilePart, Mutate, Submodel } from './types';
+import type { Catalogue, Draft, Element, GuideField, Mutate, Submodel } from './types';
 
 const pages: Record<string, number> = guidance.pages;
 const notes: Record<string, string[]> = guidance.notes;
@@ -279,207 +278,8 @@ export function ValueInput({
   );
 }
 
-export function FileField({
-  id,
-  el,
-  draft,
-  title,
-  onChange,
-  message,
-}: {
-  id?: string;
-  el: Element;
-  draft: Draft;
-  title: string;
-  onChange: (part?: FilePart, external?: { value: string; media: string }) => boolean;
-  message?: string;
-}) {
-  const t = useText();
-  const value = textOf(el);
-  const attached = draft.files.find((f) => f.path === partPath(value));
-  const [editing, setEditing] = useState(false);
-  const [url, setUrl] = useState(value.startsWith('/') ? '' : value);
-  const [media, setMedia] = useState(el.contentType || '');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const selection = useRef(0);
-  useEffect(
-    () => () => {
-      selection.current++;
-    },
-    []
-  );
-  async function select(files: File[]) {
-    if (loading) return;
-    const version = ++selection.current;
-    setLoading(true);
-    setError('');
-    try {
-      const item = await attachment(files[0]);
-      if (selection.current !== version) return;
-      if (!onChange(item)) {
-        setError(
-          t(
-            'The draft did not accept this file. Check the current product and try again.',
-            'Die Datei konnte nicht übernommen werden. Produkt prüfen und erneut versuchen.'
-          )
-        );
-        return;
-      }
-      setEditing(false);
-      setMedia('');
-      setUrl('');
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }
-  return (
-    <div className="field" data-key={el.idShort}>
-      <span className="fieldHead">
-        <strong>{title}</strong>
-      </span>
-      <Drop onFiles={(files) => void select(files)}>
-        <div className="attachment">
-          <span className="fileTile">
-            {attached &&
-            ['image/png', 'image/jpeg', 'image/svg+xml'].includes(attached.media) &&
-            /\.(png|jpe?g|svg)$/i.test(attached.path) ? (
-              <img src={'data:' + attached.media + ';base64,' + attached.data} alt="" />
-            ) : (
-              <Icon name={value && !attached ? 'link' : 'image'} size={22} />
-            )}
-          </span>
-          <div className="flex">
-            <strong>
-              {attached
-                ? attached.path.split('/').pop()
-                : value || t('Drop a file here', 'Datei hier ablegen')}
-            </strong>
-            <small>
-              {attached
-                ? attached.media + ' · ' + size(attached.size)
-                : value.startsWith('/')
-                  ? t('Missing from package', 'Fehlt im Paket')
-                  : value
-                    ? t('External link · not fetched', 'Externer Link · nicht geladen')
-                    : t(
-                        'PNG, JPEG, static SVG or PDF · 8 MiB',
-                        'PNG, JPEG, statisches SVG oder PDF · 8 MiB'
-                      )}
-            </small>
-          </div>
-          <div className="row gap-xs">
-            <FilePicker
-              id={id}
-              accept=".jpg,.jpeg,.svg,.png,.pdf"
-              label={
-                loading
-                  ? t('Checking…', 'Prüfen…')
-                  : value
-                    ? t('Replace', 'Ersetzen')
-                    : t('Choose file', 'Datei wählen')
-              }
-              disabled={loading}
-              onFiles={(files) => void select(files)}
-            />
-            {attached && (
-              <Control
-                icon="download"
-                title={t('Download ', 'Herunterladen ') + title}
-                onClick={() => download(attached.path.split('/').pop()!, bytes(attached.data))}
-              />
-            )}
-            {value && (
-              <Control
-                icon="close"
-                title={t('Remove ', 'Entfernen ') + title}
-                disabled={loading}
-                onClick={() => {
-                  if (!onChange()) return;
-                  setError('');
-                  setEditing(false);
-                  setUrl('');
-                  setMedia('');
-                }}
-              />
-            )}
-          </div>
-        </div>
-      </Drop>
-      {message && <small className="errorText">{message}</small>}
-      {!editing ? (
-        <button
-          className="textButton small"
-          disabled={loading}
-          onClick={() => {
-            setUrl(attached ? '' : value);
-            setMedia(attached ? '' : el.contentType || '');
-            setEditing(true);
-            setError('');
-          }}
-        >
-          <Icon name="link" size={14} />
-          {value && !attached
-            ? t('Edit link', 'Link bearbeiten')
-            : t('Use an external link', 'Externen Link verwenden')}
-        </button>
-      ) : (
-        <div className="soft stack gap-sm">
-          <label className="field">
-            <span>URL</span>
-            <input
-              type="url"
-              value={url}
-              placeholder="https://"
-              onChange={(e) => setUrl(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span>{t('Media type if known', 'Medientyp, falls bekannt')}</span>
-            <input
-              value={media}
-              placeholder="image/png"
-              onChange={(e) => setMedia(e.target.value)}
-            />
-          </label>
-          <div className="row">
-            <button className="button light" onClick={() => setEditing(false)}>
-              {t('Cancel', 'Abbrechen')}
-            </button>
-            <button
-              className="button teal"
-              disabled={loading}
-              onClick={() => {
-                if (!/^https?:\/\/[^\s]+$/i.test(url)) {
-                  setError(t('Use an absolute web link.', 'Vollständigen Weblink angeben.'));
-                  return;
-                }
-                if (!onChange(undefined, { value: url, media })) {
-                  setError(
-                    t(
-                      'The link could not be saved. Check the current draft.',
-                      'Der Link konnte nicht gespeichert werden. Entwurf prüfen.'
-                    )
-                  );
-                  return;
-                }
-                setEditing(false);
-                setError('');
-              }}
-            >
-              {t('Apply link', 'Link übernehmen')}
-            </button>
-          </div>
-        </div>
-      )}
-      <Feedback message={error} />
-    </div>
-  );
-}
-
 interface TreeProps {
+  fileFields?: ReadonlyMap<Element, GuideField>;
   draft: Draft;
   catalogue: Catalogue;
   index: number;
@@ -809,6 +609,7 @@ function TreeRow(props: RowProps) {
         </div>
       ) : el.modelType === 'File' ? (
         <FileField
+          field={props.fileFields?.get(el)}
           title={title}
           el={el}
           draft={draft}

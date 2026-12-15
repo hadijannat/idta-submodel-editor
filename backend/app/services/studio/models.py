@@ -17,6 +17,7 @@ from aas_core3 import jsonization as j30, verification as v30, xmlization as x30
 from aas_core3_1 import jsonization as j31, verification as v31, xmlization as x31
 
 from . import published
+from .guide_integers import excessive_digits, integer_length_hint
 from .package import unpack
 from .safety import MAX_MODEL, StudioError, digest, read_json, xml_root
 
@@ -193,6 +194,20 @@ def verify_model(obj: dict, target: str) -> list[dict]:
             )
         return errors
     except (ValueError, TypeError, RecursionError, IndexError, OverflowError) as exc:
+        if isinstance(exc, ValueError):
+            # The SDK can raise before reporting a path. Locate the original
+            # field only on failure, keeping the successful verification fast.
+            for path, row in nodes(obj):
+                if row["modelType"] not in ("Property", "Range"):
+                    continue
+                for key in (
+                    ("min", "max") if row["modelType"] == "Range" else ("value",)
+                ):
+                    if excessive_digits(row, key):
+                        name = row.get("idShort") or row["modelType"]
+                        raise ModelError(
+                            f"{path}.{key}", integer_length_hint(name)
+                        ) from exc
         raise StudioError(
             "Model verification did not finish. Check typed values and numeric ranges."
         ) from exc

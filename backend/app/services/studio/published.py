@@ -10,11 +10,23 @@ from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
-from .safety import MAX_MODEL, StudioError, digest, read_json
+from .guide_bindings import (
+    COLLECTION,
+    LIST,
+    bound_members,
+    custom_scheme,
+    cyclic_schemes,
+    incomplete_protocol,
+    named,
+    populated,
+    protocol_matches,
+    same_target,
+    scheme_paths,
+)
+from .guide_integers import excessive_digits, integer_length_hint, invalid_integer
+from .safety import AML_TYPES, MAX_MODEL, StudioError, digest, media_type, read_json
 
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
-LIST = "SubmodelElementList"
-COLLECTION = "SubmodelElementCollection"
 CHILDREN = {
     "Submodel": "submodelElements",
     LIST: "value",
@@ -44,92 +56,6 @@ def guide(code: str) -> dict:
     return json.loads(plan_bytes(code))
 
 
-def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
-    """Bind each member once within its own namespace. Exact names take precedence."""
-    exact = {child["element"]["idShort"]: i for i, child in enumerate(plan["children"])}
-    matches: list[list[int]] = [[] for _ in plan["children"]]
-    repeated = [
-        (i, re.compile(re.escape(child["stem"]) + r"[0-9]+"))
-        for i, child in enumerate(plan["children"])
-        if "stem" in child
-    ]
-    concepts = {
-        concept: i
-        for i, child in enumerate(plan["children"])
-        for concept in child.get("matchConcepts", ())
-    }
-    semantic_bindings = [
-        (i, child["element"]["semanticId"])
-        for i, child in enumerate(plan["children"])
-        if child.get("numbered")
-        or child["element"].get("idShort") in plan.get("requireAny", ())
-    ]
-    for pos, row in enumerate(rows):
-        name = row.get("idShort", "")
-        index = exact.get(name)
-        if index is None and concepts:
-            keys = row.get("semanticId", {}).get("keys", [])
-            if len(keys) == 1:
-                index = concepts.get(keys[0]["value"])
-        if index is None:
-            index = next((i for i, regex in repeated if regex.fullmatch(name)), None)
-        if index is None:
-            index = next(
-                (i for i, ref in semantic_bindings if ref == row.get("semanticId")),
-                None,
-            )
-        if index is not None:
-            matches[index].append(pos)
-    yield from zip(plan["children"], matches, strict=True)
-
-
-def _members(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
-    if plan["element"]["modelType"] == LIST:
-        yield plan["children"][0], list(range(len(rows)))
-    else:
-        yield from _named_children(plan, rows)
-
-
-def _nonblank(value: str) -> bool:
-    # JS trim() includes the byte order mark often pasted from spreadsheets.
-    # Check presence without changing a supplier's text or identifier.
-    return re.search(r"[^\s\ufeff]", value) is not None
-
-
-def _complete_path(ref: dict) -> bool:
-    return bool(ref.get("keys")) and all(_nonblank(key["value"]) for key in ref["keys"])
-
-
-def populated(row: dict) -> bool:
-    kind = row["modelType"]
-    if kind == "Capability":
-        # The declaration itself is the capability. No scalar is defined.
-        return True
-    if kind == "Entity":
-        ids = row.get("specificAssetIds", [])
-        return (_nonblank(row.get("globalAssetId", "")) and not ids) or (
-            not row.get("globalAssetId")
-            and bool(ids)
-            and all(_nonblank(a["name"]) and _nonblank(a["value"]) for a in ids)
-        )
-    if kind == "BasicEventElement":
-        ref = row.get("observed", {})
-        return bool(
-            ref.get("type") == "ModelReference"
-            and _complete_path(ref)
-            and row.get("direction")
-            and row.get("state")
-        )
-    if kind in {"ReferenceElement", "RelationshipElement"}:
-        ends = ("value",) if kind == "ReferenceElement" else ("first", "second")
-        return all(_complete_path(row.get(end, {})) for end in ends)
-    if row["modelType"] == "Range":
-        return bool(row.get("min") or row.get("max"))
-    if row["modelType"] == "MultiLanguageProperty":
-        return any(_nonblank(item["text"]) for item in row.get("value", []))
-    return _nonblank(row.get("value", ""))
-
-
 def _typed_list(child: dict, row: dict) -> dict | None:
     """Specialise a flat capability property list without mutating its plan."""
     kind = row.get("typeValueListElement")
@@ -150,13 +76,14 @@ def _valid_role(child: dict, row: dict) -> bool:
     roles = [
         q
         for q in row.get("qualifiers", [])
-        if q["type"] in refs or q.get("semanticId") in refs.values()
+        if q["type"] in refs
+        or any(same_target(q.get("semanticId"), ref) for ref in refs.values())
     ]
     return not roles or (
         len({q["type"] for q in roles}) == len(roles)
         and all(
             q["type"] in refs
-            and q.get("semanticId") == refs[q["type"]]
+            and same_target(q.get("semanticId"), refs[q["type"]])
             and q.get("kind") == "ValueQualifier"
             and q.get("valueType") == "xs:boolean"
             and q.get("value") in ("true", "1", "false", "0")
@@ -166,12 +93,68 @@ def _valid_role(child: dict, row: dict) -> bool:
     )
 
 
-def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, str]]:
+def _non_negative(value: str) -> bool:
+    if not re.fullmatch(
+        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value
+    ):
+        return False
+    try:
+        # Unrounded sign even for negative values below floating point precision.
+        number = Decimal(value)
+        return number.is_finite() and number >= 0
+    except InvalidOperation:
+        return False
+
+
+def check_fields(
+    plan: dict,
+    current: dict,
+    path: str,
+    *,
+    schemes: dict[str, dict] | None = None,
+    combination: str | None = None,
+) -> Iterator[tuple[str, str]]:
     """Check declared members, including repeats. Keep vendor extensions intact."""
     field = CHILDREN[current["modelType"]]
     rows = current.get(field, [])
     active: dict[str, str] = {}
-    members = _members(plan, rows)
+    members = bound_members(plan, rows)
+    selected_schemes: set[str] = set()
+    if plan.get("schemes") and cyclic_schemes(rows, schemes or {}):
+        yield "Remove the cycle between security schemes on this interface.", path
+    if plan.get("canForm"):
+        fields = {e.get("idShort"): e for e in rows}
+        direct = fields.keys() & {
+            "canv_offset",
+            "canv_length",
+            "canv_valueOffset",
+            "canv_enumeratedValues",
+        }
+        if direct and "canv_payloadMapping" in fields:
+            yield "Use a CAN payload mapping or direct CAN fields, not both.", path
+        elif direct and not all(
+            fields.get(name, {}).get("modelType") == "Property"
+            and populated(fields[name])
+            for name in ("canv_offset", "canv_length")
+        ):
+            yield "Specify both CAN offset and length for a direct mapping.", path
+    if plan.get("combination"):
+        combination = current.get("idShort")
+    if names := plan.get("requiredNames"):
+        labels = [named(row, "variableName").get("value") for row in rows]
+        assigned = [
+            label for label in labels if isinstance(label, str) and label.strip()
+        ]
+        missing = [name for name in names if name not in assigned]
+        if missing:
+            yield f"Add the calendar variables {', '.join(missing)}.", path
+        if len(set(assigned)) != len(assigned):
+            yield "Use each calendar variable name only once.", path
+    if current["modelType"] == LIST and len(plan["children"]) > 1:
+        bound_rows = list(members)
+        members = iter(bound_rows)
+        if sum(len(positions) for _, positions in bound_rows) != len(rows):
+            yield "Each AutomationML row needs exactly one recognised attribute.", path
     if variants := plan.get("requireAny"):
         bound_rows = list(members)
         members = iter(bound_rows)
@@ -181,7 +164,26 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
             if indices
         }
         chosen = present.keys() & set(variants)
-        if not chosen:
+        has_custom = False
+        if plan.get("schemes") or plan.get("protocols"):
+            known = {i for _, indices in bound_rows for i in indices}
+            for i, entry in enumerate(rows):
+                if i in known:
+                    continue
+                if plan.get("protocols"):
+                    if incomplete_protocol(plan, entry):
+                        yield (
+                            "Check the interface semantic ID and protocol binding.",
+                            f"{path}.{field}[{i}]",
+                        )
+                elif custom_scheme(entry, plan):
+                    has_custom = True
+                else:
+                    yield (
+                        "Check the semantic ID and required scheme property of this custom definition.",
+                        f"{path}.{field}[{i}]",
+                    )
+        if not chosen and not has_custom:
             yield f"Choose at least one of {', '.join(variants)}.", path
         elif (tag := plan.get("discriminator")) and not any(
             present.get(tag, {}).get("value") == name for name in chosen
@@ -189,7 +191,7 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
             yield f"Match {tag} to the selected constraint.", f"{path}.{tag}"
     for child, indices in members:
         spec = child["element"]
-        name = spec.get("idShort", "list item")
+        name = spec.get("idShort", child.get("memberKey", "list item"))
         if indices and (group := child.get("exclusive")):
             if group in active:
                 yield (
@@ -225,14 +227,23 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                 for key in (
                     "modelType",
                     "entityType",
-                    "semanticId",
                     "valueType",
                     "typeValueListElement",
                     "valueTypeListElement",
-                    "semanticIdListElement",
                 )
+            ) or any(
+                key in spec and not same_target(row.get(key), spec[key])
+                for key in ("semanticId", "semanticIdListElement")
             ):
                 yield f"Check the type and semantic reference for {name}.", here
+            elif child.get("protocol") and (
+                not protocol_matches(child, row)
+                or any(
+                    sibling is not child and protocol_matches(sibling, row)
+                    for sibling in plan["children"]
+                )
+            ):
+                yield f"Check the protocol binding for {name}.", here
             elif row["modelType"] == LIST and row.get(
                 "orderRelevant", True
             ) != spec.get("orderRelevant", True):
@@ -244,7 +255,15 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
             elif row["modelType"] in CHILDREN:
                 if row.get("entityType") == "SelfManagedEntity" and not populated(row):
                     yield f"Enter the asset identity for {name}.", here
-                yield from check_fields(bound, row, here)
+                yield from check_fields(
+                    bound,
+                    row,
+                    here,
+                    schemes=scheme_paths(current, row)
+                    if child.get("protocol")
+                    else schemes,
+                    combination=combination,
+                )
             elif child.get("roles") and not _valid_role(child, row):
                 yield f"Choose one boolean role for {name} or omit the role.", here
             # Omitting an optional choice is different from supplying a value
@@ -255,6 +274,13 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                 and row["value"] not in child["choices"]
             ):
                 yield f"Choose a listed value for {name}.", here
+            elif invalid_key := invalid_integer(row):
+                yield (
+                    integer_length_hint(name)
+                    if excessive_digits(row, invalid_key)
+                    else f"Enter a whole number of type {spec['valueType']} for {name}.",
+                    f"{here}.{invalid_key}",
+                )
             elif not populated(row):
                 if row["modelType"] == "RelationshipElement":
                     yield f"Enter both ends of {name} or remove the relationship.", here
@@ -271,6 +297,41 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                     or name in plan.get("requireAny", ())
                 ):
                     yield f"Enter {name}.", here
+            elif child.get("schemeReference"):
+                reference = row["value"]
+                target = reference["keys"][-1]["value"]
+                if (
+                    not schemes
+                    or target == combination
+                    or target not in schemes
+                    or not same_target(reference, schemes[target])
+                ):
+                    yield "Select a different scheme defined on this interface.", here
+                elif target in selected_schemes:
+                    yield "Reference each scheme only once in this list.", here
+                selected_schemes.add(target)
+            elif (
+                child.get("requiredMedia")
+                and media_type(row.get("contentType", "")) != child["requiredMedia"]
+            ):
+                yield f"Supply a {child['requiredMedia']} file for {name}.", here
+            elif (
+                child.get("plantFile")
+                and row.get("contentType")
+                and media_type(row["contentType"]) not in AML_TYPES
+            ):
+                yield "Check the declared media type of the AutomationML project.", here
+            elif child.get("nonNegative") and not _non_negative(row["value"]):
+                yield f"Enter a non-negative number for {name}.", here
+            elif child.get("canIdentifier") and not re.fullmatch(
+                r"(?:can://)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})",
+                row["value"],
+                re.IGNORECASE,
+            ):
+                yield (
+                    "Enter a hexadecimal CAN identifier from 0x00000000 to 0x1fffffff.",
+                    here,
+                )
             elif bounds := child.get("bounds"):
                 low, high = bounds
                 try:

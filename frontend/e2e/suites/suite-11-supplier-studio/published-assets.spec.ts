@@ -1,6 +1,17 @@
 import { expect, test } from '@playwright/test';
 import type { Element } from '../../../src/studio/types';
-import { button, dialog, field, find, locate, review, saved, start } from './published-helpers';
+import {
+  button,
+  dialog,
+  elements,
+  field,
+  find,
+  locate,
+  members,
+  review,
+  saved,
+  start,
+} from './published-helpers';
 
 test('chooses the PEA template from the shared MTP source and preserves both endpoints', async ({
   page,
@@ -32,11 +43,12 @@ test('chooses the PEA template from the shared MTP source and preserves both end
   ).toBeLessThanOrEqual(1);
   const { environment } = await review(page);
   expect(environment.submodels).toHaveLength(1);
-  const sm = environment.submodels![0];
-  expect(sm.idShort).toBe('ProcessEquipmentAssembly');
-  const link = locate(sm.submodelElements!, 'M0013_FAT_Protocol')!;
-  expect(link.first?.keys[0].value).toBe('urn:example:asset:XA-81');
-  expect(link.second?.keys[0].value).toBe('urn:example:test:acceptance:17');
+  expect(environment.submodels?.[0]?.idShort).toBe('ProcessEquipmentAssembly');
+  const link = locate(elements(environment), 'M0013_FAT_Protocol');
+  expect(link).toMatchObject({
+    first: { keys: [{ value: 'urn:example:asset:XA-81' }] },
+    second: { keys: [{ value: 'urn:example:test:acceptance:17' }] },
+  });
 });
 
 test('directs a missing entity to either its global ID or specific IDs', async ({ page }) => {
@@ -53,14 +65,17 @@ test('directs a missing entity to either its global ID or specific IDs', async (
   await page.getByLabel('Specific ID value 1', { exact: true }).fill('TR-350');
   await saved(page);
   const { environment } = await review(page);
-  const rows = environment.submodels![0].submodelElements!;
-  const entry = locate(rows, 'IEC81346EntryNode')!;
-  expect(entry.globalAssetId).toBe('urn:example:assets:HB-211');
-  expect(entry.specificAssetIds).toBeUndefined();
+  const rows = elements(environment);
+  const entry = locate(rows, 'IEC81346EntryNode');
+  expect(entry?.globalAssetId).toBe('urn:example:assets:HB-211');
+  expect(entry?.specificAssetIds).toBeUndefined();
   function identities(items: Element[]): Element[] {
     return items.flatMap((row) => [
       row,
-      ...identities(row.statements ?? (Array.isArray(row.value) ? (row.value as Element[]) : [])),
+      ...identities(
+        row.statements ??
+          (Array.isArray(row.value) ? row.value.filter((v): v is Element => 'modelType' in v) : [])
+      ),
     ]);
   }
   expect(
@@ -86,7 +101,7 @@ test('requires a supplier choice for the observed path, event direction and stat
   await event.getByLabel('Event state').selectOption('on');
   await saved(page);
   const { environment } = await review(page);
-  const change = locate(environment.submodels![0].submodelElements!, 'PcnEventsOutgoing');
+  const change = locate(elements(environment), 'PcnEventsOutgoing');
   expect(change).toMatchObject({
     modelType: 'BasicEventElement',
     direction: 'output',
@@ -117,14 +132,14 @@ test('chooses a capability role and keeps exactly one homogeneous property repre
   await find(page, 'PropertyRange');
   await expect(field(page, 'PropertyRange')).toContainText('Remove the selected alternative');
   const { environment } = await review(page);
-  const fields = environment.submodels![0].submodelElements!;
-  const capability = locate(fields, 'Capability')!;
-  expect(capability.qualifiers).toMatchObject([
+  const fields = elements(environment);
+  const capability = locate(fields, 'Capability');
+  expect(capability?.qualifiers).toMatchObject([
     { type: 'Offered', kind: 'ValueQualifier', valueType: 'xs:boolean', value: 'true' },
   ]);
-  const list = locate(fields, 'PropertySubmodelList')!;
-  expect(list.typeValueListElement).toBe('Range');
-  expect(list.value as Element[]).toEqual([
+  const list = locate(fields, 'PropertySubmodelList');
+  expect(list?.typeValueListElement).toBe('Range');
+  expect(members(list)).toEqual([
     { modelType: 'Range', valueType: 'xs:string', min: '120', max: '280' },
   ]);
   expect(locate(fields, 'PropertyRange')).toBeUndefined();
@@ -136,7 +151,7 @@ test('waits for a specific part while an ambiguous template number is typed slow
   const plans: string[] = [];
   page.on('request', (req) => {
     if (req.method() === 'GET' && req.url().includes('/studio/guides/'))
-      plans.push(decodeURIComponent(req.url().split('/').pop()!));
+      plans.push(decodeURIComponent(req.url().split('/').pop() ?? ''));
   });
   await page.clock.install();
   await page.goto('/studio');
@@ -153,4 +168,20 @@ test('waits for a specific part while an ambiguous template number is typed slow
   await search.fill('02031-2');
   await expect(button(page, 'Create product')).toBeEnabled();
   expect(plans).toEqual(['02031-2@1.0']);
+});
+
+test('explains excessive leading zeros without rewriting the field', async ({ page }) => {
+  await start(page, '02011', '1.0.3');
+  const input = (await find(page, 'AspectNumber')).first().getByRole('textbox');
+  const padded = '0'.repeat(5000) + '1';
+  await input.fill(padded);
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(input).toHaveAccessibleDescription(/leading zeros/);
+  await expect(input).toHaveValue(padded);
+  await input.fill('+001');
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await expect(input).not.toHaveAccessibleDescription(/leading zeros/);
+  await saved(page);
+  const { environment } = await review(page);
+  expect(locate(elements(environment), 'AspectNumber')).toMatchObject({ value: '+001' });
 });

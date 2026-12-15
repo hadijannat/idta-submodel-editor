@@ -85,6 +85,30 @@
   padding: 0 0 12px;
   scroll-margin-top: 80px;
 }
+.schemeChoice {
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.schemeChoice small {
+  display: block;
+}
+.plantLinks {
+  min-width: 0;
+  padding: 16px;
+  background: var(--tint);
+  border-left: 3px solid var(--teal);
+  border-radius: 6px;
+}
+.plantLinks small {
+  overflow-wrap: anywhere;
+}
+.plantLinks select {
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
 .guideRow .fieldHead {
   flex-wrap: wrap;
 }

@@ -234,7 +234,7 @@ test('pages repeated runs and jumps directly to a missing value beyond the first
   page,
 }) => {
   const response = page.waitForResponse(
-    (r) => r.url().endsWith('/api/studio/templates?guides=v5') && r.request().method() === 'GET'
+    (r) => r.url().endsWith('/api/studio/templates?guides=v6') && r.request().method() === 'GET'
   );
   await page.goto('/studio');
   const api = await response;

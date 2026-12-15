@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from importlib.metadata import version
+from itertools import islice
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -14,7 +15,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx, json as basyx_json
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from . import published
+from . import plant, published
 from .material import material_id_differences
 from .models import (
     ENGINES,
@@ -37,6 +38,8 @@ from .models import (
 )
 from .package import Part, archive, decode_files, pack, unpack
 from .safety import (
+    ARTWORK,
+    AML_TYPES,
     MEDIA,
     MAX_MODEL,
     MAX_TOTAL,
@@ -250,8 +253,42 @@ def _file_checks(obj: dict, parts: list[Part], embedded: bool) -> list[dict]:
                         path,
                     )
                 )
+    projects: dict[str, plant.Project | None] = {}
+    properties: set[str] = set()
+    for i, sm in enumerate(obj.get("submodels", [])):
+        if template_of(sm) != plant.GUIDE:
+            continue
+        if not properties:
+            properties = plant.property_names()
+        path = f"submodels[{i}]"
+        project = None
+        file = field(sm, "AutomationMLData")
+        value = file.get("value")
+        if file.get("modelType") == "File" and value and not _web_address(value):
+            try:
+                local = safe_path(value if value.startswith("/") else "/" + value)
+            except StudioError:
+                continue  # Reported by the package-path check above.
+            if local in supplied:
+                if local not in projects:
+                    try:
+                        if media_type(supplied[local].media) not in AML_TYPES:
+                            raise StudioError(
+                                "Select an AutomationML project for AutomationMLData."
+                            )
+                        projects[local] = plant.project(supplied[local].content)
+                    except StudioError as exc:
+                        projects[local] = None
+                        result.append(issue("files", str(exc), path))
+                project = projects[local]
+        result.extend(
+            issue("template", message, location)
+            for message, location in islice(
+                plant.check_links(sm, path, project, properties), 100
+            )
+        )
     for path, item in supplied.items():
-        if media_type(item.media) not in MEDIA.values():
+        if media_type(item.media) not in MEDIA.values() and not projects.get(path):
             result.append(
                 issue(
                     "files",
@@ -330,7 +367,9 @@ def _buyer_checks(obj: dict, buyer: Buyer, parts: list[Part]) -> list[dict]:
             elif rule == "link" and not _web_address(el.get("value"), https=True):
                 result.append(issue("buyer", "Enter an HTTPS product link.", name))
         opaque = {
-            part.path for part in parts if media_type(part.media) not in MEDIA.values()
+            part.path
+            for part in parts
+            if media_type(part.media) not in ARTWORK.values()
         }
         for requested in _requested_files(nameplate, buyer):
             value = requested.get("value")

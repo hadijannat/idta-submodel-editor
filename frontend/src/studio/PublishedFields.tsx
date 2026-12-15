@@ -3,8 +3,9 @@ import { EntityIdentity, ListType } from './LinkedFields';
 import GuideRow from './GuideRow';
 import { EntryPageRequest } from './useEntryPage';
 import ParameterFields from './ParameterFields';
+import PlantLinks from './PlantLinks';
+import { ancestors } from './guideBindings';
 import {
-  ancestors,
   caption,
   ensureSlot,
   fieldSearch,
@@ -16,7 +17,7 @@ import {
 } from './guideTree';
 import { sourceUrl } from './libraryIndex';
 import { Language, useText } from './locale';
-import { addField, removeAt } from './model';
+import { addField, removeAt, lookup, partPath, textOf } from './model';
 import type { Draft, Element, Mutate, PublishedGuide } from './types';
 import { Feedback, Icon } from './ui';
 import './publishedFields.css';
@@ -88,6 +89,64 @@ export function PublishedPreview({
   );
 }
 
+function ChoiceHelp({ current }: { current: Slot }) {
+  const locale = useContext(Language);
+  const t = useText();
+  const { field, slots } = current;
+  function instruction() {
+    if (field.protocols && current.choiceIssue === 'unknown')
+      return t(
+        'Check the interface semantic ID and protocol identifier in the source file. ',
+        'Semantische ID der Schnittstelle und Protokollkennung in der Quelldatei prüfen. '
+      );
+    if (field.protocols)
+      return t(
+        'Choose at least one interface. Configure its endpoint, then define and link its security schemes. ',
+        'Mindestens eine Schnittstelle wählen. Endpunkt konfigurieren, Sicherheitsschemata definieren und verknüpfen. '
+      );
+    if (field.schemes && current.choiceIssue === 'unknown')
+      return t(
+        'Check the custom definition in All fields. It needs its own semantic ID and a nonblank scheme property. Use a standard definition for a built-in mechanism. ',
+        'Eigene Definition unter Alle Felder prüfen. Sie braucht eine eigene semantische ID und einen Schemanamen. Für bekannte Verfahren eine Standarddefinition verwenden. '
+      );
+    if (field.schemes)
+      return t(
+        'Define at least one scheme used by this interface. Store configuration only, never credentials. ',
+        'Mindestens ein Schema für diese Schnittstelle definieren. Nur Einstellungen, keine Zugangsdaten speichern. '
+      );
+    if (field.combination)
+      return t(
+        'Choose one list and link at least two other schemes. ',
+        'Eine Liste wählen und mindestens zwei andere Schemata verknüpfen. '
+      );
+    if (field.discriminator)
+      return t(
+        'Choose one constraint and match Constraint type to it. ',
+        'Eine Bedingung wählen und den Bedingungstyp darauf abstimmen. '
+      );
+    if (slots.some((s) => s.field.exclusive))
+      return t(
+        'Choose one property representation. ',
+        'Eine Darstellung für die Eigenschaft wählen. '
+      );
+    return t(
+      'Choose one or both constraint groups. ',
+      'Eine oder beide Bedingungsgruppen wählen. '
+    );
+  }
+  // Describe each kind once even when the supplier has thousands of entries.
+  const names = (field.requireAny ?? []).map((name) => {
+    const row = slots.find((s) => s.field.element.idShort === name);
+    return row ? caption({ ...row, ordinal: 0 }, locale) : name;
+  });
+  return (
+    <Feedback
+      kind={current.choiceIssue ? undefined : 'hint'}
+      message={instruction() + names.join(' · ')}
+    />
+  );
+}
+
 export default function PublishedFields({
   historyStep,
   guide,
@@ -109,10 +168,19 @@ export default function PublishedFields({
   const t = useText();
   const { top, all, missing, extra } = tree;
   const first = focus ? targetSlot(all, focus) : undefined;
+  const sm = draft.environment.submodels?.[index];
+  const projectPath = guide.number === '02075' && partPath(textOf(lookup(sm, 'AutomationMLData')));
+  const project =
+    projectPath && draft.files.find((f) => f.path === projectPath && /\.aml$/i.test(f.path));
   const [section, setSection] = useState(first?.parent?.key ?? '');
   const [query, setQuery] = useState('');
   const [jump, setJump] = useState<{ key: string } | undefined>(first && { key: first.key });
   const current = (section && all.find((s) => s.key === section)) || top;
+  const definitions = current.field.children?.[0]?.schemeReference
+    ? ancestors(current)[1]
+        ?.slots.find((s) => s.field.element.idShort === 'EndpointMetadata')
+        ?.slots.find((s) => s.field.schemes)
+    : undefined;
   const [offset, setOffset] = useState(() =>
     first ? Math.max(0, current.slots.indexOf(first)) : 0
   );
@@ -137,7 +205,7 @@ export default function PublishedFields({
     // a sibling is selected. Show the choice, preserving the existing values.
     slot = ancestors(slot).find((s) => !s.item && s.alternative) ?? slot;
     setRaw(false);
-    if (slot.choiceIssue) {
+    if (slot.choiceIssue && !slot.field.schemeReference) {
       browse(slot);
       return;
     }
@@ -314,28 +382,62 @@ export default function PublishedFields({
               )}
             </small>
           )}
-          {current.field.requireAny && (
+          {current === top && project && sm && (
+            <PlantLinks
+              key={JSON.stringify([draft.id, sm.id, project.path, project.sha256])}
+              file={project}
+              sm={sm}
+              index={index}
+              mutate={mutate}
+            />
+          )}
+          {definitions && (
+            <button type="button" className="textButton" onClick={() => browse(definitions)}>
+              {t('Manage security definitions', 'Sicherheitsdefinitionen verwalten')}
+            </button>
+          )}
+          {current.field.requireAny && <ChoiceHelp current={current} />}
+          {current.field.canForm && (
+            <Feedback
+              kind={current.choiceIssue ? undefined : 'hint'}
+              message={t(
+                'Choose a payload mapping for an object, or pair a direct offset with a length. Remove the other mapping before review.',
+                'Für ein Objekt eine Nutzdatenzuordnung wählen oder Offset und Länge zusammen angeben. Vor der Prüfung die andere Zuordnung entfernen.'
+              )}
+            />
+          )}
+          {current.field.requiredNames && (
             <Feedback
               kind={current.choiceIssue ? undefined : 'hint'}
               message={
-                (current.field.discriminator
+                (current.choiceIssue === 'duplicate'
+                  ? t('Use each name only once. ', 'Jeden Namen nur einmal verwenden. ')
+                  : '') +
+                (current.missingNames?.length
                   ? t(
-                      'Choose one constraint and match Constraint type to it. ',
-                      'Eine Bedingung wählen und den Bedingungstyp darauf abstimmen. '
+                      'Add an entry with a specification file for each missing variable · ',
+                      'Für jede fehlende Variable einen Eintrag mit Spezifikationsdatei hinzufügen · '
+                    ) + current.missingNames.join(' · ')
+                  : t(
+                      'Include all three variables. You may add more. ',
+                      'Alle drei Variablen angeben. Weitere sind möglich. '
+                    ) + current.field.requiredNames.join(' · '))
+              }
+            />
+          )}
+          {current.field.children?.[0]?.memberKey && (
+            <Feedback
+              kind={current.choiceIssue ? undefined : 'hint'}
+              message={
+                current.choiceIssue
+                  ? t(
+                      'Check the imported rows. Each must contain one recognised AutomationML attribute. Each attribute must occur once.',
+                      'Importierte Zeilen prüfen. Jede Zeile muss ein bekanntes AutomationML-Attribut enthalten. Jedes Attribut muss einmal vorkommen.'
                     )
-                  : current.slots.some((s) => s.field.exclusive)
-                    ? t(
-                        'Choose one property representation. ',
-                        'Eine Darstellung für die Eigenschaft wählen. '
-                      )
-                    : t(
-                        'Choose one or both constraint groups. ',
-                        'Eine oder beide Bedingungsgruppen wählen. '
-                      )) +
-                current.slots
-                  .filter((s) => current.field.requireAny!.includes(s.field.element.idShort ?? ''))
-                  .map((s) => caption(s, locale))
-                  .join(' · ')
+                  : t(
+                      'For each of the 21 attributes, enter its value and both ends of its relationship. Order does not matter.',
+                      'Für jedes der 21 Attribute den Wert und beide Enden der Beziehung angeben. Die Reihenfolge ist beliebig.'
+                    )
               }
             />
           )}

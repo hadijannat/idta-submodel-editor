@@ -1,8 +1,11 @@
 import { useContext, useState } from 'react';
-import { FileField, ValueInput } from './Fields';
+import { ValueInput } from './Fields';
+import { FileField } from './FileField';
 import { BlobInput } from './BlobInput';
 import { CapabilityRole, LinkedInput } from './LinkedFields';
+import { SchemeInput } from './SchemeInput';
 import { ReferenceInput } from './ReferenceInput';
+import { integerHint, invalidInteger, lengthHint } from './guideIntegers';
 import { outsideBounds, type Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
@@ -40,6 +43,8 @@ export function Input({
   const [language, setLanguage] = useState('');
   const [languages, setLanguages] = useState<string[]>([]);
   const note = el.valueType?.replace('xs:', '');
+  const type = slot.field.element.valueType;
+  const wholeNumber = integerHint(type, t);
   if (el.modelType !== slot.field.element.modelType)
     return (
       <Feedback
@@ -93,6 +98,8 @@ export function Input({
         onChange={(edit) => update(edit)}
       />
     );
+  if (slot.field.schemeReference)
+    return <SchemeInput slot={slot} title={title} id={id} update={update} />;
   if (el.modelType === 'ReferenceElement')
     return (
       <ReferenceInput
@@ -109,23 +116,34 @@ export function Input({
   if (el.modelType === 'Range')
     return (
       <div className="cols2">
-        {(['min', 'max'] as const).map((key) => (
-          <label className="field" key={key}>
-            <span>{title + ' · ' + key}</span>
-            <input
-              aria-describedby={id + '-requirement'}
-              value={el[key] ?? ''}
-              placeholder={note}
-              onChange={(e) => {
-                const value = e.target.value;
-                update((next) => {
-                  if (value) next[key] = value;
-                  else delete next[key];
-                });
-              }}
-            />
-          </label>
-        ))}
+        {(['min', 'max'] as const).map((key) => {
+          const invalid = invalidInteger(type, el[key]);
+          const errorId = invalid ? id + '-' + key + '-error' : undefined;
+          return (
+            <div className="field" key={key}>
+              <label htmlFor={id + '-' + key}>{title + ' · ' + key}</label>
+              <input
+                id={id + '-' + key}
+                aria-invalid={invalid}
+                aria-describedby={[id + '-requirement', errorId].filter(Boolean).join(' ')}
+                value={el[key] ?? ''}
+                placeholder={note}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  update((next) => {
+                    if (value) next[key] = value;
+                    else delete next[key];
+                  });
+                }}
+              />
+              {invalid && (
+                <small className="errorText" id={errorId}>
+                  {lengthHint(type, el[key], t) || wholeNumber}
+                </small>
+              )}
+            </div>
+          );
+        })}
       </div>
     );
   if (el.modelType === 'File')
@@ -135,6 +153,7 @@ export function Input({
         el={el}
         title={title}
         draft={draft}
+        field={slot.field}
         onChange={(file, url) => update((next, d) => putFile(d, next, file, url))}
       />
     );
@@ -248,20 +267,34 @@ export function Input({
         </small>
       </label>
     );
+  const constraint = slot.field.nonNegative
+    ? t('Non-negative number', 'Nicht negative Zahl')
+    : slot.field.canIdentifier
+      ? t('CAN identifier · 0x00000000 – 0x1fffffff', 'CAN-Kennung · 0x00000000 – 0x1fffffff')
+      : slot.field.bounds?.join(' – ');
   return (
     <ValueInput
       id={id}
       el={el}
       title={title}
       requiredValue={slot.required}
-      hint={[slot.field.unit || note, slot.field.bounds?.join(' – ')].filter(Boolean).join(' · ')}
+      hint={[slot.field.unit || note, constraint].filter(Boolean).join(' · ')}
+      describedBy={id + '-requirement'}
       message={
-        slot.field.bounds && outsideBounds(slot.field, el)
-          ? t(
-              'Enter a value in this inclusive range · ',
-              'Wert innerhalb dieser Grenzen eingeben · '
-            ) + slot.field.bounds.join(' – ')
-          : undefined
+        lengthHint(type, textOf(el), t) ||
+        (outsideBounds(slot.field, el)
+          ? !slot.field.bounds
+            ? wholeNumber || constraint
+            : wholeNumber
+              ? t(
+                  'Enter a whole number in this range · ',
+                  'Ganze Zahl in diesem Bereich eingeben · '
+                ) + slot.field.bounds.join(' – ')
+              : t(
+                  'Enter a value in this inclusive range · ',
+                  'Wert innerhalb dieser Grenzen eingeben · '
+                ) + slot.field.bounds.join(' – ')
+          : undefined)
       }
       placeholder={formats[el.valueType || '']}
       onValue={(value) => update((next) => setText(next, value))}

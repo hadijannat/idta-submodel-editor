@@ -3,7 +3,8 @@ import { guideTree } from './guideTree';
 import { fieldTarget, quantityUnit, quantityUnits } from './guided';
 import { indexIdentities, quickIssues } from './catalogue';
 import PublishedFields, { PublishedPreview } from './PublishedFields';
-import { AllFields, FieldGuide, FileField, ValueInput } from './Fields';
+import { AllFields, FieldGuide, ValueInput } from './Fields';
+import { FileField } from './FileField';
 import { countryName, label, titles } from './language';
 import { Language, useText } from './locale';
 import {
@@ -1011,6 +1012,7 @@ export default function Editor(props: Props) {
             )}
             {((selected === 'fields' && !published) || selected === 'structure') && (
               <AllFields
+                fileFields={tree?.fileFields}
                 key={index + ':' + (focus ? focusRequest.sequence : '')}
                 initialSearch={
                   focus && !focus.startsWith('submodels[') && !focus.startsWith('element-')

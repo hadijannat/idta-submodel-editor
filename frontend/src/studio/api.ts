@@ -1,4 +1,5 @@
 import guidePins from './guidePins.json';
+import embeddedSources from './embeddedSources.json';
 import { API_BASE_URL } from '../services/api';
 import {
   guideCodes,
@@ -15,6 +16,8 @@ import type { Library } from './libraryIndex';
 
 export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
 const api = (standalone ? '' : API_BASE_URL) + '/api/studio';
+
+class RejectedFile extends Error {}
 
 async function request<T>(path: string, init?: RequestInit, sha256?: string): Promise<T> {
   const controller = new AbortController();
@@ -33,11 +36,12 @@ async function request<T>(path: string, init?: RequestInit, sha256?: string): Pr
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(
+      const message =
         error.message ||
-          error.detail ||
-          'The editor could not complete this request. Try a smaller file.'
-      );
+        error.detail ||
+        'The editor could not complete this request. Try a smaller file.';
+      if (response.status === 422 && path === '/open?purpose=open') throw new RejectedFile(message);
+      throw new Error(message);
     }
     if (sha256) {
       const raw = new Uint8Array(await response.arrayBuffer());
@@ -104,7 +108,7 @@ function isSummary(code: string, entry: PublishedGuide) {
 }
 
 export async function getCatalogue() {
-  const catalogue = await request<Catalogue>('/templates?guides=v5');
+  const catalogue = await request<Catalogue>('/templates?guides=v6');
   const extra = Object.entries(catalogue ?? {}).filter(
     ([key]) => !guideCodes.some((k) => k === key)
   );
@@ -153,8 +157,9 @@ export type Separator = 'comma' | 'semicolon' | 'tab';
 
 export async function upload<T>(
   file: File,
-  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery',
-  separator?: Separator
+  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery' | 'plant',
+  separator?: Separator,
+  signal?: AbortSignal
 ): Promise<T> {
   const max =
     purpose === 'delivery'
@@ -171,7 +176,7 @@ export async function upload<T>(
   const body = new FormData();
   body.set('file', file);
   const query = separator ? '&separator=' + separator : '';
-  return request<T>('/open?purpose=' + purpose + query, { method: 'POST', body });
+  return request<T>('/open?purpose=' + purpose + query, { method: 'POST', body, signal });
 }
 
 export async function exampleFile(name: string) {
@@ -308,12 +313,38 @@ async function hash(data: Uint8Array<ArrayBuffer>) {
 // Reject unrelated sizes before reading. Only the digest is compared, entirely on-device.
 export async function matchSources<T extends { bytes: number; sha256: string }>(
   file: Blob,
-  files: T[]
+  files: T[],
+  signal?: AbortSignal
 ) {
   const candidates = files.filter((f) => f.bytes === file.size);
-  if (!candidates.length) return [];
-  const sha256 = await hash(new Uint8Array(await file.arrayBuffer()));
+  if (!candidates.length || signal?.aborted) return [];
+  const data = await file.arrayBuffer();
+  if (signal?.aborted) return [];
+  const sha256 = await hash(new Uint8Array(data));
+  if (signal?.aborted) return [];
   return candidates.filter((f) => f.sha256 === sha256);
+}
+
+// This only identifies a separate blank guide. Never reinterpret a failed
+// upload as a product, read a rejected archive or use an unpinned server hash.
+export async function rejectedSourceGuide(
+  error: unknown,
+  file: File,
+  catalogue: Catalogue,
+  signal?: AbortSignal
+) {
+  if (!(error instanceof RejectedFile) || !/\.aasx$/i.test(file.name)) return;
+  const matches = await matchSources(file, embeddedSources, signal);
+  if (matches.length !== 1) return;
+  const pin = matches[0];
+  const entry = catalogue[pin.key as keyof typeof guidePins];
+  if (
+    entry?.embeddedModel &&
+    entry.key === pin.key &&
+    entry.sha256 === pin.sha256 &&
+    entry.planSha256 === guidePins[pin.key as keyof typeof guidePins]
+  )
+    return entry;
 }
 
 export function filename(label: string) {
