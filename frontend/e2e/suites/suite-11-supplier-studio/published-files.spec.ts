@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import {
   button,
+  elements,
   field,
   locate,
   openFields,
@@ -70,7 +71,7 @@ for (const [number, id, suffix, media, content] of [
     await expect(guided).toContainText('job.' + suffix);
     await saved(page);
     const { environment } = await review(page);
-    expect(locate(environment.submodels![0].submodelElements!, id)).toMatchObject({
+    expect(locate(elements(environment), id)).toMatchObject({
       value: '/aasx/files/job.' + suffix,
       contentType: media,
     });
@@ -105,9 +106,7 @@ test('Undo and Redo discard a stale external link and restore the current addres
   await expect(address).toHaveValue(second);
   await file.getByRole('button', { name: 'Cancel' }).click();
   const { environment } = await review(page);
-  expect(locate(environment.submodels![0].submodelElements!, 'AutomationMLData')?.value).toBe(
-    second
-  );
+  expect(locate(elements(environment), 'AutomationMLData')?.value).toBe(second);
 });
 
 test('a successful external link clears the failed attachment and its accessible error', async ({

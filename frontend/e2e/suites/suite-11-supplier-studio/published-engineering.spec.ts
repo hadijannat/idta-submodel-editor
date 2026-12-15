@@ -3,10 +3,11 @@ import type { Environment } from '../../../src/studio/types';
 import {
   button,
   dialog,
-  members,
+  elements,
   field,
   find,
   locate,
+  members,
   openFields,
   openPlan,
   review,
@@ -59,7 +60,7 @@ test('accepts a calendar only after structural checks and keeps each extension d
   await expect(page.locator('.guideBody')).toContainText('X_PRODUCTION_DAY');
   await saved(page);
   const { environment } = await review(page);
-  expect(locate(environment.submodels?.[0]?.submodelElements ?? [], 'calendar')).toMatchObject({
+  expect(locate(elements(environment), 'calendar')).toMatchObject({
     contentType: 'text/calendar',
     value: '/aasx/files/shift.ics',
   });
@@ -103,11 +104,11 @@ test('builds case-sensitive AutomationML references from the actual attachment o
   await button(page, 'Technical details').click();
   await dialog(page).getByRole('button', { name: 'JSON', exact: true }).click();
   const before = JSON.parse(await dialog(page).locator('.jsonViewer').innerText()) as Environment;
-  const elements = before.submodels?.[0]?.submodelElements ?? [];
-  const reference = locate(elements, 'AutomationMLElementReference');
+  const original = elements(before);
+  const reference = locate(original, 'AutomationMLElementReference');
   expect(reference?.modelType).toBe('ReferenceElement');
   expect(reference?.value).toBeUndefined();
-  const groups = members(locate(elements, 'AutomationMLAttributeAndInterfaceList'));
+  const groups = members(locate(original, 'AutomationMLAttributeAndInterfaceList'));
   expect(groups).toHaveLength(21);
   for (const group of groups) {
     const relation = locate([group], 'RelationBetweenPropertyAndAttribute');
@@ -221,7 +222,7 @@ test('allows an unidentified external project media type to stay absent without 
   await file.getByRole('button', { name: 'Apply link' }).click();
   await saved(page);
   const { environment } = await review(page);
-  const entry = locate(environment.submodels![0].submodelElements!, 'AutomationMLData');
+  const entry = locate(elements(environment), 'AutomationMLData');
   expect(entry?.value).toBe(url);
   expect(entry).not.toHaveProperty('contentType');
   expect(visits).toHaveLength(0);
@@ -245,17 +246,25 @@ test('associates the imported AutomationML type warning with each way to repair 
   await edit.click();
   const address = file.getByLabel('URL', { exact: true });
   const media = file.getByLabel('Media type if known', { exact: true });
-  for (const control of [address, media]) {
-    await expect(control).toHaveAccessibleDescription(message);
-    await expect(control).toHaveAttribute('aria-invalid', 'true');
-  }
+  await expect(address).toHaveAccessibleDescription(message);
+  await expect(address).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(media).toHaveAccessibleDescription(message);
+  await expect(media).toHaveAttribute('aria-invalid', 'true');
+  await address.fill('http://?x');
+  await file.getByRole('button', { name: 'Apply link' }).click();
+  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  await expect(address).toHaveAccessibleDescription(/absolute web link/);
+  await address.fill(url);
+  await expect(address).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(media).toHaveAttribute('aria-invalid', 'true');
   await media.fill('application/xml');
+  await expect(media).not.toHaveAttribute('aria-invalid', 'true');
   await file.getByRole('button', { name: 'Apply link' }).click();
   await expect(picker).not.toHaveAttribute('aria-invalid', 'true');
   await expect(picker).not.toHaveAccessibleDescription(message);
   await saved(page);
   const { environment } = await review(page);
-  expect(locate(environment.submodels![0].submodelElements!, 'AutomationMLData')).toMatchObject({
+  expect(locate(elements(environment), 'AutomationMLData')).toMatchObject({
     value: url,
     contentType: 'application/xml',
   });

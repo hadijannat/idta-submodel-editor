@@ -48,8 +48,9 @@ export function ExternalLink({
       [warningId, error?.control === control && errorId].filter(Boolean).join(' ') || undefined
     );
   }
-  const urlIssue = description('url');
-  const mediaIssue = description('media');
+  // A warning describes the stored file. Only mark an input invalid when
+  // its current value is at fault, even if a draft write has been refused.
+  const mediaConflict = plant && !!warningId && !validProjectMedia(media);
 
   function save() {
     if (!isWebAddress(url)) {
@@ -101,8 +102,8 @@ export function ExternalLink({
         <span>URL</span>
         <input
           type="url"
-          aria-invalid={!!urlIssue}
-          aria-describedby={urlIssue}
+          aria-invalid={error?.control === 'url'}
+          aria-describedby={description('url')}
           value={url}
           placeholder="https://"
           onChange={(e) => {
@@ -119,8 +120,8 @@ export function ExternalLink({
         </span>
         <input
           value={media}
-          aria-invalid={!!mediaIssue}
-          aria-describedby={mediaIssue}
+          aria-invalid={mediaConflict || error?.control === 'media'}
+          aria-describedby={description('media')}
           placeholder={calendar ? 'text/calendar' : plant ? 'application/xml' : 'image/png'}
           onChange={(e) => {
             if (error?.control !== 'url') setProblem(undefined);

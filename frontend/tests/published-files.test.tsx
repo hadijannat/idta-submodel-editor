@@ -164,3 +164,35 @@ it('keeps document handling for a similarly named file outside the guide', () =>
   fireEvent.click(screen.getByRole('button', { name: 'Apply link' }));
   expect(change).toHaveBeenCalledWith(undefined, { value, media: 'image/png' });
 });
+
+it('describes an imported project media mismatch without blaming a valid address', () => {
+  const el = {
+    modelType: 'File',
+    idShort: 'AutomationMLData',
+    value: 'https://example.org/station.aml',
+    contentType: 'image/png',
+  };
+  render(
+    <FileField
+      title="Station"
+      draft={draft}
+      el={el}
+      field={{ element: base, minimum: 1, plantFile: true }}
+      onChange={() => false}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Edit link' }));
+  const address = screen.getByLabelText('URL');
+  const media = screen.getByLabelText('Media type if known');
+  expect(address).toHaveAccessibleDescription(/Check the declared media type/);
+  expect(address).not.toHaveAttribute('aria-invalid', 'true');
+  expect(media).toHaveAttribute('aria-invalid', 'true');
+  fireEvent.change(media, { target: { value: 'application/xml' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply link' }));
+  expect(screen.getByRole('button', { name: 'Apply link' })).toHaveAccessibleDescription(
+    /could not be saved/
+  );
+  expect(address).not.toHaveAttribute('aria-invalid', 'true');
+  expect(media).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByRole('button', { name: 'Replace' })).toHaveAttribute('aria-invalid', 'true');
+});
