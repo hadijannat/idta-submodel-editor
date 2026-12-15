@@ -330,12 +330,19 @@ def test_strict_reader_blocks_and_locates_changed_duration(client, original):
 
 
 @pytest.mark.parametrize(
-    "field,value", [("key", "PQ"), ("currentValue", "PT0S"), ("currentValue", "PT60M")]
+    "variable,field,value",
+    [
+        ("ActualProductionTime", "key", "PQ"),
+        ("ActualPersonnelWorkTime", "currentValue", "PT0S"),
+        ("ActualPersonnelWorkTime", "currentValue", "PT60M"),
+        ("ActualProductionTime", "currentValue", "PT0S"),
+        ("ActualProductionTime", "currentValue", "PT60M"),
+    ],
 )
-def test_rejected_review_leaves_supplier_input_unchanged(field, value):
+def test_rejected_review_leaves_supplier_input_unchanged(variable, field, value):
     payload = product("02066", "manufacturing", "reader")
     groups = payload["environment"]["submodels"][0]["submodelElements"]
-    group = next(g for g in groups if g["idShort"] == "ActualProductionTime")
+    group = next(g for g in groups if g["idShort"] == variable)
     member = next(m for m in group["value"] if m["idShort"] == field)
     member["value"] = value
     original = deepcopy(payload)
