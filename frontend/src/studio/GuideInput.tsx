@@ -53,6 +53,7 @@ export function Input({
           <label className="field" key={key}>
             <span>{title + ' · ' + key}</span>
             <input
+              aria-describedby={id + '-requirement'}
               value={el[key] ?? ''}
               placeholder={note}
               onChange={(e) => {
@@ -85,6 +86,7 @@ export function Input({
         <span>{title}</span>
         <select
           id={id}
+          aria-required={slot.required || undefined}
           value={value}
           aria-invalid={invalid}
           onChange={(e) =>
@@ -115,6 +117,7 @@ export function Input({
             key={tag}
             el={el}
             language={tag}
+            describedBy={id + '-requirement'}
             id={id + '-' + tag}
             title={title + ' · ' + tag.toUpperCase()}
             onValue={(value) => {
@@ -155,6 +158,7 @@ export function Input({
       id={id}
       el={el}
       title={title}
+      requiredValue={slot.required}
       hint={slot.field.unit || note}
       placeholder={formats[el.valueType || '']}
       onValue={(value) => update((next) => setText(next, value))}

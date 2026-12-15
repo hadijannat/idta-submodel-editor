@@ -301,10 +301,22 @@ export default function PublishedFields({
           {shown.map((slot) => {
             const name = caption(slot, locale);
             const group = isGroup(slot.field.element);
-            const required = slot.required ? t('Required', 'Pflicht') : t('Optional', 'Optional');
+            const id = 'guide-' + slot.key.split('/').join('-');
+            const kind = slot.field.element.modelType;
+            const compound = !group && kind !== 'Property';
+            const required = !slot.required
+              ? t('Optional', 'Optional')
+              : kind === 'MultiLanguageProperty'
+                ? t('Required · at least one language', 'Pflicht · mindestens eine Sprache')
+                : kind === 'Range'
+                  ? t('Required · at least one bound', 'Pflicht · mindestens eine Grenze')
+                  : t('Required', 'Pflicht');
             return (
               <div
                 className="guideRow"
+                role={compound ? 'group' : undefined}
+                aria-label={compound ? name : undefined}
+                aria-describedby={compound ? id + '-requirement' : undefined}
                 key={slot.key}
                 data-guide-key={slot.key}
                 data-field={slot.field.element.idShort || slot.parent?.field.element.idShort}
@@ -344,14 +356,14 @@ export default function PublishedFields({
                 ) : (
                   <Input
                     title={name}
-                    id={'guide-' + slot.key.split('/').join('-')}
+                    id={id}
                     slot={slot}
                     draft={draft}
                     update={(fn) => edit(slot, fn)}
                   />
                 )}
                 <div className="guideTools">
-                  {!group && <small>{required}</small>}
+                  {!group && <small id={id + '-requirement'}>{required}</small>}
                   <FieldInfo field={slot.field} />
                   {slot.canAdd && (
                     <button className="textButton small" onClick={() => repeat(slot)}>

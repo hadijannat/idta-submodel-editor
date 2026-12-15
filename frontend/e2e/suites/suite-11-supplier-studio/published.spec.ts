@@ -54,6 +54,7 @@ test('loads only the selected guide, retries a corrupt plan and verifies the sav
   await button(page, 'Next missing field').click();
   const value = field(page, 'Value').locator('input');
   await expect(value).toBeFocused();
+  await expect(value).toHaveAttribute('aria-required', 'true');
   await value.fill('0');
   await button(page, 'Overview').click();
   await expect(field(page, 'MeasuredValue')).toContainText('1 value entered');
@@ -67,6 +68,7 @@ test('loads only the selected guide, retries a corrupt plan and verifies the sav
   await button(page, 'Fix').click();
   const quality = field(page, 'Quality').locator('select');
   await expect(quality).toBeFocused();
+  await expect(quality).toHaveAttribute('aria-required', 'true');
   await quality.selectOption('good');
   await expect(page.locator('.guideStart')).toContainText('5 / 5');
   await saved(page);
@@ -173,6 +175,33 @@ test('adds supplier-defined parameters inside the correct process and blocks dup
   ]);
 });
 
+test('describes a required translation or bound without requiring every input', async ({
+  page,
+}) => {
+  for (const [guide, key, description] of [
+    ['02007', 'ManufacturerName', 'Required · at least one language'],
+    ['02022', 'FrequencyRange', 'Required · at least one bound'],
+  ]) {
+    await start(page, guide);
+    await submit(page).click();
+    await page.getByLabel('Find a field').fill(key);
+    await page.locator('.guideBody .guideJump').first().click();
+    const row = field(page, key).first();
+    await expect(row).toHaveAccessibleDescription(description);
+    const controls = row.locator('input:not([aria-label])');
+    if (key === 'ManufacturerName') {
+      await row.getByPlaceholder('en-GB').fill('de');
+      await row.getByRole('button', { name: 'Add language' }).click();
+    }
+    await expect(controls).toHaveCount(2);
+    for (const input of await controls.all()) {
+      await expect(input).toHaveAccessibleDescription(description);
+      await expect(input).not.toHaveAttribute('aria-required', 'true');
+    }
+    await button(page, 'Supplier Studio home').click();
+  }
+});
+
 test('keeps repeated runs independent and navigable on a small German screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   const plans: string[] = [];
@@ -246,6 +275,7 @@ test('pages repeated runs and jumps directly to a missing value beyond the first
   await button(page, 'Next missing field').click();
   const value = field(page, 'RunResult').locator('input');
   await expect(value).toBeFocused();
+  await expect(value).toHaveAttribute('aria-required', 'true');
   await value.fill('1');
   await button(page, 'Overview').click();
   await expect(groups).toHaveCount(2);
