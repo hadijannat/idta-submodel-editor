@@ -1859,6 +1859,60 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
   border-radius: 10px;
   padding: 12px 15px;
 }
+.definitionReview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--field);
+  border-radius: 12px;
+  padding: 14px;
+}
+.definitionReview legend {
+  color: var(--amber);
+  font-weight: 650;
+}
+.definitionChanges {
+  margin: 8px 0 14px;
+}
+.definitionChanges dt {
+  margin-top: 12px;
+  color: var(--body);
+  font-size: 12px;
+}
+.definitionChanges dd {
+  margin: 5px 0;
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 13px;
+  background: var(--canvas);
+}
+.definitionChanges dd:first-of-type {
+  background: var(--tint);
+}
+.definitionChanges strong {
+  display: block;
+  font-size: 12px;
+}
+.definitionPair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.definitionPair .jsonViewer {
+  max-height: 260px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.definitionConsent {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+.definitionConsent input {
+  flex: 0 0 auto;
+  accent-color: var(--teal);
+}
 .changes + .changes {
   margin-top: 10px;
 }

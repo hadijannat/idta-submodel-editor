@@ -17,6 +17,10 @@ import {
   codeOf,
   createDraft,
   instanceOf,
+  compareDefinitions,
+  definitionConflicts,
+  includesTemplate,
+  restorableReferences,
   setText,
   attachTemplate,
   removeAt,
@@ -63,9 +67,19 @@ describe('installed guides', () => {
       expect(tree.all.some((s) => /__0+__$/.test(s.item?.idShort || ''))).toBe(false);
       expect(tree.all.every((s) => caption(s, 'en') && caption(s, 'de'))).toBe(true);
       // Materialize the optional branches in a stable form address space.
-      for (const slot of tree.all) ensureSlot(sm, slot);
+      const excluded = new Set<string>();
+      const selectedGroups = new Set<string>();
+      for (const slot of tree.all) {
+        const alternative = slot.field.exclusive && slot.parent!.key + ':' + slot.field.exclusive;
+        if (excluded.has(slot.parent!.key) || (alternative && selectedGroups.has(alternative))) {
+          excluded.add(slot.key);
+          continue;
+        }
+        if (alternative) selectedGroups.add(alternative);
+        ensureSlot(sm, slot);
+      }
       const full = guideTree(plan.root, sm, 0);
-      expect(full.all.every((s) => !!s.item)).toBe(true);
+      expect(full.all.filter((s) => !s.item).map((s) => s.key)).toEqual([...excluded]);
       expect(full.extra).toHaveLength(0);
       expect(
         full.all
@@ -199,4 +213,84 @@ it('bounds broad results but still finds an exact repeat outside the first page'
   expect(search('run', 51)).toHaveLength(51);
   expect(search('Run102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
   expect(search('run 102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
+});
+
+describe('combining published releases', () => {
+  const battery = Object.keys(index)
+    .filter((k) => k.startsWith('02035-'))
+    .sort();
+  const installed = Object.fromEntries(battery.map((code) => [code, guide(code)])) as Catalogue;
+
+  it('combines all seven battery parts only after the actual conflicts have been reviewed', () => {
+    const draft = createDraft(guide(battery[0]), 'Demonstrator', 'Instance');
+    for (const key of battery.slice(1)) {
+      const incoming = guide(key);
+      const conflicts = definitionConflicts(draft, incoming);
+      if (incoming.number === '02035-4') {
+        expect(conflicts).toHaveLength(2);
+        const before = structuredClone(draft);
+        expect(() => attachTemplate(draft, incoming)).toThrow('conflicts');
+        expect(() => attachTemplate(draft, incoming, conflicts.slice(0, 1))).toThrow('conflicts');
+        const stale = structuredClone(conflicts);
+        stale[0].current.idShort = 'AnotherDefinition';
+        expect(() => attachTemplate(draft, incoming, stale)).toThrow('conflicts');
+        expect(draft).toEqual(before);
+      } else expect(conflicts).toHaveLength(0);
+      attachTemplate(draft, incoming, conflicts);
+      for (const { current } of conflicts) {
+        expect(draft.environment.conceptDescriptions!.filter((c) => c.id === current.id)).toEqual([
+          current,
+        ]);
+      }
+    }
+    const env = draft.environment;
+    expect(env.submodels!.map((sm) => codeOf(installed, sm))).toEqual(battery);
+    expect(env.assetAdministrationShells![0].submodels).toHaveLength(7);
+    const ids = env.conceptDescriptions!.map((cd) => cd.id);
+    expect(new Set(ids).size).toEqual(ids.length);
+    const diff = compareDefinitions(draft, installed);
+    expect(diff.ambiguous).toHaveLength(2);
+    expect(diff.omitted).toHaveLength(2);
+    expect(diff.changed).toEqual([]);
+    env.conceptDescriptions = env.conceptDescriptions!.filter(
+      (cd) => !diff.ambiguous.includes(cd.id)
+    );
+    expect(compareDefinitions(draft, installed).missing).toEqual([]);
+    expect(restorableReferences(draft, installed)).toEqual([]);
+  });
+
+  it.each([
+    ['02035-2@1.0.2', '02004@2.0.4'],
+    ['02035-3@1.0.2', '02023@1.0.3'],
+  ])('uses the exact template ID to distinguish %s from %s', (k, other) => {
+    const draft = createDraft(guide(k), 'Battery', 'Instance');
+    const sm = draft.environment.submodels![0];
+    const c = index as Catalogue;
+    expect(codeOf(c, sm)).toBe(k);
+    expect(includesTemplate([sm], guide(k))).toBe(true);
+    expect(includesTemplate([sm], guide(other))).toBe(false);
+    attachTemplate(draft, guide(other), definitionConflicts(draft, guide(other)));
+    expect(draft.environment.submodels!.map((s) => codeOf(c, s))).toEqual([k, other]);
+    delete sm.administration!.templateId;
+    expect(codeOf(c, sm)).toBeUndefined();
+    expect(includesTemplate([sm], guide(other))).toBe(true);
+  });
+
+  it('limits mutually exclusive options to their own parent and catches stale selections', () => {
+    const { plan } = guide('02032@1.0.1');
+    const sm = instanceOf(guide('02032@1.0.1'));
+    const all = guideTree(plan.root, sm, 0).all;
+    const tube = all.find((s) => s.field.element.idShort === 'Tube')!;
+    const bar = all.find((s) => s.field.element.idShort === 'RoundBar')!;
+    ensureSlot(sm, tube);
+    expect(() => ensureSlot(sm, bar)).toThrow('other alternative');
+    const live = guideTree(plan.root, sm, 0).all.find((s) => s.key === bar.key)!;
+    expect(live.alternative?.key).toBe(tube.key);
+    expect(() => ensureSlot(sm, live)).toThrow('other alternative');
+    const shape = ensureSlot(sm, tube.parent!);
+    addField(shape, bar.field);
+    const invalid = guideTree(plan.root, sm, 0);
+    expect(invalid.missing.some((s) => s.key === tube.key)).toBe(true);
+    expect(invalid.missing.find((s) => s.key === tube.key)?.canRemove).toBe(true);
+  });
 });

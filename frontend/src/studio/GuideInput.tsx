@@ -1,9 +1,11 @@
 import { useContext, useState } from 'react';
 import { FileField, ValueInput } from './Fields';
+import { BlobInput } from './BlobInput';
+import { ReferenceInput } from './ReferenceInput';
 import type { Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
-import type { Draft, Element, GuideField } from './types';
+import type { Draft, Element, GuideField, Reference } from './types';
 import { Feedback, Icon } from './ui';
 
 type Update = (edit: (item: Element, draft: Draft) => void) => boolean;
@@ -44,6 +46,29 @@ export function Input({
           'Different element type. Inspect the original data.',
           'Abweichender Elementtyp. Originaldaten prüfen.'
         )}
+      />
+    );
+  if (el.modelType === 'Blob')
+    return (
+      <BlobInput
+        key={draft.id + '-' + draft.rev + '-' + id}
+        el={el}
+        title={title}
+        hint={slot.field.mediaHint}
+        onChange={(edit) => update(edit)}
+      />
+    );
+  if (el.modelType === 'ReferenceElement')
+    return (
+      <ReferenceInput
+        title={title}
+        reference={el.value as Reference | undefined}
+        onChange={(reference) =>
+          update((next) => {
+            if (reference) next.value = reference;
+            else delete next.value;
+          })
+        }
       />
     );
   if (el.modelType === 'Range')
@@ -153,6 +178,30 @@ export function Input({
       </div>
     );
   }
+  if (slot.field.suggestions?.length && el.valueType === 'xs:string')
+    return (
+      <label className="field">
+        <span>{title}</span>
+        <input
+          id={id}
+          aria-required={slot.required || undefined}
+          list={id + '-options'}
+          value={textOf(el)}
+          onChange={(e) => update((next) => setText(next, e.target.value))}
+        />
+        <datalist id={id + '-options'}>
+          {Array.from(new Set(slot.field.suggestions)).map((option) => (
+            <option value={option} key={option} />
+          ))}
+        </datalist>
+        <small>
+          {t(
+            'Select a suggestion or enter your own value.',
+            'Vorschlag wählen oder eigenen Wert eingeben.'
+          )}
+        </small>
+      </label>
+    );
   return (
     <ValueInput
       id={id}
@@ -178,6 +227,20 @@ export function FieldInfo({ field }: { field: GuideField }) {
     <details className="guideInfo">
       <summary>{t('Field details', 'Feldhinweise')}</summary>
       {text && <p>{text}</p>}
+      {field.qualityLevel && (
+        <p>
+          {t('Required at data quality level ', 'Erforderlich bei Datenqualitätsstufe ') +
+            field.qualityLevel}
+        </p>
+      )}
+      {field.exclusive && (
+        <p>
+          {t(
+            'Choose at most one alternative in this group.',
+            'Pro Gruppe höchstens eine Alternative wählen.'
+          )}
+        </p>
+      )}
       {field.example && (
         <p>
           {t('Example only · ', 'Nur ein Beispiel · ')}

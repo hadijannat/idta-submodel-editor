@@ -199,7 +199,7 @@ export function indexLibrary(library: Library, catalogue: Catalogue) {
           candidate.semanticId === release.checks.semanticId &&
           release.files.some(
             (f) =>
-              f.opens &&
+              (f.opens || ('key' in candidate && candidate.embeddedModel === true)) &&
               !f.sample &&
               f.sha256 === candidate.sha256 &&
               (!('key' in candidate) ||

@@ -13,10 +13,11 @@ import json
 import re
 from pathlib import Path
 
-from app.services.studio.models import compact, parse_model, semantic, verify_model
+from app.services.studio.models import compact, semantic
 from app.services.studio.published import CHILDREN, DIRECTORY, LIST
 from app.services.studio.safety import digest
 from scripts.build_studio_catalogue import OUTPUT, UPSTREAM, repository
+from scripts.studio_guide_sources import MATERIALS, source_model
 
 PICKS = Path(__file__).with_name("studio-guides.json")
 CLIENT_PINS = PICKS.parents[2] / "frontend/src/studio/guidePins.json"
@@ -29,7 +30,15 @@ LIMITS = {
     "twotomany": (2, None),
 }
 CARDINALITY = ("SMT/Cardinality", "SMT/SMT/Cardinality", "Cardinality", "Multiplicity")
-SUPPORTED = {*CHILDREN, "Property", "MultiLanguageProperty", "Range", "File"}
+SUPPORTED = {
+    *CHILDREN,
+    "Property",
+    "MultiLanguageProperty",
+    "Range",
+    "File",
+    "Blob",
+    "ReferenceElement",
+}
 
 
 def compile_field(
@@ -52,11 +61,22 @@ def compile_field(
         match = re.search(r"__(0+)__$", name)
         plan["stem"] = name[: match.start()] if match else name + "_"
         plan["digits"] = len(match[1]) if match else 2
+    if exclusive := info.get("SMT/EitherOr"):
+        if re.fullmatch(r"[a-zA-Z0-9]+", exclusive):
+            plan["exclusive"] = exclusive
+    if level := info.get("RequiredAtDQL"):
+        plan["qualityLevel"] = level
+    if kind == "Blob" and source.get("contentType"):
+        plan["mediaHint"] = source["contentType"]
     if kind == "Property":
         options = info.get("SMT/AllowedValue", "")
         if options:
             plan["choices"] = [
                 s.strip() for s in re.split(r"[;|]", options) if s.strip()
+            ]
+        if (suggestions := info.get("FormChoices")) and "PresetIdShort" in info:
+            plan["suggestions"] = [
+                s.strip() for s in suggestions.split(";") if s.strip()
             ]
         if pairs := choices.get(semantic(source)):
             options = [p["value"] for p in pairs]
@@ -83,6 +103,7 @@ def compile_field(
             "supplementalSemanticIds",
             "valueType",
             "administration",
+            "entityType",
             "typeValueListElement",
             "valueTypeListElement",
             "orderRelevant",
@@ -97,6 +118,14 @@ def compile_field(
     plan["element"] = element
     if kind in CHILDREN:
         items = source.get(CHILDREN[kind], [])
+        if kind == LIST and not items:
+            # Empty lists can declare a fully typed member without an example.
+            member = {"modelType": source["typeValueListElement"]}
+            if member["modelType"] in ("Property", "Range"):
+                member["valueType"] = source["valueTypeListElement"]
+            if "semanticIdListElement" in source:
+                member["semanticId"] = source["semanticIdListElement"]
+            items = [member]
         if kind == LIST and len(items) != 1:
             raise ValueError(f"Check list prototypes for {name}")
         plan["children"] = [
@@ -125,20 +154,15 @@ def build(files: dict[str, bytes]) -> dict[str, bytes]:
         original = next(f for f in release["files"] if f["name"] == pick["file"])
         path = release["path"] + "/" + original["name"]
         data = files[path]
-        if (
-            not original["opens"]
-            or original["sample"]
-            or digest(data) != original["sha256"]
-        ):
-            raise ValueError(f"Check original bytes for {path}")
-        environment, _ = parse_model(data, "json")
+        environment, excluded = source_model(original, data)
+        if excluded and not pick.get("notes"):
+            raise ValueError("Explain omitted definitions in the guide")
         (source,) = environment["submodels"]
         if (
             source.get("kind") != "Template"
             or not semantic(source)
             or semantic(source) != release["checks"]["semanticId"]
             or source["idShort"] != release["checks"]["idShort"]
-            or verify_model(environment, "3.1")
         ):
             raise ValueError(f"Check the model and release identity for {path}")
         choices = {
@@ -165,6 +189,8 @@ def build(files: dict[str, bytes]) -> dict[str, bytes]:
             "key": code,
             "number": entry["number"],
             "version": release["version"],
+            **({"omittedDefinitions": excluded} if excluded else {}),
+            **({"embeddedModel": True} if original["sha256"] == MATERIALS else {}),
             **({"notes": pick["notes"]} if pick.get("notes") else {}),
             "title": pick["titles"][0],
             "titleDe": pick["titles"][1],

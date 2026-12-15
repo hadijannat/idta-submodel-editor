@@ -269,7 +269,26 @@ def _guide_index() -> dict[str, list[str]]:
 
 def template_of(sm: dict) -> str | None:
     matches = _guide_index().get(semantic(sm), [])
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) < 2:
+        return matches[0] if matches else None
+    # IDTA reuses semantic keys across the general and battery templates.
+    # Handover 2.0.3 and 2.0.4 even share a templateId. Preserve case, key
+    # type and key order, and refuse an ambiguous or contradictory claim.
+    found = []
+    declared = sm.get("administration", {}).get("templateId")
+    for code in matches:
+        if code in catalogue():
+            template = catalogue()[code]["environment"]["submodels"][0]
+            reference = template["semanticId"]
+            template_id = template.get("administration", {}).get("templateId")
+        else:
+            guide = published.summaries()[code]
+            reference, template_id = guide["reference"], guide["templateId"]
+        if sm.get("semanticId") == reference and (
+            declared is None or template_id == declared
+        ):
+            found.append(code)
+    return found[0] if len(found) == 1 else None
 
 
 def source_for(code: str) -> dict:
@@ -427,6 +446,15 @@ def template_checks(obj: dict) -> list[dict]:
         number = template_of(sm)
         path = f"submodels[{index}]"
         if not number:
+            if semantic(sm) in _guide_index():
+                result.append(
+                    issue(
+                        "template",
+                        "This semantic ID is shared. Check the full reference and the exact template ID.",
+                        f"{path}.administration.templateId",
+                    )
+                )
+                continue
             result.append(
                 issue(
                     "template",
@@ -451,6 +479,16 @@ def template_checks(obj: dict) -> list[dict]:
                         f"{path}.administration.templateId",
                     )
                 )
+            if omitted := meta.get("omittedDefinitions"):
+                result.append(
+                    issue(
+                        "template",
+                        f"IDTA {meta['number']} has invalid original definitions. The guide excludes: "
+                        + ", ".join(omitted),
+                        path,
+                        warning=True,
+                    )
+                )
             plan = published.guide(number)["root"]
             result.extend(
                 issue("template", message, location)
@@ -459,7 +497,15 @@ def template_checks(obj: dict) -> list[dict]:
                 )
             )
             if not any(
-                n["modelType"] in {"Property", "MultiLanguageProperty", "Range", "File"}
+                n["modelType"]
+                in {
+                    "Property",
+                    "MultiLanguageProperty",
+                    "Range",
+                    "File",
+                    "Blob",
+                    "ReferenceElement",
+                }
                 and present(n)
                 for _, n in nodes(sm)
             ):

@@ -552,7 +552,10 @@ export function Inspector({
 }) {
   const t = useText();
   const [tab, setTab] = useState(showDefinitions ? 'definitions' : 'contents');
-  const { missing, changed } = useMemo(() => compareDefinitions(d, catalogue), [d, catalogue]);
+  const { missing, changed, ambiguous, omitted } = useMemo(
+    () => compareDefinitions(d, catalogue),
+    [d, catalogue]
+  );
   const older = useMemo(() => legacyReferences(d), [d]);
   const reversible = useMemo(() => restorableReferences(d, catalogue), [d, catalogue]);
   const [updated, setUpdated] = useState(false);
@@ -776,6 +779,47 @@ export function Inspector({
                 </button>
               </div>
             </div>
+          )}
+          {ambiguous.length > 0 && (
+            <details className="changes">
+              <summary>
+                {t(
+                  'Different originals for the same ID',
+                  'Unterschiedliche Originale mit gleicher ID'
+                )}{' '}
+                · {ambiguous.length}
+              </summary>
+              <p>
+                {t(
+                  'The templates disagree. Studio cannot restore a single original for these IDs. Check the product definitions with your buyer.',
+                  'Die Vorlagen widersprechen sich. Für diese IDs lässt sich kein eindeutiges Original wiederherstellen. Definitionen mit dem Kunden prüfen.'
+                )}
+              </p>
+              {ambiguous.map((id) => (
+                <small className="mono" key={id}>
+                  {id}
+                </small>
+              ))}
+            </details>
+          )}
+          {omitted.length > 0 && (
+            <details className="changes">
+              <summary>
+                {t('Originals excluded from guides', 'Nicht übernommene Originaldefinitionen')} ·{' '}
+                {omitted.length}
+              </summary>
+              <p>
+                {t(
+                  'These source definitions do not pass validation. See the guide for details.',
+                  'Diese Quelldefinitionen erfüllen die Prüfregeln nicht. Details in der Vorlage.'
+                )}
+              </p>
+              {omitted.map((id) => (
+                <small className="mono" key={id}>
+                  {id}
+                </small>
+              ))}
+            </details>
           )}
           {missing.length > 0 && (
             <div className="callout">

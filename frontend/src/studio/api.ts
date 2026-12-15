@@ -64,6 +64,12 @@ async function request<T>(path: string, init?: RequestInit, sha256?: string): Pr
   }
 }
 
+function bilingual(text: unknown) {
+  return (
+    Array.isArray(text) && text.length === 2 && text.every((s) => typeof s === 'string' && s.trim())
+  );
+}
+
 function isSummary(code: string, entry: PublishedGuide) {
   return (
     !!entry &&
@@ -81,15 +87,20 @@ function isSummary(code: string, entry: PublishedGuide) {
     typeof entry.semanticId === 'string' &&
     entry.semanticId &&
     entry.semanticId === entry.reference?.keys?.[0]?.value &&
-    Array.isArray(entry.start) &&
-    entry.start.length === 2 &&
-    entry.start.every((s) => typeof s === 'string') &&
+    (entry.templateId === null || typeof entry.templateId === 'string') &&
+    (entry.embeddedModel === undefined || entry.embeddedModel === true) &&
+    (entry.omittedDefinitions === undefined ||
+      (Array.isArray(entry.omittedDefinitions) &&
+        entry.omittedDefinitions.every((id) => typeof id === 'string' && id) &&
+        !!entry.notes)) &&
+    (entry.notes === undefined || bilingual(entry.notes)) &&
+    bilingual(entry.start) &&
     !('plan' in entry)
   );
 }
 
 export async function getCatalogue() {
-  const catalogue = await request<Catalogue>('/templates?guides=v3');
+  const catalogue = await request<Catalogue>('/templates?guides=v4');
   const extra = Object.entries(catalogue ?? {}).filter(
     ([key]) => !guideCodes.some((k) => k === key)
   );
@@ -122,6 +133,8 @@ export async function getPlan(entry: PublishedGuide, signal: AbortSignal) {
   if (
     plan.root?.element?.modelType !== 'Submodel' ||
     plan.root.element.semanticId?.keys[0]?.value !== entry.semanticId ||
+    (plan.root.element.administration as { templateId?: string } | undefined)?.templateId !==
+      (entry.templateId ?? undefined) ||
     !Array.isArray(plan.root.children) ||
     !Array.isArray(plan.conceptDescriptions)
   )

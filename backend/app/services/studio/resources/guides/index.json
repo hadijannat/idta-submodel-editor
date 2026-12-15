@@ -27,6 +27,118 @@
     "templateId": null,
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/ContactInformation/1/0"
   },
+  "02004@2.0.4": {
+    "key": "02004@2.0.4",
+    "number": "02004",
+    "version": "2.0.4",
+    "title": "Handover documentation",
+    "titleDe": "Übergabedokumentation",
+    "start": [
+      "Add a document, its domain and identifier, classification and released version. Link related documents by reference.",
+      "Dokument mit Domäne, Kennung, Klassifikation und freigegebener Version erfassen. Zugehörige Dokumente über Referenzen verknüpfen."
+    ],
+    "source": "published/Handover Documentation/2/0/4/IDTA 02004-2-0-4_Template_HandoverDocumentation__forAASMetamodelV3.1.json",
+    "pdf": "published/Handover Documentation/2/0/2/IDTA 02004-2-0_Submodel_Handover Documentation.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "8f70b43b78d2401780b644827b497f50c57e703cd019f509f70733670c18f686",
+    "planSha256": "ee5add065aad347970c73f540ef8b2a0296867b04e55cee361534bb4ed081ef6",
+    "semanticId": "0173-1#01-AHF578#003",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "0173-1#01-AHF578#003"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02004-2-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/HandoverDocumentation/2/0"
+  },
+  "02005@1.0.2": {
+    "key": "02005@1.0.2",
+    "number": "02005",
+    "version": "1.0.2",
+    "title": "Simulation models",
+    "titleDe": "Simulationsmodelle",
+    "start": [
+      "Add a model and describe its intended use. Record the simulation tool, operating system, solver and tolerances for this version.",
+      "Modell anlegen und Verwendungszweck angeben. Simulationswerkzeug, Betriebssystem, Solver und Toleranzen für diese Version erfassen."
+    ],
+    "source": "published/Provision of Simulation Models/1/0/2/IDTA 02005-1-0-2_Template_ProvisionOfSimulationModels.json",
+    "pdf": "published/Provision of Simulation Models/1/0/IDTA 02005-1-0_Submodel_ProvisionOfSimulationModels.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "3a45fdb561b03fb709e4366f904ee2a86bf73abaf612a64851e4ba710fe09ee1",
+    "planSha256": "0e6e586dd1901bfbbe80de707780e9dd18bc0cbd22ea3b7b64b1ac4fca058a40",
+    "semanticId": "https://admin-shell.io/idta/SimulationModels/SimulationModels/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SimulationModels/SimulationModels/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/SimulationModels/1/0"
+  },
+  "02005@1.1.2": {
+    "key": "02005@1.1.2",
+    "number": "02005",
+    "version": "1.1.2",
+    "title": "Simulation models",
+    "titleDe": "Simulationsmodelle",
+    "start": [
+      "Add one entry per model. Identify its scope, runtime requirements and files so the recipient can reproduce the simulation.",
+      "Je Modell einen Eintrag anlegen. Umfang, Laufzeitumgebung und Dateien angeben, damit der Empfänger die Simulation nachvollziehen kann."
+    ],
+    "source": "published/Provision of Simulation Models/1/1/2/IDTA 02005_Template_ProvisionOfSimulationModel.json",
+    "pdf": "published/Provision of Simulation Models/1/1/IDTA 02005_Template_ProvisionOfSimulationModel.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "3c35f135e8608afa4ffb76d85f2978333bc3f358748a6e98cff8b67c9e319428",
+    "planSha256": "6341b5cf2b26f0f56e5dbff7d10327dc91cea517e5e90b247c11aadb2f1b5d8b",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/SimulationModels/1/1",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/SimulationModels/1/1"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/SimulationModels/1/1"
+  },
+  "02006@3.0.3": {
+    "key": "02006@3.0.3",
+    "number": "02006",
+    "version": "3.0.3",
+    "title": "Digital nameplate",
+    "titleDe": "Digitales Typenschild",
+    "start": [
+      "Use the product URI and manufacturer details on the supplied nameplate. Check that the recipient expects version 3.",
+      "Produkt-URI und Herstellerdaten vom Typenschild übernehmen. Prüfen, ob der Empfänger Version 3 erwartet."
+    ],
+    "source": "published/Digital nameplate/3/0/3/IDTA 02006-3-0-3_Template_Digital Nameplate.json",
+    "pdf": "published/Digital nameplate/3/0/2/IDTA 02006-3-0_Submodel_Digital Nameplate.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "79dd7e957964411925e5a3119def8c08fed775b6d942133c664b77304e50a217",
+    "planSha256": "59419baadf4df1b1d0832d5217cce2b6f3b4e579b4b23a3e4625f5dd6a036005",
+    "semanticId": "https://admin-shell.io/idta/nameplate/3/0/Nameplate",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/nameplate/3/0/Nameplate"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02006-3-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/DigitalNameplate/3/0"
+  },
   "02007@1.0.3": {
     "key": "02007@1.0.3",
     "number": "02007",
@@ -54,6 +166,62 @@
     },
     "templateId": null,
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/SoftwareNameplate/1/0"
+  },
+  "02008@1.1.3": {
+    "key": "02008@1.1.3",
+    "number": "02008",
+    "version": "1.1.3",
+    "title": "Time series data",
+    "titleDe": "Zeitreihendaten",
+    "start": [
+      "Describe the time axis and record structure in Metadata. Add the segment that contains the readings or points to their source.",
+      "Zeitachse und Datensatzstruktur unter Metadata beschreiben. Ein Segment mit Messwerten oder einem Verweis auf die Quelle anlegen."
+    ],
+    "source": "published/Time Series Data/1/1/3/IDTA 02008-1-1-3_Template_TimeSeriesData.json",
+    "pdf": "published/Time Series Data/1/1/3/IDTA 02008-1-1_Submodel_TimeSeriesData.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "1e20b966d04e723a8f0619b069ef9556963db4b692679782bc87971c62fd8f3d",
+    "planSha256": "022867c6e7058534d0fd11c053c17a98ca85c2a5f03bb736ba5965c1171b9f15",
+    "semanticId": "https://admin-shell.io/idta/TimeSeries/1/1",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/TimeSeries/1/1"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/TimeSeries/1/1"
+  },
+  "02009@1.0.2": {
+    "key": "02009@1.0.2",
+    "number": "02009",
+    "version": "1.0.2",
+    "title": "OPC UA server data sheet",
+    "titleDe": "OPC UA Serverdatenblatt",
+    "start": [
+      "Enter the endpoint and application URIs from the server configuration. Include a certificate only when it is cleared for sharing.",
+      "Endpunkt- und Anwendungs-URI aus der Serverkonfiguration übernehmen. Zertifikate nur mit Freigabe zur Weitergabe einfügen."
+    ],
+    "source": "published/OPC UA Server Datasheet/1/0/2/IDTA 02009-1-0-Template-OPCUA-Server Datasheet.json",
+    "pdf": "published/OPC UA Server Datasheet/1/0/1/IDTA 02009-1-0_Submodel_OPC UA Server Data Sheet.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "b75fbfc3d2e48d567f633860a8e2f50590f69021ebf876f8dfd2c2ebef3a0dd5",
+    "planSha256": "80f926bd599e3e51fcca4b10e1fc0d61b98e4de0496342e78430a9f374903f25",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/opcuaserverdatasheet/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/opcuaserverdatasheet/1/0"
+        }
+      ]
+    },
+    "templateId": null,
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/opcuaserverdatasheet/1/0"
   },
   "02013@1.0.3": {
     "key": "02013@1.0.3",
@@ -167,6 +335,34 @@
     "templateId": null,
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/WirelessCommunication/1/0"
   },
+  "02023@1.0.3": {
+    "key": "02023@1.0.3",
+    "number": "02023",
+    "version": "1.0.3",
+    "title": "Carbon footprint",
+    "titleDe": "CO₂-Fußabdruck",
+    "start": [
+      "Record the calculation method before the CO₂ equivalent. Pair the reference unit with its quantity and life cycle stage.",
+      "Zuerst die Berechnungsmethode, dann das CO₂-Äquivalent erfassen. Bezugseinheit mit Menge und Lebenszyklusphase verknüpfen."
+    ],
+    "source": "published/Carbon Footprint/1/0/3/IDTA 02023-1-0-3 _Template_CarbonFootprint.json",
+    "pdf": "published/Carbon Footprint/1/0/3/IDTA 02023_Submodel_CarbonFootprint.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "8436dcfbf92f2c2f983a24bb1a8726a513cdfc6d81473c096b83b6f149c83b81",
+    "planSha256": "8b97b8c2889e869771360db774e3036b23c3ff461218735763839b4c4578ae77",
+    "semanticId": "https://admin-shell.io/idta/CarbonFootprint/CarbonFootprint/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/CarbonFootprint/CarbonFootprint/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/IDTA02023-1-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/CarbonFootprint/1/0"
+  },
   "02029-1@1.0.2": {
     "key": "02029-1@1.0.2",
     "number": "02029-1",
@@ -255,6 +451,245 @@
     "templateId": "https://admin-shell-io/IDTA-02031-2",
     "sourceId": "https://admin-shell.io/idta/ExecutedProcesses/1/0"
   },
+  "02032@1.0.1": {
+    "key": "02032@1.0.1",
+    "number": "02032",
+    "version": "1.0.1",
+    "title": "Steel inspection documents",
+    "titleDe": "Prüfbescheinigungen für Stahl",
+    "start": [
+      "Start with the manufacturer, customer and order. Select one semi-finished product shape, then add test results and validation details.",
+      "Mit Hersteller, Kunde und Auftrag beginnen. Eine Halbzeugform auswählen, dann Prüfergebnisse und Bestätigungsdaten ergänzen."
+    ],
+    "source": "published/Inspection Documents of Steel Products/1/0/1/IDTA 02032-1-0-1_Template Inspection Documents of Steel Products_forAASMetamodelV3.1.json",
+    "pdf": "published/Inspection Documents of Steel Products/1/0/IDTA 02032-1-0_Submodel Inspection Documents of Steel Products.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "6a915cb8682a82fe6dd71466e4fce2c1ae33ae98611c6443c901917ee451dde4",
+    "planSha256": "f2d3160d5bb97b8fd3d65a2253a880f9608713fb5fc0761671af564aea0850e1",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/InspectionDocumentsOfSteelProducts/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/InspectionDocumentsOfSteelProducts/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta/02032-1-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/InspectionDocumentsOfSteelProducts/1/0"
+  },
+  "02035-1@1.0.1": {
+    "key": "02035-1@1.0.1",
+    "number": "02035-1",
+    "version": "1.0.1",
+    "title": "Battery nameplate",
+    "titleDe": "Batterietypenschild",
+    "start": [
+      "Match the product URI and serial number to the battery. Enter manufacturer, facility, date and current life cycle stage.",
+      "Produkt-URI und Seriennummer mit der Batterie abgleichen. Hersteller, Standort, Datum und aktuelle Lebenszyklusphase angeben."
+    ],
+    "source": "published/Digital Battery Passport/1_Digital Nameplate/1/0/1/IDTA 02035-1_DBP-Part-1_Digital Nameplate_without_examplevalues.json",
+    "pdf": "published/Digital Battery Passport/1_Digital Nameplate/1/0/1/IDTA 02035-1_DBP-Part-1_Digital Nameplate.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "b1299f2e2f1b96e1c937e0cc6fff20ce1493f338ac59dd47382f503c021f5b8e",
+    "planSha256": "bae0fb475d3ca4109dc5feda61b852826954b27405b06bdabc3cd83e78ca511d",
+    "semanticId": "https://admin-shell.io/idta/digitalbatterypassport/nameplate/1/0/Nameplate",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/digitalbatterypassport/nameplate/1/0/Nameplate"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02035-1",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/DigitalBatteryPassport/DigitalNameplate/1/0"
+  },
+  "02035-2@1.0.2": {
+    "key": "02035-2@1.0.2",
+    "number": "02035-2",
+    "version": "1.0.2",
+    "title": "Battery documentation",
+    "titleDe": "Batteriedokumentation",
+    "start": [
+      "Identify each battery document in its issuing domain. Add the document class, version, language and corresponding file.",
+      "Jedes Batteriedokument mit der Domäne des Ausstellers kennzeichnen. Dokumentklasse, Version, Sprache und Datei ergänzen."
+    ],
+    "source": "published/Digital Battery Passport/2_Handover Documentation/1/0/2/IDTA 02035-2_DBP-Part-2_HandoverDocumentation_without_examplevalues.json",
+    "pdf": "published/Digital Battery Passport/2_Handover Documentation/1/0/1/IDTA 02035-2_DBP-Part-2_HandoverDocumentation.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "09f5ddba17bacee3a9e1b6e4505e78e603d66293eaa09abbe91b5deab99c057a",
+    "planSha256": "6e303523f748d56af37524f4e66638e7d90c62413346169baa1a38648189b4ab",
+    "semanticId": "0173-1#01-AHF578#003",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "0173-1#01-AHF578#003"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02035-2",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/DigitalBatteryPassport/HandoverDocumentation/1/0"
+  },
+  "02035-3@1.0.2": {
+    "key": "02035-3@1.0.2",
+    "number": "02035-3",
+    "version": "1.0.2",
+    "title": "Battery carbon footprint",
+    "titleDe": "CO₂-Fußabdruck der Batterie",
+    "start": [
+      "Use the battery assessment to enter the method, CO₂ equivalent and reference quantity. Record each life cycle stage separately.",
+      "Methode, CO₂-Äquivalent und Bezugsmenge der Batteriebewertung entnehmen. Jede Lebenszyklusphase separat erfassen."
+    ],
+    "source": "published/Digital Battery Passport/3_Product Carbon Footprint/1/0/2/IDTA 02035-3_DBP-Part-3_ProductCarbonFootprint_without_examplevalues.json",
+    "pdf": "published/Digital Battery Passport/3_Product Carbon Footprint/1/0/1/IDTA 02035-3_DBP-Part-3_ProductCarbonFootprint.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "a535ba5efb6dbaf2c100351308b188d625ccc0646e5eb609913c3bdd14da5e04",
+    "planSha256": "4ecdda3d5ad6edad99ad4d4b8226a3a3a148e4d049cc38913403cce49968ff40",
+    "semanticId": "https://admin-shell.io/idta/CarbonFootprint/CarbonFootprint/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/CarbonFootprint/CarbonFootprint/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02023-1-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/DigitalBatteryPassport/CarbonFootprint/1/0"
+  },
+  "02035-4@1.0.2": {
+    "key": "02035-4@1.0.2",
+    "number": "02035-4",
+    "version": "1.0.2",
+    "title": "Battery technical data",
+    "titleDe": "Technische Batteriedaten",
+    "start": [
+      "Identify the manufacturer and battery category. Use the data sheet for mass, warranty and rated operating characteristics.",
+      "Hersteller und Batteriekategorie angeben. Masse, Garantie und Nennwerte aus dem Datenblatt übernehmen."
+    ],
+    "source": "published/Digital Battery Passport/4_Technical Data/1/0/2/IDTA 02035-4_DBP-Part-4_TechnicalData_without_examplevalues.json",
+    "pdf": "published/Digital Battery Passport/4_Technical Data/1/0/2/IDTA 02035-4_DBP-Part-4_TechnicalData.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "c4229561302bd17d09702f9514e636b4d5a8c7d5d19e9643aad07af87c6ff43f",
+    "planSha256": "28e2dce14fd4a78fabcf19be89565f82466670fb300f0a9d59231c35b734f133",
+    "semanticId": "https://admin-shell.io/idta/digitalbatterypassport/TechnicalData/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/digitalbatterypassport/TechnicalData/1/0"
+        }
+      ]
+    },
+    "templateId": "IDTA-02003-2-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/DigitalBatteryPassport/TechnicalData/1/0"
+  },
+  "02035-5@1.0.2": {
+    "key": "02035-5@1.0.2",
+    "number": "02035-5",
+    "version": "1.0.2",
+    "omittedDefinitions": [
+      "urn:samm:io.admin-shell.idta.batterypass.product_condition:1.0.2#stateOfCharge"
+    ],
+    "notes": [
+      "The source definition for StateOfCharge has no unit and an empty symbol. It is omitted from new records. A buyer requiring original definitions will see a blocking issue.",
+      "Die Quelldefinition für StateOfCharge hat keine Einheit und ein leeres Symbol. Sie fehlt in neuen Datensätzen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ],
+    "title": "Battery condition",
+    "titleDe": "Batteriezustand",
+    "start": [
+      "Enter each reading with its own last update time. Check the state of charge, cycle count and accident information against the battery record.",
+      "Jeden Messwert mit seinem Aktualisierungszeitpunkt erfassen. Ladezustand, Zyklenzahl und Unfallangaben mit der Batterieakte abgleichen."
+    ],
+    "source": "published/Digital Battery Passport/5_Product Condition/1/0/2/IDTA 02035-5_DBP-Part-5_ProductCondition_V1.0.2.json",
+    "pdf": "published/Digital Battery Passport/5_Product Condition/1/0/2/IDTA 02035-5_DBP-Part-5_ProductCondition.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "fc3c81609ca4f923b77ca14d21c8dcf5202e385c94b5090b65148fcec870ab75",
+    "planSha256": "1d96cc4efdca6e411219e8a3e6fd1b271a866d02923b30761bc17a6a1d4a31d8",
+    "semanticId": "urn:samm:io.admin-shell.idta.batterypass.product_condition:1.0.2#ProductCondition",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "urn:samm:io.admin-shell.idta.batterypass.product_condition:1.0.2#ProductCondition"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02035-5",
+    "sourceId": "urn:samm:io.admin-shell.idta.batterypass.product_condition:1.0.2#ProductCondition/submodel"
+  },
+  "02035-6@1.0.2": {
+    "key": "02035-6@1.0.2",
+    "number": "02035-6",
+    "version": "1.0.2",
+    "omittedDefinitions": [
+      "urn:samm:io.admin-shell.idta.batterypass.material_composition:1.0.1#MaterialComposition"
+    ],
+    "embeddedModel": true,
+    "notes": [
+      "Derived from the model inside the pinned AASX. Studio does not follow its external links. The original MaterialComposition definition has an empty name and is omitted. A buyer requiring original definitions will see a blocking issue.",
+      "Abgeleitet aus dem Modell im hinterlegten AASX. Studio folgt keinen externen Links. Die Definition für MaterialComposition fehlt wegen ihres leeren Namens. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ],
+    "title": "Battery material composition",
+    "titleDe": "Materialzusammensetzung der Batterie",
+    "start": [
+      "Identify the chemistry, then add materials and their locations. Record each hazardous substance against the affected component.",
+      "Zellchemie angeben. Materialien und Einbauorte ergänzen. Jeden Gefahrstoff der betroffenen Komponente zuordnen."
+    ],
+    "source": "published/Digital Battery Passport/6_Material Composition/1/0/2/IDTA 02035-6_DBP-Part-6_MaterialComposition.aasx",
+    "pdf": "published/Digital Battery Passport/6_Material Composition/1/0/1/IDTA 02035-6_DBP-Part-6_MaterialComposition.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "a4973f94319f3b5aad1e45e737f9aeca8b093e610b7618a65dd47b0e459459be",
+    "planSha256": "3a5b13a0921ca06061b4818ff91cc571f173c4e056b9d83b373dcf27dd193a55",
+    "semanticId": "urn:samm:io.admin-shell.idta.batterypass.material_composition:1.0.1#MaterialComposition",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "urn:samm:io.admin-shell.idta.batterypass.material_composition:1.0.1#MaterialComposition"
+        }
+      ]
+    },
+    "templateId": "IDTA-02035-6",
+    "sourceId": "urn:samm:io.admin-shell.idta.batterypass.material_composition:1.0.1#MaterialComposition/submodel"
+  },
+  "02035-7@1.0.2": {
+    "key": "02035-7@1.0.2",
+    "number": "02035-7",
+    "version": "1.0.2",
+    "title": "Battery circularity",
+    "titleDe": "Kreislauffähigkeit der Batterie",
+    "start": [
+      "Attach dismantling instructions and list spare part suppliers. Record recycled content, safety measures and end-of-life information.",
+      "Demontageanleitung und Ersatzteillieferanten angeben. Rezyklatanteil, Sicherheitsmaßnahmen und Hinweise zum Lebensende erfassen."
+    ],
+    "source": "published/Digital Battery Passport/7_Circularity/1/0/2/IDTA 02035-7_DBP-Part-7_Circularity_without_examplevalues.json",
+    "pdf": "published/Digital Battery Passport/7_Circularity/1/0/2/IDTA 02035-7_DBP-Part-7_Circularity.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "fa1ad2a5fb12dd435b9ec72a17702f29f77f8c03ab9f8cef33db6fbb06d2c155",
+    "planSha256": "b0e123bcf05ee28638965cd5c00cbfe5dcfb3a5043c9c5eeee9b7a106c403992",
+    "semanticId": "urn:samm:io.admin-shell.idta.batterypass.circularity:1.0.0#Circularity",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "urn:samm:io.admin-shell.idta.batterypass.circularity:1.0.0#Circularity"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02035-7",
+    "sourceId": "urn:samm:io.admin-shell.idta.batterypass.circularity:1.0.0#Circularity/submodel"
+  },
   "02038-1@1.0.3": {
     "key": "02038-1@1.0.3",
     "number": "02038-1",
@@ -310,6 +745,90 @@
     },
     "templateId": null,
     "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/workstationMatching/1/0"
+  },
+  "02047@1.0.3": {
+    "key": "02047@1.0.3",
+    "number": "02047",
+    "version": "1.0.3",
+    "title": "Automated guided vehicle",
+    "titleDe": "Fahrerloses Transportfahrzeug",
+    "start": [
+      "Identify the vehicle and its order code. Use the matching vehicle configuration files for geometry, load and navigation details.",
+      "Fahrzeug und Bestellcode angeben. Geometrie, Last und Navigation aus den zugehörigen Konfigurationsdateien übernehmen."
+    ],
+    "source": "published/Technical Data for Automated Guided Vehicles/1/0/3/IDTA 02047-1-0-3 Template_TechnicalDataForAGV.json",
+    "pdf": "published/Technical Data for Automated Guided Vehicles/1/0/IDTA 02047-1-0 Submodel_Technical Data for AGV .pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "3db1c2cf525dac1c55cf3a1394e6d449100ac6a12d44456f46bcc2aeb8064ea7",
+    "planSha256": "f11927cf54058e094688ff561e3677f545da1e98e1c68e0009c9bd8fcb47981d",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/technicaldataagv/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/technicaldataagv/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02047-1-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/technicaldataagv/1/0"
+  },
+  "02080@1.0.2": {
+    "key": "02080@1.0.2",
+    "number": "02080",
+    "version": "1.0.2",
+    "title": "Plastic waste material data",
+    "titleDe": "Materialdaten für Kunststoffabfälle",
+    "start": [
+      "Record the declared data quality level. Add material and inspection details from the evidence you have. Verify the level separately against EN 18065.",
+      "Angegebene Datenqualitätsstufe und belegte Material- und Prüfdaten erfassen. Die Stufe separat anhand von EN 18065 prüfen."
+    ],
+    "source": "published/Material Data for Plastic Waste/1/0/2/IDTA_02080_Template_Material Data for Plastic Waste.json",
+    "pdf": "published/Material Data for Plastic Waste/1/0/1/IDTA_02080_Submodel_Material Data for Plastic Waste.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "524b45070f3b228921d4127ad28163ae7aedb6a72eea331dea971b43a8cc03d0",
+    "planSha256": "c4197d2fd3c9222266211f7a39bf1447b74a389a2b5d217aadc84abce1beec5b",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/en18065materialdata/en18065MaterialData/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/en18065materialdata/en18065MaterialData/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/IDTA02080-1-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/en18065materialdata/1/0"
+  },
+  "02097@1.0": {
+    "key": "02097@1.0",
+    "number": "02097",
+    "version": "1.0",
+    "title": "Safety instrumented system",
+    "titleDe": "Sicherheitstechnisches System",
+    "start": [
+      "Name the system and describe each interface from the requirements specification. Record its network and link type.",
+      "System benennen und jede Schnittstelle aus der Anforderungsspezifikation beschreiben. Netzwerk und Verbindungsart erfassen."
+    ],
+    "source": "published/Safety Instrumented Functions/Part 2 Safety Instrumented System/1/0/IDTA 02097_Template_SafetyInstrumentedSystem.json",
+    "pdf": "published/Safety Instrumented Functions/Part 2 Safety Instrumented System/1/0/IDTA 02097_Submodel_SafetyInstrumentedSystem.pdf",
+    "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
+    "sha256": "2772a8055d2f8efa056ea22d63d9095e076e0bb80d1786090d1a9b580fac622f",
+    "planSha256": "583e200c5d2d427b9b1297080a7d792f2cebf0594f989986d082c7cab2eb8891",
+    "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/SafetyInstrumentedSystem/1/0",
+    "reference": {
+      "type": "ExternalReference",
+      "keys": [
+        {
+          "type": "GlobalReference",
+          "value": "https://admin-shell.io/idta/SubmodelTemplate/SafetyInstrumentedSystem/1/0"
+        }
+      ]
+    },
+    "templateId": "https://admin-shell.io/idta-02097-1-0",
+    "sourceId": "https://admin-shell.io/idta/SubmodelTemplate/SafetyInstrumentedSystem/1/0"
   },
   "02099-1@1.0.2": {
     "key": "02099-1@1.0.2",

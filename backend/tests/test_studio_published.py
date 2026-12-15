@@ -13,9 +13,16 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.studio import delivery, handoff, published
-from app.services.studio.models import RESOURCES, catalogue, nodes, template_checks
+from app.services.studio.models import (
+    RESOURCES,
+    catalogue,
+    nodes,
+    template_checks,
+    template_of,
+)
 from app.services.studio.safety import StudioError
 from scripts.build_studio_catalogue import UPSTREAM
+from scripts.studio_guide_sources import MATERIALS, OMIT, source_model
 
 MEASUREMENT = "02029-1@1.0.2"
 DPP = "02099-1@1.0.2"
@@ -42,13 +49,24 @@ def fill(field: dict, ordinal: int = 1) -> dict:
     if "stem" in field and (item["idShort"].endswith("__") or ordinal > 1):
         item["idShort"] = field["stem"] + str(ordinal).zfill(field["digits"])
     if kind in published.CHILDREN:
-        members = [
-            fill(child, i + 1)
-            for child in field["children"]
-            for i in range(max(1, child["minimum"]))
-        ]
+        members = []
+        chosen = set()
+        for child in field["children"]:
+            if group := child.get("exclusive"):
+                if group in chosen:
+                    continue
+                chosen.add(group)
+            members.extend(fill(child, i + 1) for i in range(max(1, child["minimum"])))
         if members:
             item[published.CHILDREN[kind]] = members
+    elif kind == "ReferenceElement":
+        item["value"] = {
+            "type": "ExternalReference",
+            "keys": [{"type": "GlobalReference", "value": "urn:example:document:1"}],
+        }
+    elif kind == "Blob":
+        item["value"] = base64.b64encode(b'{"sample":true}').decode("ascii")
+        item["contentType"] = "application/json"
     elif kind == "File":
         item["value"] = (
             "https://raw.githubusercontent.com/admin-shell-io/submodel-templates/"
@@ -118,9 +136,13 @@ def test_only_selected_guides_ship_for_each_client():
     assert set(client.get(path).json()) == {"02006", "02003", "02004"}
     v2 = client.get(path + "?guides=v2")
     assert set(v2.json()) == set(catalogue())
-    current = client.get(path + "?guides=v3")
+    legacy = client.get(path + "?guides=v3").json()
+    assert (
+        len(legacy) == 17 and "02029-1@1.0.2" in legacy and "02004@2.0.4" not in legacy
+    )
+    current = client.get(path + "?guides=v4")
     assert len(current.content) - len(v2.content) < 150_000
-    assert len(GUIDES) == 12
+    assert len(GUIDES) == 30
     assert set(current.json()) == set(catalogue()) | set(GUIDES)
     assert client.get(path + "?guides=bogus").status_code == 422
     for name in ("index.json", "02099-1", "02002@0.0.0", "index%2F..%2Findex.json"):
@@ -176,6 +198,26 @@ def test_mismatched_installed_guide_is_rejected(monkeypatch, tmp_path):
 @pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
 def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fmt):
     payload = product(code, fmt)
+    if code == "02004@2.0.4":
+        # The optional co-managed entity makes BaSyx 2.1 emit an invalid
+        # empty array. A strict handoff must still fail with that field.
+        with_entity, data = delivery.review(payload, set())
+        assert not with_entity["ready"] and data is None
+        assert with_entity["reader"]["status"] == "different"
+        assert with_entity["reader"]["firstDifference"].endswith(".specificAssetIds")
+        assert any("specificAssetIds" in i["message"] for i in with_entity["issues"])
+        sm = payload["environment"]["submodels"][0]
+        sm["submodelElements"] = [
+            s for s in sm["submodelElements"] if s["idShort"] != "Entities"
+        ]
+    if published.summaries()[code].get("omittedDefinitions"):
+        blocked, data = delivery.review(payload, set())
+        assert not blocked["ready"] and data is None
+        assert any(
+            i["path"] == "definitions" and i["severity"] == "error"
+            for i in blocked["issues"]
+        )
+        payload["buyer"]["require"] = ["reader"]
     result, data = delivery.review(payload, set())
     assert result["ready"] and result["roundtrip"] and data, result["issues"][:4]
     assert result["reader"]["status"] == "passed"
@@ -338,3 +380,142 @@ def test_list_ordering_compares_effective_flags_without_mutating_the_import(
     assert result["ready"] is expected
     assert bool(data) is expected
     assert "orderRelevant" not in row
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_seven_part_battery_delivery_preserves_definitions_and_reports_all_exceptions(
+    fmt,
+):
+    codes = [k for k in GUIDES if k.startswith("02035-")]
+    assert len(codes) == 7
+    payload = product(codes[0], fmt)
+    env = payload["environment"]
+    shell = env["assetAdministrationShells"][0]
+    definitions = {cd["id"]: cd for cd in env["conceptDescriptions"]}
+    conflicts = set()
+    for code in codes[1:]:
+        additional = product(code, fmt)["environment"]
+        (sm,) = additional["submodels"]
+        sm["id"] += ":" + code
+        env["submodels"].append(sm)
+        ref = additional["assetAdministrationShells"][0]["submodels"][0]
+        ref["keys"][0]["value"] = sm["id"]
+        shell["submodels"].append(ref)
+        for cd in additional["conceptDescriptions"]:
+            if definitions.setdefault(cd["id"], cd) != cd:
+                conflicts.add(cd["id"])
+    assert conflicts == {
+        "0173-1#02-AAO099#004",
+        "urn:samm:io.admin-shell.idta.batterypass.technical_data:1.0.0#manufacturerIdentifier",
+    }
+    env["conceptDescriptions"] = list(definitions.values())
+    original = deepcopy(env)
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    blocked = [i["message"] for i in report["issues"] if i["path"] == "definitions"]
+    assert len(blocked) == 3
+    for part in ["02035-4", "02035-5", "02035-6"]:
+        assert any(part in reason for reason in blocked)
+    payload["buyer"]["require"] = ["reader"]
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert report["reader"]["status"] == "passed"
+    assert report["templates"] == [code.split("@")[0] for code in codes]
+    package = handoff.deliver(dict(payload, expectedSha256=report["sha256"]), set())
+    reopened = handoff.open_delivery(base64.b64decode(package["data"]))
+    assert reopened["environment"] == env == original
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "02004@2.0.4",
+        "02023@1.0.3",
+        "02035-2@1.0.2",
+        "02035-3@1.0.2",
+    ],
+)
+def test_shared_semantic_reference_requires_an_unambiguous_template_id(code):
+    payload = product(code)
+    sm = payload["environment"]["submodels"][0]
+    assert template_of(sm) == code
+    for declared in [None, sm["administration"]["templateId"].upper()]:
+        if declared:
+            sm["administration"]["templateId"] = declared
+        else:
+            del sm["administration"]["templateId"]
+        assert template_of(sm) is None
+        report, data = delivery.review(payload, set())
+        assert not report["ready"] and data is None
+        assert any(
+            i["path"] == "submodels[0].administration.templateId"
+            and i["severity"] == "error"
+            for i in report["issues"]
+        )
+
+
+def test_general_handover_request_distinguishes_the_battery_specific_template():
+    old = catalogue()["02004"]["environment"]["submodels"][0]
+    assert template_of(old) == "02004"
+    for code in ["02004@2.0.4", "02035-2@1.0.2"]:
+        payload = product(code)
+        payload["buyer"]["require"] = ["handover"]
+        report, _ = delivery.review(payload, set())
+        assert report["ready"] is (code == "02004@2.0.4")
+        assert any(i["path"] == "02004" for i in report["issues"]) is code.startswith(
+            "02035-"
+        )
+
+
+def test_scoped_either_or_preserves_other_locations_and_rejects_an_extra_choice():
+    code = "02035-6@1.0.2"
+    payload = product(code)
+    payload["buyer"]["require"] = ["reader"]
+    env = payload["environment"]
+    items = next(
+        n["value"] for _, n in nodes(env) if n.get("idShort") == "BatteryMaterials"
+    )
+    items.append(deepcopy(items[0]))
+    location = next(
+        n for _, n in nodes(items[1]) if n.get("idShort") == "BatteryMaterialLocation"
+    )
+    alternative = next(
+        n
+        for _, n in nodes(published.guide(code)["root"])
+        if n.get("idShort") == "ComponentId"
+    )
+    location["value"].append({**deepcopy(alternative), "value": "PC-001"})
+    issues = template_checks(env)
+    assert any(
+        "Choose only one" in i["message"] and ".value[1]." in i["path"] for i in issues
+    )
+    del location["value"][0]
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert not any("Choose only one" in i["message"] for i in report["issues"])
+
+
+def test_generated_exceptions_apply_only_to_the_verified_source_bytes():
+    marked = {
+        g["sha256"]: g["omittedDefinitions"]
+        for g in published.summaries().values()
+        if g.get("omittedDefinitions")
+    }
+    assert marked == {sha: [cd] for sha, cd in OMIT.items()}
+    for sha in OMIT:
+        entry = {"sha256": sha, "name": "tampered", "sample": False, "opens": True}
+        with pytest.raises(ValueError, match="original bytes"):
+            source_model(entry, b"{}")
+    assert [
+        g["sha256"] for g in published.summaries().values() if g.get("embeddedModel")
+    ] == [MATERIALS]
+    # Even well-formed new bytes do not inherit an exemption by name.
+    data = b'{"conceptDescriptions":[{"modelType":"ConceptDescription","id":"urn:test","idShort":"A"}]}'
+    unreviewed = {
+        "name": "same-name.json",
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "sample": False,
+        "opens": True,
+    }
+    with pytest.raises(ValueError, match="Review the source"):
+        source_model(unreviewed, data)

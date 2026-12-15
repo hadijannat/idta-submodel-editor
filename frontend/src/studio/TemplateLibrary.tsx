@@ -439,6 +439,8 @@ function Details({
   const t = useText();
   const { entry, release, guided, formats } = row;
   const c = release.checks;
+  const guide = guided && catalogue[guided];
+  const notes = guide && 'key' in guide && guide.notes;
   const blockers: Record<string, string> = {
     identity: t('Product identifiers', 'Produktkennungen'),
     template: t('Template requirements', 'Vorlagenanforderungen'),
@@ -567,6 +569,7 @@ function Details({
                   'Studio konnte für diese Version keine Originalvorlage lesen. Bitte die Quelle prüfen.'
                 )}
         </p>
+        {notes && <Feedback kind="hint" message={t(...notes)} />}
       </div>
       <section>
         <h4>{t('Synthetic example checks', 'Prüfungen mit Beispieldaten')}</h4>

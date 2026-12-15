@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Input, FieldInfo } from './GuideInput';
+import GuideRow from './GuideRow';
 import ParameterFields from './ParameterFields';
 import {
   ancestors,
@@ -13,9 +13,9 @@ import {
 } from './guideTree';
 import { sourceUrl } from './libraryIndex';
 import { Language, useText } from './locale';
-import { addField, isGroup, removeAt } from './model';
+import { addField, removeAt } from './model';
 import type { Draft, Element, Mutate, PublishedGuide } from './types';
-import { Control, Feedback, Icon } from './ui';
+import { Feedback, Icon } from './ui';
 import './publishedFields.css';
 
 const PAGE_SIZE = 40;
@@ -109,6 +109,9 @@ export default function PublishedFields({
     setJump({ key: current.slots[next]?.key || '' });
   }
   function open(slot: Slot) {
+    // A search result can point inside a shape that is unavailable while
+    // a sibling is selected. Show the choice, preserving the existing values.
+    slot = ancestors(slot).find((s) => !s.item && s.alternative) ?? slot;
     setRaw(false);
     setQuery('');
     setSection(slot.parent?.key ?? '');
@@ -298,90 +301,32 @@ export default function PublishedFields({
               </button>
             </nav>
           )}
-          {shown.map((slot) => {
-            const name = caption(slot, locale);
-            const group = isGroup(slot.field.element);
-            const id = 'guide-' + slot.key.split('/').join('-');
-            const kind = slot.field.element.modelType;
-            const compound = !group && kind !== 'Property';
-            const required = !slot.required
-              ? t('Optional', 'Optional')
-              : kind === 'MultiLanguageProperty'
-                ? t('Required · at least one language', 'Pflicht · mindestens eine Sprache')
-                : kind === 'Range'
-                  ? t('Required · at least one bound', 'Pflicht · mindestens eine Grenze')
-                  : t('Required', 'Pflicht');
-            return (
-              <div
-                className="guideRow"
-                role={compound ? 'group' : undefined}
-                aria-label={compound ? name : undefined}
-                aria-describedby={compound ? id + '-requirement' : undefined}
-                key={slot.key}
-                data-guide-key={slot.key}
-                data-field={slot.field.element.idShort || slot.parent?.field.element.idShort}
-              >
-                {slot.item?.modelType === 'SubmodelElementList' &&
-                  (slot.item.orderRelevant ?? true) !==
-                    (slot.field.element.orderRelevant ?? true) && (
-                    <Feedback
-                      message={t(
-                        'List ordering differs from the template. Check the original file before changing the data.',
-                        'Die Listenreihenfolge weicht von der Vorlage ab. Vor Änderungen die Originaldatei prüfen.'
-                      )}
-                    />
+          {shown.map((slot) => (
+            <GuideRow
+              key={slot.key}
+              slot={slot}
+              draft={draft}
+              entered={entered}
+              enter={() => (slot.item ? browse(slot) : include(slot))}
+              open={open}
+              repeat={() => repeat(slot)}
+              remove={() => remove(slot)}
+              update={(fn) => edit(slot, fn)}
+            />
+          ))}
+          {current.item?.modelType === 'Entity' && (
+            <p>
+              {current.item.entityType === 'CoManagedEntity'
+                ? t(
+                    'This entity is managed by the parent asset. Reference it by its path in this model.',
+                    'Diese Entität wird vom übergeordneten Asset verwaltet. Im Modell über ihren Pfad referenzieren.'
+                  )
+                : t(
+                    'This entity has its own asset identity.',
+                    'Diese Entität hat eine eigene Asset-Identität.'
                   )}
-                {group ? (
-                  <button
-                    className="guideJump"
-                    type="button"
-                    onClick={() => (slot.item ? browse(slot) : include(slot))}
-                  >
-                    <Icon name={slot.item ? 'layers' : 'plus'} size={18} />
-                    <span className="flex">
-                      {name}
-                      <small>
-                        {slot.item
-                          ? entered(slot.filled)
-                          : required + t(' · Add group', ' · Gruppe hinzufügen')}
-                      </small>
-                    </span>
-                    {!!slot.total && (
-                      <span className="badge neutral">
-                        {slot.done} / {slot.total}
-                      </span>
-                    )}
-                    <Icon name="right" size={17} />
-                  </button>
-                ) : (
-                  <Input
-                    title={name}
-                    id={id}
-                    slot={slot}
-                    draft={draft}
-                    update={(fn) => edit(slot, fn)}
-                  />
-                )}
-                <div className="guideTools">
-                  {!group && <small id={id + '-requirement'}>{required}</small>}
-                  <FieldInfo field={slot.field} />
-                  {slot.canAdd && (
-                    <button className="textButton small" onClick={() => repeat(slot)}>
-                      <Icon name="plus" size={15} />
-                      {t('Add another', 'Weitere hinzufügen')}
-                    </button>
-                  )}
-                  {slot.canRemove && (
-                    <Control
-                      icon="delete"
-                      title={t('Remove ', 'Entfernen ') + name}
-                      onClick={() => remove(slot)}
-                    />
-                  )}
-                </div>
-              </div>
-            );
-          })}
+            </p>
+          )}
           {!current.slots.length && current.item?.modelType === 'SubmodelElementCollection' && (
             <ParameterFields
               key={current.key}

@@ -738,12 +738,12 @@ test('focuses the added submodel when the last template removes the Add button',
   // Start with an imported shell containing one submodel for each extra
   // guide, so the final quick start still exercises removal of the opener.
   const loading = page.waitForResponse(
-    (r) => r.url().endsWith('/api/studio/templates?guides=v3') && r.request().method() === 'GET'
+    (r) => r.url().endsWith('/api/studio/templates?guides=v4') && r.request().method() === 'GET'
   );
   await page.goto('/studio');
   const catalogue: import('../../../src/studio/types').Catalogue = await (await loading).json();
   const submodels = Object.values(catalogue)
-    .filter((entry) => 'key' in entry || entry.number === '02006')
+    .filter((entry) => ('key' in entry && entry.number !== '02004') || entry.number === '02006')
     .map((entry, i) => ({
       modelType: 'Submodel',
       id: 'urn:example:sub:' + i,

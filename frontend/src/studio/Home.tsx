@@ -5,11 +5,13 @@ import { Language, useText } from './locale';
 import {
   children,
   codeOf,
+  definitionConflicts,
+  type DefinitionConflict,
   identities,
   langValues,
   lookup,
   nameplate,
-  semantic,
+  includesTemplate,
   textOf,
   titleFor,
 } from './model';
@@ -18,6 +20,7 @@ import { useGuide } from './useGuide';
 import { dialogTrigger } from './dialogTrigger';
 import { Control, Icon, Modal, Feedback } from './ui';
 import type { Buyer, Catalogue, Code, Draft, Guide, Locale } from './types';
+import { DefinitionReview } from './DefinitionReview';
 import pump from './pump.svg';
 
 import { quickSearch } from './libraryIndex';
@@ -347,7 +350,7 @@ export function CreateDialog({
 }: {
   catalogue: Catalogue;
   close: () => void;
-  submit: (guide: Guide, label: string, kind: string) => void;
+  submit: (guide: Guide, label: string, kind: string, keep: DefinitionConflict[]) => void;
   original?: Draft;
   addTo?: Draft;
   browse?: boolean;
@@ -359,10 +362,7 @@ export function CreateDialog({
   const [query, setQuery] = useState('');
   const choices = (Object.keys(catalogue) as Code[])
     .sort((a, b) => (a === '02006' ? -1 : b === '02006' ? 1 : a.localeCompare(b)))
-    .filter(
-      (code) =>
-        !addTo?.environment.submodels?.some((sm) => semantic(sm) === catalogue[code].semanticId)
-    );
+    .filter((code) => !includesTemplate(addTo?.environment.submodels, catalogue[code]));
   const [code, setCode] = useState<Code>(
     preferred && choices.includes(preferred) ? preferred : (choices[0] ?? '02006')
   );
@@ -393,6 +393,10 @@ export function CreateDialog({
   const { ready, error, retry } = useGuide(
     browsing ? undefined : choice,
     selected !== code ? query.trim() : ''
+  );
+  const conflicts = useMemo(
+    () => (addTo && ready ? definitionConflicts(addTo, ready) : []),
+    [addTo, ready]
   );
   return (
     <Modal
@@ -427,7 +431,8 @@ export function CreateDialog({
           className="stack"
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && (addTo || name.trim())) submit(ready, name.trim(), kind);
+            if (ready && (addTo || name.trim()) && e.currentTarget.reportValidity())
+              submit(ready, name.trim(), kind, conflicts);
           }}
         >
           {!addTo && (
@@ -545,6 +550,12 @@ export function CreateDialog({
               </div>
               {choice && 'key' in choice && (
                 <p className="caption">{choice.start[lang === 'en' ? 0 : 1]}</p>
+              )}
+              {choice && 'key' in choice && choice.notes && (
+                <Feedback kind="hint" message={choice.notes[lang === 'en' ? 0 : 1]} />
+              )}
+              {conflicts.length > 0 && (
+                <DefinitionReview key={selected + '-' + addTo?.rev} conflicts={conflicts} />
               )}
               {error ? (
                 <div role="alert" className="stack gap-sm">

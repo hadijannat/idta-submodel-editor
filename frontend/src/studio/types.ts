@@ -50,6 +50,8 @@ export interface Element {
   max?: string;
   contentType?: string;
   statements?: Element[];
+  entityType?: 'CoManagedEntity' | 'SelfManagedEntity';
+  globalAssetId?: string;
   embeddedDataSpecifications?: {
     dataSpecification: Reference & { referredSemanticId?: Reference };
     dataSpecificationContent: { modelType: string; [key: string]: unknown };
@@ -92,6 +94,10 @@ export interface GuideField {
   maximum?: number;
   children?: GuideField[];
   choices?: string[];
+  exclusive?: string;
+  suggestions?: string[];
+  qualityLevel?: string;
+  mediaHint?: string;
   valuePairs?: { value: string; valueId: Reference }[];
   unit?: string;
   example?: string;
@@ -118,6 +124,8 @@ export interface PublishedGuide {
   pdf: string | null;
   reference: Reference;
   templateId: string | null;
+  embeddedModel?: boolean;
+  omittedDefinitions?: string[];
   sourceId: string;
   plan?: Plan;
 }

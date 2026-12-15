@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogue, persistenceStatus, standalone } from './api';
 import BuyerDialog from './BuyerDialog';
 import { fieldTarget } from './guided';
-import { useGuide } from './useGuide';
+import { useProductGuides } from './useGuide';
 import { makeExamples } from './catalogue';
 import Editor from './Editor';
 import Home, { CreateDialog } from './Home';
@@ -102,17 +102,11 @@ export default function Studio() {
   const current = useRef(drafts);
   current.current = drafts;
   const draft = drafts.find((d) => d.id === active);
-  const needed =
-    catalogue &&
-    draft?.environment.submodels
-      ?.map((sm) => codeOf(catalogue, sm))
-      .map((key) => key && catalogue[key])
-      .find((item) => item && 'key' in item && !item.plan);
-  const { ready, error: guideError, retry: retryGuide } = useGuide(needed);
-  useEffect(() => {
-    if (!ready || !('key' in ready)) return;
-    setCatalogue((old) => old && { ...old, [ready.key]: ready });
-  }, [ready]);
+  const {
+    needed,
+    error: guideError,
+    retry: retryGuide,
+  } = useProductGuides(draft, catalogue, setCatalogue);
   const failed = failure || conflicts[active] || (!draft ? Object.values(conflicts)[0] : '');
   const status = failed ? 'error' : writeStatus;
   const t = (en: string, de: string) => (prefs.locale === 'de' ? de : en);
@@ -773,20 +767,20 @@ export default function Studio() {
             original={dialog === 'copy' ? draft : undefined}
             addTo={dialog === 'add' ? draft : undefined}
             buyer={pendingBuyer}
-            submit={(guide, name, kind) => {
+            submit={(guide, name, kind, keep) => {
               const code = keyFor(guide);
               if ('key' in guide) setCatalogue({ ...catalogue, [guide.key]: guide });
               if (dialog === 'add' && draft) {
                 const idx = draft.environment.submodels?.length ?? 0;
                 try {
-                  attachTemplate(structuredClone(draft), guide);
+                  attachTemplate(structuredClone(draft), guide, keep);
                 } catch (e) {
                   close();
                   setError((e as Error).message);
                   return;
                 }
                 mutate(
-                  (next) => attachTemplate(next, guide),
+                  (next) => attachTemplate(next, guide, keep),
                   t('Added ', 'Ergänzt ') + guide.title
                 );
                 setIndex(idx);

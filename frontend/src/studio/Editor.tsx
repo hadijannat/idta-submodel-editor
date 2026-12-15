@@ -13,7 +13,7 @@ import {
   codeOf,
   langValues,
   keyFor,
-  semantic,
+  includesTemplate,
   lookup,
   makeShell,
   nameplate,
@@ -573,9 +573,7 @@ export default function Editor(props: Props) {
               ))}
             </select>
           )}
-          {templates.some(
-            (temp) => !otherArrays.some((item) => semantic(item) === temp.semanticId)
-          ) && (
+          {templates.some((temp) => !includesTemplate(otherArrays, temp)) && (
             <button className="button light" onClick={dialogTrigger(onAdd)}>
               <Icon name="plus" size={16} />
               {t('Add submodel', 'Teilmodell ergänzen')}
