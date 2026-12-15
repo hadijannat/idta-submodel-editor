@@ -66,6 +66,8 @@ Studio offers **77 guided choices across all 75 published release lines** in the
 | **Export** | Choose the target model and AASX format. Studio reopens the bytes and compares the environment and attachments. A separate BaSyx read can reveal a difference even when the file opens. |
 | **Receipt** | Inspect digests and reader results, then reopen the buyer ZIP. [Read the checks](docs/features/supplier-studio.md#how-to-read-the-checks) and [compare receiver results](docs/features/supplier-studio.md#what-two-receiving-systems-returned) before sharing. |
 
+[Compare 146 AASX packages across two receivers](docs/reference/studio-receivers-2026-12-15.csv) · [Test method and limits](docs/features/supplier-studio.md#what-two-receiving-systems-returned)
+
 ### Inspect the API
 
 With the backend running, try this Python 3 example from the repository root. It requests Asset Interfaces Description 1.2.2 and checks the plan against both the server summary and the digest shipped with the client.

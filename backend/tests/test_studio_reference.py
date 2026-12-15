@@ -1,6 +1,8 @@
 """The offline, public release index must describe the installed templates."""
 
+import csv
 import json
+import re
 from collections import Counter
 from urllib.parse import unquote
 
@@ -49,3 +51,46 @@ def test_guide_reproduction_checks_missing_and_stale_files(tmp_path, monkeypatch
     monkeypatch.setattr("sys.argv", ["build_studio_reference"])
     reference.main()
     assert target.read_text(encoding="utf-8") == reference.render()
+
+
+def test_receiver_snapshot_agrees_with_published_counts():
+    # Historical observations, independent of later catalogue additions.
+    path = reference.TARGET.with_name("studio-receivers-2026-12-15.csv")
+    with path.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == len({row["aasx_sha256"] for row in rows}) == 146
+    assert all(re.fullmatch(r"[a-f0-9]{64}", row["aasx_sha256"]) for row in rows)
+    assert Counter(row["basyx_python"] for row in rows) == {
+        "passed": 124,
+        "different": 22,
+    }
+    by_format = {
+        fmt: [row for row in rows if row["format"] == fmt] for fmt in ("json", "xml")
+    }
+    assert {row["case"] for row in by_format["json"]} == {
+        row["case"] for row in by_format["xml"]
+    }
+    for fmt, samples in by_format.items():
+        assert len(samples) == len({row["case"] for row in samples}) == 73
+        assert sum(int(row["records"]) for row in samples) == 4392
+        for row in samples:
+            assert row["java_upload"] == "Accepted"
+            assert row["java_found"] == row["records"]
+            for prefix in ("java", "demo"):
+                found = int(row[f"{prefix}_found"])
+                exact = int(row[f"{prefix}_exact"])
+                assert 0 <= exact <= found <= int(row["records"])
+                assert (row[f"{prefix}_result"] == "Exact") == (
+                    exact == int(row["records"])
+                )
+        expected = 47 if fmt == "json" else 11
+        assert sum(row["java_result"] == "Exact" for row in samples) == expected
+    assert all(
+        row["demo_result"] == "Skipped" and row["demo_found"] == "0"
+        for row in by_format["json"]
+    )
+    assert {
+        row["case"]: row["demo_result"]
+        for row in by_format["xml"]
+        if row["demo_result"] != "Different"
+    } == {"02021@1.0.3": "Shared control ID", "02060@1.0.2": "Read error"}

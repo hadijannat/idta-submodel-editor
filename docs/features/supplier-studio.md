@@ -205,7 +205,7 @@ For files in an imported package, Studio checks recognized PNG, JPEG, SVG and PD
 
 ### What two receiving systems returned
 
-On 15 December 2026 we tested 73 synthetic products against two isolated Linux ARM64 containers. One pump combined the five quick starts. Each other product used one of the 72 on-demand guides. We exported each as AASX with JSON and with XML, checked all 146 file digests, reopened their buyer ZIPs and verified both serializations with `aas-core3.1`. The separate BaSyx Python reader matched 124 packages and reported a difference in 22.
+On 15 December 2026 we tested 73 synthetic products against two receiving systems on Linux ARM64. The pump (`P402`) combined the quick starts for 02006 v4.0, 02003 v2.0.4, 02004 v2.0.3, 02034 v1.0.1 and 02066 v1.0.1. Each other product used one of the 72 on-demand guides. We exported each as AASX with JSON and with XML, checked all 146 file digests, reopened their buyer ZIPs and verified both serializations with `aas-core3.1`. The separate BaSyx Python 2.1.0 reader matched 124 packages and reported a difference in 22.
 
 For each receiver we started a fresh container per package. We queried shells, submodels and concept descriptions, matched records by ID, then compared field presence, values and array order. An added default or a reordered array counts as a difference. The table covers model records. We checked binary attachments separately.
 
@@ -213,6 +213,10 @@ For each receiver we started a fresh container per package. We queried shells, s
 | --- | --- | --- |
 | Eclipse BaSyx AAS Environment, `POST /upload` | 73 uploads accepted. All 4,392 IDs returned. 47 products matched exactly. | 73 uploads accepted. All 4,392 IDs returned. 11 products matched exactly. |
 | AASX Server Blazor demo, SQLite startup import | The demo skipped all 73 packages. Its sample remained available. | 73 imports recorded. 72 submodel queries succeeded. None of the 72 complete responses matched exactly. |
+
+[View the 146 package results as CSV](../reference/studio-receivers-2026-12-15.csv). Filter `case` by IDTA number and `format` by the serialization inside the AASX. The `~pea` suffix identifies the process equipment assembly in 02001. The `aasx_sha256` column identifies the tested file. For BaSyx Java (`java`) and AASX Server (`demo`), compare the number of records retrieved by ID (`found`) with those that matched in full (`exact`). A skipped import has zero retrieved records. The counts for a read error include only the records we could retrieve.
+
+For example, the XML module type package and the XML process equipment assembly both returned all 28 IDs in BaSyx Java. All 28 records matched for the module type package. For the assembly, 27 matched. Check the returned values and ordering before drawing conclusions about a difference.
 
 **Files in the pump example.** The nameplate and technical data share a logo. The marking and handover document each have their own file. In fresh instances we retrieved all four references through the attachment API. The three files matched the package bytes at all four paths in BaSyx with either format and in the demo with XML. The demo had no pump to query after it skipped JSON. The other 72 synthetic products contained no embedded files.
 
