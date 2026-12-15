@@ -11,7 +11,8 @@ test('keeps interface schemes inside their own protocol and flags a removed targ
   await group('InterfaceTemplateForHTTP');
   await field(page, 'title').getByRole('textbox').first().fill('Condition monitor');
   await group('EndpointMetadata');
-  await group('securityDefinitions');
+  await group('security');
+  await button(page, 'Manage security definitions').click();
   await group('nosec_sc');
   await field(page, 'scheme').getByRole('combobox').selectOption('nosec');
   await back();
@@ -149,6 +150,11 @@ test('builds case-sensitive AutomationML references from the actual attachment o
   await page.getByRole('combobox', { name: 'Attribute owner', exact: true }).selectOption(owner);
   const apply = button(page, 'Link attributes · 2');
   await expect(apply).toBeVisible();
+  await expect(page.locator('.plantLinks').getByText(host, { exact: true })).toBeVisible();
+  await expect(page.locator('.plantLinks').getByText(owner, { exact: true })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  ).toBeLessThanOrEqual(1);
   await expect(field(page, 'AutomationMLVersion').getByRole('combobox')).toHaveValue('');
   await expect(page.locator('.plantLinks')).not.toContainText('VendorOnly');
   await apply.click();

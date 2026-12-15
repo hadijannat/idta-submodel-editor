@@ -448,7 +448,20 @@ describe('asset interfaces and production data', () => {
     );
     if (!protocol?.field.element.supplementalSemanticIds) throw new Error('Missing binding');
     copied.supplementalSemanticIds?.push(protocol.field.element.supplementalSemanticIds[0]);
-    expect(inspect().missing.some((s) => s.item === copied)).toBe(true);
+    expect(inspect().missing.find((s) => s.item === copied)?.protocolIssue).toBe(true);
+    // Unknown protocols and vendor metadata are preserved, not reinterpreted
+    // as one of the guided bindings just because the Interface IRI matches.
+    copied.supplementalSemanticIds = [
+      {
+        type: 'ExternalReference',
+        keys: [{ type: 'GlobalReference', value: 'urn:vendor:interface' }],
+      },
+    ];
+    const custom = inspect();
+    expect(custom.extra.map(({ item }) => item)).toContain(copied);
+    expect(custom.top.choiceIssue).toBeUndefined();
+    row.item.value = 'invalid';
+    expect(selectedScheme(row, options)).toBe('');
   });
 
   it('distinguishes the OPC UA and BACnet templates from MQTT in 02017 1.1.2', () => {

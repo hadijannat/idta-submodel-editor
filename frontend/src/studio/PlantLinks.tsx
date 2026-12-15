@@ -88,6 +88,7 @@ export default function PlantLinks({
               ))}
             </select>
           </label>
+          {element && <small className="mono">{element}</small>}
           <label className="field">
             {t('Attribute owner', 'Attributinhaber')}
             <select
@@ -107,6 +108,7 @@ export default function PlantLinks({
                 ))}
             </select>
           </label>
+          {ownerId && <small className="mono">{ownerId}</small>}
           {element &&
             owner &&
             (!change ? (

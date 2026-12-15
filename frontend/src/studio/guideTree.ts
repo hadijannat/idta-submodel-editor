@@ -18,6 +18,8 @@ export type Slot = {
   alternative?: Slot;
   choiceIssue?: 'missing' | 'mismatch' | 'duplicate' | 'unknown';
   missingNames?: string[];
+  protocolIssue?: boolean;
+  schemeIndex?: ReadonlyMap<string, Reference>;
   canAdd: boolean;
   canRemove: boolean;
   total: number;
@@ -212,19 +214,20 @@ function bindings(spec: GuideField, item?: Element) {
   return { indices, unknown, rows };
 }
 
-export function schemeOptions(slot: Slot) {
+// One index per interface and tree construction. A repeated form or combination
+// must not rescan all definitions for every security reference.
+function interfaceSchemes(slot: Slot): ReadonlyMap<string, Reference> {
   const [root, protocol] = ancestors(slot);
+  if (protocol?.schemeIndex) return protocol.schemeIndex;
   const endpoint = lookup(protocol?.item, 'EndpointMetadata');
   const definitions = lookup(endpoint, 'securityDefinitions');
-  const owner = slot.parent?.parent;
-  const excluded = owner?.field.combination ? owner.item?.idShort : undefined;
   const result = new Map<string, Reference>();
+  if (protocol) protocol.schemeIndex = result;
   if (!protocol?.item?.idShort || definitions?.modelType !== 'SubmodelElementCollection')
     return result;
   for (const entry of children(definitions)) {
     if (
       !entry.idShort ||
-      entry.idShort === excluded ||
       !entry.semanticId ||
       entry.modelType !== 'SubmodelElementCollection' ||
       lookup(entry, 'scheme')?.modelType !== 'Property'
@@ -243,12 +246,27 @@ export function schemeOptions(slot: Slot) {
   return result;
 }
 
-export function selectedScheme(slot: Slot, options: Map<string, Reference>) {
-  const ref = slot.item?.value as Reference | undefined;
-  const last = ref?.keys?.[ref.keys.length - 1]?.value;
-  if (!last) return '';
+function combinationName(slot: Slot) {
+  const owner = slot.parent?.parent;
+  return owner?.field.combination ? owner.item?.idShort : undefined;
+}
+
+export function schemeOptions(slot: Slot) {
+  const options = interfaceSchemes(slot);
+  const excluded = combinationName(slot);
+  if (!excluded) return options;
+  const available = new Map(options);
+  available.delete(excluded);
+  return available;
+}
+
+export function selectedScheme(slot: Slot, options: ReadonlyMap<string, Reference>) {
+  const ref = slot.item?.value;
+  if (!ref || typeof ref !== 'object' || Array.isArray(ref)) return '';
+  const last = ref.keys[ref.keys.length - 1]?.value;
+  if (!last || last === combinationName(slot)) return '';
   const expected = options.get(last);
-  if (!expected || !ref || ref.type !== expected.type || ref.keys.length !== expected.keys.length)
+  if (!expected || ref.type !== expected.type || ref.keys.length !== expected.keys.length)
     return '';
   return ref.keys.every(
     (k, i) => k.type === expected.keys[i].type && k.value === expected.keys[i].value
@@ -325,6 +343,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
         ((field.bounds || field.canIdentifier || field.nonNegative) &&
           outsideBounds(field, item)) ||
         (field.choices && item.value !== undefined && !field.choices.includes(textOf(item))));
+    if (field.protocol && invalid) slot.protocolIssue = true;
     if (active && (invalid || (selfManaged && item) || (required && (!group || !item)))) {
       slot.total = 1;
       if (filled && !invalid) slot.done = 1;
@@ -414,7 +433,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
     }
     if (active && item && field.children?.[0]?.schemeReference) {
       // Evaluate all references against the same interface, including imports.
-      const options = schemeOptions(slot.slots[0]);
+      const options = interfaceSchemes(slot.slots[0]);
       const seen = new Set<string>();
       for (const row of slot.slots) {
         if (!row.item || !row.done) continue;

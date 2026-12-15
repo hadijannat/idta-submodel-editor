@@ -118,6 +118,11 @@ export default function PublishedFields({
   const [query, setQuery] = useState('');
   const [jump, setJump] = useState<{ key: string } | undefined>(first && { key: first.key });
   const current = (section && all.find((s) => s.key === section)) || top;
+  const definitions = current.field.children?.[0]?.schemeReference
+    ? ancestors(current)[1]
+        ?.slots.find((s) => s.field.element.idShort === 'EndpointMetadata')
+        ?.slots.find((s) => s.field.schemes)
+    : undefined;
   const [offset, setOffset] = useState(() =>
     first ? Math.max(0, current.slots.indexOf(first)) : 0
   );
@@ -327,6 +332,11 @@ export default function PublishedFields({
               index={index}
               mutate={mutate}
             />
+          )}
+          {definitions && (
+            <button type="button" className="textButton" onClick={() => browse(definitions)}>
+              {t('Manage security definitions', 'Sicherheitsdefinitionen verwalten')}
+            </button>
           )}
           {current.field.requireAny && (
             <Feedback

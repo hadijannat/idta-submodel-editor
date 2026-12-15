@@ -233,13 +233,17 @@ def _cyclic_schemes(rows: list) -> bool:
     """An indirect cycle cannot describe a usable combination of schemes."""
     graph: TopologicalSorter[str] = TopologicalSorter()
     for entry in rows:
+        name = entry.get("idShort")
+        if not name:
+            # Unnamed extensions cannot be a target of a model reference.
+            continue
         for option in ("allOf", "oneOf"):
             links = _named(entry, option)
             if links.get("modelType") != LIST:
                 continue
             for ref in links.get("value", []):
                 if ref["modelType"] == "ReferenceElement" and populated(ref):
-                    graph.add(entry["idShort"], ref["value"]["keys"][-1]["value"])
+                    graph.add(name, ref["value"]["keys"][-1]["value"])
     try:
         graph.prepare()
         return False

@@ -97,6 +97,26 @@ def test_protocol_identifier_is_unambiguous_and_combo_dependencies_are_acyclic()
     assert any("only one" in m for m in _errors(env))
 
 
+def test_unbound_vendor_metadata_cannot_break_the_scheme_graph():
+    env = product(AID)["environment"]
+    sm = env["submodels"][0]
+    vendor = deepcopy(field(sm, "InterfaceTemplateForHTTP"))
+    vendor["idShort"] = "SpecialEndpoint"
+    vendor["supplementalSemanticIds"][0]["keys"][0]["value"] = "urn:vendor:interface"
+    sm["submodelElements"].append(vendor)
+    assert not _errors(env)
+    definitions = _item(env, "securityDefinitions")
+    combo = _member(definitions, "combo_sc")
+    unnamed = deepcopy(combo)
+    del unnamed["idShort"]
+    del unnamed["semanticId"]
+    definitions["value"].append(unnamed)
+    # The AAS checks handle invalid naming separately. Check declared schemes
+    # even with additional, unnamed collections in an imported environment.
+    _member(combo, "oneOf")["value"][0]["value"]["keys"][-1]["value"] = "combo_sc"
+    assert any("different scheme" in m for m in _errors(env))
+
+
 def test_can_frame_limits_and_mutually_exclusive_encodings():
     env = product(AID)["environment"]
     form = next(

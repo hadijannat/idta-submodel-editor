@@ -94,7 +94,7 @@ Try **02029-1** with a recorded reading. Select **Next missing field**, then ent
 
 1. Choose **02017** and the release your buyer uses. Start with one protocol. Supply the interface title and the information required by that release.
 2. Open **Endpoint metadata** and add a scheme in **Security definitions**. Choose the mechanism your endpoint uses. Keep passwords, tokens and keys out of your draft. Studio records the declaration without contacting the device.
-3. Return to **Security** and select a definition on that interface. A combination uses either `oneOf` or `allOf`, with at least two distinct references. Review rejects duplicate, dangling, cross-interface and cyclic references.
+3. In **Security**, select a definition on that interface. **Manage security definitions** takes you to the matching endpoint. A combination uses either `oneOf` or `allOf`, with at least two distinct references. Review rejects duplicate, dangling, cross-interface and cyclic references.
 4. For CAN in 1.2 use a hexadecimal identifier through `0x1fffffff`. Pair a direct offset (0–63) with a length (1–64). Use the payload mapping for a structured object. Review checks that these alternatives are kept separate. Confirm the actual protocol behaviour with the receiver.
 
 ### Attach a production calendar
