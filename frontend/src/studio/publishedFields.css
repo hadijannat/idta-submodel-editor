@@ -171,3 +171,28 @@
     text-align: left;
   }
 }
+
+.studio .referenceInput {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.studio .referenceInput legend {
+  margin-bottom: 10px;
+  font-weight: 650;
+}
+.studio .referenceInput input,
+.studio .referenceInput select {
+  max-width: 100%;
+  min-width: 0;
+}
+.studio .keyParts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 10px;
+  align-items: end;
+}

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fitsModel, modelBytes, saveDraft } from './backup';
 import { buyerArchive, check, checkBatch } from './api';
 import type { Draft, FilePart } from './types';
 
@@ -131,4 +132,28 @@ describe('bounded catalogue checks', () => {
       expect(vi.getTimerCount()).toBe(0);
     }
   );
+});
+
+it('measures compact UTF-8 bytes and prevents a backup that cannot be restored', async () => {
+  const product = draft('mixed-language draft');
+  const sm = {
+    modelType: 'Submodel',
+    id: 'urn:test:asset',
+    idShort: 'Machine',
+    description: [{ language: 'de', text: 'Größe' }],
+  };
+  product.environment.submodels = [sm];
+  const limit = 6 * 1024 * 1024;
+  sm.description[0].text += 'A'.repeat(
+    limit - new Blob([JSON.stringify(product.environment)]).size
+  );
+  expect(modelBytes(product.environment)).toBe(limit);
+  expect(fitsModel(product.environment)).toBe(true);
+  sm.description[0].text += 'Ä';
+  expect(fitsModel(product.environment)).toBe(false);
+  await expect(saveDraft(product)).rejects.toThrow(/6 MiB/);
+  const larger = structuredClone(product.environment);
+  larger.submodels![0].description![0].text += 'B';
+  expect(fitsModel(product.environment, larger)).toBe(true);
+  expect(fitsModel(larger, product.environment)).toBe(false);
 });

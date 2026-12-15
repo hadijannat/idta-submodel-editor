@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogue, persistenceStatus, standalone } from './api';
 import BuyerDialog from './BuyerDialog';
+import { fitsModel } from './backup';
 import { fieldTarget } from './guided';
-import { useGuide } from './useGuide';
+import { useProductGuides } from './useGuide';
 import { makeExamples } from './catalogue';
 import Editor from './Editor';
 import Home, { CreateDialog } from './Home';
@@ -90,6 +91,7 @@ export default function Studio() {
   const [startup, setStartup] = useState('');
   const [busy, setBusy] = useState('');
   const [retry, setRetry] = useState(0);
+  const [historyStep, setHistoryStep] = useState(0);
   const [back, setBack] = useState<Draft[]>([]);
   const [forward, setForward] = useState<Draft[]>([]);
   const [writes] = useState(() => createWriteQueue());
@@ -102,17 +104,11 @@ export default function Studio() {
   const current = useRef(drafts);
   current.current = drafts;
   const draft = drafts.find((d) => d.id === active);
-  const needed =
-    catalogue &&
-    draft?.environment.submodels
-      ?.map((sm) => codeOf(catalogue, sm))
-      .map((key) => key && catalogue[key])
-      .find((item) => item && 'key' in item && !item.plan);
-  const { ready, error: guideError, retry: retryGuide } = useGuide(needed);
-  useEffect(() => {
-    if (!ready || !('key' in ready)) return;
-    setCatalogue((old) => old && { ...old, [ready.key]: ready });
-  }, [ready]);
+  const {
+    needed,
+    error: guideError,
+    retry: retryGuide,
+  } = useProductGuides(draft, catalogue, setCatalogue);
   const failed = failure || conflicts[active] || (!draft ? Object.values(conflicts)[0] : '');
   const status = failed ? 'error' : writeStatus;
   const t = (en: string, de: string) => (prefs.locale === 'de' ? de : en);
@@ -258,7 +254,9 @@ export default function Studio() {
       );
     setActive(id);
     setIndex(0);
-    setFocus({ key: '', sequence: 0 });
+    // Opening a replacement can reuse the same draft ID and submodel index.
+    // Always discard local editor inputs from the previous visit.
+    setFocus((last) => ({ key: '', sequence: last.sequence + 1 }));
     setScreen('maker');
     setPendingBuyer(null);
     setBack([]);
@@ -310,6 +308,15 @@ export default function Studio() {
         citations: previous.citations.slice(),
       };
       change(next);
+      if (!fitsModel(next.environment, previous.environment)) {
+        setError(
+          t(
+            'The model would exceed 6 MiB. Reduce inline data. Your draft is unchanged.',
+            'Das Modell würde 6 MiB überschreiten. Eingebettete Daten verkleinern. Der Entwurf bleibt unverändert.'
+          )
+        );
+        return false;
+      }
       next.citations = currentCitations(next);
       setError('');
       setForward([]);
@@ -326,6 +333,7 @@ export default function Studio() {
     const source = undo ? back : forward;
     const value = source[source.length - 1];
     if (!value) return;
+    setHistoryStep((step) => step + 1);
     if (undo) {
       setBack(source.slice(0, -1));
       setForward([...forward, draft]);
@@ -737,6 +745,7 @@ export default function Studio() {
             onHistory={() => open('history')}
             onCopy={() => open('copy')}
             onEdit={(d) => visit(d)}
+            historyStep={historyStep}
             undo={back.length ? () => move(true) : undefined}
             redo={forward.length ? () => move(false) : undefined}
           />
@@ -773,25 +782,21 @@ export default function Studio() {
             original={dialog === 'copy' ? draft : undefined}
             addTo={dialog === 'add' ? draft : undefined}
             buyer={pendingBuyer}
-            submit={(guide, name, kind) => {
+            submit={(guide, name, kind, keep) => {
               const code = keyFor(guide);
               if ('key' in guide) setCatalogue({ ...catalogue, [guide.key]: guide });
               if (dialog === 'add' && draft) {
                 const idx = draft.environment.submodels?.length ?? 0;
-                try {
-                  attachTemplate(structuredClone(draft), guide);
-                } catch (e) {
-                  close();
-                  setError((e as Error).message);
-                  return;
+                setDialog(null);
+                if (
+                  mutate(
+                    (next) => attachTemplate(next, guide, keep),
+                    t('Added ', 'Ergänzt ') + guide.title
+                  )
+                ) {
+                  setIndex(idx);
+                  go(code === '02006' ? 'maker' : 'fields');
                 }
-                mutate(
-                  (next) => attachTemplate(next, guide),
-                  t('Added ', 'Ergänzt ') + guide.title
-                );
-                setIndex(idx);
-                go(code === '02006' ? 'maker' : 'fields');
-                close();
               } else if (dialog === 'copy' && draft)
                 insert([duplicate(draft, name, kind)], t('Duplicated ', 'Kopiert ') + draft.label);
               else

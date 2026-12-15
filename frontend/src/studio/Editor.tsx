@@ -13,7 +13,7 @@ import {
   codeOf,
   langValues,
   keyFor,
-  semantic,
+  includesTemplate,
   lookup,
   makeShell,
   nameplate,
@@ -51,6 +51,7 @@ interface Props {
   onHistory: () => void;
   onCopy: () => void;
   onEdit: (d: Draft) => void;
+  historyStep: number;
   undo?: () => void;
   redo?: () => void;
 }
@@ -573,9 +574,7 @@ export default function Editor(props: Props) {
               ))}
             </select>
           )}
-          {templates.some(
-            (temp) => !otherArrays.some((item) => semantic(item) === temp.semanticId)
-          ) && (
+          {templates.some((temp) => !includesTemplate(otherArrays, temp)) && (
             <button className="button light" onClick={dialogTrigger(onAdd)}>
               <Icon name="plus" size={16} />
               {t('Add submodel', 'Teilmodell ergänzen')}
@@ -1001,6 +1000,7 @@ export default function Editor(props: Props) {
             {selected === 'fields' && published && tree && (
               <PublishedFields
                 key={index + ':' + focusRequest.sequence}
+                historyStep={props.historyStep}
                 draft={d}
                 index={index}
                 guide={published}

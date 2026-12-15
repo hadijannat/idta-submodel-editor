@@ -375,6 +375,10 @@ def _buyer_checks(obj: dict, buyer: Buyer, parts: list[Part]) -> list[dict]:
     ):
         if flag not in buyer.require:
             continue
+        if code == "02004" and any(
+            key and source_for(key)["number"] == code for key in templates
+        ):
+            continue
         if code not in templates:
             result.append(issue("buyer", f"Add {catalogue()[code]['title']}.", code))
         elif code in {"02034", "02066"}:
@@ -398,7 +402,10 @@ def _buyer_checks(obj: dict, buyer: Buyer, parts: list[Part]) -> list[dict]:
         for number in templates:
             if number is not None:
                 definitions = definitions_for(number)
-                changed = sum(cd != supplied.get(cd["id"]) for cd in definitions)
+                # An omitted original cannot satisfy a buyer asking for
+                # every unchanged definition, even when a replacement is valid.
+                changed = len(source_for(number).get("omittedDefinitions", []))
+                changed += sum(cd != supplied.get(cd["id"]) for cd in definitions)
                 if changed:
                     result.append(
                         issue(
@@ -494,6 +501,12 @@ def _reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
             "For a second read of AAS 3.0, use an AASX with JSON."
         )
     diff = reader.get("firstDifference")
+    if diff and diff.endswith(".specificAssetIds"):
+        return (
+            "BaSyx returned different entity asset identifiers. It can add an empty "
+            "specificAssetIds array when the original has none. "
+            "Check the recipient's reader. The original model was kept."
+        )
     if diff and diff.endswith(".value"):
         row = next(
             (el for path, el in nodes(obj, "environment") if f"{path}.value" == diff),

@@ -10,6 +10,50 @@
       "Je Rolle einen Kontakt anlegen. Unter E-Mail oder Telefon die Adresse oder Nummer eingeben."
     ]
   },
+  "02004@2.0.4": {
+    "file": "IDTA 02004-2-0-4_Template_HandoverDocumentation__forAASMetamodelV3.1.json",
+    "titles": [
+      "Handover documentation",
+      "Übergabedokumentation"
+    ],
+    "start": [
+      "Add a document, its domain and identifier, classification and released version. Link related documents by reference.",
+      "Dokument mit Domäne, Kennung, Klassifikation und freigegebener Version erfassen. Zugehörige Dokumente über Referenzen verknüpfen."
+    ]
+  },
+  "02005@1.0.2": {
+    "file": "IDTA 02005-1-0-2_Template_ProvisionOfSimulationModels.json",
+    "titles": [
+      "Simulation models",
+      "Simulationsmodelle"
+    ],
+    "start": [
+      "Add a model and describe its intended use. Record the simulation tool, operating system, solver and tolerances for this version.",
+      "Modell anlegen und Verwendungszweck angeben. Simulationswerkzeug, Betriebssystem, Solver und Toleranzen für diese Version erfassen."
+    ]
+  },
+  "02005@1.1.2": {
+    "file": "IDTA 02005_Template_ProvisionOfSimulationModel.json",
+    "titles": [
+      "Simulation models",
+      "Simulationsmodelle"
+    ],
+    "start": [
+      "Add one entry per model. Identify its scope, runtime requirements and files so the recipient can reproduce the simulation.",
+      "Je Modell einen Eintrag anlegen. Umfang, Laufzeitumgebung und Dateien angeben, damit der Empfänger die Simulation nachvollziehen kann."
+    ]
+  },
+  "02006@3.0.3": {
+    "file": "IDTA 02006-3-0-3_Template_Digital Nameplate.json",
+    "titles": [
+      "Digital nameplate",
+      "Digitales Typenschild"
+    ],
+    "start": [
+      "Use the product URI and manufacturer details on the supplied nameplate. Check that the recipient expects version 3.",
+      "Produkt-URI und Herstellerdaten vom Typenschild übernehmen. Prüfen, ob der Empfänger Version 3 erwartet."
+    ]
+  },
   "02007@1.0.3": {
     "file": "IDTA 02007-1-0-3_Template_Software Nameplate.json",
     "titles": [
@@ -19,6 +63,28 @@
     "start": [
       "Choose the released software type, the installed instance or both. Use the version from the build.",
       "Freigegebenen Softwaretyp, installierte Instanz oder beides wählen. Version aus dem Build übernehmen."
+    ]
+  },
+  "02008@1.1.3": {
+    "file": "IDTA 02008-1-1-3_Template_TimeSeriesData.json",
+    "titles": [
+      "Time series data",
+      "Zeitreihendaten"
+    ],
+    "start": [
+      "Describe the time axis and record structure in Metadata. Add the segment that contains the readings or points to their source.",
+      "Zeitachse und Datensatzstruktur unter Metadata beschreiben. Ein Segment mit Messwerten oder einem Verweis auf die Quelle anlegen."
+    ]
+  },
+  "02009@1.0.2": {
+    "file": "IDTA 02009-1-0-Template-OPCUA-Server Datasheet.json",
+    "titles": [
+      "OPC UA server data sheet",
+      "OPC UA Serverdatenblatt"
+    ],
+    "start": [
+      "Enter the endpoint and application URIs from the server configuration. Include a certificate only when it is cleared for sharing.",
+      "Endpunkt- und Anwendungs-URI aus der Serverkonfiguration übernehmen. Zertifikate nur mit Freigabe zur Weitergabe einfügen."
     ]
   },
   "02013@1.0.3": {
@@ -65,6 +131,17 @@
       "Mit der Funkfunktion beginnen, dann Netzwerkrollen und zutreffende Zulassung erfassen."
     ]
   },
+  "02023@1.0.3": {
+    "file": "IDTA 02023-1-0-3 _Template_CarbonFootprint.json",
+    "titles": [
+      "Carbon footprint",
+      "CO₂-Fußabdruck"
+    ],
+    "start": [
+      "Record the calculation method before the CO₂ equivalent. Pair the reference unit with its quantity and life cycle stage.",
+      "Zuerst die Berechnungsmethode, dann das CO₂-Äquivalent erfassen. Bezugseinheit mit Menge und Lebenszyklusphase verknüpfen."
+    ]
+  },
   "02029-1@1.0.2": {
     "file": "IDTA 02029-1-0-2_Template_Sensor4.0_MeasurementValue.json",
     "titles": [
@@ -102,6 +179,102 @@
       "Jeden Lauf einzeln erfassen. Ausgeführte Prozesse, Schritte und aufgetretene Fehler dieses Laufs hinzufügen."
     ]
   },
+  "02032@1.0.1": {
+    "file": "IDTA 02032-1-0-1_Template Inspection Documents of Steel Products_forAASMetamodelV3.1.json",
+    "titles": [
+      "Steel inspection documents",
+      "Prüfbescheinigungen für Stahl"
+    ],
+    "start": [
+      "Start with the manufacturer, customer and order. Select one semi-finished product shape, then add test results and validation details.",
+      "Mit Hersteller, Kunde und Auftrag beginnen. Eine Halbzeugform auswählen, dann Prüfergebnisse und Bestätigungsdaten ergänzen."
+    ]
+  },
+  "02035-1@1.0.1": {
+    "file": "IDTA 02035-1_DBP-Part-1_Digital Nameplate_without_examplevalues.json",
+    "titles": [
+      "Battery nameplate",
+      "Batterietypenschild"
+    ],
+    "start": [
+      "Match the product URI and serial number to the battery. Enter manufacturer, facility, date and current life cycle stage.",
+      "Produkt-URI und Seriennummer mit der Batterie abgleichen. Hersteller, Standort, Datum und aktuelle Lebenszyklusphase angeben."
+    ]
+  },
+  "02035-2@1.0.2": {
+    "file": "IDTA 02035-2_DBP-Part-2_HandoverDocumentation_without_examplevalues.json",
+    "titles": [
+      "Battery documentation",
+      "Batteriedokumentation"
+    ],
+    "start": [
+      "Identify each battery document in its issuing domain. Add the document class, version, language and corresponding file.",
+      "Jedes Batteriedokument mit der Domäne des Ausstellers kennzeichnen. Dokumentklasse, Version, Sprache und Datei ergänzen."
+    ]
+  },
+  "02035-3@1.0.2": {
+    "file": "IDTA 02035-3_DBP-Part-3_ProductCarbonFootprint_without_examplevalues.json",
+    "titles": [
+      "Battery carbon footprint",
+      "CO₂-Fußabdruck der Batterie"
+    ],
+    "start": [
+      "Use the battery assessment to enter the method, CO₂ equivalent and reference quantity. Record each life cycle stage separately.",
+      "Methode, CO₂-Äquivalent und Bezugsmenge der Batteriebewertung entnehmen. Jede Lebenszyklusphase separat erfassen."
+    ]
+  },
+  "02035-4@1.0.2": {
+    "file": "IDTA 02035-4_DBP-Part-4_TechnicalData_without_examplevalues.json",
+    "titles": [
+      "Battery technical data",
+      "Technische Batteriedaten"
+    ],
+    "start": [
+      "Identify the manufacturer and battery category. Use the data sheet for mass, warranty and rated operating characteristics.",
+      "Hersteller und Batteriekategorie angeben. Masse, Garantie und Nennwerte aus dem Datenblatt übernehmen."
+    ]
+  },
+  "02035-5@1.0.2": {
+    "file": "IDTA 02035-5_DBP-Part-5_ProductCondition_V1.0.2.json",
+    "titles": [
+      "Battery condition",
+      "Batteriezustand"
+    ],
+    "start": [
+      "Enter each reading with its own last update time. Check the state of charge, cycle count and accident information against the battery record.",
+      "Jeden Messwert mit seinem Aktualisierungszeitpunkt erfassen. Ladezustand, Zyklenzahl und Unfallangaben mit der Batterieakte abgleichen."
+    ],
+    "notes": [
+      "The source definition for StateOfCharge has no unit and an empty symbol. It is omitted from new records. A buyer requiring original definitions will see a blocking issue.",
+      "Die Quelldefinition für StateOfCharge hat keine Einheit und ein leeres Symbol. Sie fehlt in neuen Datensätzen. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ]
+  },
+  "02035-6@1.0.2": {
+    "file": "IDTA 02035-6_DBP-Part-6_MaterialComposition.aasx",
+    "titles": [
+      "Battery material composition",
+      "Materialzusammensetzung der Batterie"
+    ],
+    "start": [
+      "Identify the chemistry, then add materials and their locations. Record each hazardous substance against the affected component.",
+      "Zellchemie angeben. Materialien und Einbauorte ergänzen. Jeden Gefahrstoff der betroffenen Komponente zuordnen."
+    ],
+    "notes": [
+      "Derived from the model inside the pinned AASX. Studio does not follow its external links. The original MaterialComposition definition has an empty name and is omitted. A buyer requiring original definitions will see a blocking issue.",
+      "Abgeleitet aus dem Modell im hinterlegten AASX. Studio folgt keinen externen Links. Die Definition für MaterialComposition fehlt wegen ihres leeren Namens. Bei geforderten Originaldefinitionen wird die Übergabe gesperrt."
+    ]
+  },
+  "02035-7@1.0.2": {
+    "file": "IDTA 02035-7_DBP-Part-7_Circularity_without_examplevalues.json",
+    "titles": [
+      "Battery circularity",
+      "Kreislauffähigkeit der Batterie"
+    ],
+    "start": [
+      "Attach dismantling instructions and list spare part suppliers. Record recycled content, safety measures and end-of-life information.",
+      "Demontageanleitung und Ersatzteillieferanten angeben. Rezyklatanteil, Sicherheitsmaßnahmen und Hinweise zum Lebensende erfassen."
+    ]
+  },
   "02038-1@1.0.3": {
     "file": "IDTA 02038-1_Template_Plastic and Rubber Moulds-Identification.json",
     "titles": [
@@ -122,6 +295,39 @@
     "start": [
       "Identify the workstation. Add the configuration records and only the personal data required for the handover.",
       "Arbeitsplatz identifizieren. Konfigurationen und nur die für die Übergabe erforderlichen Personendaten ergänzen."
+    ]
+  },
+  "02047@1.0.3": {
+    "file": "IDTA 02047-1-0-3 Template_TechnicalDataForAGV.json",
+    "titles": [
+      "Automated guided vehicle",
+      "Fahrerloses Transportfahrzeug"
+    ],
+    "start": [
+      "Identify the vehicle and its order code. Use the matching vehicle configuration files for geometry, load and navigation details.",
+      "Fahrzeug und Bestellcode angeben. Geometrie, Last und Navigation aus den zugehörigen Konfigurationsdateien übernehmen."
+    ]
+  },
+  "02080@1.0.2": {
+    "file": "IDTA_02080_Template_Material Data for Plastic Waste.json",
+    "titles": [
+      "Plastic waste material data",
+      "Materialdaten für Kunststoffabfälle"
+    ],
+    "start": [
+      "Record the declared data quality level. Add material and inspection details from the evidence you have. Verify the level separately against EN 18065.",
+      "Angegebene Datenqualitätsstufe und belegte Material- und Prüfdaten erfassen. Die Stufe separat anhand von EN 18065 prüfen."
+    ]
+  },
+  "02097@1.0": {
+    "file": "IDTA 02097_Template_SafetyInstrumentedSystem.json",
+    "titles": [
+      "Safety instrumented system",
+      "Sicherheitstechnisches System"
+    ],
+    "start": [
+      "Name the system and describe each interface from the requirements specification. Record its network and link type.",
+      "System benennen und jede Schnittstelle aus der Anforderungsspezifikation beschreiben. Netzwerk und Verbindungsart erfassen."
     ]
   },
   "02099-1@1.0.2": {

@@ -40,15 +40,32 @@ _batch_slots = BoundedSemaphore(2)
 # client predating guide negotiation expects exactly the original three.
 _V1_GUIDES = ("02006", "02003", "02004")
 _V2_GUIDES = (*_V1_GUIDES, "02034", "02066")
+# Keep the release sets stable for older browser tabs during staged updates.
+_V3_PLANS = (
+    "02002@1.0.4",
+    "02007@1.0.3",
+    "02013@1.0.3",
+    "02014@1.0.3",
+    "02019@1.0.4",
+    "02022@1.0.3",
+    "02029-1@1.0.2",
+    "02031-1@1.0",
+    "02031-2@1.0",
+    "02038-1@1.0.3",
+    "02046@1.0.2",
+    "02099-1@1.0.2",
+)
 
 
 @router.get("/templates")
-def templates(guides: Literal["v1", "v2", "v3"] = "v1") -> dict[str, dict]:
+def templates(guides: Literal["v1", "v2", "v3", "v4"] = "v1") -> dict[str, dict]:
     """Return only the guides supported by the requested client version."""
     available = catalogue()
     codes = _V1_GUIDES if guides == "v1" else _V2_GUIDES
     result = {code: available[code] for code in codes}
     if guides == "v3":
+        result.update({k: published.summaries()[k] for k in _V3_PLANS})
+    if guides == "v4":
         result.update(published.summaries())
     return result
 

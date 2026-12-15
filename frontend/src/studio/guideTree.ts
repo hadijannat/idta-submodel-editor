@@ -15,6 +15,7 @@ export type Slot = {
   ordinal: number;
   slots: Slot[];
   required: boolean;
+  alternative?: Slot;
   canAdd: boolean;
   canRemove: boolean;
   total: number;
@@ -33,10 +34,41 @@ export function caption(slot: Slot, locale: Locale) {
 
 export function previewValue(item?: Element, locale: Locale = 'en'): string {
   if (!item) return '';
+  if (item.modelType === 'ReferenceElement') {
+    const ref = item.value;
+    return ref &&
+      typeof ref === 'object' &&
+      !Array.isArray(ref) &&
+      ref.keys.every((k) => k.value.trim())
+      ? ref.keys.map((k) => k.value).join(' → ')
+      : '';
+  }
+  if (item.modelType === 'Blob')
+    return textOf(item)
+      ? Math.floor((textOf(item).replace(/=+$/, '').length * 3) / 4) + ' bytes'
+      : '';
   if (item.modelType === 'Range') return [item.min, item.max].filter(Boolean).join(' – ');
   if (item.modelType === 'MultiLanguageProperty')
     return textOf(item, locale).trim() || langValues(item).find((v) => v.text.trim())?.text || '';
   return textOf(item).trim();
+}
+
+// Bounds in the guide are inclusive, non-negative safe integers. Preserve
+// fractional precision at the upper edge even for 100.000000000000000001.
+export function outsideBounds(field: GuideField, item: Element) {
+  const value = textOf(item);
+  if (!field.bounds || !value) return false;
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return true;
+  const [low, high] = field.bounds;
+  const [whole, fraction = ''] = value.replace(/^[+-]/, '').split('.');
+  const n = Number(whole);
+  const nonzero = /[1-9]/.test(fraction);
+  return (
+    (value.startsWith('-') && (n !== 0 || nonzero)) ||
+    n < low ||
+    n > high ||
+    (n === high && nonzero)
+  );
 }
 
 function bindings(spec: GuideField, item?: Element) {
@@ -105,9 +137,12 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
       item &&
       (field.element.modelType !== item.modelType ||
         (field.element.valueType && field.element.valueType !== item.valueType) ||
+        (field.element.entityType && field.element.entityType !== item.entityType) ||
+        (item.modelType === 'ReferenceElement' && !!item.value && !filled) ||
         (field.element.modelType === 'SubmodelElementList' &&
           (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
         (field.element.semanticId && semantic(field.element) !== semantic(item)) ||
+        (field.bounds && outsideBounds(field, item)) ||
         (field.choices && filled && !field.choices.includes(textOf(item))));
     if (active && (invalid || (required && (!group || !item)))) {
       slot.total = 1;
@@ -155,6 +190,21 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
         slot.filled += row.filled;
       }
     });
+    // Only siblings share a rule. Keep conflicting imports visible and removable.
+    const chosen = new Map<string, Slot>();
+    for (const row of slot.slots)
+      if (row.field.exclusive && row.item) chosen.set(row.field.exclusive, row);
+    if (chosen.size)
+      for (const row of slot.slots) {
+        const other = row.field.exclusive && chosen.get(row.field.exclusive);
+        if (!other || other === row) continue;
+        row.alternative = other;
+        if (row.item && active) {
+          missing.push(row);
+          row.total++;
+          slot.total++;
+        }
+      }
     return slot;
   }
   const top = visit(root, sm, undefined, '', 0, 0, 'submodels[' + submodelIndex + ']', true, true);
@@ -210,11 +260,23 @@ export function ensureSlot(sm: Submodel, slot: Slot) {
   if (!slot.parent) return sm;
   let current: Element = sm;
   for (const step of ancestors(slot).slice(1)) {
+    if (step.alternative && !step.item)
+      throw new Error('Remove the other alternative in this group before entering this field.');
     if (step.index >= 0) current = children(current)[step.index];
     else {
       // Creating a missing ancestor can already have inserted its required children.
       const parent = step.parent!.field;
       const { indices, rows } = bindings(parent, current);
+      if (
+        step.field.exclusive &&
+        parent.children!.some(
+          (other, i) =>
+            other !== step.field &&
+            other.exclusive === step.field.exclusive &&
+            indices[i].length > 0
+        )
+      )
+        throw new Error('Remove the other alternative in this group before entering this field.');
       const positions = indices[parent.children!.indexOf(step.field)];
       current = rows[positions[(step.ordinal || 1) - 1]] ?? addField(current, step.field);
     }

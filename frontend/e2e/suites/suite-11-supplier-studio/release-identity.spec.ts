@@ -19,8 +19,10 @@ test('opens a specific earlier patch in classic and checks source bytes locally'
   const search = view.getByRole('searchbox');
   await search.fill('02004');
   await choose(page, '02004');
-  await expect(button(page, 'Use guided template')).toHaveCount(0);
-  await button(page, 'View guided v2.0.3').click();
+  await expect(view.getByRole('combobox')).toHaveValue('2.0.4');
+  await expect(button(page, 'Use guided template')).toBeEnabled();
+  await view.getByRole('combobox').selectOption('2.0.3');
+  await expect(button(page, 'Use guided template')).toBeEnabled();
   await expect(view.getByRole('combobox')).toHaveValue('2.0.3');
   const [classic] = await Promise.all([
     page.waitForEvent('popup'),

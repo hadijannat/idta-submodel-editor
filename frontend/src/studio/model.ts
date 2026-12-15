@@ -45,7 +45,18 @@ export function codeOf(catalogue: Catalogue, s?: Submodel): Code | undefined {
   const id = semantic(s);
   if (!id) return;
   const matches = Object.values(catalogue).filter((t) => t.semanticId === id);
-  return matches.length === 1 ? keyFor(matches[0]) : undefined;
+  if (matches.length <= 1) return matches[0] && keyFor(matches[0]);
+  const declared = s?.administration?.templateId;
+  const exact = matches.filter((t) => {
+    const source = 'key' in t ? undefined : t.environment.submodels?.[0];
+    const reference = 'key' in t ? t.reference : source?.semanticId;
+    const templateId = 'key' in t ? t.templateId : source?.administration?.templateId;
+    return (
+      comparable(reference) === comparable(s?.semanticId) &&
+      (declared === undefined || templateId === declared)
+    );
+  });
+  return exact.length === 1 ? keyFor(exact[0]) : undefined;
 }
 export const nameplate = (draft: Draft) =>
   draft.environment.submodels?.find(
@@ -316,19 +327,27 @@ export function updateReferences(d: Draft) {
 
 export function compareDefinitions(d: Draft, catalogue: Catalogue) {
   const supplied = new Map((d.environment.conceptDescriptions ?? []).map((cd) => [cd.id, cd]));
-  const expected = new Map(
-    (d.environment.submodels ?? []).flatMap((sm) => {
-      const code = codeOf(catalogue, sm);
-      const entry = code && catalogue[code];
-      const defs = entry ? definitionsOf(entry) : [];
-      return defs.map((cd) => [cd.id, cd] as const);
-    })
-  );
-  const missing = [...expected.values()].filter((cd) => !supplied.has(cd.id));
-  const changed = [...expected.values()].filter(
+  const expected = new Map<string, Definitions[number]>();
+  const ambiguous = new Set<string>();
+  const omitted = new Set<string>();
+  for (const sm of d.environment.submodels ?? []) {
+    const code = codeOf(catalogue, sm);
+    if (!code) continue;
+    const guide = catalogue[code];
+    if ('key' in guide) guide.omittedDefinitions?.forEach((id) => omitted.add(id));
+    for (const cd of definitionsOf(guide)) {
+      const earlier = expected.get(cd.id);
+      if (earlier && comparable(earlier) !== comparable(cd)) ambiguous.add(cd.id);
+      else expected.set(cd.id, cd);
+    }
+  }
+  // There is no single original to restore when two releases disagree.
+  const unambiguous = [...expected.values()].filter((cd) => !ambiguous.has(cd.id));
+  const missing = unambiguous.filter((cd) => !supplied.has(cd.id));
+  const changed = unambiguous.filter(
     (cd) => supplied.has(cd.id) && comparable(supplied.get(cd.id)) !== comparable(cd)
   );
-  return { missing, changed };
+  return { missing, changed, ambiguous: [...ambiguous], omitted: [...omitted] };
 }
 
 export function definitionsOf(entry: Guide) {
@@ -370,23 +389,46 @@ export function instanceOf(guide: Guide): Submodel {
   return result;
 }
 
-export function attachTemplate(d: Draft, t: Guide) {
-  if (d.environment.submodels?.some((sm) => semantic(sm) === t.semanticId))
+export interface DefinitionConflict {
+  current: Definitions[number];
+  incoming: Definitions[number];
+}
+
+export function definitionConflicts(d: Draft, t: Guide): DefinitionConflict[] {
+  const existing = new Map((d.environment.conceptDescriptions ?? []).map((cd) => [cd.id, cd]));
+  return definitionsOf(t).flatMap((incoming) => {
+    const current = existing.get(incoming.id);
+    return current && comparable(current) !== comparable(incoming) ? [{ current, incoming }] : [];
+  });
+}
+
+// A battery-specific guide can share the general guide's semantic ID.
+// Only distinct, explicitly declared templates may coexist for the same ID.
+export function includesTemplate(submodels: Submodel[] | undefined, t: Guide) {
+  const templateId =
+    'key' in t ? t.templateId : t.environment.submodels?.[0].administration?.templateId;
+  return !!submodels?.some((sm) => {
+    if (semantic(sm) !== t.semanticId) return false;
+    const existing = sm.administration?.templateId;
+    return !existing || !templateId || templateId === existing;
+  });
+}
+
+export function attachTemplate(d: Draft, t: Guide, keep: DefinitionConflict[] = []) {
+  if (includesTemplate(d.environment.submodels, t))
     throw new Error('This submodel is already present.');
-  const sub = instanceOf(t);
-  const newCds = definitionsOf(t);
-  const existing = d.environment.conceptDescriptions ?? [];
-  const conflicts = newCds.filter((cd) =>
-    existing.some((old) => old.id === cd.id && comparable(old) !== comparable(cd))
-  );
-  if (conflicts.length)
+  const conflicts = definitionConflicts(d, t);
+  // An acknowledgement applies only to the exact pair the supplier saw.
+  if (comparable(conflicts) !== comparable(keep))
     throw new Error(
       'This template conflicts with an existing concept description. The original was kept.'
     );
+  const sub = instanceOf(t);
+  const newCds = definitionsOf(t);
+  const existing = d.environment.conceptDescriptions ?? [];
+  const ids = new Set(existing.map((cd) => cd.id));
   if (newCds.length)
-    d.environment.conceptDescriptions = existing.concat(
-      newCds.filter((cd) => !existing.some((old) => old.id === cd.id))
-    );
+    d.environment.conceptDescriptions = existing.concat(newCds.filter((cd) => !ids.has(cd.id)));
   d.environment.submodels = [...(d.environment.submodels ?? []), sub];
   const shell = shellOf(d);
   if (!shell) d.environment.assetAdministrationShells = [makeShell(d.environment.submodels)];

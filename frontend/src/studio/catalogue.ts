@@ -376,7 +376,7 @@ export function quickIssues(
       ['manufacturing', '02066'],
     ] as const) {
       if (!d.buyer.require.includes(rule)) continue;
-      const i = codes.indexOf(code);
+      const i = codes.findIndex((key) => key && catalogue[key].number === code);
       if (i < 0) {
         items.push({ key: code, group: 'buyer', message: 'Add ' + catalogue[code].title + '.' });
       } else if ((code === '02034' && !withMaterial) || (code === '02066' && !withVariable)) {

@@ -6,6 +6,7 @@ import gzip
 import json
 import re
 from collections.abc import Iterator
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
@@ -14,7 +15,12 @@ from .safety import MAX_MODEL, StudioError, digest, read_json
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
 LIST = "SubmodelElementList"
 COLLECTION = "SubmodelElementCollection"
-CHILDREN = {"Submodel": "submodelElements", LIST: "value", COLLECTION: "value"}
+CHILDREN = {
+    "Submodel": "submodelElements",
+    LIST: "value",
+    COLLECTION: "value",
+    "Entity": "statements",
+}
 
 
 @lru_cache(maxsize=1)
@@ -65,6 +71,8 @@ def _members(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
 
 
 def _populated(row: dict) -> bool:
+    if row["modelType"] == "ReferenceElement":
+        return bool(row.get("value", {}).get("keys"))
     if row["modelType"] == "Range":
         return bool(row.get("min") or row.get("max"))
     if row["modelType"] == "MultiLanguageProperty":
@@ -76,9 +84,18 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
     """Check declared members, including repeats. Keep vendor extensions intact."""
     field = CHILDREN[current["modelType"]]
     rows = current.get(field, [])
+    active: dict[str, str] = {}
     for child, indices in _members(plan, rows):
         spec = child["element"]
         name = spec.get("idShort", "list item")
+        if indices and (group := child.get("exclusive")):
+            if group in active:
+                yield (
+                    f"Choose only one of {active[group]} and {name}.",
+                    f"{path}.{field}[{indices[0]}]",
+                )
+            else:
+                active[group] = name
         if len(indices) < child["minimum"]:
             yield f"Add {name} (minimum {child['minimum']}).", f"{path}.{name}"
         if len(indices) > child.get("maximum", len(indices)):
@@ -90,6 +107,7 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                 key in spec and spec[key] != row.get(key)
                 for key in (
                     "modelType",
+                    "entityType",
                     "semanticId",
                     "valueType",
                     "typeValueListElement",
@@ -111,6 +129,15 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
             elif not _populated(row):
                 if child["minimum"] or current["modelType"] == LIST:
                     yield f"Enter {name}.", here
+            elif bounds := child.get("bounds"):
+                low, high = bounds
+                try:
+                    value = Decimal(row["value"])
+                    within = value.is_finite() and low <= value <= high
+                except InvalidOperation:
+                    within = False
+                if not within:
+                    yield f"Enter {name} between {low} and {high}, inclusive.", here
             elif child.get("choices") and row["value"] not in child["choices"]:
                 yield f"Choose a listed value for {name}.", here
             elif "valueId" in row and child.get("valuePairs"):
