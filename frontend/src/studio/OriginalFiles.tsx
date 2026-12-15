@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { identifier, type LibraryRow, type TemplateSource } from './libraryIndex';
 import { useText } from './locale';
 import { FilePicker } from './ui';
@@ -12,7 +13,16 @@ export function FileMatches({
 }) {
   const t = useText();
   const { message, matches, clear } = lookup;
-  if (!message && !matches) return null;
+  const visible = Boolean(message || matches);
+  const restorePicker = useRef(false);
+  useLayoutEffect(() => {
+    // Clearing an in-flight check enables the picker in this commit.
+    if (!visible && restorePicker.current) {
+      restorePicker.current = false;
+      document.getElementById('identify-template')?.focus();
+    }
+  }, [visible]);
+  if (!visible) return null;
   return (
     <div className="libraryIdentified">
       <div className="librarySwitch">
@@ -28,8 +38,8 @@ export function FileMatches({
           type="button"
           className="textButton"
           onClick={() => {
+            restorePicker.current = true;
             clear();
-            document.getElementById('identify-template')?.focus();
           }}
         >
           {t('Clear result', 'Ergebnis löschen')}

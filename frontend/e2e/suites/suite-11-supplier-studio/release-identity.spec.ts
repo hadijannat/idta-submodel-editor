@@ -103,6 +103,49 @@ test('finds both file names in an older patch without uploading or replacing fil
   expect(traffic.filter((url) => url.includes('/api/'))).toEqual([]);
 });
 
+test('clearing a pending file check restores keyboard focus and ignores a late failure', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await button(page, 'IDTA catalogue').click();
+  const view = dialog(page);
+  const picker = button(page, 'Find by local file');
+  const input = view.locator('.libraryToolbar input[type=file]');
+  const file = join(dirname(test.info().file), 'fixtures', '02016.aasx');
+  // Delay only the first selected file. The next selection still uses the real browser reader.
+  await input.evaluate((node: HTMLInputElement) => {
+    node.addEventListener(
+      'change',
+      () => {
+        node.files![0].arrayBuffer = () =>
+          new Promise<ArrayBuffer>((_, reject) => {
+            node.addEventListener('fail-read', () => reject(new Error('Read interrupted')), {
+              once: true,
+            });
+          });
+      },
+      { once: true }
+    );
+  });
+  await input.setInputFiles(file);
+  await expect(picker).toBeDisabled();
+  await expect(view.getByText('Checking…')).toBeVisible();
+  await button(page, 'Clear result').press('Enter');
+  await expect(picker).toBeEnabled();
+  await expect(picker).toBeFocused();
+  await expect(view.locator('.libraryIdentified')).toHaveCount(0);
+
+  await input.setInputFiles(file);
+  const matches = view.locator('.libraryIdentified').getByRole('button', { name: /^IDTA 02016/ });
+  await expect(matches).toHaveCount(2);
+  await input.dispatchEvent('fail-read');
+  const earlier = matches.filter({ hasText: 'IDTA 02016 · v2.0 ·' });
+  await earlier.press('Enter');
+  await expect(view.getByRole('combobox')).toHaveValue('2.0');
+  await button(page, 'Back to results').press('Enter');
+  await expect(earlier).toBeFocused();
+});
+
 test('offers both releases with the same AASX bytes and preserves the filtered CSV', async ({
   page,
 }) => {
