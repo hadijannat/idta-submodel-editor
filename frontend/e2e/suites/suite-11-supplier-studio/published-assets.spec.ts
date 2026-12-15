@@ -150,3 +150,48 @@ test('waits for a specific part while an ambiguous template number is typed slow
   await expect(button(page, 'Create product')).toBeEnabled();
   expect(plans).toEqual(['02031-2@1.0']);
 });
+
+test('opens the missing specific ID directly and preserves ordered IDs beyond the first page', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  const response = page.waitForResponse(
+    (r) => r.url().includes('/api/studio/templates?guides=') && r.request().method() === 'GET'
+  );
+  await page.goto('/studio');
+  const api = await response;
+  const meta = (await api.json())['02011@1.0.3'];
+  const source = await page.request.get(new URL('/api/studio/guides/' + meta.key, api.url()).href);
+  const { root } = await source.json();
+  const ids = Array.from({ length: 42 }, (_, i) => ({
+    name: 'Tag' + (i + 1),
+    value: i === 40 ? '   ' : 'Position' + (i + 1),
+  }));
+  const entry = { ...root.children[0].element, specificAssetIds: ids };
+  const sm = { ...root.element, id: 'urn:example:sub', submodelElements: [entry] };
+  await button(page, 'Open file').click();
+  await dialog(page)
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'equipment.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ submodels: [sm] })),
+    });
+  await button(page, 'Open as new draft').click();
+  await button(page, 'Next missing field').click();
+  const target = page.getByLabel('Specific ID value 41', { exact: true });
+  await expect(target).toBeFocused();
+  await page.getByRole('combobox', { name: 'Specific IDs', exact: true }).selectOption('0');
+  await expect(page.getByLabel('Specific ID name 1', { exact: true })).toBeFocused();
+  await expect(target).toHaveCount(0);
+  await button(page, 'Go to incomplete entry 41').click();
+  await expect(target).toBeFocused();
+  await target.fill('Replaced');
+  await expect(page.locator('.guidedPreview')).toContainText('42 specific asset IDs');
+  await saved(page);
+  const { environment } = await review(page);
+  ids[40].value = 'Replaced';
+  expect(
+    locate(environment.submodels![0].submodelElements!, 'IEC81346EntryNode')?.specificAssetIds
+  ).toEqual(ids);
+});

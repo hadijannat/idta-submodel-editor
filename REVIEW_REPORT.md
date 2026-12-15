@@ -9,6 +9,25 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio published guides · linked assets and capabilities · 2026-12-15
+
+The [linked asset guide](docs/features/supplier-studio.md#link-assets-and-describe-capabilities) covers the 02001 template choice, self-managed assets, relationships, change events and capability constraints. The v5 client can select 58 guides across 56 current lines. Earlier clients keep their original guide sets.
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | 02036 accepted whitespace in an observed model path. The browser flagged the draft while delivery returned bytes. | `backend/app/services/studio/published.py` checks each key. `test_event_paths_must_have_nonblank_keys_at_every_depth` checks valid input and rejection at the root, middle and leaf in both AASX formats. |
+| P1 | Renaming 02021’s rack or moving part could hide the conflict between its numeric type and text choices. | `backend/scripts/build_studio_guides.py` pins both concept spellings to the reviewed source. `published.py` and `guideTree.ts` match them within the correct parent. `test_moving_part_conflict_follows_renamed_rack_members` also exercises an unrelated vendor concept. |
+| P1 | The 02001 source mixes two templates and four populated examples. A repeated identifier or conflicting definition can mislead buyers. | `Inspect.tsx` requires a template choice. `studio_guide_sources.py` records omissions against exact source hashes. `test_studio_published.py` covers strict definition checks, role qualifiers and independent reader differences. |
+| P2 | Large imported entities mounted two controls per specific ID and filled the preview with the entire list. | `useEntryPage.tsx` pages IDs and ordered reference keys. `LinkedFields.test.tsx` exercises 5,000 IDs and a list index crossing a page boundary. `published-assets.spec.ts` verifies focus and the saved review payload on a narrow screen. |
+| P2 | Typing a multi-part template number could load an earlier matching part. | The selector waits for a unique match. The browser tests enter 02031 and pause before completing 02031-2. |
+
+### Supplier Studio published guides · battery and document handoff · 2026-12-15
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | An unconfirmed inline file could disappear during a sibling edit or move to the wrong field after history navigation. | [PR #401](https://github.com/hadijannat/idta-submodel-editor/pull/401) scopes staged bytes to their target and resets uncertain selections. `published-inline.spec.ts` exercises removal, undo, nested repetitions and cancellation. |
+| P1 | Invalid source definitions and incompatible definitions across battery parts could be hidden during assembly. | The original digest and exclusions remain visible. Explicit comparison protects existing definitions. `published-battery.spec.ts` checks the combined seven-part record. The buyer’s unchanged-definition rule still blocks conflicting packages. |
+
 ### Supplier Studio published guides · batch 1 · 2026-12-15
 
 The release index now includes 12 additional published lines and the five existing guides. Both the standard editor handoff probe and a fresh guided product are checked independently. The buyer ZIP count for unchanged classic samples moves from 46 to 43 of 75 after enforcing the additional rules. This documents three more template blockers on synthetic inputs (02031-2, 02046 and 02099-1). The 12 new guided examples passed both AASX formats with BaSyx and exact receipt checks.

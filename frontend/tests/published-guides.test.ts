@@ -373,3 +373,22 @@ it('keeps policy names numbered after an imported member and blocks a malformed 
   expect(tree().missing.map((s) => s.item)).toContain(second);
   expect(tree().extra).toHaveLength(0);
 });
+
+it('recognizes the conflicting rack field by either source IRI after renaming', () => {
+  const g = guide('02021@1.0.3');
+  const sm = instanceOf(g);
+  const inspect = () => guideTree(g.plan.root, sm, 0);
+  const slot = inspect().all.find((s) => s.field.unavailable);
+  if (!slot?.parent?.parent) throw new Error('Missing rack drive field');
+  const rack = ensureSlot(sm, slot.parent);
+  const member = { ...structuredClone(slot.field.element), idShort: 'DrivePart', value: '1' };
+  (rack.statements ??= []).push(member);
+  expect(inspect().missing.some((s) => s.item === member)).toBe(true);
+  rack.idShort = 'FeedAxle';
+  ensureSlot(sm, slot.parent.parent).idShort = 'DriveAssembly';
+  const key = member.semanticId!.keys[0];
+  key.value = 'https://admin-shell.io/idta/PowerDriveTrainSizing/MovingPart/1/0';
+  expect(inspect().missing.some((s) => s.item === member)).toBe(true);
+  key.value = 'urn:example:vendor:drive';
+  expect(inspect().extra.some((s) => s.item === member)).toBe(true);
+});

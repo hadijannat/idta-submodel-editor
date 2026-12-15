@@ -825,3 +825,55 @@ def test_explicit_false_role_retained_and_independent_reader_difference_blocks(f
         "qualifier value" in i["message"] and i["severity"] == "error"
         for i in report["issues"]
     )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_event_paths_must_have_nonblank_keys_at_every_depth(fmt, position):
+    payload = product("02036@1.0.1", fmt)
+    event = _item(payload["environment"], "PcnEventsOutgoing")
+    keys = event["observed"]["keys"]
+    keys.extend(
+        [
+            {"type": "SubmodelElementCollection", "value": "Measurements"},
+            {"type": "Property", "value": "Temperature"},
+        ]
+    )
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    keys[position]["value"] = "   "
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    assert any(
+        "observed model path" in i["message"] and i["severity"] == "error"
+        for i in report["issues"]
+    )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_moving_part_conflict_follows_renamed_rack_members(fmt):
+    code = "02021@1.0.3"
+    payload = product(code, fmt)
+    payload["buyer"]["require"] = ["definitions"]
+    env = payload["environment"]
+    rack = _item(env, "RackDrive")
+    member = deepcopy(_plan_field(code, "MovingPart")["element"])
+    member["idShort"] = "PartOnThisDrive"
+    member["value"] = "1"
+    rack["statements"].append(member)
+    iri = member["semanticId"]["keys"][0]
+    for name in ("RackDrive", "LineOne"):
+        rack["idShort"] = name
+        for concept in ("RackMovingPart", "MovingPart"):
+            iri["value"] = (
+                f"https://admin-shell.io/idta/PowerDriveTrainSizing/{concept}/1/0"
+            )
+            report, data = delivery.review(payload, set())
+            assert not report["ready"] and data is None
+            assert any(
+                "Omit MovingPart" in i["message"] and i["severity"] == "error"
+                for i in report["issues"]
+            )
+    iri["value"] = "urn:example:custom-rack-sensor"
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]

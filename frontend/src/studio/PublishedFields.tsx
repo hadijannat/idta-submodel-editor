@@ -44,7 +44,15 @@ export function PublishedPreview({
       else if (role === 'Offered') value = t('Offered', 'Angeboten');
       else if (role === 'NotAssigned') value = t('Not assigned', 'Nicht zugeordnet');
     }
-    if (value) values.push({ slot, value });
+    if (value) {
+      const ids = slot.item?.specificAssetIds;
+      if (ids && ids.length > 2)
+        value = ids.length + t(' specific asset IDs', ' spezifische Asset-IDs');
+      // A reference path or value can occupy most of the entire model limit.
+      // Limit the preview only. Search, editing and export keep the full text.
+      if (value.length > 180) value = value.slice(0, 180).replace(/[\uD800-\uDBFF]$/, '') + '…';
+      values.push({ slot, value });
+    }
     if (values.length === 5) break;
   }
   return (
@@ -154,7 +162,10 @@ export default function PublishedFields({
     const row =
       jump.key && container?.querySelector<HTMLElement>('[data-guide-key="' + jump.key + '"]');
     const target = row
-      ? row.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea, button')
+      ? (row.querySelector<HTMLElement>('[aria-invalid=true]:enabled') ??
+        row.querySelector<HTMLElement>(
+          'input:not([type=hidden]):enabled, select:enabled, textarea:enabled, button:enabled'
+        ))
       : container?.querySelector<HTMLElement>('.guideCrumbs');
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'center' });
@@ -337,7 +348,11 @@ export default function PublishedFields({
               </p>
             ) : (
               <div data-guide-key={current.key}>
-                <EntityIdentity item={current.item} update={(fn) => edit(current, fn)} />
+                <EntityIdentity
+                  key={current.key}
+                  item={current.item}
+                  update={(fn) => edit(current, fn)}
+                />
               </div>
             ))}
           {current.item && current.field.itemTypes && (

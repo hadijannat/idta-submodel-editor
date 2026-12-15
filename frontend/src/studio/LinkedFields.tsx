@@ -1,4 +1,5 @@
 import { useText } from './locale';
+import { useEntryPage } from './useEntryPage';
 import type { Element, Reference } from './types';
 import { ReferenceInput } from './ReferenceInput';
 import { children } from './model';
@@ -101,8 +102,13 @@ export function LinkedInput({
 export function EntityIdentity({ item, update }: { item: Element; update: Edit }) {
   const t = useText();
   const ids = item.specificAssetIds ?? [];
+  const page = useEntryPage(
+    ids.length,
+    t('Specific IDs', 'Spezifische IDs'),
+    ids.findIndex((id) => !id.name.trim() || !id.value.trim())
+  );
   return (
-    <fieldset className="referenceInput">
+    <fieldset ref={page.fieldset} className="referenceInput">
       <legend>{t('Asset identity', 'Asset-Identität')}</legend>
       <small>
         {t(
@@ -126,54 +132,66 @@ export function EntityIdentity({ item, update }: { item: Element; update: Edit }
           }}
         />
       </label>
-      {ids.map((entry, i) => (
-        <div className="stack gap-xs" key={i}>
-          <div className="cols2">
-            {(['name', 'value'] as const).map((key) => (
-              <label key={key} className="field">
-                <span>
-                  {(key === 'name'
-                    ? t('Specific ID name', 'Spezifischer ID-Name')
-                    : t('Specific ID value', 'Spezifischer ID-Wert')) +
-                    ' ' +
-                    (i + 1)}
-                </span>
-                <input
-                  value={entry[key]}
-                  autoComplete="off"
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    update((next) => {
-                      next.specificAssetIds![i][key] = value;
-                    });
-                  }}
-                />
-              </label>
-            ))}
+      {page.controls}
+      {ids.slice(page.start, page.end).map((entry, pos) => {
+        const i = page.start + pos;
+        return (
+          <div className="stack gap-xs" data-entry={i} key={i}>
+            <div className="cols2">
+              {(['name', 'value'] as const).map((key) => (
+                <label key={key} className="field">
+                  <span>
+                    {(key === 'name'
+                      ? t('Specific ID name', 'Spezifischer ID-Name')
+                      : t('Specific ID value', 'Spezifischer ID-Wert')) +
+                      ' ' +
+                      (i + 1)}
+                  </span>
+                  <input
+                    value={entry[key]}
+                    aria-invalid={!entry[key].trim() || undefined}
+                    autoComplete="off"
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      update((next) => {
+                        next.specificAssetIds![i][key] = value;
+                      });
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="textButton small"
+              onClick={() => {
+                if (
+                  update((next) => {
+                    next.specificAssetIds!.splice(i, 1);
+                    if (!next.specificAssetIds!.length) delete next.specificAssetIds;
+                  }) &&
+                  ids.length > 1
+                )
+                  page.show(Math.min(i, ids.length - 2));
+              }}
+            >
+              {t('Remove specific ID ', 'Spezifische ID entfernen ') + (i + 1)}
+            </button>
           </div>
-          <button
-            type="button"
-            className="textButton small"
-            onClick={() =>
-              update((next) => {
-                next.specificAssetIds!.splice(i, 1);
-                if (!next.specificAssetIds!.length) delete next.specificAssetIds;
-              })
-            }
-          >
-            {t('Remove specific ID ', 'Spezifische ID entfernen ') + (i + 1)}
-          </button>
-        </div>
-      ))}
+        );
+      })}
       <button
         className="textButton small"
         type="button"
         disabled={!!item.globalAssetId}
-        onClick={() =>
-          update((next) => {
-            (next.specificAssetIds ??= []).push({ name: '', value: '' });
-          })
-        }
+        onClick={() => {
+          if (
+            update((next) => {
+              (next.specificAssetIds ??= []).push({ name: '', value: '' });
+            })
+          )
+            page.show(ids.length);
+        }}
       >
         {t('Add specific ID', 'Spezifische ID hinzufügen')}
       </button>
@@ -246,8 +264,8 @@ export function CapabilityRole({ slot, update }: { slot: Slot; update: Edit }) {
         onChange={(e) => {
           const role = slot.field.roles?.find((r) => r.type === e.target.value);
           update((next) => {
-            const { candidates } = roleOf(slot.field, next);
-            const qualifiers = (next.qualifiers ?? []).filter((q) => !candidates.includes(q));
+            const candidates = new Set(roleOf(slot.field, next).candidates);
+            const qualifiers = (next.qualifiers ?? []).filter((q) => !candidates.has(q));
             if (role)
               qualifiers.push({
                 ...structuredClone(role),

@@ -45,6 +45,7 @@ SUPPORTED = {
 
 
 CAPABILITY = "84ef928e8ee51e969c28b2a7b05c418e60e90cf12f8263f0ea69f03e7427432f"
+DRIVE_SIZING = "903160ab6fe51ace78210c866f5c650e9f8c430dfa2debebcad1e8921a1f80fb"
 
 
 def _capability_rules(source: dict, plan: dict) -> None:
@@ -162,12 +163,19 @@ def compile_field(
             # The PDF and JSON require a long but provide two text values. No
             # published numeric mapping exists, so never guess one.
             if (
-                source.get("valueType") != "xs:long"
+                sha != DRIVE_SIZING
+                or source.get("valueType") != "xs:long"
                 or minimum
                 or {p["value"] for p in choices[semantic(source)]} != {"Pinion", "Rack"}
             ):
                 raise ValueError("Recheck the MovingPart source conflict")
             plan["unavailable"] = True
+            # The JSON names RackMovingPart. Section 2.3.3.9 prints MovingPart.
+            # Both identify the unresolved field under the same rack drive.
+            plan["matchConcepts"] = [
+                semantic(source),
+                "https://admin-shell.io/idta/PowerDriveTrainSizing/MovingPart/1/0",
+            ]
         elif (
             semantic(source)
             == "https://admin-shell.io/idta/PredictiveMaintenance/ModelType/1/0"
@@ -243,6 +251,9 @@ def compile_field(
         ]
         if plan.get("itemTypes"):
             plan["children"][0]["minimum"] = 1
+    if sha == DRIVE_SIZING and name in ("RackDrive", "TransformationMechanism"):
+        # Follow a renamed group only inside its own published parent.
+        plan["matchConcepts"] = [semantic(source)]
     if sha == CAPABILITY:
         _capability_rules(source, plan)
     return plan

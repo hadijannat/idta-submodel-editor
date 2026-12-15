@@ -154,6 +154,9 @@ function bindings(spec: GuideField, item?: Element) {
   } else {
     const names = new Map(fields.map(({ element }, i) => [element.idShort, i]));
     const repeated = fields.flatMap((f, i) => (f.stem === undefined ? [] : [{ stem: f.stem, i }]));
+    const concepts = new Map(
+      fields.flatMap((f, i) => (f.matchConcepts ?? []).map((iri) => [iri, i] as const))
+    );
     const namedByRole = fields.flatMap((f, i) =>
       f.numbered || spec.requireAny?.includes(f.element.idShort ?? '')
         ? [{ ref: f.element.semanticId, i }]
@@ -163,6 +166,7 @@ function bindings(spec: GuideField, item?: Element) {
       const id = el.idShort ?? '';
       const pos =
         names.get(id) ??
+        (el.semanticId?.keys.length === 1 ? concepts.get(semantic(el)) : undefined) ??
         repeated.find(({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length)))
           ?.i ??
         namedByRole.find(({ ref }) => sameKey(ref, el.semanticId))?.i;

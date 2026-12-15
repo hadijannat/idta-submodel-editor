@@ -118,6 +118,7 @@ export interface GuideField {
   digits?: number;
   numbered?: boolean;
   unavailable?: boolean;
+  matchConcepts?: string[];
   itemTypes?: string[];
   roles?: { type: string; semanticId: Reference }[];
   requireAny?: string[];

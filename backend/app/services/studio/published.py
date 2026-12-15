@@ -53,6 +53,11 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
         for i, child in enumerate(plan["children"])
         if "stem" in child
     ]
+    concepts = {
+        concept: i
+        for i, child in enumerate(plan["children"])
+        for concept in child.get("matchConcepts", ())
+    }
     semantic_bindings = [
         (i, child["element"]["semanticId"])
         for i, child in enumerate(plan["children"])
@@ -62,6 +67,10 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
     for pos, row in enumerate(rows):
         name = row.get("idShort", "")
         index = exact.get(name)
+        if index is None and concepts:
+            keys = row.get("semanticId", {}).get("keys", [])
+            if len(keys) == 1:
+                index = concepts.get(keys[0]["value"])
         if index is None:
             index = next((i for i, regex in repeated if regex.fullmatch(name)), None)
         if index is None:
@@ -98,6 +107,7 @@ def populated(row: dict) -> bool:
         return bool(
             ref.get("type") == "ModelReference"
             and ref.get("keys")
+            and all(key["value"].strip() for key in ref["keys"])
             and row.get("direction")
             and row.get("state")
         )

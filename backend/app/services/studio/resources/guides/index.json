@@ -621,7 +621,7 @@
     "pdf": "published/Sizing of Power Drive Trains/1/0/IDTA 02021-1-0_Submodel_Sizing of Power Drive Trains.pdf",
     "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
     "sha256": "903160ab6fe51ace78210c866f5c650e9f8c430dfa2debebcad1e8921a1f80fb",
-    "planSha256": "cded27def1254656b6cc7caf49c07ce30166580d3a63138f26693c462c1c866a",
+    "planSha256": "5b0021a2e3e9dc2732b12b2b482cac8f4a82816666c0f4689b99c92e0285dee8",
     "semanticId": "https://admin-shell.io/idta/PowerDriveTrainSizing/1/0",
     "reference": {
       "type": "ExternalReference",
