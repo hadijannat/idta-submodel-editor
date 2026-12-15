@@ -9,6 +9,7 @@
   --md-accent-fg-color--transparent: #086f6220;
   --md-typeset-a-color: #086f62;
   --md-code-hl-variable-color: #8c4318;
+  --md-code-hl-punctuation-color: #465e6f;
 }
 
 [data-md-color-scheme='slate'][data-md-color-primary='custom'] {
@@ -16,6 +17,7 @@
   --md-accent-fg-color: #a2f5e5;
   --md-accent-fg-color--transparent: #78e1ce25;
   --md-code-hl-variable-color: #facb90;
+  --md-code-hl-punctuation-color: #c2d2df;
 }
 
 .md-typeset a:not(.md-button) {
@@ -51,6 +53,11 @@
   background: var(--md-default-bg-color);
   font-size: 0.8rem;
   font-weight: 400;
+}
+
+.studio-filters input::placeholder {
+  color: var(--md-code-hl-punctuation-color);
+  opacity: 1;
 }
 
 .studio-filters :is(button, select) {
