@@ -392,7 +392,7 @@ export function CreateDialog({
   const choice = selected && catalogue[selected];
   const { ready, error, retry } = useGuide(
     browsing ? undefined : choice,
-    query.trim() && selected !== code ? 250 : 0
+    selected !== code ? query.trim() : ''
   );
   return (
     <Modal

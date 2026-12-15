@@ -175,7 +175,14 @@ test('adds supplier-defined parameters inside the correct process and blocks dup
 
 test('keeps repeated runs independent and navigable on a small German screen', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await start(page, '02031-2');
+  const plans: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && request.url().includes('/studio/guides/'))
+      plans.push(decodeURIComponent(request.url().split('/').pop()!));
+  });
+  await start(page, '02031-2', true);
+  await expect(submit(page)).toBeEnabled();
+  await page.locator('.templateChoices .choice[aria-pressed=true]').click();
   await submit(page).click();
   const runs = field(page, 'Run__00__');
   await runs.getByRole('button', { name: 'Add another' }).click();
@@ -191,6 +198,7 @@ test('keeps repeated runs independent and navigable on a small German screen', a
   await button(page, 'Übersicht').click();
   await runs.last().locator('.guideJump').click();
   await expect(field(page, 'RunResult').locator('input')).toHaveValue('0');
+  expect(plans).toEqual(['02031-2@1.0']);
 });
 
 test('pages repeated runs and jumps directly to a missing value beyond the first page', async ({
