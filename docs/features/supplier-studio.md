@@ -46,6 +46,18 @@ The tests use synthetic values. On the newest patch of each published line, 74 o
 
 ![Selected production time and quantity in the process variable editor](supplier-studio-variables.png)
 
+### Compare material identifiers with your buyer
+
+Open **Review package** and expand **IDTA 02034**. Each pair shows the exact ID in the file and its spelling in the PDF. Select the ID to copy it. Studio keeps the [1.0.1 JSON identifiers](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Creation%20and%20Classification%20of%20Materials/1/0/1/IDTA%2002034-1-0-1%20Template_BackendSpecificMaterialInformation_forAASMetamodelV3.1.json). A receiver that indexes the [PDF identifiers in Tables 1 and 2](https://industrialdigitaltwin.org/wp-content/uploads/2024/06/IDTA-02034-1-0-Submodel_CreationAndClassificationOfMaterial.pdf#page=10) may need an explicit mapping.
+
+| Element | Published JSON 1.0.1 | PDF 1.0 |
+| --- | --- | --- |
+| `BackendSpecificMaterialInformation` | Ends with `/1/0` | Ends with `/1/0/` |
+| `BaseUnitOfMeasure` | Begins with `ttps://` | Begins with `https://` |
+| `Industry` | Repeats the entire identifier twice | Uses the identifier once |
+
+The comparison covers references present in the submodel, including empty fields. It lists each affected element once. The buyer ZIP includes the pairs in `Review.txt` and `checks.json` under `report.materialIdDifferences`. These differences do not grant an exception to the pinned template checks. Confirm the receiving system’s mapping before sending a package.
+
 ## Prepare a product
 
 | Task | Where to start |

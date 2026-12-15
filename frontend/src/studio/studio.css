@@ -2966,6 +2966,53 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
   }
 }
 
+.materialIds {
+  color: var(--body);
+  background: var(--tint);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-block: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.materialIds summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 610;
+  cursor: pointer;
+  color: var(--teal-dark);
+}
+.materialIds > div {
+  margin: 12px 0;
+  break-inside: avoid;
+}
+.materialIds dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+  margin-top: 5px;
+}
+.materialIds dl > div {
+  background: var(--paper);
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+.materialIds dt {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.materialIds mark {
+  color: #693e04;
+  background: #ffe4a6;
+  font-weight: 700;
+}
+.materialIds dd {
+  font-size: 12px;
+  user-select: all;
+}
 .reviewFacts .inspectRefs {
   margin-inline-start: 10px;
   min-height: 21px;

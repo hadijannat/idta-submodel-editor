@@ -316,6 +316,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
     Description: 'Pumpe für Linie 8',
   };
   await expect(page.locator('.guidedPanel')).toContainText('0 / 8');
+  await expect(page.locator('.guidedPanel')).toContainText('Compare the IDs in Review package');
   for (const [key, value] of Object.entries(materials)) {
     const input = page.locator(`[data-key="${key}"] input`);
     await expect(input).toHaveValue('');
@@ -443,6 +444,22 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   const { report, api, sent } = await review(page);
   expect(report.ready, JSON.stringify(report.issues)).toBe(true);
   expect(report.templates).toEqual(['02034', '02066']);
+  const ids = view.locator('.materialIds');
+  await ids.getByText('Check 3 semantic IDs', { exact: false }).click();
+  const base = 'https://admin-shell.io/idta/BackendSpecificMaterialInformation';
+  const unitId = base + '/MaterialSystemProperties/BaseUnitOfMeasure/1/0';
+  const industryId = base + '/MaterialSystemProperties/Industry/1/0';
+  await expect(ids.locator('dd')).toHaveText([
+    base + '/1/0',
+    base + '/1/0/',
+    unitId.slice(1),
+    unitId,
+    industryId.repeat(2),
+    industryId,
+  ]);
+  await expect(ids.locator('mark')).toHaveText(['/', 'h', industryId]);
+  expect(await ids.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await ids.locator('summary').click();
   expect(report.buyer).toEqual(buyer);
   expect(report.reader.status).toBe('passed');
   const archive = await save(page, 'Buyer ZIP');
@@ -453,6 +470,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   const reopened = await result.json();
   expect(reopened.delivery.buyer).toEqual(buyer);
   expect(reopened.source.sha256).toBe(report.sha256);
+  expect(reopened.source.materialIdDifferences).toEqual(report.materialIdDifferences);
   expect(reopened.delivery.archiveSha256).toEqual(
     createHash('sha256').update(archive).digest('hex')
   );

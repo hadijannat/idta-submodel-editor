@@ -906,6 +906,14 @@ export function AllFields(props: TreeProps) {
               'Verwenden Sie die Schlüssel aus ERP, PDM oder PIM. Führende Nullen der Materialnummer beibehalten. Die Gruppe ist erforderlich, alle Felder sind optional. Einheit, Produktname und Beschreibung können mehrsprachig sein.'
             )}
           </p>
+          <p>
+            <strong>{t('Before delivery', 'Vor der Lieferung')}</strong>
+            {' · '}
+            {t(
+              'The 1.0.1 template and PDF use different IDs for the submodel, base unit and industry. Compare the IDs in Review package.',
+              'Vorlage 1.0.1 und PDF verwenden unterschiedliche IDs für Teilmodell, Basismengeneinheit und Branche. Unter „Paket prüfen“ vergleichen.'
+            )}
+          </p>
         </section>
       )}
       {code === '02066' && source && (

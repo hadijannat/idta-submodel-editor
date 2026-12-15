@@ -14,6 +14,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx, json as basyx_json
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from .material import material_id_differences
 from .models import (
     ENGINES,
     FORMATS,
@@ -591,6 +592,7 @@ def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
             "engine": ENGINES[target],
             "issues": issues[:150],
             "legacyIec61360": legacy_iec_count(obj, target),
+            "materialIdDifferences": material_id_differences(obj),
         },
     }
 
@@ -628,6 +630,7 @@ def review(
     report["ids"] = identities(obj)
     report["definitions"] = len(obj.get("conceptDescriptions", []))
     report["legacyIec61360"] = legacy_iec_count(obj, target)
+    report["materialIdDifferences"] = material_id_differences(obj)
     report["templates"] = [template_of(sm) for sm in obj.get("submodels", [])]
     report["templateSources"] = [
         {

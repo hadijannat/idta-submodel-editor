@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 from collections import Counter
 from copy import deepcopy
+from io import BytesIO
 from pathlib import PurePosixPath
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -200,6 +203,18 @@ def test_accepts_complete_guides_with_strict_buyer_zip(client, number, rule, fmt
     assert opened.status_code == 200, opened.text[:180]
     assert opened.json()["environment"] == payload["environment"]
     assert opened.json()["delivery"]["buyer"] == payload["buyer"]
+    with ZipFile(BytesIO(raw)) as package:
+        receipt = json.loads(package.read("checks.json"))["report"]
+        text = package.read("Review.txt").decode()
+    for report in (result, receipt, opened.json()["source"]):
+        assert report["materialIdDifferences"] == (
+            MATERIAL_ID_DIFFERENCES if number == "02034" else []
+        )
+    assert ("IDTA 02034" in text) == (number == "02034")
+    if number == "02034":
+        for row in MATERIAL_ID_DIFFERENCES:
+            assert f"Template 1.0.1   {row['template']}\n" in text
+            assert f"PDF   {row['pdf']}\n" in text
 
 
 @pytest.mark.parametrize(
@@ -368,6 +383,69 @@ def test_reader_diagnostics_use_the_supplier_order_after_set_comparison():
     assert (
         delivery._source_difference(source, observed)
         == "environment.submodels[1].idShort"
+    )
+
+
+MATERIAL_BASE = "https://admin-shell.io/idta/BackendSpecificMaterialInformation"
+UNIT = f"{MATERIAL_BASE}/MaterialSystemProperties/BaseUnitOfMeasure/1/0"
+INDUSTRY = f"{MATERIAL_BASE}/MaterialSystemProperties/Industry/1/0"
+MATERIAL_ID_DIFFERENCES = [
+    {
+        "element": "BackendSpecificMaterialInformation",
+        "template": f"{MATERIAL_BASE}/1/0",
+        "pdf": f"{MATERIAL_BASE}/1/0/",
+    },
+    {"element": "BaseUnitOfMeasure", "template": UNIT[1:], "pdf": UNIT},
+    {"element": "Industry", "template": INDUSTRY * 2, "pdf": INDUSTRY},
+]
+
+
+def test_mapping_note_only_covers_present_references_and_is_not_an_alias(client):
+    payload = product("02034")
+    sm = payload["environment"]["submodels"][0]
+    group = sm["submodelElements"][0]
+    fields = {child["idShort"]: child for child in group["value"]}
+    del fields["Industry"]
+    group["value"] = list(fields.values())
+    result = review(client, payload)
+    assert (
+        result["ready"]
+        and result["materialIdDifferences"] == MATERIAL_ID_DIFFERENCES[:2]
+    )
+
+    fields["BaseUnitOfMeasure"]["semanticId"]["keys"][0]["value"] = UNIT
+    result = review(client, payload)
+    assert (
+        not result["ready"]
+        and result["materialIdDifferences"] == MATERIAL_ID_DIFFERENCES[:1]
+    )
+    assert any(
+        item["severity"] == "error" and item["path"].endswith(".BaseUnitOfMeasure")
+        for item in result["issues"]
+    )
+
+    sm["semanticId"]["keys"][0]["value"] = MATERIAL_BASE + "/1/0/"
+    assert review(client, payload)["materialIdDifferences"] == []
+
+
+def test_mapping_note_ignores_nested_extensions_and_wrong_collection(client):
+    payload = product("02034")
+    sm = payload["environment"]["submodels"][0]
+    group = sm["submodelElements"][0]
+    extension = deepcopy(group)
+    extension["idShort"] = "ManufacturerExtension"
+    sm["submodelElements"].append(extension)
+    group["value"] = [c for c in group["value"] if c["idShort"] == "MaterialNumber"]
+    assert (
+        review(client, payload)["materialIdDifferences"] == MATERIAL_ID_DIFFERENCES[:1]
+    )
+
+    group["value"] = deepcopy(extension["value"])
+    group["semanticId"]["keys"][0]["value"] = "urn:example:different"
+    result = review(client, payload)
+    assert (
+        not result["ready"]
+        and result["materialIdDifferences"] == MATERIAL_ID_DIFFERENCES[:1]
     )
 
 
