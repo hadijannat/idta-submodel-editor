@@ -271,34 +271,14 @@ export function OpenDialog({
     >
       {!candidate ? (
         <>
-          <p className="intro">
-            {t(
-              'Inspect an existing product or template before creating a draft. The original file is never overwritten.',
-              'Produkt oder Vorlage vor dem Import prüfen. Die Originaldatei bleibt unverändert.'
-            )}
-          </p>
-          <Drop onFiles={(files) => void load(files[0])}>
-            <div className="uploadZone">
-              <Icon name="folder" size={34} />
-              <h3>{t('Drop your file here', 'Datei hier ablegen')}</h3>
-              <p>AASX · JSON · XML · {t('Buyer ZIP', 'Kunden-ZIP')} · .studio.json</p>
-              <FilePicker
-                disabled={loading}
-                label={t('Choose file', 'Datei wählen')}
-                accept=".aasx,.json,.xml,.zip"
-                onFiles={(f) => void load(f[0])}
-              />
-            </div>
-          </Drop>
-          {loading && (
-            <Loading label={t('Reading the model and attachments…', 'Modell und Anhänge lesen…')} />
+          {!alternative && (
+            <p className="intro">
+              {t(
+                'Inspect an existing product or template before creating a draft. The original file is never overwritten.',
+                'Produkt oder Vorlage vor dem Import prüfen. Die Originaldatei bleibt unverändert.'
+              )}
+            </p>
           )}
-          <p className="caption">
-            {t(
-              'One AAS environment per package. AAS 3.0 and 3.1 XML are detected by namespace. JSON is checked against 3.1 by default.',
-              'Eine AAS-Umgebung je Paket. XML wird nach Namensraum erkannt. JSON wird standardmäßig gegen 3.1 geprüft.'
-            )}
-          </p>
           <Feedback message={error} />
           {alternative && (
             <section className="soft stack gap-sm">
@@ -308,22 +288,56 @@ export function OpenDialog({
               </strong>
               <p>
                 {t(
-                  'The file matches the published template. Studio cannot import this package. Start a blank product from the bundled guide with new IDs. No uploaded values, files or links carry over.',
-                  'Die Datei stimmt mit der veröffentlichten Vorlage überein. Studio kann dieses Paket nicht importieren. Ein leeres Produkt aus der integrierten Vorlage erhält neue IDs. Werte, Dateien und Links werden nicht übernommen.'
+                  'Exact IDTA file match. The package stays closed. Start a blank product with new IDs, without importing values, files or links.',
+                  'Exakte IDTA-Datei erkannt. Das Paket bleibt geschlossen. Ein leeres Produkt erhält neue IDs. Werte, Dateien und Links werden nicht importiert.'
                 )}
               </p>
               {alternative.notes && <small>{t(...alternative.notes)}</small>}
-              <small className="mono digest">SHA-256 · {alternative.sha256}</small>
               <button
                 type="button"
                 className="button primary"
                 disabled={loading}
                 onClick={() => void startBlank(alternative)}
               >
-                {t('Start blank guide', 'Mit leerer Vorlage starten')}
+                {loading
+                  ? t('Loading guide…', 'Vorlage laden…')
+                  : t('Start blank guide', 'Mit leerer Vorlage starten')}
                 <Icon name="arrow" />
               </button>
+              <small className="mono digest">SHA-256 · {alternative.sha256}</small>
             </section>
+          )}
+          <Drop onFiles={(files) => void load(files[0])}>
+            <div className={alternative ? 'row wrap' : 'uploadZone'}>
+              {!alternative && (
+                <>
+                  <Icon name="folder" size={34} />
+                  <h3>{t('Drop your file here', 'Datei hier ablegen')}</h3>
+                  <p>AASX · JSON · XML · {t('Buyer ZIP', 'Kunden-ZIP')} · .studio.json</p>
+                </>
+              )}
+              <FilePicker
+                disabled={loading}
+                label={
+                  alternative
+                    ? t('Choose another file', 'Andere Datei wählen')
+                    : t('Choose file', 'Datei wählen')
+                }
+                accept=".aasx,.json,.xml,.zip"
+                onFiles={(f) => void load(f[0])}
+              />
+            </div>
+          </Drop>
+          {loading && !alternative && (
+            <Loading label={t('Reading the model and attachments…', 'Modell und Anhänge lesen…')} />
+          )}
+          {!alternative && (
+            <p className="caption">
+              {t(
+                'One AAS environment per package. AAS 3.0 and 3.1 XML are detected by namespace. JSON is checked against 3.1 by default.',
+                'Eine AAS-Umgebung je Paket. XML wird nach Namensraum erkannt. JSON wird standardmäßig gegen 3.1 geprüft.'
+              )}
+            </p>
           )}
         </>
       ) : candidate.restoredFrom ? (
