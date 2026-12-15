@@ -32,7 +32,7 @@ export class TemplateSelectorPage {
 
     // Search and filter controls
     this.searchInput = page.getByLabel('Search templates');
-    this.statusFilter = page.getByRole('combobox', { name: /status/i });
+    this.statusFilter = page.getByRole('checkbox', { name: 'Show deprecated' });
     this.refreshButton = page.getByRole('button', { name: /refresh/i });
 
     // Template list - using actual class names from TemplateSelector component
@@ -72,24 +72,13 @@ export class TemplateSelectorPage {
    * Wait for templates to be loaded.
    */
   async waitForTemplatesLoaded(timeout: number = 60000): Promise<void> {
-    // First, wait for loading to complete (if it appears)
-    try {
-      // Give a small buffer for loading to start
-      await this.page.waitForTimeout(500);
-
-      // If loading indicator is visible, wait for it to disappear
-      if (await this.loadingIndicator.isVisible()) {
-        await this.loadingIndicator.waitFor({ state: 'hidden', timeout });
-      }
-    } catch {
-      // Loading may not appear if cached - that's okay
-    }
-
-    // Wait for either templates to appear or empty state
-    await Promise.race([
-      this.templateCards.first().waitFor({ state: 'visible', timeout }),
-      this.emptyState.waitFor({ state: 'visible', timeout }),
-    ]);
+    // The selector is busy from the first keystroke through the matching response.
+    const ready = this.page
+      .locator('.template-list[aria-busy="false"] :is(.template-item, .template-list-empty)')
+      .first();
+    const failure = this.page.getByRole('alert').filter({ hasText: 'Error loading templates' });
+    await ready.or(failure).first().waitFor({ state: 'visible', timeout });
+    if (await failure.isVisible()) throw new Error(await failure.innerText());
   }
 
   // --------------------------------------------------------------------------
@@ -161,8 +150,6 @@ export class TemplateSelectorPage {
    */
   async searchTemplates(query: string): Promise<void> {
     await this.searchInput.fill(query);
-    // Wait for debounced search to complete
-    await this.page.waitForTimeout(300);
     await this.waitForTemplatesLoaded();
   }
 
@@ -171,15 +158,14 @@ export class TemplateSelectorPage {
    */
   async clearSearch(): Promise<void> {
     await this.searchInput.clear();
-    await this.page.waitForTimeout(300);
     await this.waitForTemplatesLoaded();
   }
 
   /**
    * Filter by template status.
    */
-  async filterByStatus(status: 'published' | 'deprecated' | 'all'): Promise<void> {
-    await this.statusFilter.selectOption(status);
+  async filterByStatus(status: 'published' | 'all'): Promise<void> {
+    await this.statusFilter.setChecked(status === 'all');
     await this.waitForTemplatesLoaded();
   }
 
@@ -207,8 +193,7 @@ export class TemplateSelectorPage {
    * Check if the template list is empty.
    */
   async isListEmpty(): Promise<boolean> {
-    const count = await this.getTemplateCount();
-    return count === 0;
+    return this.emptyState.isVisible();
   }
 
   /**

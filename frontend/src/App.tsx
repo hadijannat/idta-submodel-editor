@@ -476,7 +476,7 @@ function App() {
           </div>
           <TemplateSelector
             onSelect={handleTemplateSelect}
-            selectedTemplate={selectedTemplate?.name}
+            selectedTemplate={selectedTemplate}
           />
           <div className="wizard-actions">
             <button
