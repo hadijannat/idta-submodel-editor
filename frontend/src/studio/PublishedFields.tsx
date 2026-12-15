@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { EntityIdentity, ListType } from './LinkedFields';
 import GuideRow from './GuideRow';
+import { EntryPageRequest } from './useEntryPage';
 import ParameterFields from './ParameterFields';
 import {
   ancestors,
@@ -348,11 +349,12 @@ export default function PublishedFields({
               </p>
             ) : (
               <div data-guide-key={current.key}>
-                <EntityIdentity
+                <EntryPageRequest.Provider
                   key={current.key}
-                  item={current.item}
-                  update={(fn) => edit(current, fn)}
-                />
+                  value={jump?.key === current.key ? jump : undefined}
+                >
+                  <EntityIdentity item={current.item} update={(fn) => edit(current, fn)} />
+                </EntryPageRequest.Provider>
               </div>
             ))}
           {current.item && current.field.itemTypes && (
@@ -382,7 +384,8 @@ export default function PublishedFields({
             </nav>
           )}
           {shown.map((slot) => (
-            <GuideRow
+            <EntryPageRequest.Provider
+              value={jump?.key === slot.key ? jump : undefined}
               // A drawing can move when another row is removed or restored.
               // Keep its staged file with the named Blob in this group.
               key={
@@ -390,15 +393,18 @@ export default function PublishedFields({
                   ? JSON.stringify([current.key, blobScope, slot.item?.idShort ?? slot.key])
                   : slot.key
               }
-              slot={slot}
-              draft={draft}
-              entered={entered}
-              enter={() => (slot.item ? browse(slot) : include(slot))}
-              open={open}
-              repeat={() => repeat(slot)}
-              remove={() => remove(slot)}
-              update={(fn) => edit(slot, fn)}
-            />
+            >
+              <GuideRow
+                slot={slot}
+                draft={draft}
+                entered={entered}
+                enter={() => (slot.item ? browse(slot) : include(slot))}
+                open={open}
+                repeat={() => repeat(slot)}
+                remove={() => remove(slot)}
+                update={(fn) => edit(slot, fn)}
+              />
+            </EntryPageRequest.Provider>
           ))}
           {!current.slots.length && current.item?.modelType === 'SubmodelElementCollection' && (
             <ParameterFields

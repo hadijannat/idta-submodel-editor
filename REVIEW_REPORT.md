@@ -22,6 +22,13 @@ The [linked asset guide](docs/features/supplier-studio.md#link-assets-and-descri
 | P2 | Large imported entities mounted two controls per specific ID and filled the preview with the entire list. | `useEntryPage.tsx` pages IDs and ordered reference keys. `LinkedFields.test.tsx` exercises 5,000 IDs and a list index crossing a page boundary. `published-assets.spec.ts` verifies focus and the saved review payload on a narrow screen. |
 | P2 | Typing a multi-part template number could load an earlier matching part. | The selector waits for a unique match. The browser tests enter 02031 and pause before completing 02031-2. |
 
+### Supplier Studio linked assets · follow-up review · 2026-12-15
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | After manually paging back, **Next missing field** could focus the page selector and leave the incomplete ID or reference key hidden. | `PublishedFields.tsx` sends a fresh request to the target row. `useEntryPage.tsx` reveals its first incomplete entry before focus moves. Chromium failed on ID 41 and key 22 before the fix. Both pass after paging away, including an intervening edit and ordered readback in `published-assets.spec.ts`. |
+| P2 | Required event details and inconsistent imported roles lacked machine-readable feedback. | `LinkedFields.tsx` marks direction and event state as required and conflicting roles as invalid. The same browser suite checks the initial blank choices, role explanation, correction and saved qualifier. |
+
 ### Supplier Studio published guides · battery and document handoff · 2026-12-15
 
 | Priority | Finding | Resolution and evidence |

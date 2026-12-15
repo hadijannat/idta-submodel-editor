@@ -1,14 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useText } from './locale';
 
 // A single imported field may have thousands of ordered keys or specific IDs.
 // Keep indices absolute so edits and removals always target the original row.
 const PAGE_SIZE = 20;
 
+// Only the target row receives the new request. Both endpoints of a
+// relationship must expose their first incomplete key before the row gets focus.
+export const EntryPageRequest = createContext<{ key: string } | undefined>(undefined);
+
 export function useEntryPage(count: number, title: string, incomplete: number) {
   const t = useText();
   const fieldset = useRef<HTMLFieldSetElement>(null);
+  const request = useContext(EntryPageRequest);
+  const [handled, setHandled] = useState(request);
   const [offset, setOffset] = useState(Math.max(0, incomplete));
+  // Show the right page in this render. Typing can change which entry is
+  // incomplete and must never move the user away from a manual selection.
+  if (request && request !== handled) {
+    setHandled(request);
+    if (incomplete >= 0) setOffset(incomplete);
+  }
   const [focus, setFocus] = useState<number>();
   const start = Math.floor(Math.min(offset, Math.max(0, count - 1)) / PAGE_SIZE) * PAGE_SIZE;
   const end = Math.min(start + PAGE_SIZE, count);

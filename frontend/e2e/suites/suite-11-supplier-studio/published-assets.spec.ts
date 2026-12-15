@@ -102,6 +102,8 @@ test('requires a supplier choice for the observed path, event direction and stat
   const event = field(page, 'PcnEventsOutgoing');
   await expect(event.getByLabel('Direction')).toHaveValue('');
   await expect(event.getByLabel('Event state')).toHaveValue('');
+  await expect(event.getByLabel('Direction')).toHaveAttribute('aria-required', 'true');
+  await expect(event.getByLabel('Event state')).toHaveAttribute('aria-required', 'true');
   await event.getByLabel('Key value 1').fill('urn:example:submodel:pcn:43');
   await event.getByLabel('Direction').selectOption('output');
   await event.getByLabel('Event state').selectOption('on');
@@ -151,6 +153,39 @@ test('chooses a capability role and keeps exactly one homogeneous property repre
   expect(locate(fields, 'PropertyRange')).toBeUndefined();
 });
 
+test('announces conflicting imported roles until the supplier chooses one', async ({ page }) => {
+  const plan = await openPlan(page, '02020@1.0.3');
+  const set = plan.root.children?.find((c) => c.element.idShort === 'CapabilitySet');
+  const container = set?.children?.find((c) => c.element.idShort === 'CapabilityContainer');
+  const capability = container?.children?.find((c) => c.element.idShort === 'Capability');
+  if (!set || !container || !capability?.roles) throw new Error('Missing capability');
+  const qualifiers = capability.roles.slice(0, 2).map((role) => ({
+    ...role,
+    kind: 'ValueQualifier',
+    valueType: 'xs:boolean',
+    value: 'true',
+  }));
+  await openFields(page, plan, [
+    {
+      ...set.element,
+      value: [{ ...container.element, value: [{ ...capability.element, qualifiers }] }],
+    },
+  ]);
+  await find(page, 'Capability');
+  const role = page.getByLabel('Capability role');
+  await expect(role).toHaveValue('invalid');
+  await expect(role).toHaveAttribute('aria-invalid', 'true');
+  await expect(role).toHaveAccessibleName(/imported roles are inconsistent/i);
+  await role.selectOption('Required');
+  await expect(role).toHaveValue('Required');
+  await expect(role).not.toHaveAttribute('aria-invalid', 'true');
+  await saved(page);
+  const { environment } = await review(page);
+  expect(
+    locate(environment.submodels![0].submodelElements!, 'Capability')?.qualifiers
+  ).toMatchObject([{ type: 'Required', value: 'true' }]);
+});
+
 test('waits for a specific part while an ambiguous template number is typed slowly', async ({
   page,
 }) => {
@@ -194,6 +229,12 @@ test('opens the missing specific ID directly and preserves ordered IDs beyond th
   await page.getByRole('combobox', { name: 'Specific IDs', exact: true }).selectOption('0');
   await expect(page.getByLabel('Specific ID name 1', { exact: true })).toBeFocused();
   await expect(target).toHaveCount(0);
+  await page.getByLabel('Specific ID name 1', { exact: true }).fill('Edited tag');
+  ids[0].name = 'Edited tag';
+  await expect(target).toHaveCount(0);
+  await button(page, 'Next missing field').click();
+  await expect(target).toBeFocused();
+  await page.getByRole('combobox', { name: 'Specific IDs', exact: true }).selectOption('0');
   await button(page, 'Go to incomplete entry 41').click();
   await expect(target).toBeFocused();
   await target.fill('Replaced');
@@ -204,6 +245,38 @@ test('opens the missing specific ID directly and preserves ordered IDs beyond th
   expect(
     locate(environment.submodels![0].submodelElements!, 'IEC81346EntryNode')?.specificAssetIds
   ).toEqual(ids);
+});
+
+test('returns to an incomplete reference after the supplier checks another page', async ({
+  page,
+}) => {
+  const plan = await openPlan(page, '02053@1.0.3');
+  const field = plan.root.children?.find((c) => c.element.idShort === 'DigitalNameplate');
+  if (!field) throw new Error('Missing nameplate reference');
+  const keys = Array.from({ length: 22 }, (_, i) => ({
+    type: i === 0 ? 'Submodel' : 'SubmodelElementCollection',
+    value: i === 0 ? 'urn:example:sensors' : i === 21 ? ' ' : 'Sensor' + i,
+  }));
+  await openFields(page, plan, [{ ...field.element, value: { type: 'ModelReference', keys } }]);
+  const missing = button(page, 'Next missing field');
+  const target = page.getByLabel('Key value 22', { exact: true });
+  await missing.click();
+  await expect(target).toBeFocused();
+  await page
+    .getByLabel(/^Reference keys ·/)
+    .first()
+    .selectOption('0');
+  await expect(target).toHaveCount(0);
+  await missing.click();
+  await expect(target).toBeFocused();
+  await target.fill('Sensor21');
+  await saved(page);
+  const { environment } = await review(page);
+  keys[21].value = 'Sensor21';
+  expect(locate(environment.submodels![0].submodelElements!, 'DigitalNameplate')?.value).toEqual({
+    type: 'ModelReference',
+    keys,
+  });
 });
 
 test('preserves a blank imported probability for explicit correction', async ({ page }) => {

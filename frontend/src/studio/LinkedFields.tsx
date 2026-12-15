@@ -64,6 +64,7 @@ export function LinkedInput({
           <span>{t('Direction', 'Richtung')}</span>
           <select
             value={item.direction ?? ''}
+            aria-required="true"
             onChange={(event) => {
               const value = event.target.value;
               update((next) => {
@@ -81,6 +82,7 @@ export function LinkedInput({
           <span>{t('Event state', 'Ereignisstatus')}</span>
           <select
             value={item.state ?? ''}
+            aria-required="true"
             onChange={(event) => {
               const value = event.target.value;
               update((next) => {
@@ -261,6 +263,7 @@ export function CapabilityRole({ slot, update }: { slot: Slot; update: Edit }) {
       <span>{t('Capability role', 'Rolle der Fähigkeit')}</span>
       <select
         value={selected}
+        aria-invalid={selected === 'invalid'}
         onChange={(e) => {
           const role = slot.field.roles?.find((r) => r.type === e.target.value);
           update((next) => {
