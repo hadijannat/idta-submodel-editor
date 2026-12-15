@@ -239,6 +239,13 @@ def test_guide_matches_one_published_file_and_contains_no_example_data(code):
         assert not row.keys() & {
             "value",
             "valueId",
+            "first",
+            "second",
+            "observed",
+            "direction",
+            "state",
+            "globalAssetId",
+            "specificAssetIds",
             "contentType",
             "min",
             "max",
@@ -829,7 +836,8 @@ def test_explicit_false_role_retained_and_independent_reader_difference_blocks(f
 
 @pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
 @pytest.mark.parametrize("position", [0, 1, 2])
-def test_event_paths_must_have_nonblank_keys_at_every_depth(fmt, position):
+@pytest.mark.parametrize("blank", ["   ", "\ufeff", " \ufeff\u00a0\ufeff  "])
+def test_event_paths_must_have_nonblank_keys_at_every_depth(fmt, position, blank):
     payload = product("02036@1.0.1", fmt)
     event = _item(payload["environment"], "PcnEventsOutgoing")
     keys = event["observed"]["keys"]
@@ -841,8 +849,9 @@ def test_event_paths_must_have_nonblank_keys_at_every_depth(fmt, position):
     )
     report, data = delivery.review(payload, set())
     assert report["ready"] and data, report["issues"][:4]
-    keys[position]["value"] = "   "
+    keys[position]["value"] = blank
     report, data = delivery.review(payload, set())
+    assert keys[position]["value"] == blank
     assert not report["ready"] and data is None
     assert any(
         "observed model path" in i["message"] and i["severity"] == "error"
@@ -875,5 +884,41 @@ def test_moving_part_conflict_follows_renamed_rack_members(fmt):
                 for i in report["issues"]
             )
     iri["value"] = "urn:example:custom-rack-sensor"
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+
+
+def test_guided_ids_treat_blank_pasted_text_as_absent_without_normalising_identifiers():
+    row = {
+        "modelType": "Entity",
+        "entityType": "SelfManagedEntity",
+        "globalAssetId": "\ufeff",
+    }
+    assert not published.populated(row)
+    del row["globalAssetId"]
+    row["specificAssetIds"] = [{"name": "Serial", "value": " \ufeff "}]
+    assert not published.populated(row)
+    row["specificAssetIds"][0]["value"] = " 0 "
+    assert published.populated(row)
+    assert row["specificAssetIds"][0]["value"] == " 0 "
+    ref = {"type": "ModelReference", "keys": [{"type": "Submodel", "value": "\ufeff"}]}
+    assert not published.populated({"modelType": "ReferenceElement", "value": ref})
+    assert not published.populated(
+        {"modelType": "RelationshipElement", "first": ref, "second": ref}
+    )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_optional_reference_can_be_cleared_but_never_delivered_with_a_blank_key(fmt):
+    payload = product("02012@1.0.2", fmt)
+    reference = _item(payload["environment"], "EnterpriseReference")
+    reference["value"]["keys"][0]["value"] = " \ufeff "
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    assert any(
+        "Complete each key for EnterpriseReference" in i["message"]
+        for i in report["issues"]
+    )
+    del reference["value"]
     report, data = delivery.review(payload, set())
     assert report["ready"] and data, report["issues"][:4]

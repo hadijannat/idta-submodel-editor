@@ -90,6 +90,16 @@ def _members(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
         yield from _named_children(plan, rows)
 
 
+def _nonblank(value: str) -> bool:
+    # JS trim() includes the byte order mark often pasted from spreadsheets.
+    # Check presence without changing a supplier's text or identifier.
+    return re.search(r"[^\s\ufeff]", value) is not None
+
+
+def _complete_path(ref: dict) -> bool:
+    return bool(ref.get("keys")) and all(_nonblank(key["value"]) for key in ref["keys"])
+
+
 def populated(row: dict) -> bool:
     kind = row["modelType"]
     if kind == "Capability":
@@ -97,32 +107,27 @@ def populated(row: dict) -> bool:
         return True
     if kind == "Entity":
         ids = row.get("specificAssetIds", [])
-        return (bool(row.get("globalAssetId", "").strip()) and not ids) or (
+        return (_nonblank(row.get("globalAssetId", "")) and not ids) or (
             not row.get("globalAssetId")
             and bool(ids)
-            and all(a["name"].strip() and a["value"].strip() for a in ids)
+            and all(_nonblank(a["name"]) and _nonblank(a["value"]) for a in ids)
         )
     if kind == "BasicEventElement":
         ref = row.get("observed", {})
         return bool(
             ref.get("type") == "ModelReference"
-            and ref.get("keys")
-            and all(key["value"].strip() for key in ref["keys"])
+            and _complete_path(ref)
             and row.get("direction")
             and row.get("state")
         )
     if kind in {"ReferenceElement", "RelationshipElement"}:
         ends = ("value",) if kind == "ReferenceElement" else ("first", "second")
-        return all(
-            bool(row.get(end, {}).get("keys"))
-            and all(key["value"].strip() for key in row[end]["keys"])
-            for end in ends
-        )
+        return all(_complete_path(row.get(end, {})) for end in ends)
     if row["modelType"] == "Range":
         return bool(row.get("min") or row.get("max"))
     if row["modelType"] == "MultiLanguageProperty":
-        return any(item["text"].strip() for item in row.get("value", []))
-    return bool(row.get("value", "").strip())
+        return any(_nonblank(item["text"]) for item in row.get("value", []))
+    return _nonblank(row.get("value", ""))
 
 
 def _typed_list(child: dict, row: dict) -> dict | None:
@@ -245,6 +250,8 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
             elif not populated(row):
                 if row["modelType"] == "RelationshipElement":
                     yield f"Enter both ends of {name} or remove the relationship.", here
+                elif row["modelType"] == "ReferenceElement" and row.get("value"):
+                    yield f"Complete each key for {name} or clear the reference.", here
                 elif row["modelType"] == "BasicEventElement":
                     yield (
                         f"Enter the observed model path, direction and state for {name}.",
