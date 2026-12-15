@@ -45,6 +45,20 @@ export async function review(page: Page) {
     report: (await response.json()) as Report,
   };
 }
+export function elements(environment: Environment): Element[] {
+  const rows = environment.submodels?.[0]?.submodelElements;
+  if (!rows) throw new Error('Review did not include submodel elements');
+  return rows;
+}
+
+export function members(row: Element | undefined): Element[] {
+  const values = row?.value;
+  if (!Array.isArray(values) || !values.every((value): value is Element => 'modelType' in value)) {
+    throw new Error('Expected a group of submodel elements');
+  }
+  return values;
+}
+
 export function locate(rows: Element[], name: string): Element | undefined {
   for (const row of rows) {
     if (row.idShort === name) return row;
@@ -53,7 +67,10 @@ export function locate(rows: Element[], name: string): Element | undefined {
       if (match) return match;
     }
     if (Array.isArray(row.value)) {
-      const match = locate(row.value as Element[], name);
+      const match = locate(
+        row.value.filter((child): child is Element => 'modelType' in child),
+        name
+      );
       if (match) return match;
     }
   }
