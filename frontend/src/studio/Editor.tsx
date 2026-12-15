@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
+import { guideTree } from './guideTree';
 import { fieldTarget, quantityUnit, quantityUnits } from './guided';
 import { indexIdentities, quickIssues } from './catalogue';
 import PublishedFields, { PublishedPreview } from './PublishedFields';
@@ -299,7 +300,14 @@ export default function Editor(props: Props) {
       ];
   const selected = tabs.some(([id]) => id === screen) ? screen : 'fields';
   const owners = useMemo(() => indexIdentities(drafts), [drafts]);
-  const issues = useMemo(() => quickIssues(d, owners, catalogue), [d, owners, catalogue]);
+  const tree = useMemo(
+    () => (sm && published?.plan ? guideTree(published.plan.root, sm, index) : undefined),
+    [sm, published, index]
+  );
+  const issues = useMemo(
+    () => quickIssues(d, owners, catalogue, tree),
+    [d, owners, catalogue, tree]
+  );
   const issue = (id: string) => issues.find((item) => item.key === id);
   const count = (id: Screen) => issues.filter((item) => destination(item.key) === id).length;
   const shell = shellOf(d);
@@ -990,12 +998,13 @@ export default function Editor(props: Props) {
                 )}
               </>
             )}
-            {selected === 'fields' && published?.plan && (
+            {selected === 'fields' && published && tree && (
               <PublishedFields
                 key={index + ':' + focusRequest.sequence}
                 draft={d}
                 index={index}
                 guide={published}
+                tree={tree}
                 mutate={mutate}
                 focus={focus}
               />
@@ -1027,8 +1036,8 @@ export default function Editor(props: Props) {
           </div>
         </section>
         <aside className="side">
-          {sm && published?.plan ? (
-            <PublishedPreview sm={sm} guide={published} draft={d} />
+          {tree && published ? (
+            <PublishedPreview tree={tree} guide={published} draft={d} />
           ) : sm && (code === '02034' || code === '02066') ? (
             <GuidedPreview sm={sm} code={code} d={d} />
           ) : (

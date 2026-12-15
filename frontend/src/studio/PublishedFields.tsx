@@ -1,226 +1,43 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { FileField, ValueInput } from './Fields';
+import { Input, FieldInfo } from './GuideInput';
 import ParameterFields from './ParameterFields';
 import {
   ancestors,
   caption,
   ensureSlot,
-  guideTree,
+  fieldSearch,
   previewValue,
   targetSlot,
   type Slot,
+  type GuideTree,
 } from './guideTree';
-import { matches, searchText, sourceUrl } from './libraryIndex';
+import { sourceUrl } from './libraryIndex';
 import { Language, useText } from './locale';
-import {
-  addField,
-  isGroup,
-  langValues,
-  putFile,
-  removeAt,
-  semantic,
-  setText,
-  textOf,
-} from './model';
-import type { Draft, Element, GuideField, Mutate, PublishedGuide, Submodel } from './types';
+import { addField, isGroup, removeAt } from './model';
+import type { Draft, Element, Mutate, PublishedGuide } from './types';
 import { Control, Feedback, Icon } from './ui';
 import './publishedFields.css';
 
-type Update = (edit: (item: Element, draft: Draft) => void) => boolean;
-const formats: Record<string, string> = {
-  'xs:dateTime': '2026-03-16T08:30:00+00:00',
-  'xs:duration': 'PT1H30M',
-  'xs:time': '08:30:00',
-  'xs:gYear': '2026',
-  'xs:anyURI': 'https://…',
-  'xs:decimal': '12.5',
-  'xs:double': '12.5',
-  'xs:float': '12.5',
-};
-
-function Input({
-  slot,
-  title,
-  id,
-  draft,
-  update,
-}: {
-  slot: Slot;
-  title: string;
-  id: string;
-  draft: Draft;
-  update: Update;
-}) {
-  const t = useText();
-  const locale = useContext(Language);
-  const el = slot.item ?? slot.field.element;
-  const [language, setLanguage] = useState('');
-  const [languages, setLanguages] = useState<string[]>([]);
-  const note = el.valueType?.replace('xs:', '');
-  if (el.modelType !== slot.field.element.modelType)
-    return (
-      <Feedback
-        message={t(
-          'Different element type. Inspect the original data.',
-          'Abweichender Elementtyp. Originaldaten prüfen.'
-        )}
-      />
-    );
-  if (el.modelType === 'Range')
-    return (
-      <div className="cols2">
-        {(['min', 'max'] as const).map((key) => (
-          <label className="field" key={key}>
-            <span>{title + ' · ' + key}</span>
-            <input
-              value={el[key] ?? ''}
-              placeholder={note}
-              onChange={(e) => {
-                const value = e.target.value;
-                update((next) => {
-                  if (value) next[key] = value;
-                  else delete next[key];
-                });
-              }}
-            />
-          </label>
-        ))}
-      </div>
-    );
-  if (el.modelType === 'File')
-    return (
-      <FileField
-        id={id}
-        el={el}
-        title={title}
-        draft={draft}
-        onChange={(file, url) => update((next, d) => putFile(d, next, file, url))}
-      />
-    );
-  if (slot.field.choices) {
-    const value = textOf(el);
-    const invalid = !!value && !slot.field.choices.includes(value);
-    return (
-      <label className="field">
-        <span>{title}</span>
-        <select
-          id={id}
-          value={value}
-          aria-invalid={invalid}
-          onChange={(e) =>
-            update((next) => {
-              const value = e.target.value;
-              setText(next, value);
-              const pair = slot.field.valuePairs?.find((p) => p.value === value);
-              if (pair) next.valueId = structuredClone(pair.valueId);
-            })
-          }
-        >
-          <option value="">{t('Choose a value', 'Wert auswählen')}</option>
-          {invalid && <option>{value}</option>}
-          {slot.field.choices.map((option) => (
-            <option key={option}>{option}</option>
-          ))}
-        </select>
-      </label>
-    );
-  }
-  if (el.modelType === 'MultiLanguageProperty') {
-    const existing = langValues(el).map((v) => v.language);
-    const tags = [...new Set([...(existing.length ? existing : [locale]), ...languages])];
-    return (
-      <div className="stack gap-xs">
-        {tags.map((tag) => (
-          <ValueInput
-            key={tag}
-            el={el}
-            language={tag}
-            id={id + '-' + tag}
-            title={title + ' · ' + tag.toUpperCase()}
-            onValue={(value) => {
-              if (!languages.includes(tag)) setLanguages([...languages, tag]);
-              update((next) => setText(next, value, tag));
-            }}
-          />
-        ))}
-        <div className="row gap-sm wrap guideLanguage">
-          <input
-            value={language}
-            aria-label={t('Language code for ', 'Sprachcode für ') + title}
-            placeholder="en-GB"
-            maxLength={35}
-            onChange={(e) => setLanguage(e.target.value)}
-          />
-          <button
-            type="button"
-            className="textButton small"
-            disabled={
-              !/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(language) ||
-              tags.some((tag) => tag.toLowerCase() === language.toLowerCase())
-            }
-            onClick={() => {
-              setLanguages([...tags, language]);
-              setLanguage('');
-            }}
-          >
-            <Icon name="plus" size={14} />
-            {t('Add language', 'Sprache ergänzen')}
-          </button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <ValueInput
-      id={id}
-      el={el}
-      title={title}
-      hint={slot.field.unit || note}
-      placeholder={formats[el.valueType || '']}
-      onValue={(value) => update((next) => setText(next, value))}
-    />
-  );
-}
-
-function FieldInfo({ field }: { field: GuideField }) {
-  const locale = useContext(Language);
-  const t = useText();
-  const el = field.element;
-  const text =
-    el.description?.find((row) => row.language === locale)?.text ||
-    el.description?.find((row) => row.language === 'en')?.text ||
-    el.description?.[0]?.text;
-  return (
-    <details className="guideInfo">
-      <summary>{t('Field details', 'Feldhinweise')}</summary>
-      {text && <p>{text}</p>}
-      {field.example && (
-        <p>
-          {t('Example only · ', 'Nur ein Beispiel · ')}
-          {field.example}
-        </p>
-      )}
-      <small className="mono">
-        {[el.idShort, el.modelType, el.valueType].filter(Boolean).join(' · ')}
-      </small>
-      {semantic(el) && <small className="mono">{semantic(el)}</small>}
-    </details>
-  );
-}
+const PAGE_SIZE = 40;
+const RESULT_LIMIT = 50;
 
 export function PublishedPreview({
-  sm,
+  tree,
   guide,
   draft,
 }: {
-  sm: Submodel;
+  tree: GuideTree;
   guide: PublishedGuide;
   draft: Draft;
 }) {
   const locale = useContext(Language);
   const t = useText();
-  const { all, top } = useMemo(() => guideTree(guide.plan!.root, sm, 0), [guide, sm]);
-  const values = all.filter((slot) => previewValue(slot.item, locale)).slice(0, 5);
+  const { all, top } = tree;
+  const values: Slot[] = [];
+  for (const slot of all) {
+    if (previewValue(slot.item, locale)) values.push(slot);
+    if (values.length === 5) break;
+  }
   return (
     <section className="preview guidedPreview">
       <div className="previewTop">
@@ -259,7 +76,9 @@ export default function PublishedFields({
   index,
   mutate,
   focus,
+  tree,
 }: {
+  tree: GuideTree;
   guide: PublishedGuide;
   draft: Draft;
   index: number;
@@ -268,44 +87,38 @@ export default function PublishedFields({
 }) {
   const locale = useContext(Language);
   const t = useText();
-  const sm = draft.environment.submodels![index];
-  const { top, all, missing, extra } = useMemo(
-    () => guideTree(guide.plan!.root, sm, index),
-    [guide, sm, index]
-  );
+  const { top, all, missing, extra } = tree;
   const first = focus ? targetSlot(all, focus) : undefined;
   const [section, setSection] = useState(first?.parent?.key ?? '');
   const [query, setQuery] = useState('');
   const [jump, setJump] = useState<{ key: string } | undefined>(first && { key: first.key });
-  const current = all.find((s) => s.key === section) ?? top;
+  const current = (section && all.find((s) => s.key === section)) || top;
+  const [offset, setOffset] = useState(() =>
+    first ? Math.max(0, current.slots.indexOf(first)) : 0
+  );
+  const start =
+    Math.floor(Math.min(offset, Math.max(0, current.slots.length - 1)) / PAGE_SIZE) * PAGE_SIZE;
+  const shown = current.slots.slice(start, start + PAGE_SIZE);
+  const search = useMemo(() => fieldSearch(all, locale), [all, locale]);
   const panel = useRef<HTMLDivElement>(null);
   const [raw, setRaw] = useState(false);
   const needle = query.trim();
-  const results = needle
-    ? all.filter((slot) => {
-        const e = slot.field.element;
-        return matches(
-          searchText(
-            caption(slot, 'en'),
-            caption(slot, 'de'),
-            e.idShort,
-            semantic(e),
-            slot.item?.idShort,
-            previewValue(slot.item, locale)
-          ),
-          needle
-        );
-      })
-    : [];
+  const results = needle ? search(needle, RESULT_LIMIT + 1) : [];
+  function changePage(next: number) {
+    setOffset(next);
+    setJump({ key: current.slots[next]?.key || '' });
+  }
   function open(slot: Slot) {
     setRaw(false);
     setQuery('');
     setSection(slot.parent?.key ?? '');
+    setOffset(Math.max(0, slot.parent?.slots.indexOf(slot) ?? 0));
     setJump({ key: slot.key });
   }
   function browse(slot: Slot) {
     setQuery('');
     setSection(slot.key);
+    setOffset(current.parent === slot ? Math.max(0, slot.slots.indexOf(current)) : 0);
     setJump({ key: '' });
   }
   useEffect(() => {
@@ -341,6 +154,7 @@ export default function PublishedFields({
     ) {
       const key = slot.key.replace(/-\d+$/, '-' + slot.ordinal);
       setSection(slot.parent!.key);
+      setOffset(slot.parent!.slots.indexOf(slot) + 1);
       setJump({ key });
     }
   }
@@ -357,7 +171,7 @@ export default function PublishedFields({
         t('Removed ', 'Entfernt ') + caption(slot, locale)
       )
     )
-      browse(slot.parent!);
+      changePage(Math.max(0, slot.parent!.slots.indexOf(slot) - 1));
   }
   return (
     <div className="guideBody" ref={panel}>
@@ -409,13 +223,14 @@ export default function PublishedFields({
             <small role="status">
               {results.length === 1
                 ? t('1 match', '1 Treffer')
-                : results.length + t(' matches', ' Treffer')}
+                : (results.length > RESULT_LIMIT ? RESULT_LIMIT + '+' : results.length) +
+                  t(' matches', ' Treffer')}
             </small>
             <button className="textButton small" onClick={() => setQuery('')}>
               {t('Clear search', 'Suche löschen')}
             </button>
           </div>
-          {results.slice(0, 50).map((s) => (
+          {results.slice(0, RESULT_LIMIT).map((s) => (
             <button key={s.key} className="guideJump" onClick={() => open(s)}>
               <span className="flex">
                 {caption(s, locale)}
@@ -429,7 +244,7 @@ export default function PublishedFields({
               <Icon name="right" size={16} />
             </button>
           ))}
-          {results.length > 50 && (
+          {results.length > RESULT_LIMIT && (
             <small>
               {t('First 50 results. Refine your search.', 'Erste 50 Treffer. Suche eingrenzen.')}
             </small>
@@ -460,7 +275,30 @@ export default function PublishedFields({
               )}
             </small>
           )}
-          {current.slots.map((slot) => {
+          {current.slots.length > PAGE_SIZE && (
+            <nav className="row spread wrap gap-sm" aria-label={t('Field pages', 'Feldseiten')}>
+              <button
+                type="button"
+                className="textButton"
+                disabled={start === 0}
+                onClick={() => changePage(start - PAGE_SIZE)}
+              >
+                {t('Previous fields', 'Vorherige Felder')}
+              </button>
+              <small role="status">
+                {start + 1}–{start + shown.length} / {current.slots.length}
+              </small>
+              <button
+                type="button"
+                className="textButton"
+                disabled={start + PAGE_SIZE >= current.slots.length}
+                onClick={() => changePage(start + PAGE_SIZE)}
+              >
+                {t('Next fields', 'Weitere Felder')}
+              </button>
+            </nav>
+          )}
+          {shown.map((slot) => {
             const name = caption(slot, locale);
             const group = isGroup(slot.field.element);
             const required = slot.required ? t('Required', 'Pflicht') : t('Optional', 'Optional');
@@ -471,6 +309,16 @@ export default function PublishedFields({
                 data-guide-key={slot.key}
                 data-field={slot.field.element.idShort || slot.parent?.field.element.idShort}
               >
+                {slot.item?.modelType === 'SubmodelElementList' &&
+                  (slot.item.orderRelevant ?? true) !==
+                    (slot.field.element.orderRelevant ?? true) && (
+                    <Feedback
+                      message={t(
+                        'List ordering differs from the template. Check the original file before changing the data.',
+                        'Die Listenreihenfolge weicht von der Vorlage ab. Vor Änderungen die Originaldatei prüfen.'
+                      )}
+                    />
+                  )}
                 {group ? (
                   <button
                     className="guideJump"

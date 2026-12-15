@@ -1,5 +1,6 @@
 import { label } from './language';
 import { addField, children, isGroup, langValues, semantic, textOf } from './model';
+import { searchText } from './libraryIndex';
 import type { Element, GuideField, Locale, Submodel } from './types';
 
 export type Slot = {
@@ -48,16 +49,15 @@ function bindings(spec: GuideField, item?: Element) {
     rows.forEach((_, i) => indices[0].push(i));
   } else {
     const names = new Map(fields.map(({ element }, i) => [element.idShort, i]));
-    const repeated = fields.filter((f) => f.stem !== undefined);
+    const repeated = fields.flatMap((f, i) => (f.stem === undefined ? [] : [{ stem: f.stem, i }]));
     rows.forEach((el, i) => {
       const id = el.idShort ?? '';
       const pos =
         names.get(id) ??
-        fields.indexOf(
-          repeated.find((f) => id.startsWith(f.stem!) && /^[0-9]+$/.test(id.slice(f.stem!.length)))!
-        );
-      if (pos >= 0) indices[pos].push(i);
-      else unknown.push(i);
+        repeated.find(({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length)))
+          ?.i;
+      if (pos === undefined) unknown.push(i);
+      else indices[pos].push(i);
     });
   }
   return { indices, unknown, rows };
@@ -105,6 +105,8 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
       item &&
       (field.element.modelType !== item.modelType ||
         (field.element.valueType && field.element.valueType !== item.valueType) ||
+        (field.element.modelType === 'SubmodelElementList' &&
+          (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
         (field.element.semanticId && semantic(field.element) !== semantic(item)) ||
         (field.choices && filled && !field.choices.includes(textOf(item))));
     if (active && (invalid || (required && (!group || !item)))) {
@@ -142,7 +144,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
           path +
             '.' +
             (pos < 0 ? spec.element.idShort || 'list item' : parentKey + '[' + pos + ']'),
-          j < spec.minimum || (list && pos >= 0),
+          j < spec.minimum || (pos >= 0 && (list || spec.minimum > 0)),
           active && !!item,
           pos >= 0 && j === n - 1 && (spec.maximum === undefined || count < spec.maximum),
           pos >= 0 && count > spec.minimum
@@ -157,6 +159,45 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
   }
   const top = visit(root, sm, undefined, '', 0, 0, 'submodels[' + submodelIndex + ']', true, true);
   return { top, all, missing, extra };
+}
+
+export type GuideTree = ReturnType<typeof guideTree>;
+
+// Defer indexing until the first search. Most labels are shared by all
+// repetitions of a group. Stop at the visible results plus one, even for
+// multi-megabyte imports with thousands of runs.
+export function fieldSearch(all: Slot[], locale: Locale) {
+  const labels = new Map<GuideField, string>();
+  const entries = new Map<Slot, string>();
+  return (query: string, limit: number) => {
+    const tokens = searchText(query).trim().split(/\s+/);
+    const results: Slot[] = [];
+    for (const slot of all) {
+      let text = entries.get(slot);
+      if (text === undefined) {
+        const { field, item } = slot;
+        let title = labels.get(field);
+        if (title === undefined) {
+          const base = { ...slot, ordinal: 0 };
+          title = searchText(
+            caption(base, 'en'),
+            caption(base, 'de'),
+            field.element.idShort,
+            semantic(field.element)
+          );
+          labels.set(field, title);
+        }
+        text =
+          title +
+          ' ' +
+          searchText(item?.idShort, String(slot.ordinal || ''), previewValue(item, locale));
+        entries.set(slot, text);
+      }
+      if (tokens.every((token) => text.includes(token))) results.push(slot);
+      if (results.length >= limit) break;
+    }
+    return results;
+  };
 }
 
 export function ancestors(slot: Slot) {

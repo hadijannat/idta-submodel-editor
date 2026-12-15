@@ -314,3 +314,27 @@ def test_wrong_release_declaration_and_invalid_list_members_block_review():
     assert any("Enter list item" in i["message"] for i in template_checks(model))
     spec["value"][0]["valueType"] = "xs:boolean"
     assert any("Check the type" in i["message"] for i in template_checks(model))
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "expected"),
+    [
+        ("02046@1.0.2", "WorkstationConfigurationRecords", True),
+        (DPP, "contentSpecificationIds", False),
+    ],
+)
+def test_list_ordering_compares_effective_flags_without_mutating_the_import(
+    code, name, expected
+):
+    payload = product(code)
+    row = next(r for _, r in nodes(payload["environment"]) if r.get("idShort") == name)
+    assert row["orderRelevant"] is expected
+    row["orderRelevant"] = not expected
+    result, data = delivery.review(payload, set())
+    assert not result["ready"] and not data
+    assert any("orderRelevant" in i["message"] for i in result["issues"])
+    row.pop("orderRelevant")
+    result, data = delivery.review(payload, set())
+    assert result["ready"] is expected
+    assert bool(data) is expected
+    assert "orderRelevant" not in row

@@ -4,12 +4,13 @@ import type { Element, Report } from '../../../src/studio/types';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const field = (page: Page, id: string) => page.locator('[data-field="' + id + '"]');
 const submit = (page: Page) => button(page, 'Create product');
-const start = async (page: Page, query: string) => {
+const start = async (page: Page, query: string, type = false) => {
   await page.goto('/studio');
   await button(page, 'New product').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Product label').fill('Flow sensor FS-200');
-  await dialog.getByRole('searchbox').fill(query);
+  if (type) await dialog.getByRole('searchbox').pressSequentially(query, { delay: 100 });
+  else await dialog.getByRole('searchbox').fill(query);
   await expect(dialog.locator('.templateChoices .choice[aria-pressed=true]')).toContainText(query);
 };
 const saved = (page: Page) =>
@@ -42,7 +43,7 @@ test('loads only the selected guide, retries a corrupt plan and verifies the sav
     if (corrupt) return route.fulfill({ json: { root: {} } });
     await route.continue();
   });
-  await start(page, '02029-1');
+  await start(page, '02029-1', true);
   await expect(page.getByText(/downloaded guide has changed/)).toBeVisible();
   expect(downloaded).toEqual(['02029-1@1.0.2']);
   await expect(submit(page)).toBeDisabled();
@@ -190,4 +191,60 @@ test('keeps repeated runs independent and navigable on a small German screen', a
   await button(page, 'Übersicht').click();
   await runs.last().locator('.guideJump').click();
   await expect(field(page, 'RunResult').locator('input')).toHaveValue('0');
+});
+
+test('pages repeated runs and jumps directly to a missing value beyond the first page', async ({
+  page,
+}) => {
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith('/api/studio/templates?guides=v3') && r.request().method() === 'GET'
+  );
+  await page.goto('/studio');
+  const api = await response;
+  const meta = (await api.json())['02031-2@1.0'];
+  const source = await page.request.get(new URL('/api/studio/guides/' + meta.key, api.url()).href);
+  const { root } = await source.json();
+  const run = root.children[0];
+  const rows = Array.from({ length: 82 }, (_, i) => ({
+    ...run.element,
+    idShort: 'Run' + String(i + 1).padStart(2, '0'),
+    value: [
+      {
+        ...run.children[0].element,
+        ...(i === 81 ? {} : { value: '0' }),
+      },
+    ],
+  }));
+  const environment = {
+    submodels: [{ ...root.element, id: 'urn:example:sub', submodelElements: rows }],
+  };
+  await button(page, 'Open file').click();
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'runs.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(environment)),
+    });
+  await button(page, 'Open as new draft').click();
+  const groups = field(page, 'Run__00__');
+  await expect(groups).toHaveCount(40);
+  await button(page, 'Next fields').click();
+  await expect(groups.first().locator('.guideJump')).toBeFocused();
+  await button(page, 'Next fields').click();
+  await expect(groups).toHaveCount(2);
+  await button(page, 'Previous fields').click();
+  await button(page, 'Next missing field').click();
+  const value = field(page, 'RunResult').locator('input');
+  await expect(value).toBeFocused();
+  await value.fill('1');
+  await button(page, 'Overview').click();
+  await expect(groups).toHaveCount(2);
+  await expect(page.locator('.guideStart')).toContainText('82 / 82');
+  await page.getByLabel('Find a field').fill('Run41');
+  await page.locator('.guideBody .guideJump').click();
+  await expect(groups.first().locator('.guideJump')).toBeFocused();
+  await groups.first().locator('.guideJump').click();
+  await expect(value).toHaveValue('0');
 });

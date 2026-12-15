@@ -3,8 +3,24 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPlan } from '../src/studio/api';
-import { caption, ensureSlot, guideTree, previewValue, targetSlot } from '../src/studio/guideTree';
-import { addField, children, codeOf, createDraft, instanceOf, setText } from '../src/studio/model';
+import {
+  caption,
+  ensureSlot,
+  fieldSearch,
+  guideTree,
+  previewValue,
+  targetSlot,
+} from '../src/studio/guideTree';
+import {
+  addField,
+  children,
+  codeOf,
+  createDraft,
+  instanceOf,
+  setText,
+  attachTemplate,
+  removeAt,
+} from '../src/studio/model';
 import type { Catalogue, Plan, PublishedGuide } from '../src/studio/types';
 import pins from '../src/studio/guidePins.json';
 
@@ -119,4 +135,68 @@ describe('installed guides', () => {
     expect(changed.missing.map((s) => s.key)).toContain(results[0].key);
     expect(changed.missing.map((s) => s.key)).not.toContain(results[1].key);
   });
+});
+
+it('applies the AAS list ordering default when progress checks imported data', () => {
+  for (const [key, name] of [
+    [dpp, 'contentSpecificationIds'],
+    ['02046@1.0.2', 'WorkstationConfigurationRecords'],
+  ]) {
+    const source = guide(key);
+    const sm = instanceOf(source);
+    const check = () => guideTree(source.plan.root, sm, 0);
+    const list = check().all.find((s) => s.field.element.idShort === name)!;
+    const item = ensureSlot(sm, list);
+    const original = item.orderRelevant;
+    const flagged = () => check().missing.some((s) => s.item === item);
+    expect(flagged()).toBe(false);
+    item.orderRelevant = !original;
+    expect(flagged()).toBe(true);
+    delete item.orderRelevant;
+    expect(flagged()).toBe(original === false);
+    expect(item).not.toHaveProperty('orderRelevant');
+  }
+});
+
+it('includes every installed module in progress and allows removal above the minimum', () => {
+  const selected = guide('02007@1.0.3');
+  const draft = createDraft(selected, 'Drive firmware', 'Instance');
+  const sm = draft.environment.submodels![0];
+  const check = () => guideTree(selected.plan.root, sm, 0);
+  const slot = check().all.find((s) => s.field.element.idShort === 'InstalledModule')!;
+  const first = ensureSlot(sm, slot);
+  setText(first, 'Drive');
+  const parent = check().all.find((s) => s.item === first)!.parent!.item!;
+  const second = addField(parent, slot.field);
+  const missing = () => check().missing.find((s) => s.item === second);
+  expect(missing()?.canRemove).toBe(true);
+  setText(second, 'Console');
+  expect(missing()).toBeUndefined();
+  setText(second, '');
+  const empty = missing()!;
+  expect(empty.required).toBe(true);
+  removeAt(draft, parent, empty.index);
+  expect(missing()).toBeUndefined();
+  expect(check().all.find((s) => s.item === first)?.canRemove).toBe(false);
+  expect(first.value).toBe('Drive');
+});
+
+it('preserves the original product when two published definitions conflict', () => {
+  const draft = createDraft(guide('02031-1@1.0'), 'Line 8', 'Type');
+  const before = structuredClone(draft);
+  expect(() => attachTemplate(draft, guide(runs))).toThrow(
+    /conflicts with an existing concept description/
+  );
+  expect(draft).toEqual(before);
+});
+
+it('bounds broad results but still finds an exact repeat outside the first page', () => {
+  const selected = guide(runs);
+  const sm = instanceOf(selected);
+  for (let i = 0; i < 101; i++) addField(sm, selected.plan.root.children![0]);
+  const all = guideTree(selected.plan.root, sm, 0).all;
+  const search = fieldSearch(all, 'en');
+  expect(search('run', 51)).toHaveLength(51);
+  expect(search('Run102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
+  expect(search('run 102', 51).map((s) => s.item?.idShort)).toEqual(['Run102']);
 });

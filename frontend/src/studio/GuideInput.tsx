@@ -1,0 +1,189 @@
+import { useContext, useState } from 'react';
+import { FileField, ValueInput } from './Fields';
+import type { Slot } from './guideTree';
+import { Language, useText } from './locale';
+import { langValues, putFile, semantic, setText, textOf } from './model';
+import type { Draft, Element, GuideField } from './types';
+import { Feedback, Icon } from './ui';
+
+type Update = (edit: (item: Element, draft: Draft) => void) => boolean;
+const formats: Record<string, string> = {
+  'xs:dateTime': '2026-03-16T08:30:00+00:00',
+  'xs:duration': 'PT1H30M',
+  'xs:time': '08:30:00',
+  'xs:gYear': '2026',
+  'xs:anyURI': 'https://…',
+  'xs:decimal': '12.5',
+  'xs:double': '12.5',
+  'xs:float': '12.5',
+};
+
+export function Input({
+  slot,
+  title,
+  id,
+  draft,
+  update,
+}: {
+  slot: Slot;
+  title: string;
+  id: string;
+  draft: Draft;
+  update: Update;
+}) {
+  const t = useText();
+  const locale = useContext(Language);
+  const el = slot.item ?? slot.field.element;
+  const [language, setLanguage] = useState('');
+  const [languages, setLanguages] = useState<string[]>([]);
+  const note = el.valueType?.replace('xs:', '');
+  if (el.modelType !== slot.field.element.modelType)
+    return (
+      <Feedback
+        message={t(
+          'Different element type. Inspect the original data.',
+          'Abweichender Elementtyp. Originaldaten prüfen.'
+        )}
+      />
+    );
+  if (el.modelType === 'Range')
+    return (
+      <div className="cols2">
+        {(['min', 'max'] as const).map((key) => (
+          <label className="field" key={key}>
+            <span>{title + ' · ' + key}</span>
+            <input
+              value={el[key] ?? ''}
+              placeholder={note}
+              onChange={(e) => {
+                const value = e.target.value;
+                update((next) => {
+                  if (value) next[key] = value;
+                  else delete next[key];
+                });
+              }}
+            />
+          </label>
+        ))}
+      </div>
+    );
+  if (el.modelType === 'File')
+    return (
+      <FileField
+        id={id}
+        el={el}
+        title={title}
+        draft={draft}
+        onChange={(file, url) => update((next, d) => putFile(d, next, file, url))}
+      />
+    );
+  if (slot.field.choices) {
+    const value = textOf(el);
+    const invalid = !!value && !slot.field.choices.includes(value);
+    return (
+      <label className="field">
+        <span>{title}</span>
+        <select
+          id={id}
+          value={value}
+          aria-invalid={invalid}
+          onChange={(e) =>
+            update((next) => {
+              const value = e.target.value;
+              setText(next, value);
+              const pair = slot.field.valuePairs?.find((p) => p.value === value);
+              if (pair) next.valueId = structuredClone(pair.valueId);
+            })
+          }
+        >
+          <option value="">{t('Choose a value', 'Wert auswählen')}</option>
+          {invalid && <option>{value}</option>}
+          {slot.field.choices.map((option) => (
+            <option key={option}>{option}</option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  if (el.modelType === 'MultiLanguageProperty') {
+    const existing = langValues(el).map((v) => v.language);
+    const tags = [...new Set([...(existing.length ? existing : [locale]), ...languages])];
+    return (
+      <div className="stack gap-xs">
+        {tags.map((tag) => (
+          <ValueInput
+            key={tag}
+            el={el}
+            language={tag}
+            id={id + '-' + tag}
+            title={title + ' · ' + tag.toUpperCase()}
+            onValue={(value) => {
+              if (!languages.includes(tag)) setLanguages([...languages, tag]);
+              update((next) => setText(next, value, tag));
+            }}
+          />
+        ))}
+        <div className="row gap-sm wrap guideLanguage">
+          <input
+            value={language}
+            aria-label={t('Language code for ', 'Sprachcode für ') + title}
+            placeholder="en-GB"
+            maxLength={35}
+            onChange={(e) => setLanguage(e.target.value)}
+          />
+          <button
+            type="button"
+            className="textButton small"
+            disabled={
+              !/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(language) ||
+              tags.some((tag) => tag.toLowerCase() === language.toLowerCase())
+            }
+            onClick={() => {
+              setLanguages([...tags, language]);
+              setLanguage('');
+            }}
+          >
+            <Icon name="plus" size={14} />
+            {t('Add language', 'Sprache ergänzen')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <ValueInput
+      id={id}
+      el={el}
+      title={title}
+      hint={slot.field.unit || note}
+      placeholder={formats[el.valueType || '']}
+      onValue={(value) => update((next) => setText(next, value))}
+    />
+  );
+}
+
+export function FieldInfo({ field }: { field: GuideField }) {
+  const locale = useContext(Language);
+  const t = useText();
+  const el = field.element;
+  const text =
+    el.description?.find((row) => row.language === locale)?.text ||
+    el.description?.find((row) => row.language === 'en')?.text ||
+    el.description?.[0]?.text;
+  return (
+    <details className="guideInfo">
+      <summary>{t('Field details', 'Feldhinweise')}</summary>
+      {text && <p>{text}</p>}
+      {field.example && (
+        <p>
+          {t('Example only · ', 'Nur ein Beispiel · ')}
+          {field.example}
+        </p>
+      )}
+      <small className="mono">
+        {[el.idShort, el.modelType, el.valueType].filter(Boolean).join(' · ')}
+      </small>
+      {semantic(el) && <small className="mono">{semantic(el)}</small>}
+    </details>
+  );
+}

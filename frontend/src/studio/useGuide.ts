@@ -4,7 +4,7 @@ import type { Guide, PublishedGuide } from './types';
 
 // A late response can never provide the fields for a different selection.
 // Failed downloads are retryable and never cached in the product or in IndexedDB.
-export function useGuide(entry?: Guide) {
+export function useGuide(entry?: Guide, settleMs = 0) {
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{
     requested: PublishedGuide;
@@ -15,17 +15,22 @@ export function useGuide(entry?: Guide) {
   useEffect(() => {
     if (!pending) return;
     const controller = new AbortController();
-    getPlan(pending, controller.signal)
-      .then((plan) => {
-        if (!controller.signal.aborted)
-          setResult({ requested: pending, ready: { ...pending, plan } });
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted)
-          setResult({ requested: pending, error: (e as Error).message });
-      });
-    return () => controller.abort();
-  }, [pending, attempt]);
+    const timer = setTimeout(() => {
+      void getPlan(pending, controller.signal)
+        .then((plan) => {
+          if (!controller.signal.aborted)
+            setResult({ requested: pending, ready: { ...pending, plan } });
+        })
+        .catch((e: unknown) => {
+          if (!controller.signal.aborted)
+            setResult({ requested: pending, error: (e as Error).message });
+        });
+    }, settleMs);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [pending, attempt, settleMs]);
   const current = result?.requested === pending ? result : undefined;
   return {
     ready: pending ? current?.ready : entry,

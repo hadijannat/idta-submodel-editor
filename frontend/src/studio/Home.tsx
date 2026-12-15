@@ -390,7 +390,10 @@ export function CreateDialog({
   );
   const selected = visible.includes(code) ? code : visible[0];
   const choice = selected && catalogue[selected];
-  const { ready, error, retry } = useGuide(browsing ? undefined : choice);
+  const { ready, error, retry } = useGuide(
+    browsing ? undefined : choice,
+    query.trim() && selected !== code ? 250 : 0
+  );
   return (
     <Modal
       wide={browsing}

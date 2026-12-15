@@ -98,6 +98,14 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                 )
             ):
                 yield f"Check the type and semantic reference for {name}.", here
+            elif row["modelType"] == LIST and row.get(
+                "orderRelevant", True
+            ) != spec.get("orderRelevant", True):
+                # IDTA 01001 v3.1.2 SubmodelElementList defaults to True.
+                yield (
+                    f"Check orderRelevant for {name} against the published list.",
+                    here,
+                )
             elif row["modelType"] in CHILDREN:
                 yield from check_fields(child, row, here)
             elif not _populated(row):

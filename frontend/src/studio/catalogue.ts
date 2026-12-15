@@ -17,7 +17,7 @@ import {
   textOf,
 } from './model';
 import { attachment, exampleFile, upload } from './api';
-import { caption, guideTree } from './guideTree';
+import { caption, guideTree, type GuideTree } from './guideTree';
 import { filled, materialValues, variableIssue, variableKey } from './guided';
 import type { Buyer, Catalogue, Draft, FilePart, Mapping, Sheet } from './types';
 
@@ -230,7 +230,12 @@ export function proposeUpdate(
   }
 }
 
-export function quickIssues(d: Draft, owners: IdentityIndex, catalogue: Catalogue) {
+export function quickIssues(
+  d: Draft,
+  owners: IdentityIndex,
+  catalogue: Catalogue,
+  activeTree?: GuideTree
+) {
   const np = nameplate(d);
   const items: {
     key: string;
@@ -292,7 +297,7 @@ export function quickIssues(d: Draft, owners: IdentityIndex, catalogue: Catalogu
     const code = codes[index];
     const guide = code && catalogue[code];
     if (guide && 'key' in guide && guide.plan) {
-      const tree = guideTree(guide.plan.root, sm, index);
+      const tree = activeTree?.top.item === sm ? activeTree : guideTree(guide.plan.root, sm, index);
       for (const field of tree.missing)
         items.push({
           key: field.path,

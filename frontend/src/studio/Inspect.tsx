@@ -22,7 +22,7 @@ import {
 } from './model';
 import { ChangeList } from './Review';
 import { Control, Drop, Feedback, FilePicker, Icon, Loading, Modal } from './ui';
-import type { Catalogue, Delivery, Draft, Mutate, Opened, SourceCheck } from './types';
+import type { Catalogue, Delivery, Draft, Mutate, Opened, SourceCheck, Guide } from './types';
 
 export function BackupButton({ draft }: { draft: Draft }) {
   const t = useText();
@@ -129,7 +129,7 @@ export function OpenDialog({
   catalogue: Catalogue;
   drafts: Draft[];
   close: () => void;
-  submit: (draft: Draft, previous?: Draft) => void;
+  submit: (draft: Draft, previous?: Draft, guide?: Guide) => void;
 }) {
   const t = useText();
   const [loading, setLoading] = useState(false);
@@ -498,7 +498,12 @@ export function OpenDialog({
                     className="button primary"
                     disabled={!guide.ready}
                     onClick={() =>
-                      guide.ready && submit(createDraft(guide.ready, guide.ready.title, 'Instance'))
+                      guide.ready &&
+                      submit(
+                        createDraft(guide.ready, guide.ready.title, 'Instance'),
+                        undefined,
+                        guide.ready
+                      )
                     }
                   >
                     {t('Create product', 'Produkt erstellen')}

@@ -816,7 +816,8 @@ export default function Studio() {
             catalogue={catalogue}
             drafts={drafts}
             close={close}
-            submit={(next, replaced) => {
+            submit={(next, replaced, guide) => {
+              if (guide && 'key' in guide) setCatalogue({ ...catalogue, [guide.key]: guide });
               if (replaced) {
                 if (reserved.current.has(replaced.id)) return;
                 next.citations = currentCitations(next);
