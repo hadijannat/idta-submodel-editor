@@ -107,6 +107,8 @@ function enhanceStudioGuides() {
       .trim()
       .replace(/^idta[-_](?=02\d{3})/, 'idta ')
       .replace(/idta(?=\d)/g, 'idta ')
+      // Sensor 4.0 names the series. Sensor v4.0 still requests a release.
+      .replace(/\bsensor\s+4\.0\b(?!\.\d)/g, 'sensor4.0')
       .replace(/\bversion\s+(?=\d+\.\d+)/g, '')
       .split(/[\s@]+/)
       .filter(Boolean);
