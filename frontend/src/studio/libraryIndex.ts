@@ -178,7 +178,7 @@ function queryFilter(query: string) {
       numbers.push(key[1]);
       versions.push(key[2]);
       if (key[3]) companions.push(key[1] + '@' + key[2] + key[3]);
-    } else if (/^02\d{3}(?:-\d+)?$/.test(word)) numbers.push(word);
+    } else if (word === 'zvei' || /^02\d{3}(?:-\d+)?$/.test(word)) numbers.push(word);
     else if (/^\d+\.\d+(?:\.\d+)?$/.test(word)) versions.push(word);
     else terms.push(word);
   }

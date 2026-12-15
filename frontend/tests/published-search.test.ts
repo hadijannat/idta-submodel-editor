@@ -106,6 +106,13 @@ describe('Supplier Studio release search', () => {
     );
     expect(search('02011-1@1.1')).toEqual([]);
     expect(choices('02099')).toEqual(['02099-1@1.0.2']);
+    for (const q of ['ZVEI@1.0', 'ZVEI v1.0', 'ZVEI · Version 1.0']) {
+      expect(
+        search(q, true).map((r) => r.entry.number),
+        q
+      ).toEqual(['ZVEI']);
+      expect(search(q), q).toEqual([]);
+    }
     expect(search('02035').length).toBeGreaterThan(1);
     expect(search('02035-6')).toHaveLength(1);
   });

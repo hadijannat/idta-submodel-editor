@@ -13,7 +13,7 @@ Use this file to record prioritized review findings and remediation status for e
 
 | Priority | Finding | Resolution and evidence |
 | --- | --- | --- |
-| P1 | A search for `02017 v1.2` also matched v1.1.2 and a pasted key such as `02017@1.2.2` returned no results. | `frontend/src/studio/libraryIndex.ts` compares the release line or exact patch in the guide picker, catalogue and website comparison. `frontend/tests/published-search.test.ts` checks all 235 releases, 72 on-demand guide keys and 118 Hub rows. |
+| P1 | A search for `02017 v1.2` also matched v1.1.2 and a pasted key such as `02017@1.2.2` returned no results. | `frontend/src/studio/libraryIndex.ts` compares the release line or exact patch in the guide picker, catalogue and website comparison. A ZVEI release query excludes other identifiers whose file names happen to mention ZVEI. `frontend/tests/published-search.test.ts` checks all 235 releases, 72 on-demand guide keys and 118 Hub rows. |
 | P2 | The Hub number `02011-1` did not find the IEC 81346 extension in Studio. The 02001 companion key could not select the assembly. | `published-search.spec.ts` checks the extension, the distinct website and Git versions and the two choices that share an MTP file. The assembly key loads only its own plan. |
 
 ### Classic editor template selection · 2026-12-15
