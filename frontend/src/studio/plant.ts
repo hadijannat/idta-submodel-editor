@@ -5,6 +5,16 @@ type ProjectElement = { id: string; label: string; attributes: string[] };
 export type Project = { version: string; elements: ProjectElement[] };
 export const attributeList = 'AutomationMLAttributeAndInterfaceList';
 
+export function validProjectMedia(media?: string) {
+  // AAS 3.1 permits omission. Preserve legacy project declarations unchanged.
+  return (
+    !media ||
+    ['model/vnd.automationml+xml', 'application/xml', 'text/xml', 'text/plain'].includes(
+      media.split(';', 1)[0].trim().toLowerCase()
+    )
+  );
+}
+
 function projectRef(id: string, name: string): Reference {
   return {
     type: 'ModelReference',

@@ -9,6 +9,19 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio published guides · interfaces and engineering data · 2026-12-15
+
+The [interface and project guide](docs/features/supplier-studio.md#connect-an-asset-interface) explains how to work with device descriptions, calendars and AutomationML. The v6 client offers 77 choices across 75 published major/minor lines in the pinned catalogue. `backend/tests/test_studio_catalogue.py` matches each newest patch to a non-sample source file by SHA-256. The v5 client keeps all 58 earlier choices.
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | 02017 could reject a valid custom scheme on its own and then accept an empty one next to a standard scheme. An interface could also refer to the wrong definition after an endpoint was renamed. | `backend/app/services/studio/published.py` checks the mechanism, semantic context and all five keys. `test_studio_interfaces.py` covers the three published releases, both serializations, cycles, cross-interface references and renamed targets. The browser test in `published-interfaces.spec.ts` selects a valid custom definition and preserves the incomplete one for correction. |
+| P1 | Importing a CAN form with an empty offset and a supplied length could pass the pair check. Fractional numbers looked valid in fields that require whole numbers. | The editor and service check both supplied values and the integer lexical form. Regression cases cover CAN identifiers and alternatives in 02017 and energy loss and tiny negative inputs in 02076. |
+| P1 | Reordered 02075 list members can leave references pointing at another property. A mismatched project declaration could go unnoticed. | `plant.py` checks the list index, actual property name, CAEX version, element and attribute owner. The project tests cover both formats, malformed XML and repeated identifiers. The browser checks that an external URL stays unvisited and an unknown media type remains absent. |
+| P2 | Long project identifiers overflowed a narrow WebKit view. A large interface could produce long, repetitive help text. | `PlantLinks.tsx` shows the full ID below each bounded selector. `PublishedFields.tsx` lists each alternative once. Browser checks cover selection at 320 px and explicit confirmation before linking. |
+
+Engineering files have separate calendar and CAEX envelope checks. They cannot satisfy an embedded artwork requirement. External files, endpoint behaviour and scheduling semantics need independent verification.
+
 ### Supplier Studio published guides · linked assets and capabilities · 2026-12-15
 
 The [linked asset guide](docs/features/supplier-studio.md#link-assets-and-describe-capabilities) covers the 02001 template choice, self-managed assets, relationships, change events and capability constraints. The v5 client can select 58 guides across 56 current lines. Earlier clients keep their original guide sets.

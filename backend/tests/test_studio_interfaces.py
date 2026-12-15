@@ -142,6 +142,11 @@ def test_can_frame_limits_and_mutually_exclusive_encodings():
         item["value"] = value
         assert _errors(env)
         item["value"] = previous
+    for name in ("canv_offset", "canv_length"):
+        item = _member(form, name)
+        previous = item.pop("value")
+        assert any("both CAN" in m for m in _errors(env))
+        item["value"] = previous
     form["value"].remove(_member(form, "canv_length"))
     assert any("both CAN" in m for m in _errors(env))
     form["value"].append(fill(_plan_field(AID, "canv_payloadMapping")))
@@ -169,6 +174,9 @@ def test_flexibility_numeric_constraints_are_lexical_and_bounded():
     for value in ("0", "100"):
         loss["value"] = value
         assert not _errors(env)
+    for value in ("0.1", "2.0", "1_0", "1E1"):
+        loss["value"] = value
+        assert _errors(env)
     loss["value"] = "101"
     assert any("between 0 and 100" in m for m in _errors(env))
 
@@ -272,6 +280,10 @@ def test_02075_index_binding_case_and_attached_project_are_verified(fmt):
     payload = product(PLANT, fmt)
     sub = payload["environment"]["submodels"][0]
     file, version, marker, items = sub["submodelElements"]
+    file.pop("contentType")
+    assert not _errors(payload["environment"])
+    file["contentType"] = "image/png"
+    assert any("AutomationML" in m for m in _errors(payload["environment"]))
     file.update(value=part["path"], contentType=part["media"])
     payload["files"] = [part]
     report, data = delivery.review(payload, set())
@@ -327,3 +339,46 @@ def test_plant_project_checks_only_direct_names_and_a_bounded_envelope():
         raw.replace(OWNER.encode(), HOST.encode()),
     ):
         assert upload(client, "plant.aml", bad, "plant").status_code == 422
+
+
+@pytest.mark.parametrize("release", ["1.0.1", "1.1.2", "1.2.2"])
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_application_scheme_must_declare_its_mechanism_and_semantics(release, fmt):
+    """The note on application-specific securityDefinitions applies in all three releases."""
+    payload = product("02017@" + release, fmt)
+    env = payload["environment"]
+    sm = env["submodels"][0]
+    http = field(sm, "InterfaceTemplateForHTTP")
+    sm["submodelElements"] = [http]
+    definitions = _member(_member(http, "EndpointMetadata"), "securityDefinitions")
+    builtin = _member(definitions, "nosec_sc")
+    custom = deepcopy(builtin)
+    custom["idShort"] = "WorkshopAccess"
+    custom["semanticId"]["keys"][0]["value"] = "urn:example:workshop:scheme"
+    mechanism = _member(custom, "scheme")
+    mechanism["value"] = "workshop"
+    definitions["value"] = [custom]
+    for _, node in nodes(http):
+        if node.get("idShort") == "security":
+            node["value"][0]["value"]["keys"][-1]["value"] = "WorkshopAccess"
+    before = deepcopy(env)
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert delivery.inspect(data, "aasx")["environment"] == before
+    assert env == before
+    definitions["value"].append(builtin)
+    assert not _errors(env)
+    for value in (None, "\ufeff ", "nosec"):
+        if value is None:
+            del mechanism["value"]
+        else:
+            mechanism["value"] = value
+        report, data = delivery.review(payload, set())
+        assert not report["ready"] and data is None
+        assert any("scheme" in i["message"] for i in report["issues"])
+    mechanism["value"] = "workshop"
+    for item in (custom, mechanism):
+        prior = item.pop("semanticId")
+        assert any("scheme" in i for i in _errors(env))
+        item["semanticId"] = prior
+    assert not _errors(env)

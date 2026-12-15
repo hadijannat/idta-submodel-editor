@@ -3,6 +3,7 @@ import { FileField, ValueInput } from './Fields';
 import { BlobInput } from './BlobInput';
 import { CapabilityRole, LinkedInput } from './LinkedFields';
 import { ReferenceInput } from './ReferenceInput';
+import { validProjectMedia } from './plant';
 import { outsideBounds, previewValue, schemeOptions, selectedScheme, type Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
@@ -188,6 +189,14 @@ export function Input({
         el={el}
         title={title}
         draft={draft}
+        message={
+          slot.field.plantFile && previewValue(el) && !validProjectMedia(el.contentType)
+            ? t(
+                'Check the declared media type of this AutomationML project.',
+                'Angegebenen Medientyp dieses AutomationML-Projekts prüfen.'
+              )
+            : undefined
+        }
         kind={
           slot.field.plantFile
             ? 'plant'
@@ -324,10 +333,15 @@ export function Input({
         constraint && outsideBounds(slot.field, el)
           ? !slot.field.bounds
             ? constraint
-            : t(
-                'Enter a value in this inclusive range · ',
-                'Wert innerhalb dieser Grenzen eingeben · '
-              ) + slot.field.bounds.join(' – ')
+            : ['xs:nonNegativeInteger', 'xs:unsignedShort'].includes(el.valueType ?? '')
+              ? t(
+                  'Enter a whole number in this range · ',
+                  'Ganze Zahl in diesem Bereich eingeben · '
+                ) + constraint
+              : t(
+                  'Enter a value in this inclusive range · ',
+                  'Wert innerhalb dieser Grenzen eingeben · '
+                ) + slot.field.bounds.join(' – ')
           : undefined
       }
       placeholder={formats[el.valueType || '']}

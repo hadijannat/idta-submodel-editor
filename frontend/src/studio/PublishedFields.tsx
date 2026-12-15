@@ -89,6 +89,59 @@ export function PublishedPreview({
   );
 }
 
+function ChoiceHelp({ current }: { current: Slot }) {
+  const locale = useContext(Language);
+  const t = useText();
+  const { field, slots } = current;
+  function instruction() {
+    if (field.protocols)
+      return t(
+        'Choose at least one interface. Configure its endpoint, then define and link its security schemes. ',
+        'Mindestens eine Schnittstelle wählen. Endpunkt konfigurieren, Sicherheitsschemata definieren und verknüpfen. '
+      );
+    if (field.schemes && current.choiceIssue === 'unknown')
+      return t(
+        'Check the custom definition in All fields. It needs its own semantic ID and a nonblank scheme property. Use a standard definition for a built-in mechanism. ',
+        'Eigene Definition unter Alle Felder prüfen. Sie braucht eine eigene semantische ID und einen Schemanamen. Für bekannte Verfahren eine Standarddefinition verwenden. '
+      );
+    if (field.schemes)
+      return t(
+        'Define at least one scheme used by this interface. Store configuration only, never credentials. ',
+        'Mindestens ein Schema für diese Schnittstelle definieren. Nur Einstellungen, keine Zugangsdaten speichern. '
+      );
+    if (field.combination)
+      return t(
+        'Choose one list and link at least two other schemes. ',
+        'Eine Liste wählen und mindestens zwei andere Schemata verknüpfen. '
+      );
+    if (field.discriminator)
+      return t(
+        'Choose one constraint and match Constraint type to it. ',
+        'Eine Bedingung wählen und den Bedingungstyp darauf abstimmen. '
+      );
+    if (slots.some((s) => s.field.exclusive))
+      return t(
+        'Choose one property representation. ',
+        'Eine Darstellung für die Eigenschaft wählen. '
+      );
+    return t(
+      'Choose one or both constraint groups. ',
+      'Eine oder beide Bedingungsgruppen wählen. '
+    );
+  }
+  // Describe each kind once even when the supplier has thousands of entries.
+  const names = (field.requireAny ?? []).map((name) => {
+    const row = slots.find((s) => s.field.element.idShort === name);
+    return row ? caption({ ...row, ordinal: 0 }, locale) : name;
+  });
+  return (
+    <Feedback
+      kind={current.choiceIssue ? undefined : 'hint'}
+      message={instruction() + names.join(' · ')}
+    />
+  );
+}
+
 export default function PublishedFields({
   historyStep,
   guide,
@@ -338,46 +391,7 @@ export default function PublishedFields({
               {t('Manage security definitions', 'Sicherheitsdefinitionen verwalten')}
             </button>
           )}
-          {current.field.requireAny && (
-            <Feedback
-              kind={current.choiceIssue ? undefined : 'hint'}
-              message={
-                (current.field.protocols
-                  ? t(
-                      'Choose at least one interface. Configure its endpoint, then define and link its security schemes. ',
-                      'Mindestens eine Schnittstelle wählen. Endpunkt konfigurieren, Sicherheitsschemata definieren und verknüpfen. '
-                    )
-                  : current.field.schemes
-                    ? t(
-                        'Define at least one scheme used by this interface. Store configuration only, never credentials. ',
-                        'Mindestens ein Schema für diese Schnittstelle definieren. Nur Einstellungen, keine Zugangsdaten speichern. '
-                      )
-                    : current.field.combination
-                      ? t(
-                          'Choose one list and link at least two other schemes. ',
-                          'Eine Liste wählen und mindestens zwei andere Schemata verknüpfen. '
-                        )
-                      : current.field.discriminator
-                        ? t(
-                            'Choose one constraint and match Constraint type to it. ',
-                            'Eine Bedingung wählen und den Bedingungstyp darauf abstimmen. '
-                          )
-                        : current.slots.some((s) => s.field.exclusive)
-                          ? t(
-                              'Choose one property representation. ',
-                              'Eine Darstellung für die Eigenschaft wählen. '
-                            )
-                          : t(
-                              'Choose one or both constraint groups. ',
-                              'Eine oder beide Bedingungsgruppen wählen. '
-                            )) +
-                current.slots
-                  .filter((s) => current.field.requireAny!.includes(s.field.element.idShort ?? ''))
-                  .map((s) => caption(s, locale))
-                  .join(' · ')
-              }
-            />
-          )}
+          {current.field.requireAny && <ChoiceHelp current={current} />}
           {current.field.canForm && (
             <Feedback
               kind={current.choiceIssue ? undefined : 'hint'}

@@ -1,5 +1,16 @@
 import { expect, test } from '@playwright/test';
-import { button, field, find, locate, review, saved, start } from './published-helpers';
+import type { GuideField } from '../../../src/studio/types';
+import {
+  button,
+  field,
+  find,
+  locate,
+  openFields,
+  openPlan,
+  review,
+  saved,
+  start,
+} from './published-helpers';
 
 test('keeps interface schemes inside their own protocol and flags a removed target', async ({
   page,
@@ -209,8 +220,113 @@ test('enforces energy limits without rounding a tiny negative input to zero', as
   await input.fill('230');
   await expect(input).toHaveAttribute('aria-invalid', 'false');
   const loss = (await find(page, 'energyLoss')).first().getByRole('textbox');
+  await loss.fill('1.5');
+  await expect(loss).toHaveAttribute('aria-invalid', 'true');
+  await expect(
+    page.getByText('Enter a whole number in this range · 0 – 100').first()
+  ).toBeVisible();
   await loss.fill('101');
   await expect(loss).toHaveAttribute('aria-invalid', 'true');
   await loss.fill('100');
   await expect(loss).toHaveAttribute('aria-invalid', 'false');
+});
+
+test('links a custom endpoint mechanism by its own name and omits an incomplete one', async ({
+  page,
+}) => {
+  const plan = await openPlan(page, '02017@1.2.2');
+  const pick = (parent: GuideField, key: string) => {
+    const part = parent.children?.find((c) => c.element.idShort === key);
+    if (!part) throw new Error('Missing ' + key);
+    return part;
+  };
+  const http = pick(plan.root, 'InterfaceTemplateForHTTP');
+  const endpoint = pick(http, 'EndpointMetadata');
+  const definitions = pick(endpoint, 'securityDefinitions');
+  const base = pick(definitions, 'nosec_sc');
+  const scheme = pick(base, 'scheme');
+  const custom = (idShort: string, value: string) => ({
+    ...base.element,
+    idShort,
+    semanticId: {
+      type: 'ExternalReference',
+      keys: [{ type: 'GlobalReference', value: 'urn:example:' + idShort }],
+    },
+    value: [{ ...scheme.element, value }],
+  });
+  const security = pick(endpoint, 'security');
+  await openFields(page, plan, [
+    {
+      ...http.element,
+      value: [
+        {
+          ...endpoint.element,
+          value: [
+            {
+              ...definitions.element,
+              value: [custom('WorkshopAccess', 'workshop'), custom('Incomplete', ' \ufeff ')],
+            },
+            { ...security.element, value: [security.children![0].element] },
+          ],
+        },
+      ],
+    },
+  ]);
+  const group = (id: string) => field(page, id).locator('.guideJump').click();
+  await group('InterfaceTemplateForHTTP');
+  await group('EndpointMetadata');
+  await group('securityDefinitions');
+  await expect(page.locator('.guideBody')).toContainText(
+    'Check the custom definition in All fields'
+  );
+  await page.getByRole('button', { name: /^Back to / }).click();
+  await group('security');
+  const select = field(page, 'security').getByRole('combobox');
+  await expect(select.locator('option')).toHaveText(['Select a scheme', 'WorkshopAccess']);
+  await select.selectOption('WorkshopAccess');
+  await saved(page);
+  const { environment } = await review(page);
+  const rows = environment.submodels![0].submodelElements!;
+  expect(locate(rows, 'WorkshopAccess')?.value).toMatchObject([{ value: 'workshop' }]);
+  expect(locate(rows, 'Incomplete')?.value).toMatchObject([{ value: ' \ufeff ' }]);
+  expect(locate(rows, 'security')?.value).toMatchObject([
+    {
+      value: {
+        keys: [
+          { value: 'urn:example:sub' },
+          { value: 'InterfaceTemplateForHTTP' },
+          { value: 'EndpointMetadata' },
+          { value: 'securityDefinitions' },
+          { value: 'WorkshopAccess' },
+        ],
+      },
+    },
+  ]);
+});
+
+test('allows an unidentified external project media type to stay absent without following its URL', async ({
+  page,
+}) => {
+  const url = 'https://example.org/station.aml';
+  const visits: string[] = [];
+  await page.route(url, (route) => {
+    visits.push(route.request().url());
+    return route.abort();
+  });
+  await start(page, '02075');
+  const file = field(page, 'AutomationMLData');
+  await file.getByRole('button', { name: 'Use an external link' }).click();
+  await file.getByLabel('URL', { exact: true }).fill(url);
+  const media = file.getByLabel('Media type if known', { exact: true });
+  await media.fill('image/png');
+  await file.getByRole('button', { name: 'Apply link' }).click();
+  await expect(file).toContainText('Check the AutomationML media type');
+  await media.clear();
+  await file.getByRole('button', { name: 'Apply link' }).click();
+  await saved(page);
+  const { environment } = await review(page);
+  const entry = locate(environment.submodels![0].submodelElements!, 'AutomationMLData');
+  expect(entry?.value).toBe(url);
+  expect(entry).not.toHaveProperty('contentType');
+  expect(visits).toHaveLength(0);
 });

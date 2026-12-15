@@ -464,6 +464,39 @@ describe('asset interfaces and production data', () => {
     expect(selectedScheme(row, options)).toBe('');
   });
 
+  it.each(['1.0.1', '1.1.2', '1.2.2'])('checks application-specific schemes in %s', (version) => {
+    const g = guide('02017@' + version);
+    const sm = instanceOf(g);
+    const inspect = () => guideTree(g.plan.root, sm, 0);
+    const builtin = inspect().all.find((s) => s.field.element.idShort === 'nosec_sc')!;
+    const custom = ensureSlot(sm, builtin);
+    custom.idShort = 'WorkshopAccess';
+    custom.semanticId!.keys[0].value = 'urn:example:workshop:scheme';
+    const mechanism = lookup(custom, 'scheme')!;
+    mechanism.value = 'workshop';
+    const reference = () => inspect().all.find((s) => s.item && s.field.schemeReference)!;
+    const definitions = () => inspect().all.find((s) => s.item && s.field.schemes)!;
+    expect(definitions().choiceIssue).toBeUndefined();
+    const ref = reference();
+    ref.item!.value = schemeOptions(ref).get('WorkshopAccess');
+    expect(selectedScheme(reference(), schemeOptions(reference()))).toBe('WorkshopAccess');
+    const standard = ensureSlot(
+      sm,
+      inspect().all.find((s) => s.field.element.idShort === 'nosec_sc')!
+    );
+    lookup(standard, 'scheme')!.value = 'nosec';
+    for (const invalid of [undefined, ' \ufeff', 'nosec']) {
+      mechanism.value = invalid;
+      expect(definitions().choiceIssue).toBe('unknown');
+      expect(schemeOptions(reference()).has('WorkshopAccess')).toBe(false);
+      expect(reference().choiceIssue).toBe('mismatch');
+    }
+    mechanism.value = 'workshop';
+    expect(definitions().choiceIssue).toBeUndefined();
+    delete mechanism.semanticId;
+    expect(definitions().choiceIssue).toBe('unknown');
+  });
+
   it('distinguishes the OPC UA and BACnet templates from MQTT in 02017 1.1.2', () => {
     const g = guide('02017@1.1.2');
     const bindings = new Map(
@@ -503,12 +536,29 @@ describe('asset interfaces and production data', () => {
     add('canv_offset').value = '0';
     expect(issue()).toBe('mismatch');
     const length = add('canv_length');
+    expect(issue()).toBe('mismatch');
+    length.value = '1.5';
+    expect(check().missing.some((s) => s.item === length)).toBe(true);
     length.value = '64';
     expect(issue()).toBeUndefined();
     length.value = '65';
     expect(check().missing.some((s) => s.item === length)).toBe(true);
     add('canv_payloadMapping');
     expect(issue()).toBe('mismatch');
+  });
+
+  it('preserves an unknown AutomationML media type as absent and flags a conflicting type', () => {
+    const g = guide('02075@1.0.2');
+    const sm = instanceOf(g);
+    const file = lookup(sm, 'AutomationMLData')!;
+    file.value = 'https://example.org/station.aml';
+    const invalid = () => guideTree(g.plan.root, sm, 0).missing.some((s) => s.item === file);
+    expect(file.contentType).toBeUndefined();
+    expect(invalid()).toBe(false);
+    file.contentType = 'image/png';
+    expect(invalid()).toBe(true);
+    file.contentType = 'application/xml; charset=utf-8';
+    expect(invalid()).toBe(false);
   });
 
   it('starts three blank calendar variables and accepts a custom fourth', () => {

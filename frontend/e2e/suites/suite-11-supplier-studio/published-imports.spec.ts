@@ -1,31 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import type { Element, Plan } from '../../../src/studio/types';
-import { button, dialog, find, locate, review, saved } from './published-helpers';
-
-async function openPlan(page: Page, code: string): Promise<Plan> {
-  const response = page.waitForResponse(
-    (r) => r.url().includes('/api/studio/templates?guides=') && r.request().method() === 'GET'
-  );
-  await page.goto('/studio');
-  const api = await response;
-  const meta = (await api.json())[code];
-  const source = await page.request.get(new URL('/api/studio/guides/' + meta.key, api.url()).href);
-  expect(source.ok()).toBe(true);
-  return source.json();
-}
-
-async function openFields(page: Page, plan: Plan, rows: Element[]) {
-  const sm = { ...plan.root.element, id: 'urn:example:sub', submodelElements: rows };
-  await button(page, 'Open file').click();
-  await dialog(page)
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'equipment.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({ submodels: [sm] })),
-    });
-  await button(page, 'Open as new draft').click();
-}
+import { expect, test } from '@playwright/test';
+import { button, find, locate, openFields, openPlan, review, saved } from './published-helpers';
 
 test('announces conflicting imported roles until the supplier chooses one', async ({ page }) => {
   const plan = await openPlan(page, '02020@1.0.3');

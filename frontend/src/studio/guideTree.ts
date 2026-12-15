@@ -1,4 +1,5 @@
 import { label } from './language';
+import { validProjectMedia } from './plant';
 import { addField, children, isGroup, langValues, lookup, semantic, textOf } from './model';
 import { searchText } from './libraryIndex';
 import type { Element, GuideField, Locale, Reference, Submodel } from './types';
@@ -131,6 +132,11 @@ export function outsideBounds(field: GuideField, item: Element) {
     return !parsed || (parsed[1] === '-' && /[1-9]/.test(parsed[2]));
   }
   if (!field.bounds) return false;
+  if (
+    ['xs:nonNegativeInteger', 'xs:unsignedShort'].includes(field.element.valueType ?? '') &&
+    !/^[+-]?\d+$/.test(value)
+  )
+    return true;
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return true;
   const [low, high] = field.bounds;
   const [whole, fraction = ''] = value.replace(/^[+-]/, '').split('.');
@@ -214,6 +220,29 @@ function bindings(spec: GuideField, item?: Element) {
   return { indices, unknown, rows };
 }
 
+// 02017 permits application-specific mechanisms. They share the mandatory
+// scheme Property with the standard definitions but carry a distinct identity.
+function validCustomScheme(entry: Element, definitions: GuideField) {
+  const scheme = lookup(entry, 'scheme');
+  if (
+    !entry.idShort ||
+    entry.modelType !== 'SubmodelElementCollection' ||
+    !entry.semanticId?.keys.length ||
+    !entry.semanticId.keys.every((k) => k.value.trim()) ||
+    scheme?.modelType !== 'Property' ||
+    scheme.valueType !== 'xs:string' ||
+    !textOf(scheme).trim()
+  )
+    return false;
+  const mechanisms = definitions.children?.map((d) =>
+    d.children?.find((f) => f.element.idShort === 'scheme')
+  );
+  return (
+    sameKey(scheme.semanticId, mechanisms?.[0]?.element.semanticId) &&
+    mechanisms?.every((f) => !f?.choices?.includes(textOf(scheme)))
+  );
+}
+
 // One index per interface and tree construction. A repeated form or combination
 // must not rescan all definitions for every security reference.
 function interfaceSchemes(slot: Slot): ReadonlyMap<string, Reference> {
@@ -225,9 +254,16 @@ function interfaceSchemes(slot: Slot): ReadonlyMap<string, Reference> {
   if (protocol) protocol.schemeIndex = result;
   if (!protocol?.item?.idShort || definitions?.modelType !== 'SubmodelElementCollection')
     return result;
-  for (const entry of children(definitions)) {
+  const plan = protocol.field.children
+    ?.find((f) => f.element.idShort === 'EndpointMetadata')
+    ?.children?.find((f) => f.schemes);
+  if (!plan) return result;
+  const { rows, unknown } = bindings(plan, definitions);
+  const custom = new Set(unknown);
+  for (const [i, entry] of rows.entries()) {
     if (
       !entry.idShort ||
+      (custom.has(i) && !validCustomScheme(entry, plan)) ||
       !entry.semanticId ||
       entry.modelType !== 'SubmodelElementCollection' ||
       lookup(entry, 'scheme')?.modelType !== 'Property'
@@ -337,6 +373,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
             parent?.field.children?.some(
               (other) => other !== field && matchesProtocol(other, item)
             ))) ||
+        (field.plantFile && filled && !validProjectMedia(item.contentType)) ||
         (field.requiredMedia &&
           filled &&
           item.contentType?.split(';')[0].trim().toLowerCase() !== field.requiredMedia) ||
@@ -403,8 +440,8 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
       if (
         direct.length &&
         (lookup(item, 'canv_payloadMapping') ||
-          !lookup(item, 'canv_offset') ||
-          !lookup(item, 'canv_length'))
+          !textOf(lookup(item, 'canv_offset')).trim() ||
+          !textOf(lookup(item, 'canv_length')).trim())
       ) {
         slot.choiceIssue = 'mismatch';
         missing.push(slot);
@@ -454,7 +491,9 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
       const tag =
         field.discriminator &&
         slot.slots.find((s) => s.field.element.idShort === field.discriminator);
-      if (!selected.length) slot.choiceIssue = 'missing';
+      if (field.schemes && unknown.some((i) => !validCustomScheme(rows[i], field)))
+        slot.choiceIssue = 'unknown';
+      else if (!selected.length && !(field.schemes && unknown.length)) slot.choiceIssue = 'missing';
       else if (
         tag &&
         tag.item &&

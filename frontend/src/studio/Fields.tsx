@@ -29,6 +29,7 @@ import {
   quantityUnits,
   setQuantityUnit,
 } from './guided';
+import { validProjectMedia } from './plant';
 import ProcessVariables from './ProcessVariables';
 import { Control, Drop, Feedback, FilePicker, Icon, Modal } from './ui';
 import guidance from './nameplate-guidance.json';
@@ -494,6 +495,15 @@ export function FileField({
                     t(
                       'Check the file and enter its media type. iCalendar requires text/calendar.',
                       'Datei prüfen und den Medientyp eingeben. iCalendar erfordert text/calendar.'
+                    )
+                  );
+                  return;
+                }
+                if (plant && !validProjectMedia(media)) {
+                  setError(
+                    t(
+                      'Check the AutomationML media type. Leave it empty if unknown.',
+                      'Medientyp der AutomationML-Datei prüfen. Falls unbekannt, leer lassen.'
                     )
                   );
                   return;

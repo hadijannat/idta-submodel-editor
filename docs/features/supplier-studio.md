@@ -95,7 +95,9 @@ Try **02029-1** with a recorded reading. Select **Next missing field**, then ent
 1. Choose **02017** and the release your buyer uses. Start with one protocol. Supply the interface title and the information required by that release.
 2. Open **Endpoint metadata** and add a scheme in **Security definitions**. Choose the mechanism your endpoint uses. Keep passwords, tokens and keys out of your draft. Studio records the declaration without contacting the device.
 3. In **Security**, select a definition on that interface. **Manage security definitions** takes you to the matching endpoint. A combination uses either `oneOf` or `allOf`, with at least two distinct references. Review rejects duplicate, dangling, cross-interface and cyclic references.
-4. For CAN in 1.2 use a hexadecimal identifier through `0x1fffffff`. Pair a direct offset (0–63) with a length (1–64). Use the payload mapping for a structured object. Review checks that these alternatives are kept separate. Confirm the actual protocol behaviour with the receiver.
+4. For CAN in 1.2 use a hexadecimal identifier through `0x1fffffff`. Supply both whole numbers for a direct mapping, an offset (0–63) and a length (1–64). Use the payload mapping for a structured object. Review checks that these alternatives are kept separate. Confirm the actual protocol behaviour with the receiver.
+
+The note on application-specific schemes in the [IDTA 02017 endpoint definition](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Asset%20Interfaces%20Description) applies to all three releases. Imported custom definitions need their own semantic ID and a nonblank `scheme` string with the WoT SecurityScheme semantic ID. The picker lists them by their original name. Keep the standard definition for a built-in mechanism. Verify any vendor-specific fields with the receiving system.
 
 ### Attach a production calendar
 
@@ -105,7 +107,9 @@ In **02067**, describe `X_BREAK`, `X_PRODUCTION_DAY` and `X_MAINTENANCE` once ea
 
 In **02075**, attach the original UTF-8 `.aml` project. Choose **Find IDs in this file** and identify the asset and its attribute owner. They can be different elements. Review the matching property names and choose **Link attributes**. Studio fills empty relationships with the project as owner, using the current submodel ID, file, fragment, list position and case-sensitive property name. It preserves any existing relationships. Supply each of the 21 property values separately and verify it against the project.
 
-The service reads the [CAEX 2.15 or 3.0 project](https://www.automationml.org/about-automationml/specifications/ar-automationml-in-aas/) without loading external libraries. It offers directly declared attributes with an unambiguous exact name on an element with a UUID. The picker supports up to 2,000 elements. The file check limits XML depth and structure size. For an external project use the reference fields and verify the target independently. Review checks the paths, property indices and identifiers. For attached projects it checks the CAEX version and direct attribute targets too. It does not synchronise values or validate the complete CAEX schema.
+![Supplier Studio matches two directly declared attributes to the selected owner in the attached AutomationML project](supplier-studio-plant.png)
+
+The service reads the [CAEX 2.15 or 3.0 project](https://www.automationml.org/about-automationml/specifications/ar-automationml-in-aas/) without loading external libraries. It offers directly declared attributes with an unambiguous exact name on an element with a UUID. The picker supports up to 2,000 elements. The file check limits XML depth and structure size. For an external project use the reference fields and verify the target independently. Enter the actual media type if known. AAS 3.1 allows it to remain absent. Studio recognises `model/vnd.automationml+xml`, `application/xml`, `text/xml` and legacy `text/plain` project declarations. It never substitutes a media type for an unknown external file. Review checks the paths, property indices and identifiers. For attached projects it checks the CAEX version and direct attribute targets too. It does not synchronise values or validate the complete CAEX schema.
 
 ### Interpret source differences
 

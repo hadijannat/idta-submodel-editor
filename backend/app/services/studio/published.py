@@ -11,7 +11,7 @@ from functools import lru_cache
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
-from .safety import MAX_MODEL, StudioError, digest, media_type, read_json
+from .safety import AML_TYPES, MAX_MODEL, StudioError, digest, media_type, read_json
 
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
 LIST = "SubmodelElementList"
@@ -207,6 +207,32 @@ def _named(row: dict, name: str) -> dict:
     )
 
 
+def _custom_scheme(entry: dict, plan: dict) -> bool:
+    """02017 endpoint note 2 permits application-specific mechanisms.
+
+    The common scheme property is still mandatory. A new semantic ID cannot
+    substitute for the declared constraints of a built-in mechanism.
+    """
+    scheme = _named(entry, "scheme")
+    if (
+        not entry.get("idShort")
+        or not _complete_path(entry.get("semanticId", {}))
+        or scheme.get("modelType") != "Property"
+        or scheme.get("valueType") != "xs:string"
+        or not populated(scheme)
+    ):
+        return False
+    mechanisms = [
+        field
+        for child in plan["children"]
+        for field in child["children"]
+        if field["element"]["idShort"] == "scheme"
+    ]
+    return scheme.get("semanticId") == mechanisms[0]["element"]["semanticId"] and all(
+        scheme["value"] not in field["choices"] for field in mechanisms
+    )
+
+
 def _scheme_paths(sm: dict, interface: dict) -> dict[str, dict]:
     definitions = _named(_named(interface, "EndpointMetadata"), "securityDefinitions")
     if definitions.get("modelType") != COLLECTION:
@@ -281,8 +307,8 @@ def check_fields(
     if plan.get("schemes") and _cyclic_schemes(rows):
         yield "Remove the cycle between security schemes on this interface.", path
     if plan.get("canForm"):
-        fields = {e.get("idShort") for e in rows}
-        direct = fields & {
+        fields = {e.get("idShort"): e for e in rows}
+        direct = fields.keys() & {
             "canv_offset",
             "canv_length",
             "canv_valueOffset",
@@ -290,7 +316,11 @@ def check_fields(
         }
         if direct and "canv_payloadMapping" in fields:
             yield "Use a CAN payload mapping or direct CAN fields, not both.", path
-        elif direct and not {"canv_offset", "canv_length"} <= fields:
+        elif direct and not all(
+            fields.get(name, {}).get("modelType") == "Property"
+            and populated(fields[name])
+            for name in ("canv_offset", "canv_length")
+        ):
             yield "Specify both CAN offset and length for a direct mapping.", path
     if plan.get("combination"):
         combination = current.get("idShort")
@@ -318,7 +348,20 @@ def check_fields(
             if indices
         }
         chosen = present.keys() & set(variants)
-        if not chosen:
+        has_custom = False
+        if plan.get("schemes"):
+            known = {i for _, indices in bound_rows for i in indices}
+            for i, entry in enumerate(rows):
+                if i in known:
+                    continue
+                if _custom_scheme(entry, plan):
+                    has_custom = True
+                else:
+                    yield (
+                        "Check the semantic ID and required scheme property of this custom definition.",
+                        f"{path}.{field}[{i}]",
+                    )
+        if not chosen and not has_custom:
             yield f"Choose at least one of {', '.join(variants)}.", path
         elif (tag := plan.get("discriminator")) and not any(
             present.get(tag, {}).get("value") == name for name in chosen
@@ -445,6 +488,12 @@ def check_fields(
                 and media_type(row.get("contentType", "")) != child["requiredMedia"]
             ):
                 yield f"Supply a {child['requiredMedia']} file for {name}.", here
+            elif (
+                child.get("plantFile")
+                and row.get("contentType")
+                and media_type(row["contentType"]) not in AML_TYPES
+            ):
+                yield "Check the declared media type of the AutomationML project.", here
             elif child.get("nonNegative") and not _non_negative(row["value"]):
                 yield f"Enter a non-negative number for {name}.", here
             elif child.get("canIdentifier") and not re.fullmatch(
@@ -458,6 +507,12 @@ def check_fields(
                 )
             elif bounds := child.get("bounds"):
                 low, high = bounds
+                if spec.get("valueType") in (
+                    "xs:nonNegativeInteger",
+                    "xs:unsignedShort",
+                ) and not re.fullmatch(r"[+-]?[0-9]+", row["value"]):
+                    yield f"Enter a whole number for {name}.", here
+                    continue
                 try:
                     value = Decimal(row["value"])
                     within = value.is_finite() and low <= value <= high
