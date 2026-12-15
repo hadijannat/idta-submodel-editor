@@ -36,9 +36,15 @@ Open [Supplier Studio](http://localhost:8080/studio) for a product or [the class
 
 The pump and markings are fictional. Use **New product** for real equipment. [Follow the walkthrough](docs/features/supplier-studio.md#try-a-complete-delivery) or [check an entire catalogue](docs/features/supplier-studio.md#check-a-product-catalogue).
 
+### Edit one template
+
+For a single submodel, open the classic editor and select **Digital Nameplate v4.0**. Enter a product identifier in `UniqueProductIdentifier`, check the remaining fields and export an AASX or JSON instance. A PDF report is available when PDF export is enabled. The classic editor reads templates from the configured repository or local directory. Its available versions can differ from Studio’s bundled snapshot.
+
+[How the form is generated](docs/features/template-requirements.md) · [What an export contains](docs/reference/api-endpoints.md#what-an-export-contains)
+
 ## Find a template
 
-In **IDTA catalogue**, search by number, title, field, semantic ID, filename or SHA-256. **Find by local file** compares the bytes on your device. A hash can identify a source file even when several releases share it. Confirm the intended version with your buyer.
+In **IDTA catalogue**, search by number, title, field, semantic ID, filename or SHA-256. **Find by local file** compares the bytes on your device. The same file can appear in several releases. Confirm the intended version with your buyer.
 
 | What you need | Start here |
 | --- | --- |
@@ -47,7 +53,7 @@ In **IDTA catalogue**, search by number, title, field, semantic ID, filename or 
 | Battery data | [Assemble passport parts](docs/features/supplier-studio.md#assemble-a-battery-passport) and review conflicts in shared definitions. |
 | Equipment and interfaces | [Link assets and capabilities](docs/features/supplier-studio.md#link-assets-and-describe-capabilities), [describe endpoints](docs/features/supplier-studio.md#connect-an-asset-interface) or [match AutomationML IDs](docs/features/supplier-studio.md#link-an-automationml-project). |
 
-**77 guided choices across all 75 published release lines** in the [pinned IDTA repository](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd). Each line covers one major/minor version of a template or part. Studio guides the newest patch of each line, both templates in 02001 and the earlier 02004 v2.0.3 patch. Search spans 235 releases including older patches and deprecated lines. See [which versions and variants are covered](docs/features/supplier-studio.md#where-the-idta-lists-differ), including 02008 and 02021.
+Studio offers **77 guided choices across all 75 published release lines** in the [pinned IDTA repository](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd). Each line covers one major/minor version of a template or part. Studio guides the newest patch of each line, both templates in 02001 and the earlier 02004 v2.0.3 patch. Search spans 235 releases including older patches and deprecated lines. See [which versions and variants are covered](docs/features/supplier-studio.md#where-the-idta-lists-differ), including 02008 and 02021.
 
 [The table of all 75 published lines](docs/reference/studio-guides.md) links each guide to its specification and source. It separates guided authoring from three checks on the latest published patches. **74** opened an original file, **61** passed the classic editor checks and **19** passed a separate buyer ZIP test using a synthetic classic export. These counts describe the fixtures. Review your own package and test it with the receiving system.
 
@@ -62,14 +68,34 @@ In **IDTA catalogue**, search by number, title, field, semantic ID, filename or 
 
 ### Inspect the API
 
-With the backend running, query the catalogue, list the guides supported by the current client and load the Asset Interfaces Description plan for 1.2.2.
+With the backend running, try this Python 3 example from the repository root. It requests Asset Interfaces Description 1.2.2 and checks the plan against both the server summary and the digest shipped with the client.
 
 ```sh
-studio=http://localhost:8000/api/studio
-curl -fsS "$studio/catalogue"
-curl -fsS "$studio/templates?guides=v6"
-curl -fsS "$studio/guides/02017%401.2.2"
+python3 - <<'PY'
+import hashlib
+import json
+from pathlib import Path
+from urllib.parse import quote
+from urllib.request import urlopen
+
+
+def get(path):
+    with urlopen("http://localhost:8000/api/studio/" + path, timeout=15) as response:
+        return response.read()
+
+
+guides = json.loads(get("templates?guides=v6"))
+pins = json.loads(Path("frontend/src/studio/guidePins.json").read_bytes())
+key = "02017@1.2.2"
+plan = get("guides/" + quote(key, safe=""))
+digest = hashlib.sha256(plan).hexdigest()
+if digest != pins[key] or digest != guides[key]["planSha256"]:
+    raise SystemExit("Plan digest mismatch")
+print(len(guides), "guides ·", key, "·", json.loads(plan)["root"]["element"]["idShort"])
+PY
 ```
+
+The current snapshot prints `77 guides · 02017@1.2.2 · AssetInterfacesDescription`.
 
 The `guides` parameter preserves older client behaviour. Without it, the templates endpoint returns the three original guides. See the [API reference](docs/reference/api-endpoints.md#supplier-studio) for uploads, review requests and response types.
 
@@ -101,7 +127,9 @@ See [configuration](docs/reference/configuration.md) for flags and credentials. 
 
 ## Develop and verify
 
-The React and TypeScript frontend talks to a FastAPI backend. The [macOS app](desktop/macos/README.md) packages the Studio workspace with a local checker. For a native development setup, use Python 3.11–3.14 and Node.js 20.19+ on the 20.x line or 22.13+.
+The React and TypeScript frontend talks to a FastAPI backend. The [macOS app](desktop/macos/README.md) packages the Studio workspace with a local checker. The [classic editor services](backend/app/services/) fetch templates, derive form schemas and rebuild the AAS model from user input. [Studio services](backend/app/services/studio/) handle release matching, review, packaging and reopening.
+
+For local development, use Python 3.11–3.14 and Node.js 20.19+ on the 20.x line or 22.13+.
 
 **Backend** · From the repository root in one terminal
 

@@ -7,10 +7,10 @@ Build an Asset Administration Shell from supplier data and check the package bef
 ## Start Here
 
 - [Find a published IDTA template](reference/studio-guides.md) by number, part or version.
-- New to the project: read [Features Overview](features/README.md)
-- Configuring environments: [Configuration Reference](reference/configuration.md)
-- Integrating programmatically: [API Endpoints Reference](reference/api-endpoints.md)
-- Reviewing supported model elements: [Element Types](reference/element-types.md)
+- [Choose a workflow](features/README.md) for a single template or a complete product.
+- [Check deployment settings](reference/configuration.md) before sharing a service.
+- [Load and verify a guide through the API](reference/api-endpoints.md#select-a-release).
+- [Inspect supported model elements](reference/element-types.md).
 
 ## Feature Guides
 
@@ -36,13 +36,13 @@ Build an Asset Administration Shell from supplier data and check the package bef
 ## Operational Notes
 
 - Swagger UI (`/api/docs`) is available when backend `ENV != production`.
-- Mnestix browser is optional. Start it with `MNESTIX_ENABLED=true docker compose --profile dataspace --profile mnestix up`; it binds to `127.0.0.1:3001` by default.
+- Start the optional Mnestix browser with `MNESTIX_ENABLED=true docker compose --profile dataspace --profile mnestix up`. It binds to `127.0.0.1:3001` by default.
 - The `auth` profile starts Keycloak. Compose still sets `OIDC_ENABLED=false`. Protect the UI and all backend routes before sharing a deployment. See [Compose profile notes](reference/configuration.md#compose-profile-notes).
 - Keycloak maps to host port `8081` by default (`KEYCLOAK_HOST_PORT`), so auth profile can run with frontend.
 
 ## CI and Automation
 
-- CI pipeline: [`ci.yml`](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/ci.yml)
-- Scheduled/manual E2E pipeline: [`e2e-tests.yml`](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/e2e-tests.yml)
-- Fixture refresh workflow: [`fixtures-refresh.yml`](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/fixtures-refresh.yml)
-- Docs build/deploy workflow: [`docs.yml`](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/docs.yml)
+- [Continuous integration](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/ci.yml)
+- [Scheduled and manual browser tests](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/e2e-tests.yml)
+- [Fixture refresh](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/fixtures-refresh.yml)
+- [Documentation build and deployment](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/docs.yml)
