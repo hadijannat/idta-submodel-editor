@@ -17,6 +17,7 @@ Use this file to record prioritized review findings and remediation status for e
 | P2 | Desktop instructions still described 17 choices. The GitHub landing page did not distinguish guides from file and buyer checks. | `backend/scripts/build_studio_reference.py` joins the installed pins to their source digests offline. The test compares every release directory, specification and result totals. The local pump handoff verified the product digest and reopened a buyer ZIP in another workspace. |
 | P2 | Searching for Hub identifier 02011-1 in the public index missed the IEC 81346 release. | The search test now distinguishes the two 02011 lines, checks 02099 and verifies the linked specification and version. The [release notes](docs/features/supplier-studio.md#where-the-idta-lists-differ) explain the two aliases, five deprecated lines and missing 02021 version. |
 | P2 | The generated documentation table hid results on narrow screens. | `docs/javascripts/studio-guides.js` and `docs/stylesheets/studio.css` add filtering, mobile labels and keyboard access. Tested the built site in Chromium and WebKit, including 320 px, dark mode and a script-free table with all 150 links. |
+| P3 | The pending link note omitted when to apply edits before adding a calendar row. | `docs/features/supplier-studio.md` distinguishes editing another field in place from changing views. Chromium, Firefox and WebKit kept the applied link on the correct row through Add, Undo, Redo and Review. |
 
 ### Supplier Studio published guides · interfaces and engineering data · 2026-12-15
 
