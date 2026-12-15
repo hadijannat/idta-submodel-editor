@@ -371,13 +371,32 @@ def main() -> None:
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    outputs = build(repository(args.checkout))
+    files = repository(args.checkout)
+    outputs = build(files)
     # A cached client must not open a saved product with a different rule set.
     registry = json.loads(outputs["index.json"])
     pins = (
         json.dumps({k: v["planSha256"] for k, v in registry.items()}, indent=2) + "\n"
     )
+    # Only an exact, reviewed source can lead from a rejected package to a
+    # separate blank guide. The reader still refuses to rewrite that package.
+    embedded_path = CLIENT_PINS.with_name("embeddedSources.json")
+    embedded = (
+        json.dumps(
+            [
+                {"key": k, "bytes": len(files[v["source"]]), "sha256": v["sha256"]}
+                for k, v in registry.items()
+                if v.get("embeddedModel")
+            ],
+            indent=2,
+        )
+        + "\n"
+    )
     if args.check:
+        if embedded_path.read_text() != embedded:
+            raise SystemExit(
+                "The embedded source pins differ from the selected releases."
+            )
         if CLIENT_PINS.read_text() != pins:
             raise SystemExit("The client guide pins differ from the installed plans.")
         installed = {f.name for f in DIRECTORY.iterdir() if f.is_file()}
@@ -391,6 +410,7 @@ def main() -> None:
             if data != previous:
                 raise SystemExit(f"Guide differs from the pinned source: {name}")
     else:
+        embedded_path.write_text(embedded)
         CLIENT_PINS.write_text(pins)
         DIRECTORY.mkdir(exist_ok=True)
         for name, data in outputs.items():

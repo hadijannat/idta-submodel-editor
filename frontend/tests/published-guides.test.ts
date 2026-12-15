@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getPlan } from '../src/studio/api';
+import { getPlan, rejectedSourceGuide, upload } from '../src/studio/api';
+import embedded from '../src/studio/embeddedSources.json';
 import {
   caption,
   ensureSlot,
@@ -49,6 +50,53 @@ const dpp = '02099-1@1.0.2';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('installed guides', () => {
+  it('offers the separate embedded guide only after an exact rejected source match', async () => {
+    const [pin] = embedded;
+    expect(embedded.map((p) => p.key)).toEqual(
+      Object.keys(index).filter((code) => index[code].embeddedModel)
+    );
+    expect(index[pin.key].sha256).toBe(pin.sha256);
+    const registry = index as Catalogue;
+    const file = new File([new Uint8Array(pin.bytes)], 'renamed.aasx');
+    const read = vi.spyOn(file, 'arrayBuffer');
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementation(
+        async () => new Response(JSON.stringify({ message: 'Not importable' }), { status: 422 })
+      );
+    vi.stubGlobal('fetch', fetch);
+    const failure = await upload(file, 'open').catch((e: unknown) => e);
+    await expect(
+      rejectedSourceGuide(new Error('offline'), file, registry)
+    ).resolves.toBeUndefined();
+    await expect(
+      rejectedSourceGuide(failure, new File(['x'], 'other.aasx'), registry)
+    ).resolves.toBeUndefined();
+    expect(read).not.toHaveBeenCalled();
+    await expect(rejectedSourceGuide(failure, file, registry)).resolves.toBeUndefined();
+    // Simulate only the browser digest to test the positive route without
+    // redistributing the upstream archive. Real bytes are checked offline.
+    const expected = Uint8Array.from(Buffer.from(pin.sha256, 'hex')).buffer;
+    const digest = vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(expected);
+    try {
+      await expect(rejectedSourceGuide(failure, file, registry)).resolves.toBe(index[pin.key]);
+      for (const change of [
+        { embeddedModel: false },
+        { key: '02004@2.0.4' },
+        { sha256: 'f'.repeat(64) },
+        { planSha256: '0'.repeat(64) },
+      ]) {
+        const edited = { ...registry, [pin.key]: { ...index[pin.key], ...change } } as Catalogue;
+        await expect(rejectedSourceGuide(failure, file, edited)).resolves.toBeUndefined();
+      }
+      const other = await upload(file, 'attachment').catch((e: unknown) => e);
+      await expect(rejectedSourceGuide(other, file, registry)).resolves.toBeUndefined();
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      digest.mockRestore();
+    }
+  });
+
   it('pins the complete set of client plans', () => {
     expect(Object.keys(pins).sort()).toEqual(Object.keys(index).sort());
   });

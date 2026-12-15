@@ -1,4 +1,5 @@
 import guidePins from './guidePins.json';
+import embeddedSources from './embeddedSources.json';
 import { API_BASE_URL } from '../services/api';
 import {
   guideCodes,
@@ -15,6 +16,8 @@ import type { Library } from './libraryIndex';
 
 export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
 const api = (standalone ? '' : API_BASE_URL) + '/api/studio';
+
+class RejectedFile extends Error {}
 
 async function request<T>(path: string, init?: RequestInit, sha256?: string): Promise<T> {
   const controller = new AbortController();
@@ -33,11 +36,12 @@ async function request<T>(path: string, init?: RequestInit, sha256?: string): Pr
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(
+      const message =
         error.message ||
-          error.detail ||
-          'The editor could not complete this request. Try a smaller file.'
-      );
+        error.detail ||
+        'The editor could not complete this request. Try a smaller file.';
+      if (response.status === 422 && path === '/open?purpose=open') throw new RejectedFile(message);
+      throw new Error(message);
     }
     if (sha256) {
       const raw = new Uint8Array(await response.arrayBuffer());
@@ -314,6 +318,23 @@ export async function matchSources<T extends { bytes: number; sha256: string }>(
   if (!candidates.length) return [];
   const sha256 = await hash(new Uint8Array(await file.arrayBuffer()));
   return candidates.filter((f) => f.sha256 === sha256);
+}
+
+// This only identifies a separate blank guide. Never reinterpret a failed
+// upload as a product, read a rejected archive or use an unpinned server hash.
+export async function rejectedSourceGuide(error: unknown, file: File, catalogue: Catalogue) {
+  if (!(error instanceof RejectedFile) || !/\.aasx$/i.test(file.name)) return;
+  const matches = await matchSources(file, embeddedSources);
+  if (matches.length !== 1) return;
+  const pin = matches[0];
+  const entry = catalogue[pin.key as keyof typeof guidePins];
+  if (
+    entry?.embeddedModel &&
+    entry.key === pin.key &&
+    entry.sha256 === pin.sha256 &&
+    entry.planSha256 === guidePins[pin.key as keyof typeof guidePins]
+  )
+    return entry;
 }
 
 export function filename(label: string) {

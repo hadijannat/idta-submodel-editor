@@ -20,6 +20,8 @@ The [interface and project guide](docs/features/supplier-studio.md#connect-an-as
 | P1 | Reordered 02075 list members can leave references pointing at another property. A mismatched project declaration could go unnoticed. | `plant.py` checks the list index, actual property name, CAEX version, element and attribute owner. The project tests cover both formats, malformed XML and repeated identifiers. The browser checks that an external URL stays unvisited and an unknown media type remains absent. |
 | P2 | Long project identifiers overflowed a narrow WebKit view. A large interface could produce long, repetitive help text. | `PlantLinks.tsx` shows the full ID below each bounded selector. `PublishedFields.tsx` lists each alternative once. Browser checks cover selection at 320 px and explicit confirmation before linking. |
 
+Opening the exact 02035-6 source previously ended with an import error and no way forward. The package still fails inspection. `Inspect.tsx` now offers a separate blank guide after the browser verifies the pinned bytes. `published-guides.test.ts` covers altered files, service mismatches and unrelated errors. A local walkthrough used the upstream AASX, a renamed copy and a single-byte change.
+
 Engineering files have separate calendar and CAEX envelope checks. They cannot satisfy an embedded artwork requirement. External files, endpoint behaviour and scheduling semantics need independent verification.
 
 ### Supplier Studio published guides · linked assets and capabilities · 2026-12-15

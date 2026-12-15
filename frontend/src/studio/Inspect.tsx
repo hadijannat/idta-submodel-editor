@@ -1,5 +1,15 @@
-import { useMemo, useState } from 'react';
-import { bytes, download, filename, saveJson, size, standalone, upload } from './api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  bytes,
+  download,
+  filename,
+  getPlan,
+  rejectedSourceGuide,
+  saveJson,
+  size,
+  standalone,
+  upload,
+} from './api';
 import { matchesReceipt, restoreDraft, saveDraft } from './backup';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats, titles } from './language';
@@ -22,7 +32,16 @@ import {
 } from './model';
 import { ChangeList } from './Review';
 import { Control, Drop, Feedback, FilePicker, Icon, Loading, Modal } from './ui';
-import type { Catalogue, Delivery, Draft, Mutate, Opened, SourceCheck, Guide } from './types';
+import type {
+  Catalogue,
+  Delivery,
+  Draft,
+  Mutate,
+  Opened,
+  SourceCheck,
+  Guide,
+  PublishedGuide,
+} from './types';
 
 export function BackupButton({ draft }: { draft: Draft }) {
   const t = useText();
@@ -135,15 +154,36 @@ export function OpenDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [candidate, setCandidate] = useState<Draft>();
+  const [alternative, setAlternative] = useState<PublishedGuide>();
   const [delivery, setDelivery] = useState<Delivery>();
   const [selection, setSelection] = useState('');
   const [useRequest, setUseRequest] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
+  const startRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => startRequest.current?.abort(), []);
+  async function startBlank(entry: PublishedGuide) {
+    if (startRequest.current || loading) return;
+    const controller = new AbortController();
+    startRequest.current = controller;
+    setLoading(true);
+    try {
+      const plan = await getPlan(entry, controller.signal);
+      if (controller.signal.aborted) return;
+      const verified = { ...entry, plan };
+      submit(createDraft(verified, entry.title, 'Instance'), undefined, verified);
+    } catch (e) {
+      if (!controller.signal.aborted) setError((e as Error).message);
+    } finally {
+      startRequest.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
   async function load(file: File) {
     if (loading) return;
     setLoading(true);
     setError('');
     setOverwrite(false);
+    setAlternative(undefined);
     setDelivery(undefined);
     setSelection('');
     setUseRequest(false);
@@ -162,6 +202,8 @@ export function OpenDialog({
       }
       setCandidate(opened);
     } catch (e) {
+      // Preserve the reader error even if the browser cannot hash the source.
+      setAlternative(await rejectedSourceGuide(e, file, catalogue).catch(() => undefined));
       setError((e as Error).message);
     } finally {
       setLoading(false);
@@ -258,6 +300,31 @@ export function OpenDialog({
             )}
           </p>
           <Feedback message={error} />
+          {alternative && (
+            <section className="soft stack gap-sm">
+              <strong>
+                IDTA {alternative.number} · v{alternative.version} ·{' '}
+                {t(alternative.title, alternative.titleDe)}
+              </strong>
+              <p>
+                {t(
+                  'The file matches the published template. Studio cannot import this package. Start a blank product from the bundled guide with new IDs. No uploaded values, files or links carry over.',
+                  'Die Datei stimmt mit der veröffentlichten Vorlage überein. Studio kann dieses Paket nicht importieren. Ein leeres Produkt aus der integrierten Vorlage erhält neue IDs. Werte, Dateien und Links werden nicht übernommen.'
+                )}
+              </p>
+              {alternative.notes && <small>{t(...alternative.notes)}</small>}
+              <small className="mono digest">SHA-256 · {alternative.sha256}</small>
+              <button
+                type="button"
+                className="button primary"
+                disabled={loading}
+                onClick={() => void startBlank(alternative)}
+              >
+                {t('Start blank guide', 'Mit leerer Vorlage starten')}
+                <Icon name="arrow" />
+              </button>
+            </section>
+          )}
         </>
       ) : candidate.restoredFrom ? (
         <>
