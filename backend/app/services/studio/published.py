@@ -10,8 +10,6 @@ from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
-from aas_core3_1 import verification as xsd
-
 from .guide_bindings import (
     COLLECTION,
     LIST,
@@ -25,6 +23,7 @@ from .guide_bindings import (
     same_target,
     scheme_paths,
 )
+from .guide_integers import excessive_digits, integer_length_hint, invalid_integer
 from .safety import AML_TYPES, MAX_MODEL, StudioError, digest, media_type, read_json
 
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
@@ -92,41 +91,6 @@ def _valid_role(child: dict, row: dict) -> bool:
         )
         and sum(q["value"] in ("true", "1") for q in roles) == 1
     )
-
-
-# The integer types used in the published guides. Both supported AAS versions
-# use the same integer representations. Keep decimal template limits separate.
-_INTEGER_CHECKS = {
-    "xs:integer": xsd.matches_xs_integer,
-    "xs:positiveInteger": xsd.matches_xs_positive_integer,
-    "xs:nonNegativeInteger": xsd.matches_xs_non_negative_integer,
-    "xs:long": xsd.is_xs_long,
-    "xs:int": xsd.is_xs_int,
-    "xs:short": xsd.is_xs_short,
-    "xs:unsignedLong": xsd.is_xs_unsigned_long,
-    "xs:unsignedInt": xsd.is_xs_unsigned_int,
-    "xs:unsignedShort": xsd.is_xs_unsigned_short,
-}
-
-
-def _invalid_integer(row: dict) -> str | None:
-    check = _INTEGER_CHECKS.get(row.get("valueType"))
-    if not check or row["modelType"] not in ("Property", "Range"):
-        return None
-    for key in ("min", "max") if row["modelType"] == "Range" else ("value",):
-        if key not in row:
-            continue
-        value = row[key]
-        if not isinstance(value, str) or not re.fullmatch(r"[+-]?[0-9]+", value):
-            return key
-        try:
-            if not check(value):
-                return key
-        except ValueError:
-            # The SDK converts fixed-width values to int. A long run of
-            # leading zeros can exceed the runtime's conversion limit.
-            return key
-    return None
 
 
 def _non_negative(value: str) -> bool:
@@ -310,9 +274,11 @@ def check_fields(
                 and row["value"] not in child["choices"]
             ):
                 yield f"Choose a listed value for {name}.", here
-            elif invalid_key := _invalid_integer(row):
+            elif invalid_key := invalid_integer(row):
                 yield (
-                    f"Enter a whole number of type {spec['valueType']} for {name}.",
+                    integer_length_hint(name)
+                    if excessive_digits(row, invalid_key)
+                    else f"Enter a whole number of type {spec['valueType']} for {name}.",
                     f"{here}.{invalid_key}",
                 )
             elif not populated(row):

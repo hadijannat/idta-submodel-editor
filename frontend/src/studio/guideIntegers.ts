@@ -17,11 +17,34 @@ function exceeds(digits: string, maximum: string) {
   return digits.length > maximum.length || (digits.length === maximum.length && digits > maximum);
 }
 
+// Studio's AAS engines convert fixed-width values using Python's int().
+// Count the original characters before trimming leading zeros, excluding the sign.
+function excessiveDigits(type: string | undefined, value: string | undefined) {
+  return !!(
+    type &&
+    limits.get(type)?.max &&
+    value &&
+    value.length > 4300 + Number(value.startsWith('+') || value.startsWith('-'))
+  );
+}
+
+export function lengthHint(
+  type: string | undefined,
+  value: string | undefined,
+  t: (en: string, de: string) => string
+) {
+  if (value && excessiveDigits(type, value) && /^[+-]?[0-9]+$/.test(value))
+    return t(
+      'Use at most 4300 digits. Remove leading zeros and check the allowed range.',
+      'Höchstens 4300 Ziffern eingeben. Führende Nullen entfernen und den Wertebereich prüfen.'
+    );
+}
+
 export function invalidInteger(type: string | undefined, value: string | undefined) {
   if (!type || value === undefined) return false;
   const rule = limits.get(type);
   if (!rule) return false;
-  if (!/^[+-]?[0-9]+$/.test(value)) return true;
+  if (excessiveDigits(type, value) || !/^[+-]?[0-9]+$/.test(value)) return true;
   // Match aas-core's lexical form for unsigned types, including exactly -0.
   if (value.startsWith('-') && rule.min === '0') return value !== '-0';
   if (!rule.min) return false;

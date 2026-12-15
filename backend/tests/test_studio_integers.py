@@ -2,7 +2,8 @@
 
 import pytest
 
-from app.services.studio import delivery, published
+from app.services.studio import delivery, guide_integers
+from app.services.studio.models import nodes
 
 from .studio_checks import _errors
 from .test_studio_published import _item, product
@@ -63,12 +64,12 @@ def test_guided_integer_limits_do_not_round_or_change_the_input(
     kind, accepted, rejected
 ):
     row = {"modelType": "Property", "valueType": f"xs:{kind}"}
-    assert published._invalid_integer(row) is None
+    assert guide_integers.invalid_integer(row) is None
     for value in (rejected, "0.5", "2e3", "1_2", "+", " 1", "12\n", "٢", ""):
         row["value"] = value
-        assert published._invalid_integer(row) == "value"
+        assert guide_integers.invalid_integer(row) == "value"
     row["value"] = accepted
-    assert published._invalid_integer(row) is None
+    assert guide_integers.invalid_integer(row) is None
     assert row["value"] == accepted
 
 
@@ -77,7 +78,61 @@ def test_fixed_width_conversion_errors_become_field_issues(monkeypatch):
         raise ValueError("integer string exceeds the runtime limit")
 
     monkeypatch.setitem(
-        published._INTEGER_CHECKS, "xs:unsignedShort", failed_conversion
+        guide_integers._INTEGER_CHECKS, "xs:unsignedShort", failed_conversion
     )
     row = {"modelType": "Range", "valueType": "xs:unsignedShort", "max": "0001"}
-    assert published._invalid_integer(row) == "max"
+    assert guide_integers.invalid_integer(row) == "max"
+
+
+@pytest.mark.parametrize("target", ["3.0", "3.1"])
+def test_padding_limit_points_at_the_original_field(target):
+    payload = product("02011@1.0.3")
+    payload["buyer"]["target"] = target
+    env = payload["environment"]
+    row = _item(env, "AspectNumber")
+    padded = "+" + "0" * 5000 + "1"
+    row["value"] = padded
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    issue = report["issues"][0]
+    expected = next(path for path, node in nodes(env) if node is row)
+    assert issue["path"] == f"{expected}.value"
+    assert "AspectNumber" in issue["message"] and "leading zeros" in issue["message"]
+    assert row["value"] == padded
+    row["value"] = "+001"
+    report, _ = delivery.review(payload, set())
+    assert not any("leading zeros" in item["message"] for item in report["issues"])
+
+
+@pytest.mark.parametrize(
+    "kind", ["short", "int", "long", "unsignedShort", "unsignedInt", "unsignedLong"]
+)
+def test_sign_does_not_count_towards_fixed_integer_digit_limit(kind):
+    row = {
+        "modelType": "Range",
+        "valueType": "xs:" + kind,
+        "min": "+" + "0" * 4299 + "1",
+    }
+    assert guide_integers.invalid_integer(row) is None
+    row["max"] = "+" + "0" * 4300 + "1"
+    assert guide_integers.invalid_integer(row) == "max"
+    row["valueType"] = "xs:integer"
+    assert guide_integers.invalid_integer(row) is None
+
+
+@pytest.mark.parametrize("target", ["3.0", "3.1"])
+@pytest.mark.parametrize("key", ["min", "max"])
+def test_padding_limit_points_at_the_correct_range_endpoint(target, key):
+    row = {
+        "modelType": "Range",
+        "idShort": "Counts",
+        "valueType": "xs:short",
+        key: "-" + "0" * 5000 + "1",
+    }
+    sm = {"modelType": "Submodel", "id": "urn:test:counts", "submodelElements": [row]}
+    payload = {"environment": {"submodels": [sm]}, "target": target}
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    issue = report["issues"][0]
+    assert issue["path"] == f"submodels[0].submodelElements[0].{key}"
+    assert "Counts" in issue["message"] and "leading zeros" in issue["message"]

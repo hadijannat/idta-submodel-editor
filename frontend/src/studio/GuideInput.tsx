@@ -6,7 +6,7 @@ import { CapabilityRole, LinkedInput } from './LinkedFields';
 import { SchemeInput } from './SchemeInput';
 import { ReferenceInput } from './ReferenceInput';
 import { validProjectMedia } from './plant';
-import { integerHint, invalidInteger } from './guideIntegers';
+import { integerHint, invalidInteger, lengthHint } from './guideIntegers';
 import { outsideBounds, previewValue, type Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
@@ -139,7 +139,7 @@ export function Input({
               />
               {invalid && (
                 <small className="errorText" id={errorId}>
-                  {wholeNumber}
+                  {lengthHint(type, el[key], t) || wholeNumber}
                 </small>
               )}
             </div>
@@ -296,7 +296,8 @@ export function Input({
       hint={[slot.field.unit || note, constraint].filter(Boolean).join(' · ')}
       describedBy={id + '-requirement'}
       message={
-        outsideBounds(slot.field, el)
+        lengthHint(type, textOf(el), t) ||
+        (outsideBounds(slot.field, el)
           ? !slot.field.bounds
             ? wholeNumber || constraint
             : wholeNumber
@@ -308,7 +309,7 @@ export function Input({
                   'Enter a value in this inclusive range · ',
                   'Wert innerhalb dieser Grenzen eingeben · '
                 ) + slot.field.bounds.join(' – ')
-          : undefined
+          : undefined)
       }
       placeholder={formats[el.valueType || '']}
       onValue={(value) => update((next) => setText(next, value))}

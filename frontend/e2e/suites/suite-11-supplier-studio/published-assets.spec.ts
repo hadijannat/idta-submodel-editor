@@ -154,3 +154,19 @@ test('waits for a specific part while an ambiguous template number is typed slow
   await expect(button(page, 'Create product')).toBeEnabled();
   expect(plans).toEqual(['02031-2@1.0']);
 });
+
+test('explains excessive leading zeros without rewriting the field', async ({ page }) => {
+  await start(page, '02011', '1.0.3');
+  const input = (await find(page, 'AspectNumber')).first().getByRole('textbox');
+  const padded = '0'.repeat(5000) + '1';
+  await input.fill(padded);
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(input).toHaveAccessibleDescription(/leading zeros/);
+  await expect(input).toHaveValue(padded);
+  await input.fill('+001');
+  await expect(input).toHaveAttribute('aria-invalid', 'false');
+  await expect(input).not.toHaveAccessibleDescription(/leading zeros/);
+  await saved(page);
+  const { environment } = await review(page);
+  expect(locate(environment.submodels![0].submodelElements!, 'AspectNumber')?.value).toBe('+001');
+});

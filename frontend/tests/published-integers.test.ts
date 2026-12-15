@@ -56,3 +56,17 @@ it.each([
     expect(outsideBounds(field, { ...element, value }), value).toBe(true);
   expect(outsideBounds(field, { ...element, value: good })).toBe(false);
 });
+
+it.each(['short', 'int', 'long', 'unsignedShort', 'unsignedInt', 'unsignedLong'])(
+  'counts fixed-width %s digits before removing leading zeros, excluding the sign',
+  (kind) => {
+    const element = { modelType: 'Range', valueType: 'xs:' + kind };
+    const field = { element, minimum: 0 };
+    const min = '+' + '0'.repeat(4299) + '1';
+    const max = '+' + '0'.repeat(4300) + '1';
+    expect(outsideBounds(field, { ...element, min })).toBe(false);
+    expect(outsideBounds(field, { ...element, min, max })).toBe(true);
+    element.valueType = 'xs:integer';
+    expect(outsideBounds(field, { ...element, min, max })).toBe(false);
+  }
+);
