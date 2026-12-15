@@ -126,8 +126,8 @@ def populated(row: dict) -> bool:
     if row["modelType"] == "Range":
         return bool(row.get("min") or row.get("max"))
     if row["modelType"] == "MultiLanguageProperty":
-        return any(_nonblank(item["text"]) for item in row.get("value", []))
-    return _nonblank(row.get("value", ""))
+        return any(item["text"].strip() for item in row.get("value", []))
+    return bool(row.get("value", "").strip())
 
 
 def _typed_list(child: dict, row: dict) -> dict | None:
@@ -247,6 +247,14 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                 yield from check_fields(bound, row, here)
             elif child.get("roles") and not _valid_role(child, row):
                 yield f"Choose one boolean role for {name} or omit the role.", here
+            # Omitting an optional choice is different from supplying a value
+            # outside its code list, even when it contains only whitespace.
+            elif (
+                child.get("choices")
+                and "value" in row
+                and row["value"] not in child["choices"]
+            ):
+                yield f"Choose a listed value for {name}.", here
             elif not populated(row):
                 if row["modelType"] == "RelationshipElement":
                     yield f"Enter both ends of {name} or remove the relationship.", here
@@ -272,8 +280,6 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                     within = False
                 if not within:
                     yield f"Enter {name} between {low} and {high}, inclusive.", here
-            elif child.get("choices") and row["value"] not in child["choices"]:
-                yield f"Choose a listed value for {name}.", here
             elif "valueId" in row and child.get("valuePairs"):
                 if not any(
                     p["value"] == row["value"] and p["valueId"] == row["valueId"]

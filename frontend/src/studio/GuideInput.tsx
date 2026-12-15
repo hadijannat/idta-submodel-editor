@@ -140,7 +140,7 @@ export function Input({
     );
   if (slot.field.choices) {
     const value = textOf(el);
-    const invalid = !!value && !slot.field.choices.includes(value);
+    const invalid = el.value !== undefined && !slot.field.choices.includes(value);
     return (
       <label className="field">
         <span>{title}</span>
@@ -159,11 +159,21 @@ export function Input({
           }
         >
           <option value="">{t('Choose a value', 'Wert auswählen')}</option>
-          {invalid && <option>{value}</option>}
+          {invalid && value && (
+            <option value={value}>{value.trim() || t('Blank entry', 'Leerer Eintrag')}</option>
+          )}
           {slot.field.choices.map((option) => (
             <option key={option}>{option}</option>
           ))}
         </select>
+        {invalid && (
+          <small>
+            {t(
+              'The imported value is outside the list. Choose a listed value.',
+              'Der importierte Wert steht nicht in der Liste. Einen Listenwert wählen.'
+            )}
+          </small>
+        )}
       </label>
     );
   }

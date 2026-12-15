@@ -374,6 +374,25 @@ it('keeps policy names numbered after an imported member and blocks a malformed 
   expect(tree().extra).toHaveLength(0);
 });
 
+it('distinguishes a missing optional field from an unlisted imported code', () => {
+  const g = guide('02019@1.0.4');
+  const sm = instanceOf(g);
+  const inspect = () => guideTree(g.plan.root, sm, 0);
+  const field = inspect().all.find((s) => s.field.element.idShort === 'FailureProbability');
+  if (!field) throw new Error('Missing probability field');
+  const item = ensureSlot(sm, field);
+  const missing = () => inspect().missing.some((s) => s.item === item);
+  expect(missing()).toBe(false);
+  for (const value of ['   ', '\ufeff', 'unknown']) {
+    item.value = value;
+    expect(missing()).toBe(true);
+  }
+  setText(item, 'low');
+  expect(missing()).toBe(false);
+  setText(item, '');
+  expect(missing()).toBe(false);
+});
+
 it('recognizes the conflicting rack field by either source IRI after renaming', () => {
   const g = guide('02021@1.0.3');
   const sm = instanceOf(g);

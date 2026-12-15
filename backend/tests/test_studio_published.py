@@ -903,9 +903,14 @@ def test_guided_ids_treat_blank_pasted_text_as_absent_without_normalising_identi
     assert row["specificAssetIds"][0]["value"] == " 0 "
     ref = {"type": "ModelReference", "keys": [{"type": "Submodel", "value": "\ufeff"}]}
     assert not published.populated({"modelType": "ReferenceElement", "value": ref})
-    assert not published.populated(
-        {"modelType": "RelationshipElement", "first": ref, "second": ref}
-    )
+    good = {
+        "type": "ModelReference",
+        "keys": [{"type": "Submodel", "value": "urn:example:asset"}],
+    }
+    for first, second in ((ref, good), (good, ref)):
+        assert not published.populated(
+            {"modelType": "RelationshipElement", "first": first, "second": second}
+        )
 
 
 @pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
@@ -922,3 +927,24 @@ def test_optional_reference_can_be_cleared_but_never_delivered_with_a_blank_key(
     del reference["value"]
     report, data = delivery.review(payload, set())
     assert report["ready"] and data, report["issues"][:4]
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_optional_probability_checks_every_supplied_code_before_presence(fmt):
+    payload = product("02019@1.0.4", fmt)
+    probability = _item(payload["environment"], "FailureProbability")
+    for value in ("low", None, "   ", "\ufeff", " \ufeff ", "unknown", "critical"):
+        if value is None:
+            del probability["value"]
+        else:
+            probability["value"] = value
+        report, data = delivery.review(payload, set())
+        if value in ("low", None, "critical"):
+            assert report["ready"] and data, report["issues"][:4]
+        else:
+            assert not report["ready"] and data is None
+            assert any(
+                "listed value for FailureProbability" in issue["message"]
+                for issue in report["issues"]
+            )
+            assert probability["value"] == value

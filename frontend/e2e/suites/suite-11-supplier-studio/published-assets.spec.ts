@@ -1,6 +1,31 @@
-import { expect, test } from '@playwright/test';
-import type { Element } from '../../../src/studio/types';
+import { expect, test, type Page } from '@playwright/test';
+import type { Element, Plan } from '../../../src/studio/types';
 import { button, dialog, field, find, locate, review, saved, start } from './published-helpers';
+
+async function openPlan(page: Page, code: string): Promise<Plan> {
+  const response = page.waitForResponse(
+    (r) => r.url().includes('/api/studio/templates?guides=') && r.request().method() === 'GET'
+  );
+  await page.goto('/studio');
+  const api = await response;
+  const meta = (await api.json())[code];
+  const source = await page.request.get(new URL('/api/studio/guides/' + meta.key, api.url()).href);
+  expect(source.ok()).toBe(true);
+  return source.json();
+}
+
+async function openFields(page: Page, plan: Plan, rows: Element[]) {
+  const sm = { ...plan.root.element, id: 'urn:example:sub', submodelElements: rows };
+  await button(page, 'Open file').click();
+  await dialog(page)
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'equipment.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ submodels: [sm] })),
+    });
+  await button(page, 'Open as new draft').click();
+}
 
 test('chooses the PEA template from the shared MTP source and preserves both endpoints', async ({
   page,
@@ -155,29 +180,14 @@ test('opens the missing specific ID directly and preserves ordered IDs beyond th
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 780 });
-  const response = page.waitForResponse(
-    (r) => r.url().includes('/api/studio/templates?guides=') && r.request().method() === 'GET'
-  );
-  await page.goto('/studio');
-  const api = await response;
-  const meta = (await api.json())['02011@1.0.3'];
-  const source = await page.request.get(new URL('/api/studio/guides/' + meta.key, api.url()).href);
-  const { root } = await source.json();
+  const plan = await openPlan(page, '02011@1.0.3');
   const ids = Array.from({ length: 42 }, (_, i) => ({
     name: 'Tag' + (i + 1),
     value: i === 40 ? '   ' : 'Position' + (i + 1),
   }));
-  const entry = { ...root.children[0].element, specificAssetIds: ids };
-  const sm = { ...root.element, id: 'urn:example:sub', submodelElements: [entry] };
-  await button(page, 'Open file').click();
-  await dialog(page)
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'equipment.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify({ submodels: [sm] })),
-    });
-  await button(page, 'Open as new draft').click();
+  const root = plan.root.children?.find((r) => r.element.idShort === 'IEC81346EntryNode');
+  if (!root) throw new Error('Missing IEC entry');
+  await openFields(page, plan, [{ ...root.element, specificAssetIds: ids }]);
   await button(page, 'Next missing field').click();
   const target = page.getByLabel('Specific ID value 41', { exact: true });
   await expect(target).toBeFocused();
@@ -194,4 +204,27 @@ test('opens the missing specific ID directly and preserves ordered IDs beyond th
   expect(
     locate(environment.submodels![0].submodelElements!, 'IEC81346EntryNode')?.specificAssetIds
   ).toEqual(ids);
+});
+
+test('preserves a blank imported probability for explicit correction', async ({ page }) => {
+  const plan = await openPlan(page, '02019@1.0.4');
+  const group = plan.root.children?.find((c) => c.element.idShort === 'GeneralInformation');
+  const probability = group?.children?.find((c) => c.element.idShort === 'FailureProbability');
+  if (!group || !probability) throw new Error('Missing probability field');
+  const blank = ' \ufeff ';
+  await openFields(page, plan, [
+    { ...group.element, value: [{ ...probability.element, value: blank }] },
+  ]);
+  const row = await find(page, 'FailureProbability');
+  const choice = row.getByRole('combobox');
+  await expect(choice).toHaveAttribute('aria-invalid', 'true');
+  await expect(choice).toHaveValue(blank);
+  await expect(row).toContainText('outside the list');
+  await choice.selectOption('low');
+  await expect(choice).toHaveAttribute('aria-invalid', 'false');
+  await saved(page);
+  const { environment } = await review(page);
+  expect(locate(environment.submodels![0].submodelElements!, 'FailureProbability')?.value).toBe(
+    'low'
+  );
 });

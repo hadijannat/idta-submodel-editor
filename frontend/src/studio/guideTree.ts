@@ -235,7 +235,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
           (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
         (field.element.semanticId && semantic(field.element) !== semantic(item)) ||
         (field.bounds && outsideBounds(field, item)) ||
-        (field.choices && filled && !field.choices.includes(textOf(item))));
+        (field.choices && item.value !== undefined && !field.choices.includes(textOf(item))));
     if (active && (invalid || (selfManaged && item) || (required && (!group || !item)))) {
       slot.total = 1;
       if (filled && !invalid) slot.done = 1;
