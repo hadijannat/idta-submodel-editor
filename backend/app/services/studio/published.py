@@ -20,6 +20,7 @@ from .guide_bindings import (
     named,
     populated,
     protocol_matches,
+    same_target,
     scheme_paths,
 )
 from .safety import AML_TYPES, MAX_MODEL, StudioError, digest, media_type, read_json
@@ -74,13 +75,14 @@ def _valid_role(child: dict, row: dict) -> bool:
     roles = [
         q
         for q in row.get("qualifiers", [])
-        if q["type"] in refs or q.get("semanticId") in refs.values()
+        if q["type"] in refs
+        or any(same_target(q.get("semanticId"), ref) for ref in refs.values())
     ]
     return not roles or (
         len({q["type"] for q in roles}) == len(roles)
         and all(
             q["type"] in refs
-            and q.get("semanticId") == refs[q["type"]]
+            and same_target(q.get("semanticId"), refs[q["type"]])
             and q.get("kind") == "ValueQualifier"
             and q.get("valueType") == "xs:boolean"
             and q.get("value") in ("true", "1", "false", "0")
@@ -224,12 +226,13 @@ def check_fields(
                 for key in (
                     "modelType",
                     "entityType",
-                    "semanticId",
                     "valueType",
                     "typeValueListElement",
                     "valueTypeListElement",
-                    "semanticIdListElement",
                 )
+            ) or any(
+                key in spec and not same_target(row.get(key), spec[key])
+                for key in ("semanticId", "semanticIdListElement")
             ):
                 yield f"Check the type and semantic reference for {name}.", here
             elif child.get("protocol") and (
@@ -293,10 +296,7 @@ def check_fields(
                     not schemes
                     or target == combination
                     or target not in schemes
-                    or any(
-                        reference[key] != schemes[target][key]
-                        for key in ("type", "keys")
-                    )
+                    or not same_target(reference, schemes[target])
                 ):
                     yield "Select a different scheme defined on this interface.", here
                 elif target in selected_schemes:

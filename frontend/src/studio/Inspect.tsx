@@ -159,12 +159,12 @@ export function OpenDialog({
   const [selection, setSelection] = useState('');
   const [useRequest, setUseRequest] = useState(false);
   const [overwrite, setOverwrite] = useState(false);
-  const startRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => startRequest.current?.abort(), []);
+  const pendingRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingRequest.current?.abort(), []);
   async function startBlank(entry: PublishedGuide) {
-    if (startRequest.current || loading) return;
+    if (pendingRequest.current || loading) return;
     const controller = new AbortController();
-    startRequest.current = controller;
+    pendingRequest.current = controller;
     setLoading(true);
     try {
       const plan = await getPlan(entry, controller.signal);
@@ -174,12 +174,15 @@ export function OpenDialog({
     } catch (e) {
       if (!controller.signal.aborted) setError((e as Error).message);
     } finally {
-      startRequest.current = null;
+      pendingRequest.current = null;
       if (!controller.signal.aborted) setLoading(false);
     }
   }
   async function load(file: File) {
-    if (loading) return;
+    if (pendingRequest.current || loading) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    pendingRequest.current = controller;
     setLoading(true);
     setError('');
     setOverwrite(false);
@@ -189,10 +192,17 @@ export function OpenDialog({
     setUseRequest(false);
     try {
       if (/\.studio\.json$/i.test(file.name)) {
-        setCandidate(await restoreDraft(file));
+        const restored = await restoreDraft(file, signal);
+        if (!signal.aborted) setCandidate(restored);
         return;
       }
-      const data = await upload<Opened>(file, /\.zip$/i.test(file.name) ? 'delivery' : 'open');
+      const data = await upload<Opened>(
+        file,
+        /\.zip$/i.test(file.name) ? 'delivery' : 'open',
+        undefined,
+        signal
+      );
+      if (signal.aborted) return;
       const opened = importDraft(data, file.name);
       if (data.delivery && opened.origin) {
         opened.origin.archiveSha256 = data.delivery.archiveSha256;
@@ -202,11 +212,15 @@ export function OpenDialog({
       }
       setCandidate(opened);
     } catch (e) {
+      if (signal.aborted) return;
       // Preserve the reader error even if the browser cannot hash the source.
-      setAlternative(await rejectedSourceGuide(e, file, catalogue).catch(() => undefined));
+      const match = await rejectedSourceGuide(e, file, catalogue, signal).catch(() => undefined);
+      if (signal.aborted) return;
+      setAlternative(match);
       setError((e as Error).message);
     } finally {
-      setLoading(false);
+      pendingRequest.current = null;
+      if (!signal.aborted) setLoading(false);
     }
   }
   const original = candidate?.origin;

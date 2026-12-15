@@ -53,8 +53,8 @@ export async function saveDraft(d: Draft) {
   return download(filename(label) + '.studio.json', data, 'application/json');
 }
 
-export async function restoreDraft(file: File): Promise<Draft> {
-  const { backupSha256, ...fields } = await upload<RestoredDraft>(file, 'draft');
+export async function restoreDraft(file: File, signal?: AbortSignal): Promise<Draft> {
+  const { backupSha256, ...fields } = await upload<RestoredDraft>(file, 'draft', undefined, signal);
   const draft: Draft = {
     ...fields,
     id: crypto.randomUUID(),

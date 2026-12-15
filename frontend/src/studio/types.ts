@@ -34,6 +34,7 @@ export interface LangString {
 }
 export interface Reference {
   type: string;
+  referredSemanticId?: Reference;
   keys: { type: string; value: string }[];
 }
 export interface Element {
@@ -42,6 +43,7 @@ export interface Element {
   displayName?: LangString[];
   description?: LangString[];
   semanticId?: Reference;
+  semanticIdListElement?: Reference;
   supplementalSemanticIds?: Reference[];
   qualifiers?: {
     type: string;
@@ -65,7 +67,7 @@ export interface Element {
   entityType?: 'CoManagedEntity' | 'SelfManagedEntity';
   globalAssetId?: string;
   embeddedDataSpecifications?: {
-    dataSpecification: Reference & { referredSemanticId?: Reference };
+    dataSpecification: Reference;
     dataSpecificationContent: { modelType: string; [key: string]: unknown };
   }[];
   [key: string]: unknown;

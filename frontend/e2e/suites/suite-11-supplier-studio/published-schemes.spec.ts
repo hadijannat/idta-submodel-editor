@@ -122,3 +122,51 @@ test('searches a large interface by local scheme name without changing other ref
   refs[0].value = reference('Plant_0999');
   expect(locate(environment.submodels![0].submodelElements!, 'security')?.value).toEqual(refs);
 });
+
+test('closing Open file cancels each import before it can replace a new selection', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await button(page, 'Open file').waitFor();
+  // Hold just the upload. A normal fetch rejects when its signal is aborted.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname !== '/api/studio/open') return fetch(input, init);
+      const signal = init?.signal;
+      const purpose = url.searchParams.get('purpose');
+      document.body.dataset.pending = purpose ?? '';
+      return new Promise<Response>((_, reject) => {
+        signal?.addEventListener(
+          'abort',
+          () => {
+            document.body.dataset.pending = 'cancelled';
+            reject(signal.reason);
+          },
+          { once: true }
+        );
+      });
+    };
+  });
+  for (const [file, purpose] of [
+    ['panel.aasx', 'open'],
+    ['buyer.zip', 'delivery'],
+    ['work.studio.json', 'draft'],
+  ]) {
+    await button(page, 'Open file').click();
+    await dialog(page)
+      .locator('input[type=file]')
+      .setInputFiles({
+        name: file,
+        mimeType: 'application/octet-stream',
+        buffer: Buffer.from('local test'),
+      });
+    await expect(page.locator('body')).toHaveAttribute('data-pending', purpose);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('body')).toHaveAttribute('data-pending', 'cancelled', {
+      timeout: 2000,
+    });
+  }
+});

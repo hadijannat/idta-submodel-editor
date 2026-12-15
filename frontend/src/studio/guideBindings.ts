@@ -1,5 +1,5 @@
 import { children, lookup, semantic, textOf } from './model';
-import type { Element, GuideField, Reference, Submodel } from './types';
+import type { Element, GuideField, Reference } from './types';
 
 export type Slot = {
   field: GuideField;
@@ -153,7 +153,13 @@ export function interfaceSchemes(slot: Slot): ReadonlyMap<string, Reference> {
   const definitions = lookup(endpoint, 'securityDefinitions');
   const result = new Map<string, Reference>();
   if (protocol) protocol.schemeIndex = result;
-  if (!protocol?.item?.idShort || definitions?.modelType !== 'SubmodelElementCollection')
+  const submodelId = root.item?.id;
+  if (
+    typeof submodelId !== 'string' ||
+    !submodelId ||
+    !protocol?.item?.idShort ||
+    definitions?.modelType !== 'SubmodelElementCollection'
+  )
     return result;
   const plan = protocol.field.children
     ?.find((f) => f.element.idShort === 'EndpointMetadata')
@@ -173,7 +179,7 @@ export function interfaceSchemes(slot: Slot): ReadonlyMap<string, Reference> {
     result.set(entry.idShort, {
       type: 'ModelReference',
       keys: [
-        { type: 'Submodel', value: (root.item as Submodel).id },
+        { type: 'Submodel', value: submodelId },
         ...[protocol.item.idShort, 'EndpointMetadata', 'securityDefinitions', entry.idShort].map(
           (value) => ({ type: 'SubmodelElementCollection', value })
         ),
@@ -190,10 +196,10 @@ function combinationName(slot: Slot) {
 
 export function schemeOptions(slot: Slot) {
   const options = interfaceSchemes(slot);
+  const owner = slot.parent?.parent;
   const excluded = combinationName(slot);
-  if (!excluded) return options;
+  if (!owner || !excluded) return options;
   // All entries in this combination exclude the same local definition.
-  const owner = slot.parent!.parent!;
   if (owner.schemeIndex) return owner.schemeIndex;
   const available = new Map(options);
   available.delete(excluded);

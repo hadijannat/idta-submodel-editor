@@ -199,7 +199,9 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
             item.valueTypeListElement !== field.element.valueTypeListElement)) ||
         (field.element.modelType === 'SubmodelElementList' &&
           (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
-        (field.element.semanticId && semantic(field.element) !== semantic(item)) ||
+        (field.element.semanticId && !sameKey(field.element.semanticId, item.semanticId)) ||
+        (field.element.semanticIdListElement &&
+          !sameKey(field.element.semanticIdListElement, item.semanticIdListElement)) ||
         (field.protocol &&
           (!matchesProtocol(field, item) ||
             parent?.field.children?.some(

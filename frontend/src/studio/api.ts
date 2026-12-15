@@ -313,19 +313,28 @@ async function hash(data: Uint8Array<ArrayBuffer>) {
 // Reject unrelated sizes before reading. Only the digest is compared, entirely on-device.
 export async function matchSources<T extends { bytes: number; sha256: string }>(
   file: Blob,
-  files: T[]
+  files: T[],
+  signal?: AbortSignal
 ) {
   const candidates = files.filter((f) => f.bytes === file.size);
-  if (!candidates.length) return [];
-  const sha256 = await hash(new Uint8Array(await file.arrayBuffer()));
+  if (!candidates.length || signal?.aborted) return [];
+  const data = await file.arrayBuffer();
+  if (signal?.aborted) return [];
+  const sha256 = await hash(new Uint8Array(data));
+  if (signal?.aborted) return [];
   return candidates.filter((f) => f.sha256 === sha256);
 }
 
 // This only identifies a separate blank guide. Never reinterpret a failed
 // upload as a product, read a rejected archive or use an unpinned server hash.
-export async function rejectedSourceGuide(error: unknown, file: File, catalogue: Catalogue) {
+export async function rejectedSourceGuide(
+  error: unknown,
+  file: File,
+  catalogue: Catalogue,
+  signal?: AbortSignal
+) {
   if (!(error instanceof RejectedFile) || !/\.aasx$/i.test(file.name)) return;
-  const matches = await matchSources(file, embeddedSources);
+  const matches = await matchSources(file, embeddedSources, signal);
   if (matches.length !== 1) return;
   const pin = matches[0];
   const entry = catalogue[pin.key as keyof typeof guidePins];

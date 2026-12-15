@@ -10,11 +10,25 @@ LIST = "SubmodelElementList"
 COLLECTION = "SubmodelElementCollection"
 
 
+def same_target(actual: dict | None, expected: dict) -> bool:
+    """Match a field binding by reference type and ordered keys.
+
+    Keep optional referredSemanticId metadata on the model. It is not a
+    protocol selector and must never suppress checks on the target.
+    """
+    return (
+        actual is not None
+        and actual.get("type") == expected["type"]
+        and actual.get("keys") == expected["keys"]
+    )
+
+
 def protocol_matches(plan: dict, row: dict) -> bool:
     # Each protocol in an AID release has the same semanticId. Only the
     # binding URI distinguishes them. Extra semantic references are permitted.
-    return plan["element"]["supplementalSemanticIds"][0] in row.get(
-        "supplementalSemanticIds", []
+    binding = plan["element"]["supplementalSemanticIds"][0]
+    return any(
+        same_target(ref, binding) for ref in row.get("supplementalSemanticIds", [])
     )
 
 
@@ -25,12 +39,12 @@ def incomplete_protocol(plan: dict, row: dict) -> bool:
         # A known protocol URI was supplied without its interface semantic ID.
         return True
     example = fields[0]["element"]
-    if row.get("semanticId") != example["semanticId"]:
+    if not same_target(row.get("semanticId"), example["semanticId"]):
         return False
     # The WoT term shared by all examples does not identify a protocol.
     common = example["supplementalSemanticIds"][1:]
     return row.get("modelType") != COLLECTION or not any(
-        _complete_path(ref) and ref not in common
+        _complete_path(ref) and not any(same_target(ref, base) for base in common)
         for ref in row.get("supplementalSemanticIds", [])
     )
 
@@ -62,7 +76,7 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
             # interface and scheme names. Use concepts and protocol URIs.
             for i, ref in semantic_bindings:
                 child = plan["children"][i]
-                if ref == row.get("semanticId") and (
+                if same_target(row.get("semanticId"), ref) and (
                     not plan.get("protocols") or protocol_matches(child, row)
                 ):
                     matches[i].append(pos)
@@ -77,7 +91,11 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
             index = next((i for i, regex in repeated if regex.fullmatch(name)), None)
         if index is None:
             index = next(
-                (i for i, ref in semantic_bindings if ref == row.get("semanticId")),
+                (
+                    i
+                    for i, ref in semantic_bindings
+                    if same_target(row.get("semanticId"), ref)
+                ),
                 None,
             )
         if index is not None:
@@ -178,9 +196,9 @@ def custom_scheme(entry: dict, plan: dict) -> bool:
         for field in child["children"]
         if field["element"]["idShort"] == "scheme"
     ]
-    return scheme.get("semanticId") == mechanisms[0]["element"]["semanticId"] and all(
-        scheme["value"] not in field["choices"] for field in mechanisms
-    )
+    return same_target(
+        scheme.get("semanticId"), mechanisms[0]["element"]["semanticId"]
+    ) and all(scheme["value"] not in field["choices"] for field in mechanisms)
 
 
 def scheme_paths(sm: dict, interface: dict) -> dict[str, dict]:

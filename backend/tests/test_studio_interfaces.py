@@ -127,6 +127,63 @@ def test_unique_interface_name_does_not_determine_protocol(release, fmt, name):
     assert _errors(env)
 
 
+def _annotate(reference):
+    reference["referredSemanticId"] = {
+        "type": "ExternalReference",
+        "keys": [{"type": "GlobalReference", "value": "urn:example:expected-type"}],
+    }
+
+
+@pytest.mark.parametrize("release", ["1.0.1", "1.1.2", "1.2.2"])
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_reference_metadata_preserves_protocol_and_scheme_bindings(release, fmt):
+    payload = product("02017@" + release, fmt)
+    env = payload["environment"]
+    sm = env["submodels"][0]
+    http = field(sm, "InterfaceTemplateForHTTP")
+    sm["submodelElements"] = [http]
+    _annotate(http["supplementalSemanticIds"][0])
+    _annotate(http["semanticId"])
+    _annotate(_item(env, "nosec_sc")["semanticId"])
+    _annotate(_member(_item(env, "nosec_sc"), "scheme")["semanticId"])
+    original = deepcopy(env)
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data and report["roundtrip"], report["issues"][:4]
+    assert original == env
+
+    # Annotations do not permit a different key type or a longer path.
+    key = http["semanticId"]["keys"][0]
+    key["type"] = "Submodel"
+    assert any("protocol binding" in m for m in _errors(env))
+    key["type"] = "GlobalReference"
+    http["semanticId"]["keys"].append({"type": "FragmentReference", "value": "part"})
+    assert any("protocol binding" in m for m in _errors(env))
+
+
+@pytest.mark.parametrize("release", ["1.0.1", "1.1.2", "1.2.2"])
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("case", ["missing", "ambiguous", "generic"])
+def test_metadata_cannot_bypass_protocol_validation(release, fmt, case):
+    payload = product("02017@" + release, fmt)
+    sm = payload["environment"]["submodels"][0]
+    http = field(sm, "InterfaceTemplateForHTTP")
+    refs = http["supplementalSemanticIds"]
+    if case == "missing":
+        http["value"].remove(_member(http, "EndpointMetadata"))
+        _annotate(refs[0])
+    elif case == "ambiguous":
+        mqtt = field(sm, "InterfaceTemplateForMQTT")
+        refs.append(deepcopy(mqtt["supplementalSemanticIds"][0]))
+        _annotate(refs[-1])
+    else:
+        refs.pop(0)
+        _annotate(refs[0])
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    expected = "EndpointMetadata" if case == "missing" else "protocol binding"
+    assert any(expected in issue["message"] for issue in report["issues"])
+
+
 def test_protocol_identifier_is_unambiguous_and_combo_dependencies_are_acyclic():
     env = product(AID)["environment"]
     sm = env["submodels"][0]

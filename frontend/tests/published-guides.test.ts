@@ -71,6 +71,11 @@ describe('installed guides', () => {
     await expect(
       rejectedSourceGuide(failure, new File(['x'], 'other.aasx'), registry)
     ).resolves.toBeUndefined();
+    const cancelled = new AbortController();
+    cancelled.abort();
+    await expect(
+      rejectedSourceGuide(failure, file, registry, cancelled.signal)
+    ).resolves.toBeUndefined();
     expect(read).not.toHaveBeenCalled();
     await expect(rejectedSourceGuide(failure, file, registry)).resolves.toBeUndefined();
     // Simulate only the browser digest to test the positive route without
@@ -78,6 +83,11 @@ describe('installed guides', () => {
     const expected = Uint8Array.from(Buffer.from(pin.sha256, 'hex')).buffer;
     const digest = vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(expected);
     try {
+      const inFlight = new AbortController();
+      const pending = rejectedSourceGuide(failure, file, registry, inFlight.signal);
+      inFlight.abort();
+      await expect(pending).resolves.toBeUndefined();
+      expect(digest).not.toHaveBeenCalled();
       await expect(rejectedSourceGuide(failure, file, registry)).resolves.toBe(index[pin.key]);
       for (const change of [
         { embeddedModel: false },
@@ -568,10 +578,22 @@ describe('asset interfaces and production data', () => {
         expect(inspect().top.slots.find((s) => s.item === other)?.field.element.idShort).toBe(
           'InterfaceTemplateForMQTT'
         );
-        http.supplementalSemanticIds!.push(other.supplementalSemanticIds![0]);
+        const extra = {
+          referredSemanticId: {
+            type: 'ExternalReference',
+            keys: [{ type: 'GlobalReference', value: 'urn:example:expected-type' }],
+          },
+        };
+        Object.assign(http.semanticId!, extra);
+        Object.assign(http.supplementalSemanticIds![0], extra);
+        expect(inspect().top.slots.find((s) => s.item === http)?.field.element.idShort).toBe(
+          'InterfaceTemplateForHTTP'
+        );
+        http.supplementalSemanticIds!.push({ ...other.supplementalSemanticIds![0], ...extra });
         expect(inspect().missing.find((s) => s.item === http)?.protocolIssue).toBe(true);
         http.supplementalSemanticIds!.pop();
         const protocol = http.supplementalSemanticIds!.shift()!;
+        Object.assign(http.supplementalSemanticIds![0], extra);
         expect(inspect().top.choiceIssue).toBe('unknown');
         http.supplementalSemanticIds!.push(protocol);
         expect(inspect().top.choiceIssue).toBeUndefined();

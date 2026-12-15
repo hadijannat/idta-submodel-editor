@@ -856,6 +856,14 @@ def test_roles_reject_conflicts_and_do_not_erase_other_qualifiers():
     assert any("boolean role" in i["message"] for i in template_checks(env))
     el["qualifiers"].append(role(offered, "1"))
     assert not template_checks(env)
+    el["qualifiers"][2]["semanticId"]["referredSemanticId"] = {
+        "type": "ExternalReference",
+        "keys": [{"type": "GlobalReference", "value": "urn:example:role"}],
+    }
+    assert not template_checks(env)
+    el["qualifiers"][2]["type"] = "OtherName"
+    assert any("boolean role" in i["message"] for i in template_checks(env))
+    el["qualifiers"][2]["type"] = offered["type"]
     el["qualifiers"][1]["value"] = "true"
     assert any("boolean role" in i["message"] for i in template_checks(env))
     el["qualifiers"][1]["value"] = "false"
