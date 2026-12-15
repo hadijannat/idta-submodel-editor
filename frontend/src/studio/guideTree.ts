@@ -2,7 +2,7 @@ import { label } from './language';
 import { validProjectMedia } from './plant';
 import { addField, children, isGroup, langValues, lookup, semantic, textOf } from './model';
 import { searchText } from './libraryIndex';
-import type { Element, GuideField, Locale, Submodel } from './types';
+import type { Element, GuideField, Locale, Reference, Submodel } from './types';
 import {
   ancestors,
   bindings,
