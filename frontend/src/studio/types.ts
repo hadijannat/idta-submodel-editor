@@ -43,7 +43,13 @@ export interface Element {
   description?: LangString[];
   semanticId?: Reference;
   supplementalSemanticIds?: Reference[];
-  qualifiers?: { type: string; value?: string; kind?: string }[];
+  qualifiers?: {
+    type: string;
+    value?: string;
+    kind?: string;
+    valueType?: string;
+    semanticId?: Reference;
+  }[];
   valueType?: string;
   value?: string | Element[] | LangString[] | Reference;
   min?: string;
@@ -113,6 +119,9 @@ export interface GuideField {
   numbered?: boolean;
   unavailable?: boolean;
   itemTypes?: string[];
+  roles?: { type: string; semanticId: Reference }[];
+  requireAny?: string[];
+  discriminator?: string;
 }
 export interface Plan {
   root: GuideField;

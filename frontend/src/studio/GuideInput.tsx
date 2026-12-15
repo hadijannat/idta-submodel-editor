@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react';
 import { FileField, ValueInput } from './Fields';
 import { BlobInput } from './BlobInput';
-import { LinkedInput } from './LinkedFields';
+import { CapabilityRole, LinkedInput } from './LinkedFields';
 import { ReferenceInput } from './ReferenceInput';
 import { outsideBounds, type Slot } from './guideTree';
 import { Language, useText } from './locale';
@@ -68,7 +68,9 @@ export function Input({
     return (
       <div className="stack gap-xs">
         <strong>{title}</strong>
-        {slot.item ? (
+        {slot.item && slot.field.roles ? (
+          <CapabilityRole slot={slot} update={update} />
+        ) : slot.item ? (
           <small>
             {t(
               'Capability declared. Its properties and relationships describe the ability.',

@@ -501,6 +501,11 @@ def _reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
             "For a second read of AAS 3.0, use an AASX with JSON."
         )
     diff = reader.get("firstDifference")
+    if diff and ".qualifiers[" in diff and diff.endswith(".value"):
+        return (
+            "BaSyx returned a different qualifier value. It can omit an explicit false. "
+            "Check the recipient's reader. The original model was kept."
+        )
     if diff and diff.endswith(".specificAssetIds"):
         return (
             "BaSyx returned different entity asset identifiers. It can add an empty "

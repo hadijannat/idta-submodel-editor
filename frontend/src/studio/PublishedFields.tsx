@@ -120,6 +120,10 @@ export default function PublishedFields({
     // a sibling is selected. Show the choice, preserving the existing values.
     slot = ancestors(slot).find((s) => !s.item && s.alternative) ?? slot;
     setRaw(false);
+    if (slot.choiceIssue) {
+      browse(slot);
+      return;
+    }
     if (slot.item?.entityType === 'SelfManagedEntity') {
       browse(slot);
       setJump({ key: slot.key });
@@ -289,6 +293,31 @@ export default function PublishedFields({
                 'Die Gruppe wird mit der ersten Eingabe hinzugefügt.'
               )}
             </small>
+          )}
+          {current.field.requireAny && (
+            <Feedback
+              kind={current.choiceIssue ? undefined : 'hint'}
+              message={
+                (current.field.discriminator
+                  ? t(
+                      'Choose one constraint and match Constraint type to it. ',
+                      'Eine Bedingung wählen und den Bedingungstyp darauf abstimmen. '
+                    )
+                  : current.slots.some((s) => s.field.exclusive)
+                    ? t(
+                        'Choose one property representation. ',
+                        'Eine Darstellung für die Eigenschaft wählen. '
+                      )
+                    : t(
+                        'Choose one or both constraint groups. ',
+                        'Eine oder beide Bedingungsgruppen wählen. '
+                      )) +
+                current.slots
+                  .filter((s) => current.field.requireAny!.includes(s.field.element.idShort ?? ''))
+                  .map((s) => caption(s, locale))
+                  .join(' · ')
+              }
+            />
           )}
           {current.item?.modelType === 'Entity' &&
             (current.item.entityType === 'CoManagedEntity' ? (

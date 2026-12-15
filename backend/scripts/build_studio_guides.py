@@ -44,8 +44,62 @@ SUPPORTED = {
 }
 
 
+CAPABILITY = "84ef928e8ee51e969c28b2a7b05c418e60e90cf12f8263f0ea69f03e7427432f"
+
+
+def _capability_rules(source: dict, plan: dict) -> None:
+    """IDTA 02020 v1.0, Tables 8–12 and 18–21, including the three SM constraints."""
+    children = {
+        c["element"]["idShort"]: c
+        for c in plan.get("children", [])
+        if "idShort" in c["element"]
+    }
+    name = source.get("idShort")
+    if name == "Capability":
+        plan["roles"] = [
+            {"type": q["type"], "semanticId": q["semanticId"]}
+            for q in source["qualifiers"]
+            if q["type"] in ("Required", "Offered", "NotAssigned")
+        ]
+        if len(plan["roles"]) != 3:
+            raise ValueError("Check published role qualifiers")
+    if name == "ConstraintSet":
+        plan["requireAny"] = [
+            "PropertyConstraintContainer",
+            "TransitionConstraintContainer",
+        ]
+    if name in ("PropertyContainer", "PropertyConstraintContainer"):
+        variants = (
+            [
+                "PropertyRange",
+                "PropertyProperty",
+                "PropertyMultiLanguageProperty",
+                "PropertySubmodelList",
+            ]
+            if name == "PropertyContainer"
+            else [
+                "BasicConstraint",
+                "CustomConstraint",
+                "OCLConstraint",
+                "OperationConstraint",
+            ]
+        )
+        plan["requireAny"] = variants
+        for key in variants:
+            child = children[key]
+            child.update(minimum=0, maximum=1, exclusive=name)
+            child.pop("stem", None)
+            child.pop("digits", None)
+        if name == "PropertyConstraintContainer":
+            plan["discriminator"] = "ConstraintType"
+            tag = children["ConstraintType"]
+            if set(tag.pop("suggestions")) != set(variants):
+                raise ValueError("Recheck constraint choices")
+            tag["choices"] = variants
+
+
 def compile_field(
-    source: dict, choices: dict[str, list], *, in_list: bool = False
+    source: dict, choices: dict[str, list], *, in_list: bool = False, sha: str = ""
 ) -> dict:
     kind = source["modelType"]
     if kind not in SUPPORTED:
@@ -165,7 +219,8 @@ def compile_field(
             # Empty lists can declare a fully typed member without an example.
             member = {"modelType": source["typeValueListElement"]}
             if (
-                member["modelType"] == "SubmodelElement"
+                sha == CAPABILITY
+                and member["modelType"] == "SubmodelElement"
                 and name == "PropertySubmodelList"
             ):
                 # IDTA 02020 Table 12. A flat instance specialises the abstract
@@ -183,10 +238,13 @@ def compile_field(
         if kind == LIST and len(items) != 1:
             raise ValueError(f"Check list prototypes for {name}")
         plan["children"] = [
-            compile_field(item, choices, in_list=kind == LIST) for item in items
+            compile_field(item, choices, in_list=kind == LIST, sha=sha)
+            for item in items
         ]
         if plan.get("itemTypes"):
             plan["children"][0]["minimum"] = 1
+    if sha == CAPABILITY:
+        _capability_rules(source, plan)
     return plan
 
 
@@ -250,7 +308,7 @@ def build(files: dict[str, bytes]) -> dict[str, bytes]:
             }
             plan = compact(
                 {
-                    "root": compile_field(source, choices),
+                    "root": compile_field(source, choices, sha=original["sha256"]),
                     "conceptDescriptions": environment.get("conceptDescriptions", []),
                 }
             )

@@ -242,8 +242,8 @@
       "Fähigkeit und Eigenschaften beschreiben. Zusammenhänge über Subjekt und Objekt verknüpfen."
     ],
     "notes": [
-      "A capability declares an ability without a scalar value. For a property list choose a uniform item type and add at least one entry. Use the source model for nested lists.",
-      "Eine Fähigkeit hat keinen skalaren Wert. Für eine Eigenschaftsliste einen einheitlichen Eintragstyp auswählen und mindestens einen Eintrag anlegen. Für verschachtelte Listen das Quellmodell verwenden."
+      "Choose a role for each capability. Each property container needs one representation. Lists support one flat item type with at least one entry. Use the original model for nested lists.",
+      "Je Fähigkeit eine Rolle und je Eigenschaft eine Darstellung wählen. Listen benötigen mindestens einen Eintrag eines einheitlichen Typs. Für verschachtelte Listen das Originalmodell verwenden."
     ]
   },
   "02021@1.0.3": {
@@ -464,8 +464,8 @@
       "Für jeden Vorgang Hersteller, Änderungskennung und betroffene Artikel angeben. Bei Ereignissen Modellpfad, Richtung und Zustand eintragen."
     ],
     "notes": [
-      "Event data describes a declaration only. Studio does not publish or subscribe to events.",
-      "Die Angaben beschreiben nur die Ereignisdeklaration. Studio versendet und abonniert keine Ereignisse."
+      "The PDF describes an outgoing event. The template supplies input and off. Confirm the path, direction and state with the operator. Studio does not send or subscribe to events.",
+      "Das PDF beschreibt ein ausgehendes Ereignis. Die Vorlage enthält input und off. Pfad, Richtung und Zustand mit dem Betreiber klären. Studio sendet oder abonniert keine Ereignisse."
     ]
   },
   "02037-1@1.0": {

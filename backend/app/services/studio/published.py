@@ -53,11 +53,22 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
         for i, child in enumerate(plan["children"])
         if "stem" in child
     ]
+    semantic_bindings = [
+        (i, child["element"]["semanticId"])
+        for i, child in enumerate(plan["children"])
+        if child.get("numbered")
+        or child["element"].get("idShort") in plan.get("requireAny", ())
+    ]
     for pos, row in enumerate(rows):
         name = row.get("idShort", "")
         index = exact.get(name)
         if index is None:
             index = next((i for i, regex in repeated if regex.fullmatch(name)), None)
+        if index is None:
+            index = next(
+                (i for i, ref in semantic_bindings if ref == row.get("semanticId")),
+                None,
+            )
         if index is not None:
             matches[index].append(pos)
     yield from zip(plan["children"], matches, strict=True)
@@ -111,13 +122,33 @@ def _typed_list(child: dict, row: dict) -> dict | None:
         return None
     spec = {**child["element"], "typeValueListElement": kind}
     member = {"modelType": kind}
-    if kind == "MultiLanguageProperty":
-        spec.pop("valueTypeListElement", None)
-        if "valueTypeListElement" in row:
-            return None
-    else:
+    # IDTA 02020 SM-CapabilityDescription-1 requires a list value type
+    # even for multilingual text. The member itself has no valueType attribute.
+    if kind != "MultiLanguageProperty":
         member["valueType"] = spec["valueTypeListElement"]
     return {**child, "element": spec, "children": [{"minimum": 1, "element": member}]}
+
+
+def _valid_role(child: dict, row: dict) -> bool:
+    """IDTA 02020 Table 8. An absent role means NotAssigned."""
+    refs = {role["type"]: role["semanticId"] for role in child["roles"]}
+    roles = [
+        q
+        for q in row.get("qualifiers", [])
+        if q["type"] in refs or q.get("semanticId") in refs.values()
+    ]
+    return not roles or (
+        len({q["type"] for q in roles}) == len(roles)
+        and all(
+            q["type"] in refs
+            and q.get("semanticId") == refs[q["type"]]
+            and q.get("kind") == "ValueQualifier"
+            and q.get("valueType") == "xs:boolean"
+            and q.get("value") in ("true", "1", "false", "0")
+            for q in roles
+        )
+        and sum(q["value"] in ("true", "1") for q in roles) == 1
+    )
 
 
 def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, str]]:
@@ -125,7 +156,23 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
     field = CHILDREN[current["modelType"]]
     rows = current.get(field, [])
     active: dict[str, str] = {}
-    for child, indices in _members(plan, rows):
+    members = _members(plan, rows)
+    if variants := plan.get("requireAny"):
+        bound_rows = list(members)
+        members = iter(bound_rows)
+        present = {
+            child["element"]["idShort"]: rows[indices[0]]
+            for child, indices in bound_rows
+            if indices
+        }
+        chosen = present.keys() & set(variants)
+        if not chosen:
+            yield f"Choose at least one of {', '.join(variants)}.", path
+        elif (tag := plan.get("discriminator")) and not any(
+            present.get(tag, {}).get("value") == name for name in chosen
+        ):
+            yield f"Match {tag} to the selected constraint.", f"{path}.{tag}"
+    for child, indices in members:
         spec = child["element"]
         name = spec.get("idShort", "list item")
         if indices and (group := child.get("exclusive")):
@@ -183,6 +230,8 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                 if row.get("entityType") == "SelfManagedEntity" and not populated(row):
                     yield f"Enter the asset identity for {name}.", here
                 yield from check_fields(bound, row, here)
+            elif child.get("roles") and not _valid_role(child, row):
+                yield f"Choose one boolean role for {name} or omit the role.", here
             elif not populated(row):
                 if row["modelType"] == "RelationshipElement":
                     yield f"Enter both ends of {name} or remove the relationship.", here
@@ -191,7 +240,11 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
                         f"Enter the observed model path, direction and state for {name}.",
                         here,
                     )
-                elif child["minimum"] or current["modelType"] == LIST:
+                elif (
+                    child["minimum"]
+                    or current["modelType"] == LIST
+                    or name in plan.get("requireAny", ())
+                ):
                     yield f"Enter {name}.", here
             elif bounds := child.get("bounds"):
                 low, high = bounds

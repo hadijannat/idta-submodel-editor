@@ -9,6 +9,7 @@ import {
   fieldSearch,
   guideTree,
   previewValue,
+  roleOf,
   targetSlot,
 } from '../src/studio/guideTree';
 import {
@@ -300,4 +301,75 @@ describe('combining published releases', () => {
     expect(invalid.missing.some((s) => s.key === tube.key)).toBe(true);
     expect(invalid.missing.find((s) => s.key === tube.key)?.canRemove).toBe(true);
   });
+});
+
+describe('IDTA 02020 capability choices', () => {
+  function setup() {
+    const selected = guide('02020@1.0.3');
+    const sm = instanceOf(selected);
+    const tree = () => guideTree(selected.plan.root, sm, 0);
+    const slot = (id: string) => tree().all.find((s) => s.field.element.idShort === id)!;
+    return { sm, tree, slot };
+  }
+  it('prioritises the exact name and checks role type, semantic identity and mutually exclusive truth values', () => {
+    const { tree, slot } = setup();
+    expect(fieldSearch(tree().all, 'en')('Capability', 51)[0].field.element.idShort).toBe(
+      'Capability'
+    );
+    const { field, item } = slot('Capability');
+    expect(roleOf(field, item!).selected).toBe('');
+    const [required, offered] = field.roles!;
+    const role = { kind: 'ValueQualifier', valueType: 'xs:boolean', value: '1' };
+    item!.qualifiers = [
+      { ...required, ...role },
+      { type: 'Other', value: 'example' },
+    ];
+    expect(roleOf(field, item!).selected).toBe('Required');
+    item!.qualifiers.push({ ...offered, ...role });
+    expect(roleOf(field, item!).selected).toBe('invalid');
+    expect(tree().missing.map((s) => s.item)).toContain(item);
+    item!.qualifiers[0].value = 'false';
+    expect(roleOf(field, item!).selected).toBe('Offered');
+    item!.qualifiers[2].semanticId = required.semanticId;
+    expect(roleOf(field, item!).selected).toBe('invalid');
+  });
+  it('keeps choices scoped to the container and blocks other representations until removal', () => {
+    const { tree, sm, slot } = setup();
+    expect(tree().missing).toHaveLength(0);
+    const group = ensureSlot(sm, slot('PropertyContainer'));
+    expect(slot('PropertyContainer').choiceIssue).toBe('missing');
+    const range = ensureSlot(sm, slot('PropertyRange'));
+    expect(slot('PropertyContainer').choiceIssue).toBeUndefined();
+    expect(tree().missing.map((s) => s.item)).toContain(range);
+    range.min = '0';
+    expect(tree().missing).toHaveLength(0);
+    expect(() => ensureSlot(sm, slot('PropertyProperty'))).toThrow(/other alternative/);
+    range.idShort = 'StrokeLength';
+    expect(slot('PropertyRange').item).toBe(range);
+    expect(children(group)).toEqual([range]);
+    expect(tree().extra).toHaveLength(0);
+    ensureSlot(sm, slot('ConstraintSet'));
+    expect(slot('ConstraintSet').choiceIssue).toBe('missing');
+    const tag = ensureSlot(sm, slot('ConstraintType'));
+    expect(slot('PropertyConstraintContainer').choiceIssue).toBe('missing');
+    setText(tag, 'OperationConstraint');
+    ensureSlot(sm, slot('BasicConstraint'));
+    expect(slot('PropertyConstraintContainer').choiceIssue).toBe('mismatch');
+    setText(tag, 'BasicConstraint');
+    expect(slot('PropertyConstraintContainer').choiceIssue).toBeUndefined();
+  });
+});
+
+it('keeps policy names numbered after an imported member and blocks a malformed alias', () => {
+  const selected = guide('02056@1.0.3');
+  const sm = instanceOf(selected);
+  const tree = () => guideTree(selected.plan.root, sm, 0);
+  const target = tree().all.find((s) => s.field.numbered)!;
+  const first = ensureSlot(sm, target);
+  expect(first.idShort).toBe('Policy01');
+  const second = addField(target.parent!.item!, target.field);
+  expect(second.idShort).toBe('Policy02');
+  second.idShort = 'PolicyX';
+  expect(tree().missing.map((s) => s.item)).toContain(second);
+  expect(tree().extra).toHaveLength(0);
 });

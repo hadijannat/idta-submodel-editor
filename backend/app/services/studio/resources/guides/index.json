@@ -576,8 +576,8 @@
     "number": "02020",
     "version": "1.0.3",
     "notes": [
-      "A capability declares an ability without a scalar value. For a property list choose a uniform item type and add at least one entry. Use the source model for nested lists.",
-      "Eine Fähigkeit hat keinen skalaren Wert. Für eine Eigenschaftsliste einen einheitlichen Eintragstyp auswählen und mindestens einen Eintrag anlegen. Für verschachtelte Listen das Quellmodell verwenden."
+      "Choose a role for each capability. Each property container needs one representation. Lists support one flat item type with at least one entry. Use the original model for nested lists.",
+      "Je Fähigkeit eine Rolle und je Eigenschaft eine Darstellung wählen. Listen benötigen mindestens einen Eintrag eines einheitlichen Typs. Für verschachtelte Listen das Originalmodell verwenden."
     ],
     "title": "Capability description",
     "titleDe": "Fähigkeitsbeschreibung",
@@ -589,7 +589,7 @@
     "pdf": "published/Capability Description/1/0/3/IDTA 02020_Submodel_Capability_Description.pdf",
     "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
     "sha256": "84ef928e8ee51e969c28b2a7b05c418e60e90cf12f8263f0ea69f03e7427432f",
-    "planSha256": "d62049a8e518b950d9a3591d9ae238fc34a118f2a802dc97ec24e21c6ddf83e4",
+    "planSha256": "3703de971c51f7190767046e2bb68773201ab03042a27ed512bf6bf28e3b0f9b",
     "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/CapabilityDescription/1/0",
     "reference": {
       "type": "ExternalReference",
@@ -1128,8 +1128,8 @@
     "number": "02036",
     "version": "1.0.1",
     "notes": [
-      "Event data describes a declaration only. Studio does not publish or subscribe to events.",
-      "Die Angaben beschreiben nur die Ereignisdeklaration. Studio versendet und abonniert keine Ereignisse."
+      "The PDF describes an outgoing event. The template supplies input and off. Confirm the path, direction and state with the operator. Studio does not send or subscribe to events.",
+      "Das PDF beschreibt ein ausgehendes Ereignis. Die Vorlage enthält input und off. Pfad, Richtung und Zustand mit dem Betreiber klären. Studio sendet oder abonniert keine Ereignisse."
     ],
     "title": "Product change notifications",
     "titleDe": "Produktänderungsmitteilungen",

@@ -2,7 +2,7 @@ import { useText } from './locale';
 import type { Element, Reference } from './types';
 import { ReferenceInput } from './ReferenceInput';
 import { children } from './model';
-import { listMember, type Slot } from './guideTree';
+import { listMember, roleOf, type Slot } from './guideTree';
 
 type Edit = (fn: (item: Element) => void) => boolean;
 
@@ -202,8 +202,7 @@ export function ListType({ slot, update }: { slot: Slot; update: Edit }) {
           if (!allowed.includes(kind)) return;
           update((next) => {
             next.typeValueListElement = kind;
-            if (kind === 'MultiLanguageProperty') delete next.valueTypeListElement;
-            else next.valueTypeListElement = 'xs:string';
+            next.valueTypeListElement = 'xs:string';
             next.value = Array.from(
               { length: Math.max(rows.length, 1) },
               () => listMember(kind).element
@@ -225,6 +224,63 @@ export function ListType({ slot, update }: { slot: Slot; update: Edit }) {
           : t(
               'Choose one type for all entries before entering values.',
               'Vor der Eingabe einen gemeinsamen Typ auswählen.'
+            )}
+      </small>
+    </label>
+  );
+}
+
+export function CapabilityRole({ slot, update }: { slot: Slot; update: Edit }) {
+  const t = useText();
+  const { selected } = roleOf(slot.field, slot.item!);
+  const titles: Record<string, string> = {
+    Required: t('Required', 'Benötigt'),
+    Offered: t('Offered', 'Angeboten'),
+    NotAssigned: t('Not assigned', 'Nicht zugeordnet'),
+  };
+  return (
+    <label className="field">
+      <span>{t('Capability role', 'Rolle der Fähigkeit')}</span>
+      <select
+        value={selected}
+        onChange={(e) => {
+          const role = slot.field.roles?.find((r) => r.type === e.target.value);
+          update((next) => {
+            const { candidates } = roleOf(slot.field, next);
+            const qualifiers = (next.qualifiers ?? []).filter((q) => !candidates.includes(q));
+            if (role)
+              qualifiers.push({
+                ...structuredClone(role),
+                kind: 'ValueQualifier',
+                valueType: 'xs:boolean',
+                value: 'true',
+              });
+            if (qualifiers.length) next.qualifiers = qualifiers;
+            else delete next.qualifiers;
+          });
+        }}
+      >
+        {selected === 'invalid' && (
+          <option value="invalid" disabled>
+            {t('Check imported roles', 'Importierte Rollen prüfen')}
+          </option>
+        )}
+        <option value="">{t('Default · not assigned', 'Standard · nicht zugeordnet')}</option>
+        {slot.field.roles?.map((r) => (
+          <option key={r.type} value={r.type}>
+            {titles[r.type] ?? r.type}
+          </option>
+        ))}
+      </select>
+      <small>
+        {selected === 'invalid'
+          ? t(
+              'The imported roles are inconsistent. Selecting a role replaces the existing role qualifiers.',
+              'Importierte Rollen sind widersprüchlich. Eine Auswahl ersetzt die vorhandenen Rollenqualifikatoren.'
+            )
+          : t(
+              'An explicit role is stored as a boolean qualifier. The default omits the role.',
+              'Eine gewählte Rolle wird als boolescher Qualifikator gespeichert. Der Standard lässt die Rolle weg.'
             )}
       </small>
     </label>

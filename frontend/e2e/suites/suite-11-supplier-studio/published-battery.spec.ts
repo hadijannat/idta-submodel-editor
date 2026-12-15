@@ -1,60 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
-import type { Element, Environment, Report } from '../../../src/studio/types';
-
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const field = (page: Page, id: string) => page.locator('[data-field="' + id + '"]');
-const dialog = (page: Page) => page.getByRole('dialog');
-const saved = (page: Page) =>
-  expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
-
-async function select(page: Page, number: string, version?: string) {
-  const panel = dialog(page);
-  await panel.getByRole('searchbox').fill(number);
-  const choice = panel
-    .locator('.choice')
-    .filter({ hasText: 'IDTA ' + number + ' · v' + (version ?? '') });
-  await choice.click();
-  await expect(choice).toHaveAttribute('aria-pressed', 'true');
-}
-async function start(page: Page, number: string, version?: string) {
-  await page.goto('/studio');
-  await button(page, 'New product').click();
-  await dialog(page).getByLabel('Product label').fill('Synthetic product');
-  await select(page, number, version);
-  await button(page, 'Create product').click();
-  await expect(page.locator('.guideStart')).toBeVisible();
-}
-async function find(page: Page, name: string) {
-  await page.getByLabel('Find a field').fill(name);
-  await page.locator('.guideBody .guideJump').first().click();
-  return field(page, name);
-}
-async function review(page: Page) {
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      (r) => r.url().endsWith('/api/studio/review') && r.request().method() === 'POST'
-    ),
-    page
-      .getByRole('banner')
-      .getByRole('button', { name: /^Review(?: package)?$/ })
-      .click(),
-  ]);
-  expect(response.ok()).toBe(true);
-  return {
-    environment: response.request().postDataJSON().environment as Environment,
-    report: (await response.json()) as Report,
-  };
-}
-function locate(rows: Element[], name: string): Element | undefined {
-  for (const row of rows) {
-    if (row.idShort === name) return row;
-    if (Array.isArray(row.value)) {
-      const match = locate(row.value as Element[], name);
-      if (match) return match;
-    }
-  }
-}
+import { expect, test } from '@playwright/test';
+import type { Element, Environment } from '../../../src/studio/types';
+import { button, dialog, find, locate, review, saved, select, start } from './published-helpers';
 
 test('combines all seven battery parts, keeping shared definitions only after individual confirmation', async ({
   page,
