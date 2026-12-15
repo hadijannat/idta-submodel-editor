@@ -263,7 +263,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   page,
 }) => {
   const catalog = page.waitForResponse(
-    (r) => r.url().endsWith('/api/studio/templates') && r.request().method() === 'GET'
+    (r) => r.url().endsWith('/api/studio/templates?guides=v2') && r.request().method() === 'GET'
   );
   await page.goto('/studio');
   const guides: Catalogue = await (await catalog).json();
@@ -479,21 +479,40 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   );
 });
 
-test('keeps older services from corrupting an existing workspace and retries with the five guides', async ({
+test('preserves a saved product across older and unknown guide sets, then retries', async ({
   page,
 }) => {
-  let stale = true;
-  await page.route('**/api/studio/templates', async (route) => {
-    if (!stale || route.request().method() !== 'GET') return route.continue();
-    const response = await route.fetch();
+  await page.goto('/studio');
+  await button(page, 'Open example').click();
+  await button(page, 'Use 52062').click();
+  await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+  const product = page.url();
+
+  // An older backend ignores the query and returns only the original three guides.
+  let responseKind = 'older';
+  await page.route('**/api/studio/templates*', async (route) => {
+    if (responseKind === 'current' || route.request().method() !== 'GET') return route.continue();
+    const url = new URL(route.request().url());
+    if (responseKind === 'older') url.search = '';
+    const response = await route.fetch({ url: url.href });
     const data = await response.json();
-    delete data['02066'];
+    if (responseKind === 'unknown') data['09999'] = { ...data['02034'], number: '09999' };
     await route.fulfill({ response, json: data });
   });
-  await page.goto('/studio');
-  await expect(page.getByText(/needs matching editor services/)).toBeVisible();
-  stale = false;
+  await page.reload();
+  const mismatch = page.getByText(/needs matching editor services/);
+  await expect(mismatch).toBeVisible();
+  responseKind = 'unknown';
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v2')),
+    button(page, 'Retry').click(),
+  ]);
+  await expect(mismatch).toBeVisible();
+  responseKind = 'current';
   await button(page, 'Retry').click();
+  await expect(page).toHaveURL(product);
+  await expect(page.getByLabel('Postal code', { exact: true })).toHaveValue('52062');
+  await button(page, 'Supplier Studio home').click();
   await button(page, 'New product').click();
   await expect(dialog(page).locator('.templateChoices button')).toHaveCount(5);
 });

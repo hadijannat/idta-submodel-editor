@@ -88,8 +88,20 @@ def submit(client: TestClient, payload: dict) -> dict:
     return result.json()
 
 
+def test_cached_clients_keep_their_original_guides_after_a_service_update(client):
+    url = "/api/studio/templates"
+    original = client.get(url).json()
+    assert set(original) == {"02006", "02003", "02004"}
+    current = client.get(url, params={"guides": "v2"}).json()
+    assert set(current) == {*original, "02034", "02066"}
+    assert {key: current[key] for key in original} == original
+    assert client.get(url).json() == original
+    assert client.get(url, params={"guides": "v1"}).json() == original
+    assert client.get(url, params={"guides": "unknown"}).status_code == 422
+
+
 def test_templates_are_pinned_to_original_source_bytes(client):
-    templates = client.get("/api/studio/templates").json()
+    templates = client.get("/api/studio/templates?guides=v2").json()
     assert {k: v["sha256"] for k, v in templates.items()} == {
         "02006": "92e1f46a36d37ed6393ee882700b6d3163c61031d8d28097ba046db3b7f2dd3d",
         "02003": "e4b08344b587053dff4dc5095966b1d32ba91b5f97a0769d4cb59e8f48631327",

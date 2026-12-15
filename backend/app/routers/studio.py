@@ -35,9 +35,18 @@ router = APIRouter(prefix="/api/studio", tags=["supplier-studio"])
 _batch_slots = BoundedSemaphore(2)
 
 
+# Each Studio client has labels and editors for a fixed set of guides. A cached
+# client predating guide negotiation expects exactly the original three.
+_V1_GUIDES = ("02006", "02003", "02004")
+_V2_GUIDES = (*_V1_GUIDES, "02034", "02066")
+
+
 @router.get("/templates")
-def templates():
-    return catalogue()
+def templates(guides: Literal["v1", "v2"] = "v1") -> dict[str, dict]:
+    """Return only the guides supported by the requested client version."""
+    available = catalogue()
+    codes = _V1_GUIDES if guides == "v1" else _V2_GUIDES
+    return {code: available[code] for code in codes}
 
 
 @router.get("/catalogue", response_class=Response)

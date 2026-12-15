@@ -1,5 +1,12 @@
 import { API_BASE_URL } from '../services/api';
-import type { BatchReport, Catalogue, Draft, FilePart, Report } from './types';
+import {
+  guideCodes,
+  type BatchReport,
+  type Catalogue,
+  type Draft,
+  type FilePart,
+  type Report,
+} from './types';
 import { identities } from './model';
 import type { Library } from './libraryIndex';
 
@@ -50,14 +57,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function getCatalogue() {
-  const catalogue = await request<Catalogue>('/templates');
-  for (const key of ['02006', '02003', '02004', '02034', '02066'] as const) {
-    const t = catalogue?.[key];
-    if (t?.number !== key || !t.environment?.submodels?.[0]?.submodelElements?.length) {
-      throw new Error(
-        'Supplier Studio needs matching editor services. Update the service and reload the workspace.'
-      );
-    }
+  const catalogue = await request<Catalogue>('/templates?guides=v2');
+  // The chooser iterates every returned guide. Reject unknown keys as well as missing ones.
+  if (
+    Object.keys(catalogue ?? {}).length !== guideCodes.length ||
+    !guideCodes.every((key) => {
+      const t = catalogue[key];
+      return t?.number === key && t.environment?.submodels?.[0]?.submodelElements?.length;
+    })
+  ) {
+    throw new Error(
+      'Supplier Studio needs matching editor services. Update the service and reload the workspace.'
+    );
   }
   return catalogue;
 }

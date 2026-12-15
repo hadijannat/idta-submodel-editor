@@ -1,4 +1,5 @@
-export type Code = '02006' | '02003' | '02004' | '02034' | '02066';
+export const guideCodes = ['02006', '02003', '02004', '02034', '02066'] as const;
+export type Code = (typeof guideCodes)[number];
 export type Locale = 'en' | 'de';
 export type Format = 'aasx-json' | 'aasx-xml' | 'json' | 'xml';
 export type Target = '3.1' | '3.0';

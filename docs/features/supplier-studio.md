@@ -119,7 +119,11 @@ The [IDTA submodel templates](https://github.com/admin-shell-io/submodel-templat
 
 ## Reproduce the catalogue
 
-Deploy the updated backend before or alongside the web build. Reload Studio after an update to refresh the catalogue stored in the open page. `GET /api/studio/templates` serves the five guided sources. `GET /api/studio/catalogue` serves the bundled release metadata when the catalogue opens. Neither request needs GitHub or the Content Hub. Source and PDF links open externally. The Mac build packages the same resources. Use the [source notices](https://github.com/hadijannat/idta-submodel-editor/blob/main/backend/app/services/studio/resources/NOTICE.md) for attribution and original file digests.
+Deploy the updated backend before or alongside the web build. The current client requests the five guided sources with `GET /api/studio/templates?guides=v2`. Earlier clients calling `GET /api/studio/templates` still receive their original three guides, as does an explicit `guides=v1` request. These versions identify Studio's guide sets, independent of the IDTA release numbers. If the set is missing a guide or contains unexpected ones, the current client offers **Retry** before opening a draft.
+
+After an update, reload Studio to refresh the catalogue stored in the open page. For a rollback, restore the previous web build before the previous service and reload. Keep a draft backup before rolling back. The previous version cannot guide the two new templates or check their new buyer requirements.
+
+`GET /api/studio/catalogue` serves the bundled release metadata when the catalogue opens. Loading the guides and catalogue requires no connection to GitHub or the Content Hub. Source and PDF links open externally. The Mac build packages the same resources. Use the [source notices](https://github.com/hadijannat/idta-submodel-editor/blob/main/backend/app/services/studio/resources/NOTICE.md) for attribution and original file digests.
 
 With the repository's backend and frontend development dependencies installed, run the following from the editor repository root. The upstream checkout must contain commit `e629f8ecfa05253b0e3b3e9aa1e2307404855bdd`. The Python script reads Git objects directly and runs the probes locally. To verify the website snapshot, supply the saved English HTML from the indicated retrieval date. The exact HTML digest is recorded with the rows.
 
