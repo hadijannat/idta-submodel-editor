@@ -58,6 +58,7 @@ export function BlobInput({
   }
   function apply() {
     if (!picked) return;
+    setError('');
     if (
       onChange((next) => {
         next.value = picked.encoded;
@@ -66,6 +67,13 @@ export function BlobInput({
       })
     )
       setPicked(undefined);
+    else
+      setError(
+        t(
+          'Inline data was not saved. Check the draft message and the 6 MiB model limit.',
+          'Daten wurden nicht gespeichert. Entwurfshinweis und Modellgrenze von 6 MiB prüfen.'
+        )
+      );
   }
   return (
     <fieldset className="referenceInput">
@@ -127,7 +135,14 @@ export function BlobInput({
             <button type="button" className="button light" onClick={apply}>
               {t('Use these bytes', 'Daten übernehmen')}
             </button>
-            <button type="button" className="textButton small" onClick={() => setPicked(undefined)}>
+            <button
+              type="button"
+              className="textButton small"
+              onClick={() => {
+                setPicked(undefined);
+                setError('');
+              }}
+            >
               {t('Cancel', 'Abbrechen')}
             </button>
           </div>

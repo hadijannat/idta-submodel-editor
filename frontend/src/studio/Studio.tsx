@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogue, persistenceStatus, standalone } from './api';
 import BuyerDialog from './BuyerDialog';
+import { fitsModel } from './backup';
 import { fieldTarget } from './guided';
 import { useProductGuides } from './useGuide';
 import { makeExamples } from './catalogue';
@@ -304,6 +305,15 @@ export default function Studio() {
         citations: previous.citations.slice(),
       };
       change(next);
+      if (!fitsModel(next.environment, previous.environment)) {
+        setError(
+          t(
+            'The model would exceed 6 MiB. Reduce inline data. Your draft is unchanged.',
+            'Das Modell würde 6 MiB überschreiten. Eingebettete Daten verkleinern. Der Entwurf bleibt unverändert.'
+          )
+        );
+        return false;
+      }
       next.citations = currentCitations(next);
       setError('');
       setForward([]);
@@ -772,20 +782,16 @@ export default function Studio() {
               if ('key' in guide) setCatalogue({ ...catalogue, [guide.key]: guide });
               if (dialog === 'add' && draft) {
                 const idx = draft.environment.submodels?.length ?? 0;
-                try {
-                  attachTemplate(structuredClone(draft), guide, keep);
-                } catch (e) {
-                  close();
-                  setError((e as Error).message);
-                  return;
+                setDialog(null);
+                if (
+                  mutate(
+                    (next) => attachTemplate(next, guide, keep),
+                    t('Added ', 'Ergänzt ') + guide.title
+                  )
+                ) {
+                  setIndex(idx);
+                  go(code === '02006' ? 'maker' : 'fields');
                 }
-                mutate(
-                  (next) => attachTemplate(next, guide, keep),
-                  t('Added ', 'Ergänzt ') + guide.title
-                );
-                setIndex(idx);
-                go(code === '02006' ? 'maker' : 'fields');
-                close();
               } else if (dialog === 'copy' && draft)
                 insert([duplicate(draft, name, kind)], t('Duplicated ', 'Kopiert ') + draft.label);
               else

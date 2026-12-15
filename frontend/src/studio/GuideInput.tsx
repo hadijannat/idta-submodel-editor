@@ -2,7 +2,7 @@ import { useContext, useState } from 'react';
 import { FileField, ValueInput } from './Fields';
 import { BlobInput } from './BlobInput';
 import { ReferenceInput } from './ReferenceInput';
-import type { Slot } from './guideTree';
+import { outsideBounds, type Slot } from './guideTree';
 import { Language, useText } from './locale';
 import { langValues, putFile, semantic, setText, textOf } from './model';
 import type { Draft, Element, GuideField, Reference } from './types';
@@ -208,7 +208,15 @@ export function Input({
       el={el}
       title={title}
       requiredValue={slot.required}
-      hint={slot.field.unit || note}
+      hint={[slot.field.unit || note, slot.field.bounds?.join(' – ')].filter(Boolean).join(' · ')}
+      message={
+        slot.field.bounds && outsideBounds(slot.field, el)
+          ? t(
+              'Enter a value in this inclusive range · ',
+              'Wert innerhalb dieser Grenzen eingeben · '
+            ) + slot.field.bounds.join(' – ')
+          : undefined
+      }
       placeholder={formats[el.valueType || '']}
       onValue={(value) => update((next) => setText(next, value))}
     />

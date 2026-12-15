@@ -137,8 +137,15 @@ def test_only_selected_guides_ship_for_each_client():
     v2 = client.get(path + "?guides=v2")
     assert set(v2.json()) == set(catalogue())
     legacy = client.get(path + "?guides=v3").json()
+    assert set(legacy) & set(catalogue()) == set(catalogue())
+    # SHA-256 of the released v3 client's sorted guidePins.json map (PR 400).
+    # Substituting one plan under a cached key would strand existing drafts.
+    legacy_pins = {
+        k: v["planSha256"] for k, v in legacy.items() if k not in catalogue()
+    }
     assert (
-        len(legacy) == 17 and "02029-1@1.0.2" in legacy and "02004@2.0.4" not in legacy
+        hashlib.sha256(json.dumps(legacy_pins, sort_keys=True).encode()).hexdigest()
+        == "2c3204f6760d5d2dd4eb539cc0840e4870363cf0bcf31d4d0298cf770addbadd"
     )
     current = client.get(path + "?guides=v4")
     assert len(current.content) - len(v2.content) < 150_000
@@ -519,3 +526,47 @@ def test_generated_exceptions_apply_only_to_the_verified_source_bytes():
     }
     with pytest.raises(ValueError, match="Review the source"):
         source_model(unreviewed, data)
+
+
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [
+        ("0", True),
+        ("100.0", True),
+        ("53.25", True),
+        ("-0.0001", False),
+        ("145", False),
+        ("100.000000000000000001", False),
+    ],
+)
+def test_02080_enforces_percentages_without_float_rounding(value, valid):
+    payload = product("02080@1.0.2")
+    members = {
+        "RecycledContent",
+        "FillerMassPercentage",
+        "ContentOfTheMainPlasticType",
+        "PercentConfidenceOfCertificateOfAnalysis",
+        "CoefficientOfVariationWRTCertificateOfAnalysis",
+    }
+    rows = {
+        el["idShort"]: el
+        for _, el in nodes(payload["environment"]["submodels"])
+        if el.get("idShort") in members
+    }
+    assert rows.keys() == members
+    for row in rows.values():
+        row["value"] = value
+    payload["buyer"]["require"] = ["definitions"]
+    report, data = delivery.review(payload, set())
+    assert report["ready"] is valid and bool(data) is valid
+    errors = [
+        i["message"]
+        for i in report["issues"]
+        if i["group"] == "template" and i["severity"] == "error"
+    ]
+    if valid:
+        assert not errors
+    else:
+        assert len(errors) == len(members)
+        for name in members:
+            assert any(name in msg and "between 0 and 100" in msg for msg in errors)

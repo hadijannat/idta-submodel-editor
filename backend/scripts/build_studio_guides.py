@@ -69,6 +69,14 @@ def compile_field(
     if kind == "Blob" and source.get("contentType"):
         plan["mediaHint"] = source["contentType"]
     if kind == "Property":
+        if interval := info.get("SMT/AllowedRange"):
+            bounds = re.fullmatch(r"\[\s*([0-9]+)\s*,\s*([0-9]+)\s*\]", interval)
+            if not bounds or source["valueType"] != "xs:decimal":
+                raise ValueError(f"Check the allowed range for {name}")
+            low, high = map(int, bounds.groups())
+            if not low <= high <= 2**53 - 1:
+                raise ValueError(f"Check the interval endpoints for {name}")
+            plan["bounds"] = [low, high]
         options = info.get("SMT/AllowedValue", "")
         if options:
             plan["choices"] = [

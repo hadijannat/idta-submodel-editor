@@ -94,6 +94,7 @@ export interface GuideField {
   maximum?: number;
   children?: GuideField[];
   choices?: string[];
+  bounds?: [number, number];
   exclusive?: string;
   suggestions?: string[];
   qualityLevel?: string;

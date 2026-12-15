@@ -53,6 +53,24 @@ export function previewValue(item?: Element, locale: Locale = 'en'): string {
   return textOf(item).trim();
 }
 
+// Bounds in the guide are inclusive, non-negative safe integers. Preserve
+// fractional precision at the upper edge even for 100.000000000000000001.
+export function outsideBounds(field: GuideField, item: Element) {
+  const value = textOf(item);
+  if (!field.bounds || !value) return false;
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) return true;
+  const [low, high] = field.bounds;
+  const [whole, fraction = ''] = value.replace(/^[+-]/, '').split('.');
+  const n = Number(whole);
+  const nonzero = /[1-9]/.test(fraction);
+  return (
+    (value.startsWith('-') && (n !== 0 || nonzero)) ||
+    n < low ||
+    n > high ||
+    (n === high && nonzero)
+  );
+}
+
 function bindings(spec: GuideField, item?: Element) {
   const fields = spec.children ?? [];
   const rows = item ? children(item) : [];
@@ -124,6 +142,7 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
         (field.element.modelType === 'SubmodelElementList' &&
           (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
         (field.element.semanticId && semantic(field.element) !== semantic(item)) ||
+        (field.bounds && outsideBounds(field, item)) ||
         (field.choices && filled && !field.choices.includes(textOf(item))));
     if (active && (invalid || (required && (!group || !item)))) {
       slot.total = 1;

@@ -6,6 +6,7 @@ import gzip
 import json
 import re
 from collections.abc import Iterator
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
@@ -128,6 +129,15 @@ def check_fields(plan: dict, current: dict, path: str) -> Iterator[tuple[str, st
             elif not _populated(row):
                 if child["minimum"] or current["modelType"] == LIST:
                     yield f"Enter {name}.", here
+            elif bounds := child.get("bounds"):
+                low, high = bounds
+                try:
+                    value = Decimal(row["value"])
+                    within = value.is_finite() and low <= value <= high
+                except InvalidOperation:
+                    within = False
+                if not within:
+                    yield f"Enter {name} between {low} and {high}, inclusive.", here
             elif child.get("choices") and row["value"] not in child["choices"]:
                 yield f"Choose a listed value for {name}.", here
             elif "valueId" in row and child.get("valuePairs"):

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type { Element, Environment, Report } from '../../../src/studio/types';
 
@@ -231,4 +232,87 @@ test('keeps only one steel profile and redirects a search to the selected altern
   const elements = environment.submodels![0].submodelElements!;
   expect(locate(elements, 'HexagonalBar')).toBeDefined();
   expect(locate(elements, 'RoundBar')).toBeUndefined();
+});
+
+test('rejects excessive inline bytes without replacing the saved draft and restores all prior bytes', async ({
+  page,
+  browser,
+}) => {
+  await start(page, '02047');
+  const names = [
+    'TypeSpecification',
+    'PhysicalParameters',
+    'ProtocolLimits',
+    'ProtocolFeatures',
+    'AgvGeometry',
+  ];
+  for (const [index, name] of names.entries()) {
+    const row = await find(page, name);
+    await row.getByLabel('Select inline data').setInputFiles({
+      name: name + '.bin',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.alloc(1024 * 1024, index + 1),
+    });
+    await row.getByRole('button', { name: 'Use these bytes' }).click();
+    if (index === 4) {
+      await expect(row.getByRole('alert')).toContainText('6 MiB');
+      await expect(row.getByRole('button', { name: 'Clear data' })).toHaveCount(0);
+      await row.getByRole('button', { name: 'Cancel' }).click();
+    } else {
+      await expect(row.getByRole('button', { name: 'Clear data' })).toBeVisible();
+      await saved(page);
+    }
+  }
+  await button(page, 'History').click();
+  const [file] = await Promise.all([
+    page.waitForEvent('download'),
+    button(page, 'Back up draft').click(),
+  ]);
+  const copy = await readFile(await file.path());
+  const check = (env: Environment) => {
+    const rows = env.submodels![0].submodelElements!;
+    for (const [index, name] of names.entries()) {
+      const value = locate(rows, name)?.value;
+      if (index === 4) expect(value).toBeUndefined();
+      else expect(value === Buffer.alloc(1024 * 1024, index + 1).toString('base64')).toBe(true);
+    }
+  };
+  check(JSON.parse(copy.toString()).environment);
+  const fresh = await browser.newPage();
+  try {
+    await fresh.goto(new URL('/studio', page.url()).href);
+    await button(fresh, 'Open file').click();
+    await dialog(fresh)
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'AGV.studio.json', mimeType: 'application/json', buffer: copy });
+    await button(fresh, 'Restore as new draft').click();
+    await saved(fresh);
+    await expect(fresh.locator('.guideStart')).toBeVisible();
+    check((await review(fresh)).environment);
+  } finally {
+    await fresh.close();
+  }
+});
+
+test('flags out-of-range recycled content including fractions too small for a double', async ({
+  page,
+}) => {
+  await start(page, '02080');
+  const row = await find(page, 'RecycledContent');
+  const input = row.getByRole('textbox');
+  await expect(row).toContainText('0 – 100');
+  for (const value of ['-0.01', '145', '100.000000000000000001']) {
+    await input.fill(value);
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(row).toContainText('inclusive range');
+  }
+  for (const value of ['0', '62.5', '100.00']) {
+    await input.fill(value);
+    await expect(input).toHaveAttribute('aria-invalid', 'false');
+  }
+  await saved(page);
+  const { environment } = await review(page);
+  expect(locate(environment.submodels![0].submodelElements!, 'RecycledContent')?.value).toBe(
+    '100.00'
+  );
 });

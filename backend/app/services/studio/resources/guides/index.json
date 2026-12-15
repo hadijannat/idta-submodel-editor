@@ -788,7 +788,7 @@
     "pdf": "published/Material Data for Plastic Waste/1/0/1/IDTA_02080_Submodel_Material Data for Plastic Waste.pdf",
     "commit": "e629f8ecfa05253b0e3b3e9aa1e2307404855bdd",
     "sha256": "524b45070f3b228921d4127ad28163ae7aedb6a72eea331dea971b43a8cc03d0",
-    "planSha256": "c4197d2fd3c9222266211f7a39bf1447b74a389a2b5d217aadc84abce1beec5b",
+    "planSha256": "9afb61ed201ec0097b81e3e8891dee553105d1ae61140cb1119ad529e4016847",
     "semanticId": "https://admin-shell.io/idta/SubmodelTemplate/en18065materialdata/en18065MaterialData/1/0",
     "reference": {
       "type": "ExternalReference",
