@@ -9,7 +9,7 @@ import {
   incompleteProtocol,
   interfaceSchemes,
   matchesProtocol,
-  sameKey,
+  sameTarget,
   selectedScheme,
   validCustomScheme,
   type Slot,
@@ -35,7 +35,7 @@ export function caption(slot: Slot, locale: Locale) {
 export function roleOf(field: GuideField, item: Element) {
   const roles = field.roles ?? [];
   const candidates = (item.qualifiers ?? []).filter((q) =>
-    roles.some((r) => r.type === q.type || sameKey(q.semanticId, r.semanticId))
+    roles.some((r) => r.type === q.type || sameTarget(q.semanticId, r.semanticId))
   );
   const active = candidates.filter((q) => q.value === 'true' || q.value === '1');
   const valid =
@@ -47,7 +47,7 @@ export function roleOf(field: GuideField, item: Element) {
           q.kind === 'ValueQualifier' &&
           q.valueType === 'xs:boolean' &&
           ['true', '1', 'false', '0'].includes(q.value ?? '') &&
-          roles.some((r) => r.type === q.type && sameKey(q.semanticId, r.semanticId))
+          roles.some((r) => r.type === q.type && sameTarget(q.semanticId, r.semanticId))
       ));
   return { candidates, selected: valid ? (active[0]?.type ?? '') : 'invalid' };
 }
@@ -199,9 +199,9 @@ export function guideTree(root: GuideField, sm: Submodel, submodelIndex: number)
             item.valueTypeListElement !== field.element.valueTypeListElement)) ||
         (field.element.modelType === 'SubmodelElementList' &&
           (field.element.orderRelevant ?? true) !== (item.orderRelevant ?? true)) ||
-        (field.element.semanticId && !sameKey(field.element.semanticId, item.semanticId)) ||
+        (field.element.semanticId && !sameTarget(field.element.semanticId, item.semanticId)) ||
         (field.element.semanticIdListElement &&
-          !sameKey(field.element.semanticIdListElement, item.semanticIdListElement)) ||
+          !sameTarget(field.element.semanticIdListElement, item.semanticIdListElement)) ||
         (field.protocol &&
           (!matchesProtocol(field, item) ||
             parent?.field.children?.some(

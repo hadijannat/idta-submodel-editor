@@ -31,21 +31,24 @@ export function ancestors(slot: Slot) {
   return parts;
 }
 
-export function sameKey(first?: Reference, second?: Reference) {
+// Match the binding target, as in guide_bindings.same_target. Optional
+// referredSemanticId describes the target and stays on the imported object.
+export function sameTarget(first?: Reference, second?: Reference) {
   return (
     !!first &&
     !!second &&
     first.type === second.type &&
-    first.keys.length === 1 &&
-    second.keys.length === 1 &&
-    first.keys[0].type === second.keys[0].type &&
-    first.keys[0].value === second.keys[0].value
+    first.keys.length > 0 &&
+    first.keys.length === second.keys.length &&
+    first.keys.every(
+      ({ type, value }, i) => type === second.keys[i].type && value === second.keys[i].value
+    )
   );
 }
 
 export function matchesProtocol(field: GuideField, item: Element) {
   const binding = field.element.supplementalSemanticIds?.[0];
-  return !!item.supplementalSemanticIds?.some((ref) => sameKey(ref, binding));
+  return !!item.supplementalSemanticIds?.some((ref) => sameTarget(ref, binding));
 }
 
 // Check only unmatched 02017 rows. Preserve vendor bindings as extensions.
@@ -54,7 +57,7 @@ export function incompleteProtocol(plan: GuideField, item: Element) {
   const fields = plan.children ?? [];
   if (fields.some((field) => matchesProtocol(field, item))) return true;
   const example = fields[0]?.element;
-  if (!sameKey(item.semanticId, example?.semanticId)) return false;
+  if (!sameTarget(item.semanticId, example?.semanticId)) return false;
   const common = example.supplementalSemanticIds?.slice(1) ?? [];
   return (
     item.modelType !== 'SubmodelElementCollection' ||
@@ -62,7 +65,7 @@ export function incompleteProtocol(plan: GuideField, item: Element) {
       (ref) =>
         ref.keys.length &&
         ref.keys.every((k) => k.value.trim()) &&
-        !common.some((base) => sameKey(base, ref))
+        !common.some((base) => sameTarget(base, ref))
     )
   );
 }
@@ -106,14 +109,15 @@ export function bindings(spec: GuideField, item?: Element) {
         spec.protocols || spec.schemes
           ? namedByRole.find(
               ({ ref, i }) =>
-                sameKey(ref, el.semanticId) && (!spec.protocols || matchesProtocol(fields[i], el))
+                sameTarget(ref, el.semanticId) &&
+                (!spec.protocols || matchesProtocol(fields[i], el))
             )?.i
           : (names.get(id) ??
             (el.semanticId?.keys.length === 1 ? concepts.get(semantic(el)) : undefined) ??
             repeated.find(
               ({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length))
             )?.i ??
-            namedByRole.find(({ ref }) => sameKey(ref, el.semanticId))?.i);
+            namedByRole.find(({ ref }) => sameTarget(ref, el.semanticId))?.i);
       if (pos === undefined) unknown.push(i);
       else indices[pos].push(i);
     });
@@ -139,7 +143,7 @@ export function validCustomScheme(entry: Element, definitions: GuideField) {
     d.children?.find((f) => f.element.idShort === 'scheme')
   );
   return (
-    sameKey(scheme.semanticId, mechanisms?.[0]?.element.semanticId) &&
+    sameTarget(scheme.semanticId, mechanisms?.[0]?.element.semanticId) &&
     mechanisms?.every((f) => !f?.choices?.includes(textOf(scheme)))
   );
 }

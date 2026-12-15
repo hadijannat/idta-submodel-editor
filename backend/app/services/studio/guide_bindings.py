@@ -19,6 +19,7 @@ def same_target(actual: dict | None, expected: dict) -> bool:
     return (
         actual is not None
         and actual.get("type") == expected["type"]
+        and bool(expected["keys"])
         and actual.get("keys") == expected["keys"]
     )
 

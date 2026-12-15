@@ -14,7 +14,7 @@ import {
   outsideBounds,
   targetSlot,
 } from '../src/studio/guideTree';
-import { schemeOptions, selectedScheme } from '../src/studio/guideBindings';
+import { sameTarget, schemeOptions, selectedScheme } from '../src/studio/guideBindings';
 import {
   addField,
   children,
@@ -33,6 +33,33 @@ import {
 import type { Catalogue, Plan, PublishedGuide } from '../src/studio/types';
 import pins from '../src/studio/guidePins.json';
 import { attributeList, linkPlant, plantLinks } from '../src/studio/plant';
+
+it('binds by reference type and every ordered key while retaining optional annotations', () => {
+  const submodel = { type: 'Submodel', value: 'urn:demo:plant' };
+  const property = { type: 'Property', value: 'Rate' };
+  const target = { type: 'ModelReference', keys: [submodel, property] };
+  const annotated = {
+    ...structuredClone(target),
+    referredSemanticId: {
+      type: 'ExternalReference',
+      keys: [{ type: 'GlobalReference', value: 'urn:demo:flow' }],
+    },
+  };
+  expect(sameTarget(target, annotated)).toBe(true);
+  expect(annotated.referredSemanticId.keys[0].value).toBe('urn:demo:flow');
+  for (const other of [
+    { ...target, type: 'ExternalReference' },
+    { ...target, keys: [submodel] },
+    { ...target, keys: [property, submodel] },
+    { ...target, keys: [submodel, { ...property, type: 'File' }] },
+    { ...target, keys: [submodel, { ...property, value: 'Speed' }] },
+  ]) {
+    expect(sameTarget(target, other)).toBe(false);
+  }
+  const empty = { ...target, keys: [] };
+  expect(sameTarget(empty, empty)).toBe(false);
+  expect(sameTarget()).toBe(false);
+});
 
 // Read exactly the plans that ship in the backend. The browser only downloads
 // a single selection and cannot import these files from the frontend bundle.
