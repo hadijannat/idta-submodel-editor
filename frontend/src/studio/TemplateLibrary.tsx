@@ -13,7 +13,7 @@ import {
   findRows,
   identifier,
   indexLibrary,
-  matches,
+  findHubRows,
   releaseCsv,
   sourceUrl,
   upstream,
@@ -58,11 +58,8 @@ export default function Browse({
   const search = useRef<HTMLInputElement>(null);
   const returnTo = useRef({ id: '', top: 0 });
   const rows = findRows(index, query, status, coverage, history);
-  const webRows = comparison.filter(
-    (r) =>
-      matches(r.text, query) &&
-      (!hubStatus || r.item.status === hubStatus) &&
-      (!relation || r.relation === relation)
+  const webRows = findHubRows(comparison, query).filter(
+    (r) => (!hubStatus || r.item.status === hubStatus) && (!relation || r.relation === relation)
   );
   const count = website ? webRows.length : rows.length;
   const resultLabel = website
@@ -187,7 +184,7 @@ export default function Browse({
               placeholder={
                 website
                   ? t('Number, title or version', 'Nummer, Titel oder Version')
-                  : t('Number, title, field or file', 'Nummer, Titel, Feld oder Datei')
+                  : t('02017@1.2.2, title, field or file', '02017@1.2.2, Titel, Feld oder Datei')
               }
             />
           </span>

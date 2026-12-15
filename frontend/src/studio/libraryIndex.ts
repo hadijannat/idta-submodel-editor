@@ -132,6 +132,7 @@ const aliases: Record<string, string> = {
   '02006': 'digitales typenschild nameplate',
   '02011': 'bom bill of materials stückliste',
   '02020': 'capability skills fähigkeit',
+  '02029-1': 'sensor4.0',
   '02034': 'material master erp pdm plm pim materialstamm materialnummer',
   '02036': 'pcn product change notification produktänderung',
   '02048': 'predictive maintenance zustandsüberwachung',
@@ -156,18 +157,46 @@ export function matches(text: string, query: string) {
     .every((token) => text.includes(token));
 }
 
-// An explicit ID or patch is a constraint, never a substring of a digest or filename.
+// Content Hub and the repository spell this title differently. Its 4.0 is
+// part of the name of the sensor series, not the release of the template.
+function templateText(...terms: (string | undefined)[]) {
+  return searchText(terms.join(' ').replace(/\bsensor\s+4\.0\b(?!\.\d)/gi, 'sensor4.0'));
+}
+const lineVersion = (version: string) => version.split('.').slice(0, 2).join('.');
+
 function queryFilter(query: string) {
-  const tokens = searchText(query).trim().split(/\s+/);
-  const number = tokens.find((s) => /^02\d{3}(?:-\d+)?$/.test(s));
-  const version = tokens.find((s) => /^\d+\.\d+\.\d+$/.test(s));
+  const numbers: string[] = [];
+  const versions: string[] = [];
+  const terms: string[] = [];
+  const companions: string[] = [];
+  const input = templateText(query).replace(/\bversion\s+(?=\d+\.\d+)/g, '');
+  for (const word of input.split(/\s+/)) {
+    if (!word || word === '·') continue;
+    // Only split a complete catalogue key. Keep @ inside IRIs and filenames.
+    const key = /^(02\d{3}(?:-\d+)?|zvei)@v?(\d+\.\d+(?:\.\d+)?)(~pea)?$/.exec(word);
+    if (key) {
+      numbers.push(key[1]);
+      versions.push(key[2]);
+      if (key[3]) companions.push(key[1] + '@' + key[2] + key[3]);
+    } else if (/^02\d{3}(?:-\d+)?$/.test(word)) numbers.push(word);
+    else if (/^\d+\.\d+(?:\.\d+)?$/.test(word)) versions.push(word);
+    else terms.push(word);
+  }
   return {
-    version,
-    accepts(id: string, patch: string, text: string) {
+    exactPatch: versions.some((version) => version.split('.').length === 3),
+    accepts(number: string, version: string, text: string, source: string, secondary?: string) {
+      if (companions.some((companion) => companion !== secondary)) return false;
+      const id = number.toLowerCase();
       return (
-        (!number || id === number || id.startsWith(number + '-')) &&
-        (!version || patch === version) &&
-        tokens.every((token) => text.includes(token))
+        numbers.every(
+          (n) =>
+            n === id ||
+            id.startsWith(n + '-') ||
+            (n === '02011-1' && id === '02011' && source.includes('81346')) ||
+            (n === '02099-1' && id === '02099')
+        ) &&
+        versions.every((v) => version === v || lineVersion(version) === v) &&
+        terms.every((token) => text.includes(token))
       );
     },
   };
@@ -239,7 +268,7 @@ export function indexLibrary(library: Library, catalogue: Catalogue) {
             .map((f) => (f.name.toLowerCase().endsWith('.aasx') ? 'AASX' : 'JSON'))
         )
       ).sort();
-      const text = searchText(
+      const text = templateText(
         identifier(entry.number),
         entry.title,
         entry.name,
@@ -283,10 +312,12 @@ export function findRows(
 ) {
   const filter = queryFilter(query);
   return index.flatMap((versions) => {
-    const selected = versions.filter(({ entry, release, text, guided, formats, current }) => {
+    const selected = versions.filter((row) => {
+      const { entry, release, text, guided, formats, current } = row;
       if (status !== 'all' && entry.status !== status) return false;
-      if (!current && !history && !filter.version && coverage !== 'guided') return false;
-      if (!filter.accepts(entry.number, release.version, text)) return false;
+      if (!current && !history && !filter.exactPatch && coverage !== 'guided') return false;
+      if (!filter.accepts(entry.number, release.version, text, entry.name, row.secondary))
+        return false;
       switch (coverage) {
         case 'guided':
           return !!guided;
@@ -310,7 +341,6 @@ export function findRows(
   });
 }
 
-const lineVersion = (version: string) => version.split('.').slice(0, 2).join('.');
 export function compareHub(hub: HubEntry[], index: LibraryRow[][]) {
   return hub.map((item) => {
     // Hub and Git use different identifiers for the extension and the DPP.
@@ -336,9 +366,16 @@ export function compareHub(hub: HubEntry[], index: LibraryRow[][]) {
       item,
       row,
       relation,
-      text: searchText(item.title, identifier(item.number), item.version, item.status),
+      text: templateText(item.title, identifier(item.number), item.version, item.status),
     };
   });
+}
+
+export function findHubRows(comparison: ReturnType<typeof compareHub>, query: string) {
+  const filter = queryFilter(query);
+  return comparison.filter(({ item, text }) =>
+    filter.accepts(item.number, item.version, text, item.title)
+  );
 }
 
 // Keep exact IDTA numbers, file hashes and versions as text. Neutralise spreadsheet formulas.
@@ -384,19 +421,24 @@ export function releaseCsv(rows: LibraryRow[], commit: string) {
     ]),
   ]);
 }
-export function quickSearch(catalogue: Catalogue, code: Code, query: string) {
-  const t = catalogue[code];
-  return queryFilter(query).accepts(
-    t.number,
-    t.version,
-    searchText(
-      identifier(t.number),
-      ...guidedTerms(catalogue, code),
-      aliases[t.number],
-      t.title,
+export function quickSearch(catalogue: Catalogue, query: string) {
+  const filter = queryFilter(query);
+  return (code: Code) => {
+    const t = catalogue[code];
+    return filter.accepts(
+      t.number,
       t.version,
-      t.semanticId,
-      'key' in t ? (t.templateId ?? '') : t.environment.submodels?.[0].administration?.templateId
-    )
-  );
+      templateText(
+        identifier(t.number),
+        ...guidedTerms(catalogue, code),
+        aliases[t.number],
+        t.title,
+        t.version,
+        t.semanticId,
+        'key' in t ? (t.templateId ?? '') : t.environment.submodels?.[0].administration?.templateId
+      ),
+      'key' in t ? t.source : t.title,
+      code
+    );
+  };
 }
