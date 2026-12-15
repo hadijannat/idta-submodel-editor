@@ -22,6 +22,8 @@ Example products and test marks are fictional. Start from **New product** for re
 
 Choose **IDTA catalogue** on **Products**, or **Browse all IDTA templates** while creating a product or adding a submodel. The draft label, asset kind and buyer request stay in the form. Search by number, English or German guide name, top-level field, semantic ID, file name or SHA-256. For example, try `02034 MaterialNumber`, `02066 APWT` or `IDTA 02004 v2.0.3`. **Save CSV** exports only the visible results.
 
+If you already have an AASX or JSON file, choose **Find by local file** under **Releases**. Studio checks the bytes on your device against all 235 releases, including older patches, deprecated templates and samples. It keeps your filters and CSV unchanged. Choose a match to see the exact release, then use **Back to results** to return. Different names and even different releases can share identical bytes, so confirm the intended version with your supplier. An edited or reserialized file can have different bytes.
+
 If the catalogue cannot load, **Retry** requests the data again. **Guided templates** returns to the form with your entries intact. All five guides remain available after Studio has started.
 
 ![Five guided releases in the IDTA catalogue](supplier-studio-catalogue.png)

@@ -232,14 +232,14 @@ async function hash(data: Uint8Array<ArrayBuffer>) {
 }
 
 // Reject unrelated sizes before reading. Only the digest is compared, entirely on-device.
-export async function matchSource<T extends { bytes: number; sha256: string }>(
+export async function matchSources<T extends { bytes: number; sha256: string }>(
   file: Blob,
   files: T[]
 ) {
   const candidates = files.filter((f) => f.bytes === file.size);
-  if (!candidates.length) return;
+  if (!candidates.length) return [];
   const sha256 = await hash(new Uint8Array(await file.arrayBuffer()));
-  return candidates.find((f) => f.sha256 === sha256);
+  return candidates.filter((f) => f.sha256 === sha256);
 }
 
 export function filename(label: string) {

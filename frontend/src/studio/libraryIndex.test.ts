@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { matchSource } from './api';
+import { matchSources } from './api';
 import {
   classicUrl,
   compareHub,
@@ -160,9 +160,12 @@ describe('The release shown to a supplier', () => {
       bytes: 4,
     };
     const read = vi.spyOn(data, 'arrayBuffer');
-    expect(await matchSource(data, [{ ...info, bytes: 5 }])).toBeUndefined();
+    expect(await matchSources(data, [{ ...info, bytes: 5 }])).toEqual([]);
     expect(read).not.toHaveBeenCalled();
-    expect(await matchSource(data, [info])).toEqual(info);
-    expect(await matchSource(new Blob(['Form']), [info])).toBeUndefined();
+    const originals = ['original.json', 'alias.json'].map((name) => ({ ...info, name }));
+    const other = { ...info, name: 'other.json', sha256: '0'.repeat(64) };
+    expect(await matchSources(data, [...originals, other])).toEqual(originals);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(await matchSources(new Blob(['Form']), [info])).toEqual([]);
   });
 });

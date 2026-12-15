@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { download, matchSource, size, standalone } from './api';
+import { download, size, standalone } from './api';
 import { useText } from './locale';
+import { CheckOriginal, FileMatches } from './OriginalFiles';
+import { useFileLookup } from './useFileLookup';
 import { Feedback, FilePicker, Icon } from './ui';
 import {
   classicPassed,
@@ -18,7 +20,6 @@ import {
   type Library,
   type LibraryRow,
   type Status,
-  type TemplateSource,
 } from './libraryIndex';
 import type { Catalogue, Code } from './types';
 import hub from './idta-hub.json';
@@ -43,6 +44,7 @@ export default function Browse({
   const t = useText();
   const index = useMemo(() => indexLibrary(library, catalogue), [library, catalogue]);
   const comparison = useMemo(() => compareHub(hub.rows, index), [index]);
+  const lookup = useFileLookup(index);
   const [query, setQuery] = useState(initialQuery);
   const [status, setStatus] = useState<Status>('published');
   const [coverage, setCoverage] = useState<Coverage>('any');
@@ -84,6 +86,7 @@ export default function Browse({
     'No status shown': t('Unspecified', 'Keine Angabe'),
   };
   function reset() {
+    lookup.clear();
     setQuery('');
     setStatus('published');
     setCoverage('any');
@@ -248,11 +251,23 @@ export default function Browse({
         <button type="button" className="textButton" onClick={reset}>
           {t('Reset', 'Zurücksetzen')}
         </button>
+        {!website && (
+          <FilePicker
+            id="identify-template"
+            label={t('Find by local file', 'Mit lokaler Datei suchen')}
+            accept=".json,.aasx"
+            icon="search"
+            className="textButton"
+            disabled={lookup.busy}
+            onFiles={lookup.identify}
+          />
+        )}
         <button type="button" className="textButton libraryCsv" disabled={!count} onClick={save}>
           <Icon name="download" size={15} />
           {t('Save CSV', 'CSV speichern')}
         </button>
       </div>
+      {!website && <FileMatches lookup={lookup} onOpen={show} />}
       {saveError && <Feedback message={t('CSV was not saved.', 'CSV wurde nicht gespeichert.')} />}
       {website ? (
         <p className="libraryNote">
@@ -270,8 +285,8 @@ export default function Browse({
           <summary>{t('How to read these checks', 'Was die Prüfungen bedeuten')}</summary>
           <p>
             {t(
-              'Guided templates use the exact bundled source. Inspection means Studio opened at least one original file without sample data. Each classic test uses synthetic inputs. The buyer ZIP test starts from that classic export and requires an independent read. Check your own product before delivery.',
-              'Geführte Vorlagen verwenden die mitgelieferte Originaldatei. Lesbar bedeutet, dass Studio mindestens eine Vorlage ohne Beispieldateien öffnen konnte. Der Editor-Test nutzt synthetische Eingaben. Der ZIP-Test verwendet den Editor-Export und erfordert unabhängiges Einlesen. Prüfen Sie vor der Übergabe Ihr eigenes Produkt.'
+              'Find by local file checks all releases on this device without uploading anything. Guided templates use the exact bundled source. Inspection means Studio opened at least one original file without sample data. Each classic test uses synthetic inputs. The buyer ZIP test starts from that classic export and requires an independent read. Check your own product before delivery.',
+              'Die Dateisuche prüft alle Versionen auf diesem Gerät ohne Upload. Geführte Vorlagen verwenden die mitgelieferte Originaldatei. Lesbar bedeutet, dass Studio mindestens eine Vorlage ohne Beispieldateien öffnen konnte. Der Editor-Test nutzt synthetische Eingaben. Der ZIP-Test verwendet den Editor-Export und erfordert unabhängiges Einlesen. Prüfen Sie vor der Übergabe Ihr eigenes Produkt.'
             )}
           </p>
           <a href={upstream + '/tree/' + library.commit} target="_blank" rel="noreferrer">
@@ -629,55 +644,6 @@ function Details({
           GitHub · {commit.slice(0, 9)} <Icon name="external" size={14} />
         </a>
       </section>
-    </div>
-  );
-}
-
-function CheckOriginal({ files }: { files: TemplateSource[] }) {
-  const t = useText();
-  const [result, setResult] = useState('');
-  const [busy, setBusy] = useState(false);
-  async function check([file]: File[]) {
-    if (!file) return;
-    setBusy(true);
-    setResult('');
-    try {
-      const match = await matchSource(file, files);
-      setResult(
-        match
-          ? t('Exact SHA-256 match', 'SHA-256 stimmt überein') + ' · ' + match.name
-          : t(
-              'No exact match for this release. Check the version and whether the file was changed.',
-              'Keine Übereinstimmung für diese Version. Version und mögliche Änderungen an der Datei prüfen.'
-            )
-      );
-    } catch {
-      setResult(
-        t(
-          'Could not check this file. Use HTTPS or localhost.',
-          'Dateiprüfung fehlgeschlagen. HTTPS oder localhost verwenden.'
-        )
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="libraryVerify">
-      <FilePicker
-        label={t('Check a local file', 'Lokale Datei prüfen')}
-        accept=".json,.aasx"
-        onFiles={check}
-        disabled={busy}
-        icon="check"
-      />
-      <small>
-        {t(
-          'Compares SHA-256 on this device. No upload.',
-          'SHA-256-Vergleich auf diesem Gerät. Kein Upload.'
-        )}
-      </small>
-      <div role="status">{busy ? t('Checking…', 'Prüfung läuft…') : result}</div>
     </div>
   );
 }

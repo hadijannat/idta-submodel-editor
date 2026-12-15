@@ -342,6 +342,20 @@
   }
 }
 
+.libraryIdentified {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 12px 15px;
+  font-size: 13px;
+  background: var(--tint);
+  border-radius: 9px;
+}
+.libraryIdentified > button {
+  display: block;
+  justify-self: start;
+  overflow-wrap: anywhere;
+}
 .libraryVerify {
   display: flex;
   flex-wrap: wrap;

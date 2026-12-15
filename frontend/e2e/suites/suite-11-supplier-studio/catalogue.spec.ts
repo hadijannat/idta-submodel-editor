@@ -174,7 +174,10 @@ test('opens a specific earlier patch in classic and checks source bytes locally'
   page.on('request', (req) => traffic.push(req.url()));
   const input = view.locator('input[type=file]');
   await input.setInputFiles({ name: 'renamed.json', mimeType: 'application/json', buffer: file });
-  await expect(view.getByRole('status')).toContainText('Exact SHA-256 match');
+  await expect(view.getByRole('status')).toHaveText(
+    'Exact SHA-256 match · IDTA 02034-1-0-1 Template_BackendSpecificMaterialInformation.json' +
+      ' · IDTA 02034-1-0-1 Template_BackendSpecificMaterialInformation_forAASMetamodelV3.1.json'
+  );
   const changed = Buffer.from(file);
   changed[0] ^= 1;
   await input.setInputFiles({
@@ -186,6 +189,46 @@ test('opens a specific earlier patch in classic and checks source bytes locally'
   expect(traffic.filter((url) => url.includes('/api/'))).toEqual([]);
   await view.getByRole('combobox').selectOption('1.0');
   await expect(view.getByRole('status')).toBeEmpty();
+});
+
+test('finds every matching original across patches without uploading or replacing filters', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await button(page, 'IDTA catalogue').click();
+  const view = dialog(page);
+  const search = view.getByRole('searchbox');
+  await search.fill('02066');
+  const lookup = view.locator('.libraryToolbar input[type=file]');
+  const names = view
+    .locator('.libraryIdentified')
+    .getByRole('button', { name: /^IDTA 02004 · v2\.0\.3/ });
+  const file = gunzipSync(
+    await readFile('../backend/app/services/studio/resources/02004-2.0.3.json.gz')
+  );
+  const traffic: string[] = [];
+  page.on('request', (req) => traffic.push(req.url()));
+  const input = { name: 'private.json', mimeType: 'application/json', buffer: file };
+  await lookup.setInputFiles(input);
+  await expect(names).toHaveCount(2);
+  await expect(view).not.toContainText('private.json');
+  await names.last().click();
+  await expect(view.getByRole('combobox')).toHaveValue('2.0.3');
+  await button(page, 'Back to results').click();
+  await expect(names.last()).toBeFocused();
+  await expect(search).toHaveValue('02066');
+  const changed = Buffer.from(file);
+  changed[0] ^= 1;
+  await lookup.setInputFiles({ ...input, buffer: changed });
+  await expect(view.getByText('No exact match in the catalogue.')).toBeVisible();
+  await expect(names).toHaveCount(0);
+  await button(page, 'Clear result').click();
+  await expect(button(page, 'Find by local file')).toBeFocused();
+  await lookup.setInputFiles(input);
+  await expect(names).toHaveCount(2);
+  await button(page, 'Reset').click();
+  await expect(view.locator('.libraryIdentified')).toHaveCount(0);
+  expect(traffic.filter((url) => url.includes('/api/'))).toEqual([]);
 });
 
 test('an unavailable or mismatched release never substitutes the latest schema', async ({
