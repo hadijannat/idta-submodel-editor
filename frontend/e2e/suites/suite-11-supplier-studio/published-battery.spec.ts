@@ -177,6 +177,100 @@ test('saves ordered reference keys in a handover patch without visiting the targ
   expect(targets).toEqual([]);
 });
 
+test('keeps staged bytes and the edited media type when a sibling changes', async ({ page }) => {
+  await start(page, '02047');
+  const first = await find(page, 'TypeSpecification');
+  const second = field(page, 'PhysicalParameters');
+  const original = Buffer.from('{"series":"MX-1"}');
+  const sibling = Buffer.from('{"weight":3}');
+  await first.getByLabel('Select inline data').setInputFiles({
+    name: 'model.json',
+    mimeType: 'application/octet-stream',
+    buffer: original,
+  });
+  const media = first.getByLabel('Confirm media type');
+  await media.fill('application/json');
+  await second.getByLabel('Select inline data').setInputFiles({
+    name: 'weight.json',
+    mimeType: 'application/json',
+    buffer: sibling,
+  });
+  await second.getByRole('button', { name: 'Use these bytes' }).click();
+  await saved(page);
+  await expect(first).toContainText('model.json');
+  await expect(media).toHaveValue('application/json');
+  await expect(first.getByRole('button', { name: 'Clear data' })).toHaveCount(0);
+  await first.getByRole('button', { name: 'Use these bytes' }).click();
+  // Undo on the same field changes only the bytes, keeping its name and type.
+  const input = first.getByLabel('Select inline data');
+  await input.setInputFiles({ name: 'new.json', mimeType: 'application/json', buffer: sibling });
+  await first.getByRole('button', { name: 'Use these bytes' }).click();
+  await input.setInputFiles({
+    name: 'pending.json',
+    mimeType: 'application/json',
+    buffer: sibling,
+  });
+  await expect(first).toContainText('pending.json');
+  await button(page, 'Undo').click();
+  await expect(first).not.toContainText('pending.json');
+  await expect(first).toContainText(original.length + ' bytes · application/json');
+  await saved(page);
+  await page.reload();
+  await find(page, 'TypeSpecification');
+  const { environment } = await review(page);
+  for (const [name, data] of [
+    ['TypeSpecification', original],
+    ['PhysicalParameters', sibling],
+  ] as const) {
+    expect(locate(environment.submodels![0].submodelElements!, name)).toMatchObject({
+      modelType: 'Blob',
+      contentType: 'application/json',
+      value: data.toString('base64'),
+    });
+  }
+});
+
+test('a staged replacement never moves to a different drawing after a row removal', async ({
+  page,
+}) => {
+  await start(page, '02032');
+  const drawings = await find(page, 'Drawing__00__');
+  const drawing = {
+    name: 'drawing.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"drawing":"D1"}'),
+  };
+  const first = drawings.first();
+  await first.getByLabel('Select inline data').setInputFiles(drawing);
+  await first.getByRole('button', { name: 'Use these bytes' }).click();
+  await first.getByRole('button', { name: 'Add another' }).click();
+  await expect(drawings).toHaveCount(2);
+  const second = drawings.nth(1);
+  // Identical stored bytes must not conceal a change of destination.
+  await second.getByLabel('Select inline data').setInputFiles(drawing);
+  await second.getByRole('button', { name: 'Use these bytes' }).click();
+  await first.getByLabel('Select inline data').setInputFiles({
+    ...drawing,
+    name: 'replacement.json',
+    buffer: Buffer.from('{"drawing":"pending"}'),
+  });
+  await expect(first).toContainText('replacement.json');
+  await first.getByRole('button', { name: /^Remove / }).click();
+  await expect(drawings).toHaveCount(1);
+  await expect(first).not.toContainText('replacement.json');
+  await expect(first.getByRole('button', { name: 'Use these bytes' })).toHaveCount(0);
+  await expect(first.getByRole('button', { name: 'Clear data' })).toBeVisible();
+  await first.getByLabel('Select inline data').setInputFiles(drawing);
+  await expect(first.getByLabel('Confirm media type')).toBeVisible();
+  await button(page, 'Undo').click();
+  await expect(drawings).toHaveCount(2);
+  await expect(first.getByLabel('Confirm media type')).toHaveCount(0);
+  await expect(second.getByLabel('Confirm media type')).toHaveValue('application/json');
+  await button(page, 'Redo').click();
+  await expect(drawings).toHaveCount(1);
+  await expect(first.getByLabel('Confirm media type')).toHaveValue('application/json');
+});
+
 test('checks and stages actual inline bytes, supports cancellation and never reuses a removed blob', async ({
   page,
 }) => {

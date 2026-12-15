@@ -24,13 +24,20 @@ export function BlobInput({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const reader = useRef<FileReader | null>(null);
-  useEffect(
-    () => () => {
-      reader.current?.abort();
-    },
-    []
-  );
   const encoded = typeof el.value === 'string' ? el.value : '';
+  // Sibling edits clone every element. Only invalidate a pending selection
+  // when this target changes, including clear, undo and redo of its bytes.
+  useEffect(() => {
+    setPicked(undefined);
+    setMime('');
+    setError('');
+    setLoading(false);
+    return () => {
+      const current = reader.current;
+      reader.current = null;
+      current?.abort();
+    };
+  }, [encoded, el.contentType]);
   function select(file: File) {
     reader.current?.abort();
     setPicked(undefined);
@@ -51,6 +58,7 @@ export function BlobInput({
       setLoading(false);
     };
     task.onerror = () => {
+      if (reader.current !== task) return;
       setError(t('The file could not be read.', 'Datei konnte nicht gelesen werden.'));
       setLoading(false);
     };

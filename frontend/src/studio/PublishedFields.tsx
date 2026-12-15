@@ -303,7 +303,13 @@ export default function PublishedFields({
           )}
           {shown.map((slot) => (
             <GuideRow
-              key={slot.key}
+              // A drawing can move when another row is removed or restored.
+              // Keep its staged file with the named Blob in this group.
+              key={
+                slot.field.element.modelType === 'Blob' && slot.item?.idShort
+                  ? JSON.stringify([current.key, slot.item.idShort])
+                  : slot.key
+              }
               slot={slot}
               draft={draft}
               entered={entered}

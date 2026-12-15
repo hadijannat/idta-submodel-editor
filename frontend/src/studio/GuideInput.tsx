@@ -51,7 +51,6 @@ export function Input({
   if (el.modelType === 'Blob')
     return (
       <BlobInput
-        key={draft.id + '-' + draft.rev + '-' + id}
         el={el}
         title={title}
         hint={slot.field.mediaHint}
