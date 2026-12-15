@@ -10,6 +10,55 @@ Swagger UI is available at `/api/docs` and ReDoc at `/api/redoc` when backend `E
 - `PUT /api/settings/features` requires admin privileges when `ENV != development`.
 - Expose `/health*` and `/metrics` only on private networks or behind gateway auth/allowlists.
 
+## Supplier Studio
+
+Studio uses JSON responses. Protect the entire `/api/studio/` path at the gateway in shared deployments. These routes have no current-user dependency. The [configuration notes](configuration.md#compose-profile-notes) describe the development defaults.
+
+### Select a release
+
+| Request | Response |
+| --- | --- |
+| `GET /api/studio/catalogue` | Snapshot commit and release lines under `entries`. Each release includes file hashes, inspection results and the classic and buyer ZIP checks. |
+| `GET /api/studio/templates?guides=v6` | An object keyed by guide code. Five quick starts contain an `environment`. The other 72 entries include a `planSha256` for loading the plan on demand. |
+| `GET /api/studio/guides/{code}` | Raw JSON for an installed plan. Verify the SHA-256 of the response bytes against `planSha256` before parsing. A quick start or unknown code returns 404. |
+
+Use the returned code verbatim as one URL-encoded path segment. A single IDTA number can have several versions or two templates in one release. The source digest `sha256` and the plan digest `planSha256` identify different files. The [release index](studio-guides.md) links to the original files.
+
+```sh
+curl -fsS 'http://localhost:8000/api/studio/templates?guides=v6'
+curl -fsS 'http://localhost:8000/api/studio/guides/02017%401.2.2'
+```
+
+The `guides` value selects a client contract. The bundled snapshot returns 3 entries for `v1` (also the default), 5 for `v2`, 17 for `v3`, 35 for `v4`, 58 for `v5` and 77 for `v6`. A server that predates a requested contract may reject the version. Upgrade the backend before the UI and keep their installed resources together.
+
+### Open a file
+
+Send one `multipart/form-data` field named `file` to `POST /api/studio/open`. Choose the `purpose` query parameter explicitly when opening a source or a transfer package.
+
+| Purpose | Input and result |
+| --- | --- |
+| `open` (default) | Inspect AASX, JSON or XML and return the environment, file parts and source information. |
+| `source` | Read CSV, XLSX or PDF source data. For CSV, set `separator` to `comma`, `semicolon` or `tab` when needed. |
+| `attachment` | Check the filename and media, then return a file part. |
+| `request` | Validate a buyer request in JSON. |
+| `draft` | Restore a Studio JSON backup. |
+| `delivery` | Check a buyer ZIP and its receipt. Let the recipient decide whether to reuse the enclosed request. |
+| `plant` | Inspect an AutomationML `.aml` project for the element picker. Projects over 2,000 eligible elements require manual references. |
+
+The browser's **Find by local file** comparison stays on the device. Calling `/open` sends the file to the configured backend.
+
+### Review and deliver
+
+Send `application/json` to `POST /api/studio/review`. Use the `kind` query parameter to select the operation. Supply up to 5,000 other catalogue identifiers in `otherIds` to check for collisions.
+
+| Kind | Request and result |
+| --- | --- |
+| `product` (default) | Send an `environment` with its `files`, optional `buyer`, `target` and `format`. Check `ready`, `issues` and `reader` in the report. A ready report includes base64 `data` and `sha256` for the product. |
+| `delivery` | Resubmit the product with `expectedSha256` from the ready report. Studio repeats review and rejects a changed file. The result includes base64 ZIP `data`, its `sha256` and the product's `fileSha256`. |
+| `batch` | Send 1–100 products in `rows`. Check individual `products` and the successful `count`. The ZIP in `data` includes a manifest. A busy service can return 429 with `Retry-After`. |
+
+A buyer request sets the target and format when supplied. Otherwise choose `3.0` or `3.1` (default) and `aasx-json` (default), `aasx-xml`, `json` or `xml`. HTTP success alone does not establish readiness. See [how to read the checks](../features/supplier-studio.md#how-to-read-the-checks).
+
 ## Health and Observability
 
 | Endpoint | Description |

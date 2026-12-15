@@ -8,14 +8,14 @@ theme:
   name: material
   palette:
     - scheme: default
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - scheme: slate
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
@@ -25,6 +25,11 @@ theme:
     - navigation.expand
     - search.suggest
     - content.code.copy
+
+extra_css:
+  - stylesheets/studio.css
+extra_javascript:
+  - javascripts/studio-guides.js
 
 nav:
   - Home: index.md
@@ -41,6 +46,7 @@ nav:
       - PLC4X Bridge: features/plc4x-bridge.md
       - Dataspace Publishing: features/dataspace-publishing.md
   - Reference:
+      - Guided IDTA templates: reference/studio-guides.md
       - Configuration: reference/configuration.md
       - API Endpoints: reference/api-endpoints.md
       - Element Types: reference/element-types.md

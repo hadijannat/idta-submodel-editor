@@ -20,6 +20,8 @@ Example products and test marks are fictional. Start from **New product** for re
 
 ## Find the right IDTA release
 
+[Browse the published releases](../reference/studio-guides.md) for a direct link to each specification, its source files and the results for that version.
+
 Choose **IDTA catalogue** on **Products**, or **Browse all IDTA templates** while creating a product or adding a submodel. The draft label, asset kind and buyer request stay in the form. Search by number, English or German guide name, top-level field, semantic ID, file name or SHA-256. For example, try `02034 MaterialNumber`, `02066 APWT` or `IDTA 02004 v2.0.3`. **Save CSV** exports only the visible results.
 
 If you already have an AASX or JSON file, choose **Find by local file** under **Releases**. Studio checks the bytes on your device against all 235 releases, including older patches, deprecated templates and samples. It keeps your filters and CSV unchanged. Choose a match to see the exact release, then use **Back to results** to return. Different names and even different releases can share identical bytes, so confirm the intended version with your supplier. An edited or reserialized file can have different bytes.
@@ -233,7 +235,10 @@ With the repository's backend and frontend development dependencies installed, r
 ```sh
 PYTHONPATH=backend python -m scripts.build_studio_catalogue /path/to/submodel-templates --check
 PYTHONPATH=backend python -m scripts.build_studio_guides /path/to/submodel-templates --check
+PYTHONPATH=backend python -m scripts.build_studio_reference --check
 node frontend/scripts/build-idta-hub.mjs /path/to/submodels.html 2026-12-14 --check
 ```
+
+The reference command reads the installed catalogue and guides offline. Run it without `--check` after rebuilding both resources to update the published release table. Review the counts and example links in the README and desktop instructions in the same change.
 
 For an intentional update, review the upstream changes and adjust `UPSTREAM` in `backend/scripts/build_studio_catalogue.py`. Save the new [English Hub page](https://industrialdigitaltwin.org/en/content-hub/submodels) and use its actual retrieval date. Review the source file selections and instructions in `backend/scripts/studio-guides.json`. Run the corresponding commands without `--check` to rebuild the release catalogue, plans and client digests. Review the diff, guide source digests, exceptions, counts, links and notices. Rerun `backend/tests/test_studio_catalogue.py`, `backend/tests/test_studio_published.py`, frontend tests and the Supplier Studio browser suite before publishing. A metadata refresh does not automatically upgrade a guided source.

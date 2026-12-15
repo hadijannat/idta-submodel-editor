@@ -1,0 +1,170 @@
+/* Match the editor's navy and teal. Keep article links visible without color. */
+[data-md-color-primary='custom'] {
+  --md-primary-fg-color: #132e41;
+  --md-primary-fg-color--dark: #0c202f;
+  --md-primary-fg-color--light: #3f5d6e;
+  --md-primary-bg-color: #fff;
+  --md-primary-bg-color--light: #e3ebee;
+  --md-accent-fg-color: #03574e;
+  --md-accent-fg-color--transparent: #086f6220;
+  --md-typeset-a-color: #086f62;
+  --md-code-hl-variable-color: #8c4318;
+}
+
+[data-md-color-scheme='slate'][data-md-color-primary='custom'] {
+  --md-typeset-a-color: #78e1ce;
+  --md-accent-fg-color: #a2f5e5;
+  --md-accent-fg-color--transparent: #78e1ce25;
+  --md-code-hl-variable-color: #facb90;
+}
+
+.md-typeset a:not(.md-button) {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.md-typeset img[src$='supplier-studio-workspace.png'] {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.45rem;
+}
+
+.studio-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.65rem;
+  margin: 0 0 0.6rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.studio-filters :is(input, select, button) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 0.25rem;
+  height: 2.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--md-default-fg-color--light);
+  border-radius: 0.3rem;
+  color: var(--md-default-fg-color);
+  background: var(--md-default-bg-color);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.studio-filters :is(button, select) {
+  cursor: pointer;
+}
+
+.studio-filters button {
+  color: #fff;
+  background: #086f62;
+  border-color: #086f62;
+  font-weight: 600;
+}
+
+.studio-filters button:hover {
+  background: #03574e;
+}
+
+.studio-filters :focus-visible {
+  outline: 0.12rem solid var(--md-accent-fg-color);
+  outline-offset: 0.12rem;
+}
+
+.studio-filters [role='status'] {
+  grid-column: 1 / -1;
+}
+
+.md-typeset [data-studio-releases] tr[hidden] {
+  display: none;
+}
+
+.md-typeset table[data-studio-releases]:not([class]) :is(th, td) {
+  min-width: 0;
+  vertical-align: top;
+  padding: 0.6rem 0.5rem;
+}
+
+.md-typeset table[data-studio-releases]:not([class]) th {
+  white-space: nowrap;
+  background: var(--md-accent-fg-color--transparent);
+}
+
+.md-typeset .md-typeset__scrollwrap:focus-visible {
+  outline: 2px solid var(--md-accent-fg-color);
+  outline-offset: -2px;
+}
+
+.md-typeset [data-studio-releases] td:first-child {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* Keep the release and its check results together on phones. */
+@media screen and (max-width: 46em) {
+  .md-typeset table[data-studio-releases]:not([class]) th {
+    padding: 0;
+  }
+
+  .studio-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .md-typeset .md-typeset__scrollwrap:has([data-studio-releases]) {
+    margin: 0;
+  }
+
+  .md-typeset .md-typeset__table:has([data-studio-releases]) {
+    padding: 0;
+    width: 100%;
+  }
+
+  .md-typeset table[data-studio-releases]:not([class]),
+  .md-typeset [data-studio-releases] tbody {
+    display: block;
+    width: 100%;
+    border: 0;
+    box-shadow: none;
+  }
+
+  [data-studio-releases] thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .md-typeset [data-studio-releases] tbody tr:not([hidden]) {
+    display: block;
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--md-default-fg-color--lightest);
+    border-radius: 0.35rem;
+  }
+
+  .md-typeset table[data-studio-releases]:not([class]) tbody tr td {
+    display: grid;
+    grid-template-columns: 35% minmax(0, 1fr);
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0.45rem;
+    border: 0;
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+
+  [data-studio-releases] td:first-child {
+    background: var(--md-accent-fg-color--transparent);
+  }
+
+  [data-studio-releases] td::before {
+    content: attr(data-label);
+    font-weight: 600;
+  }
+
+  [data-studio-releases] td:nth-child(2)::before {
+    content: 'Guide PDF';
+  }
+}

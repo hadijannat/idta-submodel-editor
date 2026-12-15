@@ -168,8 +168,9 @@ Security/operations note:
 - `--profile dataspace` adds dataspace infrastructure.
 - `--profile dataspace --profile mnestix` additionally starts Mnestix on `127.0.0.1:3001`; set `MNESTIX_ENABLED=true` to expose the AAS Browser in the app UI.
 - `--profile plc` adds PLC4X bridge plus required BaSyx services.
-- `--profile auth` adds Keycloak, but auth is only enforced when OIDC backend settings are enabled.
-- Auth profile can run alongside frontend; Keycloak maps to host `8081` by default.
+- `--profile auth` starts Keycloak. The development Compose file sets `OIDC_ENABLED=false` explicitly. A shell variable alone cannot override that literal. Override the backend service environment in your deployment, verify the resolved service settings and test access with and without a token.
+- Keycloak maps to host `8081` by default and can run alongside the frontend.
+- In a shared deployment, enforce HTTPS and authentication at the gateway for both the frontend and backend, including `/api/studio/*`. Studio routes have no per-user authentication dependency. Prevent direct access to backend ports that would bypass the gateway.
 
 ### Compose Host-Port Overrides
 
