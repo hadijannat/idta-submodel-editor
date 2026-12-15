@@ -64,8 +64,10 @@ test('loads on demand, compares both inventories, exports only results and recov
     ['inspect', 74],
     ['blocked', 1],
     ['classic', 61],
-    ['zip', 34],
-    ['guided', 35],
+    ['zip', 31],
+    ['both', 29],
+    // Both 02001 templates share a release row. Both 02004 patches have their own row.
+    ['guided', 57],
   ] as const) {
     await coverage.selectOption(code);
     await expect(rows).toHaveCount(n);

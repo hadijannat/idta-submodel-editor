@@ -770,6 +770,8 @@ test('focuses the added submodel when the last template removes the Add button',
     await add.click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('searchbox').fill(code);
+    if (code === '02004')
+      await dialog.locator('.choice').filter({ hasText: 'IDTA 02004 · v2.0.3' }).click();
     await dialog.getByRole('button', { name: 'Add submodel' }).click();
     await expect(dialog).toHaveCount(0);
     if (code !== '02066') await expect(add).toBeFocused();

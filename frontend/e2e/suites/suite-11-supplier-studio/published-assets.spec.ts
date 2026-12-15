@@ -100,6 +100,7 @@ test('chooses a capability role and keeps exactly one homogeneous property repre
   await start(page, '02020');
   await find(page, 'Capability');
   await page.getByLabel('Capability role').selectOption('Offered');
+  await expect(page.locator('.guidedPreview')).toContainText('Offered');
   await find(page, 'PropertySubmodelList');
   await field(page, 'PropertySubmodelList').locator('.guideJump').first().click();
   const shape = page.getByLabel('List item type');
@@ -123,4 +124,29 @@ test('chooses a capability role and keeps exactly one homogeneous property repre
     { modelType: 'Range', valueType: 'xs:string', min: '120', max: '280' },
   ]);
   expect(locate(fields, 'PropertyRange')).toBeUndefined();
+});
+
+test('waits for a specific part while an ambiguous template number is typed slowly', async ({
+  page,
+}) => {
+  const plans: string[] = [];
+  page.on('request', (req) => {
+    if (req.method() === 'GET' && req.url().includes('/studio/guides/'))
+      plans.push(decodeURIComponent(req.url().split('/').pop()!));
+  });
+  await page.clock.install();
+  await page.goto('/studio');
+  await button(page, 'New product').click();
+  const panel = dialog(page);
+  await panel.getByLabel('Product label').fill('Test run');
+  const search = panel.getByRole('searchbox');
+  await search.fill('02031');
+  await expect(panel.locator('.templateChoices .choice')).toHaveCount(2);
+  await expect(panel.locator('.templateChoices .choice[aria-pressed=true]')).toHaveCount(0);
+  await expect(button(page, 'Create product')).toBeDisabled();
+  await page.clock.fastForward(1000);
+  expect(plans).toEqual([]);
+  await search.fill('02031-2');
+  await expect(button(page, 'Create product')).toBeEnabled();
+  expect(plans).toEqual(['02031-2@1.0']);
 });

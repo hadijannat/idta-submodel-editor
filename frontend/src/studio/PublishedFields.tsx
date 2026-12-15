@@ -8,6 +8,7 @@ import {
   ensureSlot,
   fieldSearch,
   previewValue,
+  roleOf,
   targetSlot,
   type Slot,
   type GuideTree,
@@ -34,9 +35,16 @@ export function PublishedPreview({
   const locale = useContext(Language);
   const t = useText();
   const { all, top } = tree;
-  const values: Slot[] = [];
+  const values: { slot: Slot; value: string }[] = [];
   for (const slot of all) {
-    if (previewValue(slot.item, locale)) values.push(slot);
+    let value = previewValue(slot.item, locale);
+    if (slot.item?.modelType === 'Capability' && slot.field.roles) {
+      const role = roleOf(slot.field, slot.item).selected;
+      if (role === 'Required') value = t('Required', 'Benötigt');
+      else if (role === 'Offered') value = t('Offered', 'Angeboten');
+      else if (role === 'NotAssigned') value = t('Not assigned', 'Nicht zugeordnet');
+    }
+    if (value) values.push({ slot, value });
     if (values.length === 5) break;
   }
   return (
@@ -51,10 +59,10 @@ export function PublishedPreview({
       <h2>{draft.label}</h2>
       {values.length ? (
         <dl>
-          {values.map((slot) => (
+          {values.map(({ slot, value }) => (
             <div key={slot.key}>
               <dt>{caption(slot, locale)}</dt>
-              <dd>{previewValue(slot.item, locale)}</dd>
+              <dd>{value}</dd>
             </div>
           ))}
           {top.filled > values.length && (
