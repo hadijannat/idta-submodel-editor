@@ -91,6 +91,7 @@ export default function Studio() {
   const [startup, setStartup] = useState('');
   const [busy, setBusy] = useState('');
   const [retry, setRetry] = useState(0);
+  const [historyStep, setHistoryStep] = useState(0);
   const [back, setBack] = useState<Draft[]>([]);
   const [forward, setForward] = useState<Draft[]>([]);
   const [writes] = useState(() => createWriteQueue());
@@ -253,7 +254,9 @@ export default function Studio() {
       );
     setActive(id);
     setIndex(0);
-    setFocus({ key: '', sequence: 0 });
+    // Opening a replacement can reuse the same draft ID and submodel index.
+    // Always discard local editor inputs from the previous visit.
+    setFocus((last) => ({ key: '', sequence: last.sequence + 1 }));
     setScreen('maker');
     setPendingBuyer(null);
     setBack([]);
@@ -330,6 +333,7 @@ export default function Studio() {
     const source = undo ? back : forward;
     const value = source[source.length - 1];
     if (!value) return;
+    setHistoryStep((step) => step + 1);
     if (undo) {
       setBack(source.slice(0, -1));
       setForward([...forward, draft]);
@@ -741,6 +745,7 @@ export default function Studio() {
             onHistory={() => open('history')}
             onCopy={() => open('copy')}
             onEdit={(d) => visit(d)}
+            historyStep={historyStep}
             undo={back.length ? () => move(true) : undefined}
             redo={forward.length ? () => move(false) : undefined}
           />

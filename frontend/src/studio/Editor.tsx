@@ -51,6 +51,7 @@ interface Props {
   onHistory: () => void;
   onCopy: () => void;
   onEdit: (d: Draft) => void;
+  historyStep: number;
   undo?: () => void;
   redo?: () => void;
 }
@@ -999,6 +1000,7 @@ export default function Editor(props: Props) {
             {selected === 'fields' && published && tree && (
               <PublishedFields
                 key={index + ':' + focusRequest.sequence}
+                historyStep={props.historyStep}
                 draft={d}
                 index={index}
                 guide={published}

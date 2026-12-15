@@ -53,12 +53,14 @@ export function BlobInput({
     setLoading(true);
     task.onload = () => {
       if (reader.current !== task) return;
+      reader.current = null;
       setMime(file.type);
       setPicked({ file, encoded: String(task.result).split(',')[1] });
       setLoading(false);
     };
     task.onerror = () => {
       if (reader.current !== task) return;
+      reader.current = null;
       setError(t('The file could not be read.', 'Datei konnte nicht gelesen werden.'));
       setLoading(false);
     };

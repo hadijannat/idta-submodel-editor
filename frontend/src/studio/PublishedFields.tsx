@@ -71,6 +71,7 @@ export function PublishedPreview({
 }
 
 export default function PublishedFields({
+  historyStep,
   guide,
   draft,
   index,
@@ -78,6 +79,7 @@ export default function PublishedFields({
   focus,
   tree,
 }: {
+  historyStep: number;
   tree: GuideTree;
   guide: PublishedGuide;
   draft: Draft;
@@ -99,6 +101,10 @@ export default function PublishedFields({
   const start =
     Math.floor(Math.min(offset, Math.max(0, current.slots.length - 1)) / PAGE_SIZE) * PAGE_SIZE;
   const shown = current.slots.slice(start, start + PAGE_SIZE);
+  // A repeated ancestor can be replaced at the same ordinal on Undo or Redo,
+  // even when an empty placeholder becomes a single anonymous list member.
+  // Never reuse unconfirmed bytes across that ambiguous history boundary.
+  const blobScope = ancestors(current).some((row) => row.ordinal) ? historyStep : 0;
   const search = useMemo(() => fieldSearch(all, locale), [all, locale]);
   const panel = useRef<HTMLDivElement>(null);
   const [raw, setRaw] = useState(false);
@@ -306,8 +312,8 @@ export default function PublishedFields({
               // A drawing can move when another row is removed or restored.
               // Keep its staged file with the named Blob in this group.
               key={
-                slot.field.element.modelType === 'Blob' && slot.item?.idShort
-                  ? JSON.stringify([current.key, slot.item.idShort])
+                slot.field.element.modelType === 'Blob'
+                  ? JSON.stringify([current.key, blobScope, slot.item?.idShort ?? slot.key])
                   : slot.key
               }
               slot={slot}

@@ -271,6 +271,80 @@ test('a staged replacement never moves to a different drawing after a row remova
   await expect(first.getByLabel('Confirm media type')).toHaveValue('application/json');
 });
 
+test('undoing a removed endpoint cannot transfer a pending certificate to another parent', async ({
+  page,
+}) => {
+  await start(page, '02009');
+  const list = field(page, 'EndpointDescriptions');
+  const endpoint = field(page, 'EndpointUri').getByRole('textbox');
+  const back = page.getByRole('button', { name: /^Back to / });
+  const certificate = field(page, 'ServerCertificate');
+  const uriA = 'opc.tcp://example.org/a';
+  const uriB = 'opc.tcp://example.org/b';
+  await list.locator('.guideJump').click();
+  await list.locator('.guideJump').click();
+  await endpoint.fill(uriA);
+  await back.click();
+  await list.getByRole('button', { name: 'Add another' }).click();
+  await list.nth(1).locator('.guideJump').click();
+  await endpoint.fill(uriB);
+  await back.click();
+  await list
+    .first()
+    .getByRole('button', { name: /^Remove / })
+    .click();
+  await expect(list).toHaveCount(1);
+  await list.locator('.guideJump').click();
+  await expect(endpoint).toHaveValue(uriB);
+  const stage = async (name: string) => {
+    await certificate.getByLabel('Select inline data').setInputFiles({
+      name,
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from('synthetic-' + name),
+    });
+    await expect(certificate).toContainText(name);
+  };
+  await stage('for-b.bin');
+  await button(page, 'Undo').click();
+  await expect(endpoint).toHaveValue(uriA);
+  await expect(certificate.getByRole('button', { name: 'Use these bytes' })).toHaveCount(0);
+  await stage('for-a.bin');
+  await button(page, 'Redo').click();
+  await expect(endpoint).toHaveValue(uriB);
+  await expect(certificate.getByRole('button', { name: 'Use these bytes' })).toHaveCount(0);
+  await button(page, 'Undo').click();
+  await expect(endpoint).toHaveValue(uriA);
+  const { environment } = await review(page);
+  const items = locate(environment.submodels![0].submodelElements!, 'EndpointDescriptions')!
+    .value as Element[];
+  expect(items.map((row) => locate([row], 'EndpointUri')?.value)).toEqual([uriA, uriB]);
+  expect(locate(items, 'ServerCertificate')).toBeUndefined();
+});
+
+test('a pending certificate in an empty list cannot follow Undo into an existing endpoint', async ({
+  page,
+}) => {
+  await start(page, '02009');
+  const list = field(page, 'EndpointDescriptions');
+  await list.locator('.guideJump').click();
+  await list.locator('.guideJump').click();
+  const endpoint = field(page, 'EndpointUri').getByRole('textbox');
+  await endpoint.fill('opc.tcp://example.org/previous');
+  await page.getByRole('button', { name: /^Back to / }).click();
+  await list.getByRole('button', { name: /^Remove / }).click();
+  const certificate = await find(page, 'ServerCertificate');
+  await expect(endpoint).toHaveValue('');
+  await certificate.getByLabel('Select inline data').setInputFiles({
+    name: 'for-new.bin',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('for a new endpoint'),
+  });
+  await expect(certificate).toContainText('for-new.bin');
+  await button(page, 'Undo').click();
+  await expect(endpoint).toHaveValue('opc.tcp://example.org/previous');
+  await expect(certificate.getByRole('button', { name: 'Use these bytes' })).toHaveCount(0);
+});
+
 test('checks and stages actual inline bytes, supports cancellation and never reuses a removed blob', async ({
   page,
 }) => {
