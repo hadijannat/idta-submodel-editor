@@ -54,7 +54,12 @@ describe('useTemplateList', () => {
       { wrapper: StrictMode }
     );
     await tick();
-    expect(listTemplates).toHaveBeenCalledWith('Name', undefined, 'published');
+    expect(listTemplates).toHaveBeenCalledWith(
+      'Name',
+      undefined,
+      'published',
+      expect.any(AbortSignal)
+    );
     await tick(300);
     expect(listTemplates).toHaveBeenCalledTimes(1);
     act(() => result.current.setSearch('Nam'));
@@ -65,8 +70,40 @@ describe('useTemplateList', () => {
     expect(listTemplates).toHaveBeenCalledTimes(1);
     await tick(1);
     expect(listTemplates).toHaveBeenCalledTimes(2);
-    expect(listTemplates).toHaveBeenLastCalledWith('N', undefined, 'published');
+    expect(listTemplates).toHaveBeenLastCalledWith(
+      'N',
+      undefined,
+      'published',
+      expect.any(AbortSignal)
+    );
     expect(result.current).toMatchObject({ ...available, loading: false });
+  });
+
+  it('cancels an active list read on edit, manual reload and unmount', async () => {
+    const requests = [
+      pending<TemplateListResponse>(),
+      pending<TemplateListResponse>(),
+      pending<TemplateListResponse>(),
+    ];
+    for (const request of requests) vi.mocked(listTemplates).mockReturnValueOnce(request.promise);
+    const { result, unmount } = renderHook(() => useTemplateList());
+    await tick();
+    const calls = vi.mocked(listTemplates).mock.calls;
+    expect(calls[0][3]?.aborted).toBe(false);
+    act(() => result.current.setSearch('new'));
+    expect(calls[0][3]?.aborted).toBe(true);
+    await tick(300);
+    expect(calls[1][3]?.aborted).toBe(false);
+    act(() => {
+      void result.current.reload();
+    });
+    expect(calls[1][3]?.aborted).toBe(true);
+    expect(calls[2][3]?.aborted).toBe(false);
+    unmount();
+    expect(calls[2][3]?.aborted).toBe(true);
+    await act(async () => {
+      for (const request of requests) request.resolve(available);
+    });
   });
 
   it.each(['success', 'failure'])(
@@ -109,7 +146,12 @@ describe('useTemplateList', () => {
     await tick();
     rerender('published');
     await tick();
-    expect(listTemplates).toHaveBeenLastCalledWith('', undefined, 'published');
+    expect(listTemplates).toHaveBeenLastCalledWith(
+      '',
+      undefined,
+      'published',
+      expect.any(AbortSignal)
+    );
     await act(async () => stale.resolve(empty));
     expect(result.current).toMatchObject({ ...available, loading: false });
   });
@@ -126,7 +168,12 @@ describe('useTemplateList', () => {
     await tick(300);
     await act(async () => refreshing.resolve({ cleared: 1 }));
     expect(listTemplates).toHaveBeenCalledTimes(2);
-    expect(listTemplates).toHaveBeenLastCalledWith('new', undefined, undefined);
+    expect(listTemplates).toHaveBeenLastCalledWith(
+      'new',
+      undefined,
+      undefined,
+      expect.any(AbortSignal)
+    );
     expect(result.current).toMatchObject({ ...available, error: null, loading: false });
   });
 
@@ -179,7 +226,12 @@ describe('useTemplateList', () => {
     expect(result.current.loading).toBe(false);
     expect(listTemplates).not.toHaveBeenCalled();
     await act(() => result.current.refresh());
-    expect(listTemplates).toHaveBeenCalledWith('Name', undefined, undefined);
+    expect(listTemplates).toHaveBeenCalledWith(
+      'Name',
+      undefined,
+      undefined,
+      expect.any(AbortSignal)
+    );
     const late = pending<{ cleared: number }>();
     vi.mocked(refreshTemplateCache).mockReturnValueOnce(late.promise);
     act(() => {

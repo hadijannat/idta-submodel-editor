@@ -40,32 +40,37 @@ export function useTemplateList(options: UseTemplateListOptions = {}): UseTempla
   const [result, setResult] = useState<TemplateListResult>({ ...pending, loading: autoLoad });
   const previousSearch = useRef(search);
   const timer = useRef<number | undefined>(undefined);
-  const activeRequest = useRef<symbol | null>(null);
+  const activeRequest = useRef<AbortController | null>(null);
 
   const load = useCallback(
     async (clearCache: boolean) => {
       window.clearTimeout(timer.current);
-      const request = Symbol();
+      activeRequest.current?.abort();
+      const request = new AbortController();
       activeRequest.current = request;
+      const { signal } = request;
       setResult(pending);
 
       try {
         if (clearCache) {
+          // The cache update can finish. Only its follow-up read becomes obsolete.
           await refreshTemplateCache();
-          if (request !== activeRequest.current) return;
+          if (signal.aborted) return;
         }
-        const response = await listTemplates(search, undefined, status);
-        if (request === activeRequest.current) {
+        const response = await listTemplates(search, undefined, status, signal);
+        if (!signal.aborted) {
           setResult({ ...response, loading: false, error: null });
         }
       } catch (err) {
-        if (request !== activeRequest.current) return;
+        if (signal.aborted) return;
         const fallback = clearCache ? 'Failed to refresh templates' : 'Failed to load templates';
         setResult({
           ...empty,
           loading: false,
           error: err instanceof Error ? err.message || fallback : fallback,
         });
+      } finally {
+        if (request === activeRequest.current) activeRequest.current = null;
       }
     },
     [search, status]
@@ -80,6 +85,7 @@ export function useTemplateList(options: UseTemplateListOptions = {}): UseTempla
       timer.current = window.setTimeout(() => void load(false), typed ? 300 : 0);
     }
     return () => {
+      activeRequest.current?.abort();
       activeRequest.current = null;
       window.clearTimeout(timer.current);
     };

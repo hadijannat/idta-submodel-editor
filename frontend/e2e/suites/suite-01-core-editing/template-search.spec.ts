@@ -8,7 +8,9 @@ test.describe('Template search responses', () => {
     await templateSelector.goto();
   });
 
-  test('hides old choices and ignores a late response from an earlier search', async ({ page }) => {
+  test('hides old choices and cancels an earlier search before it can replace the results', async ({
+    page,
+  }) => {
     let release!: () => void;
     const hold = new Promise<void>((resolve) => {
       release = resolve;
@@ -20,7 +22,7 @@ test.describe('Template search responses', () => {
       await route.fulfill({ response });
     });
     const sent = page.waitForRequest(earlier);
-    const received = page.waitForResponse(earlier);
+    const cancelled = page.waitForEvent('requestfailed', (request) => earlier.test(request.url()));
     try {
       await templateSelector.searchInput.fill('Nameplate');
       await sent;
@@ -32,7 +34,14 @@ test.describe('Template search responses', () => {
     } finally {
       release();
     }
-    expect(await (await received).finished()).toBeNull();
+    await cancelled;
+    // Allow a stale rejection to reach React before checking the final list.
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done()))
+        )
+    );
     await expect(templateSelector.searchInput).toHaveValue('NonExistentTemplate12345');
     await expect(templateSelector.emptyState).toBeVisible();
     await expect(templateSelector.templateCards).toHaveCount(0);
@@ -85,15 +94,28 @@ test.describe('Template search responses', () => {
   test('keeps results and controls inside the panel on a narrow screen', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     await templateSelector.filterByStatus('all');
-    const overflow = await page
-      .locator(
-        '.template-selector-header, .template-item, .template-item-header, .template-group-heading'
-      )
-      .evaluateAll((nodes) =>
-        nodes
-          .filter((node) => node.scrollWidth > node.clientWidth + 1)
-          .map((node) => node.textContent?.trim())
+    await expect(templateSelector.templateCards.first()).toBeVisible();
+    await expect(templateSelector.statusFilter).toBeVisible();
+    await expect(templateSelector.refreshButton).toBeVisible();
+    const overflow = await page.locator('.template-selector').evaluate((panel) => {
+      const bounds = panel.getBoundingClientRect();
+      const left = Math.max(0, bounds.left);
+      const right = Math.min(innerWidth, bounds.right);
+      const controls = panel.querySelectorAll(
+        '.template-selector-header, .template-filter, button, .search-input, .template-item-header, .template-group-heading'
       );
+      return Array.from(controls)
+        .filter((node) => {
+          const box = node.getBoundingClientRect();
+          return (
+            !box.width ||
+            box.left < left - 1 ||
+            box.right > right + 1 ||
+            node.scrollWidth > node.clientWidth + 1
+          );
+        })
+        .map((node) => node.textContent?.trim() || node.className);
+    });
     expect(overflow).toEqual([]);
   });
 
