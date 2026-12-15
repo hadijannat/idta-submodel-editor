@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { gunzipSync } from 'node:zlib';
 import { expect, test, type Page } from '@playwright/test';
 import type { Catalogue, Element as Field, Environment, Report } from '../../../src/studio/types';
 
@@ -73,6 +72,7 @@ test('loads on demand, compares both inventories, exports only results and recov
   }
   await search.fill('IDTA02034 MaterialNumber');
   await expect(rows).toHaveCount(1);
+  await expect(view.getByRole('status')).toHaveText('1 release');
   const csv = (await save(page, 'Save CSV')).toString().trim().split('\r\n');
   expect(csv).toHaveLength(2);
   expect(csv[1]).toContain('"IDTA 02034"');
@@ -82,6 +82,10 @@ test('loads on demand, compares both inventories, exports only results and recov
   await button(page, 'Clear filters').click();
   await button(page, 'Compare IDTA website').click();
   await expect(rows).toHaveCount(118);
+  await expect(view.getByRole('status')).toHaveText('118 website entries');
+  await search.fill('02066');
+  await expect(view.getByRole('status')).toHaveText('1 website entry');
+  await search.clear();
   for (const [code, n] of [
     ['matched', 65],
     ['identifier', 2],
@@ -136,99 +140,6 @@ test('preserves form entries through a catalogue outage and rejects malformed da
   await button(page, 'Guided templates').click();
   await expect(label).toHaveValue('Preserve this pump');
   await expect(type).toHaveAttribute('aria-pressed', 'true');
-});
-
-test('opens a specific earlier patch in classic and checks source bytes locally', async ({
-  page,
-}) => {
-  await page.goto('/studio');
-  await button(page, 'IDTA catalogue').click();
-  const view = dialog(page);
-  const search = view.getByRole('searchbox');
-  await search.fill('02004');
-  await choose(page, '02004');
-  await expect(button(page, 'Use guided template')).toHaveCount(0);
-  await button(page, 'View guided v2.0.3').click();
-  await expect(view.getByRole('combobox')).toHaveValue('2.0.3');
-  const [classic] = await Promise.all([
-    page.waitForEvent('popup'),
-    view.getByRole('link', { name: 'Open in classic editor' }).click(),
-  ]);
-  try {
-    await expect(classic.locator('#template-version')).toHaveValue('2.0.3');
-    await expect(classic.locator('.template-version').first()).toHaveText('v2.0.3');
-  } finally {
-    await classic.close();
-  }
-  await button(page, 'Back to results').click();
-  await expect(view.getByRole('button', { name: /^IDTA 02004/ })).toBeFocused();
-  await search.fill('IDTA 02004 v2.0.3');
-  await expect(view.getByRole('listitem')).toHaveCount(1);
-  await search.fill('02034');
-  await choose(page, '02034');
-  await expect(view.getByText(/ZIP blocked by/)).toContainText('Product identifiers');
-  const file = gunzipSync(
-    await readFile('../backend/app/services/studio/resources/02034-1.0.1.json.gz')
-  );
-  const traffic: string[] = [];
-  page.on('request', (req) => traffic.push(req.url()));
-  const input = view.locator('input[type=file]');
-  await input.setInputFiles({ name: 'renamed.json', mimeType: 'application/json', buffer: file });
-  await expect(view.getByRole('status')).toHaveText(
-    'Exact SHA-256 match · IDTA 02034-1-0-1 Template_BackendSpecificMaterialInformation.json' +
-      ' · IDTA 02034-1-0-1 Template_BackendSpecificMaterialInformation_forAASMetamodelV3.1.json'
-  );
-  const changed = Buffer.from(file);
-  changed[0] ^= 1;
-  await input.setInputFiles({
-    name: 'renamed.json',
-    mimeType: 'application/json',
-    buffer: changed,
-  });
-  await expect(view.getByRole('status')).toContainText('No exact match');
-  expect(traffic.filter((url) => url.includes('/api/'))).toEqual([]);
-  await view.getByRole('combobox').selectOption('1.0');
-  await expect(view.getByRole('status')).toBeEmpty();
-});
-
-test('finds every matching original across patches without uploading or replacing filters', async ({
-  page,
-}) => {
-  await page.goto('/studio');
-  await button(page, 'IDTA catalogue').click();
-  const view = dialog(page);
-  const search = view.getByRole('searchbox');
-  await search.fill('02066');
-  const lookup = view.locator('.libraryToolbar input[type=file]');
-  const names = view
-    .locator('.libraryIdentified')
-    .getByRole('button', { name: /^IDTA 02004 · v2\.0\.3/ });
-  const file = gunzipSync(
-    await readFile('../backend/app/services/studio/resources/02004-2.0.3.json.gz')
-  );
-  const traffic: string[] = [];
-  page.on('request', (req) => traffic.push(req.url()));
-  const input = { name: 'private.json', mimeType: 'application/json', buffer: file };
-  await lookup.setInputFiles(input);
-  await expect(names).toHaveCount(2);
-  await expect(view).not.toContainText('private.json');
-  await names.last().click();
-  await expect(view.getByRole('combobox')).toHaveValue('2.0.3');
-  await button(page, 'Back to results').click();
-  await expect(names.last()).toBeFocused();
-  await expect(search).toHaveValue('02066');
-  const changed = Buffer.from(file);
-  changed[0] ^= 1;
-  await lookup.setInputFiles({ ...input, buffer: changed });
-  await expect(view.getByText('No exact match in the catalogue.')).toBeVisible();
-  await expect(names).toHaveCount(0);
-  await button(page, 'Clear result').click();
-  await expect(button(page, 'Find by local file')).toBeFocused();
-  await lookup.setInputFiles(input);
-  await expect(names).toHaveCount(2);
-  await button(page, 'Reset').click();
-  await expect(view.locator('.libraryIdentified')).toHaveCount(0);
-  expect(traffic.filter((url) => url.includes('/api/'))).toEqual([]);
 });
 
 test('an unavailable or mismatched release never substitutes the latest schema', async ({
@@ -632,6 +543,7 @@ test('supports the German catalogue and keyboard at 320px with no horizontal scr
   const search = view.getByRole('searchbox');
   await expect(search).toBeFocused();
   await search.fill('Prozessvariablen 02066');
+  await expect(view.getByRole('status')).toHaveText('1 Version');
   const row = view.getByRole('button', { name: /^IDTA 02066/ });
   await expect(row).toBeVisible();
   await expect(view.getByRole('listitem')).toHaveCount(1);

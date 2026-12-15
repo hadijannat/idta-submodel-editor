@@ -64,6 +64,13 @@ export default function Browse({
       (!relation || r.relation === relation)
   );
   const count = website ? webRows.length : rows.length;
+  const resultLabel = website
+    ? count === 1
+      ? t('website entry', 'Website-Eintrag')
+      : t('website entries', 'Website-Einträge')
+    : count === 1
+      ? t('release', 'Version')
+      : t('releases', 'Versionen');
   const guideHints: Record<Code, string> = {
     '02006': t('Identity, address and markings', 'Identität, Adresse und Kennzeichnungen'),
     '02003': t('Technical properties', 'Technische Eigenschaften'),
@@ -236,7 +243,7 @@ export default function Browse({
       </div>
       <div className="libraryToolbar">
         <strong role="status">
-          {count} {website ? t('website entries', 'Website-Einträge') : t('releases', 'Versionen')}
+          {count} {resultLabel}
         </strong>
         {!website && coverage !== 'guided' && (
           <label className="check">
