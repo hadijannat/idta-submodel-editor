@@ -25,8 +25,9 @@ Studio uses JSON responses. Protect the entire `/api/studio/` path at the gatewa
 Use the returned code verbatim as one URL-encoded path segment. A single IDTA number can have several versions or two templates in one release. The source digest `sha256` and the plan digest `planSha256` identify different files. The [release index](studio-guides.md) links to the original files.
 
 ```sh
-curl -fsS 'http://localhost:8000/api/studio/templates?guides=v6'
-curl -fsS 'http://localhost:8000/api/studio/guides/02017%401.2.2'
+studio=http://localhost:8000/api/studio
+curl -fsS "$studio/templates?guides=v6"
+curl -fsS "$studio/guides/02017%401.2.2"
 ```
 
 The `guides` value selects a client contract. The bundled snapshot returns 3 entries for `v1` (also the default), 5 for `v2`, 17 for `v3`, 35 for `v4`, 58 for `v5` and 77 for `v6`. A server that predates a requested contract may reject the version. Upgrade the backend before the UI and keep their installed resources together.

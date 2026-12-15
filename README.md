@@ -47,7 +47,7 @@ In **IDTA catalogue**, search by number, title, field, semantic ID, filename or 
 | Battery data | [Assemble passport parts](docs/features/supplier-studio.md#assemble-a-battery-passport) and review conflicts in shared definitions. |
 | Equipment and interfaces | [Link assets and capabilities](docs/features/supplier-studio.md#link-assets-and-describe-capabilities), [describe endpoints](docs/features/supplier-studio.md#connect-an-asset-interface) or [match AutomationML IDs](docs/features/supplier-studio.md#link-an-automationml-project). |
 
-**77 guided choices across all 75 published release lines** in the [pinned IDTA repository](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd). Each line covers one major/minor version of a template or part. Studio guides the newest patch of each line, both templates in 02001 and the earlier 02004 v2.0.3 patch. Search spans 235 releases including older patches and deprecated lines.
+**77 guided choices across all 75 published release lines** in the [pinned IDTA repository](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd). Each line covers one major/minor version of a template or part. Studio guides the newest patch of each line, both templates in 02001 and the earlier 02004 v2.0.3 patch. Search spans 235 releases including older patches and deprecated lines. See [which versions and variants are covered](docs/features/supplier-studio.md#where-the-idta-lists-differ), including 02008 and 02021.
 
 [The table of all 75 published lines](docs/reference/studio-guides.md) links each guide to its specification and source. It separates guided authoring from three checks on the latest published patches. **74** opened an original file, **61** passed the classic editor checks and **19** passed a separate buyer ZIP test using a synthetic classic export. These counts describe the fixtures. Review your own package and test it with the receiving system.
 
@@ -58,16 +58,17 @@ In **IDTA catalogue**, search by number, title, field, semantic ID, filename or 
 | **Source** | Studio matches a guide to its release, semantic ID and source digest. Five quick starts load immediately. The other 72 plans load from the service on demand. |
 | **Draft** | Check required fields, references, identifiers and buyer rules. Confirm proposed values and supply actual attachments. [See how files and drafts are handled.](docs/features/supplier-studio.md#data-handling-and-limits) |
 | **Export** | Choose the target model and AASX format. Studio reopens the bytes and compares the environment and attachments. A separate BaSyx read can reveal a difference even when the file opens. |
-| **Receipt** | Inspect digests and reader results, then reopen the buyer ZIP. [Review the checks](docs/features/supplier-studio.md#how-to-read-the-checks) and [known source differences](docs/features/supplier-studio.md#interpret-source-differences) before making a delivery decision. |
+| **Receipt** | Inspect digests and reader results, then reopen the buyer ZIP. [Read the checks](docs/features/supplier-studio.md#how-to-read-the-checks) and [compare receiver results](docs/features/supplier-studio.md#what-two-receiving-systems-returned) before sharing. |
 
 ### Inspect the API
 
 With the backend running, query the catalogue, list the guides supported by the current client and load the Asset Interfaces Description plan for 1.2.2.
 
 ```sh
-curl -fsS http://localhost:8000/api/studio/catalogue
-curl -fsS 'http://localhost:8000/api/studio/templates?guides=v6'
-curl -fsS 'http://localhost:8000/api/studio/guides/02017%401.2.2'
+studio=http://localhost:8000/api/studio
+curl -fsS "$studio/catalogue"
+curl -fsS "$studio/templates?guides=v6"
+curl -fsS "$studio/guides/02017%401.2.2"
 ```
 
 The `guides` parameter preserves older client behaviour. Without it, the templates endpoint returns the three original guides. See the [API reference](docs/reference/api-endpoints.md#supplier-studio) for uploads, review requests and response types.

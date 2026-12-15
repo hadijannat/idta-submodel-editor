@@ -6,6 +6,7 @@ repo_name: hadijannat/idta-submodel-editor
 
 theme:
   name: material
+  font: false
   palette:
     - scheme: default
       primary: custom

@@ -18,6 +18,9 @@ it('filters the docs table across instant navigation without changing source lin
       <tr><td>02017</td><td><a href="/pdf-old">Asset interfaces</a></td><td><a href="/v1">1.0.1</a></td><td>Opens</td><td>Passed</td><td>Blocked</td></tr>
       <tr><td>02017</td><td><a href="/pdf">Asset interfaces</a></td><td><a href="/v2">1.2.2</a></td><td>Opens</td><td>Passed</td><td>Passed</td></tr>
       <tr><td>02035-6</td><td>Battery</td><td>1.0.2</td><td>Blocked</td><td>Check</td><td>N/A</td></tr>
+      <tr><td>02011</td><td>IEC 81346 structure</td><td>1.0.3</td><td>Opens</td><td>Check</td><td>N/A</td></tr>
+      <tr><td>02011</td><td>Hierarchical structures</td><td>1.1.4</td><td>Opens</td><td>Check</td><td>N/A</td></tr>
+      <tr><td>02099-1</td><td>Metadata</td><td>1.0.2</td><td>Opens</td><td>Check</td><td>N/A</td></tr>
     </tbody>
   </table>`;
   document.body.innerHTML = '<article>' + table + '</article>';
@@ -34,7 +37,28 @@ it('filters the docs table across instant navigation without changing source lin
     within(screen.getByRole('table', { name: 'Published releases' }))
       .getAllByRole('row')
       .slice(1);
-  expect(rows()).toHaveLength(3);
+  expect(rows()).toHaveLength(6);
+  await user.type(search, 'IDTA 02011-1');
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toHaveTextContent('IEC 81346');
+  await user.clear(search);
+  await user.type(search, '02099');
+  expect(rows()).toHaveLength(1);
+  expect(rows()[0]).toHaveTextContent('02099-1');
+  await user.clear(search);
+  for (const [terms, count] of [
+    ['IDTA02017 v1.2', 1],
+    ['02017@1.2.2', 1],
+    ['1.2.20', 0],
+    ['2.2', 0],
+    ['1.2.2', 1],
+    ['1.2.2 02011', 0],
+    ['asset 02017', 2],
+  ] as const) {
+    await user.type(search, terms);
+    expect(rows(), terms).toHaveLength(count);
+    await user.clear(search);
+  }
   await user.type(search, ' IDTA   02017 V1.2.2 ');
   expect(rows()).toHaveLength(1);
   expect(
@@ -49,9 +73,9 @@ it('filters the docs table across instant navigation without changing source lin
   expect(screen.getByRole('status')).toHaveTextContent('No matches');
   await user.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(search).toHaveFocus();
-  expect(rows()).toHaveLength(3);
+  expect(rows()).toHaveLength(6);
   for (const [label, expected] of [
-    ['Original opens', 2],
+    ['Original opens', 5],
     ['Classic checks passed', 2],
     ['Buyer ZIP passed', 1],
     ['Buyer ZIP blocked', 1],
@@ -62,6 +86,6 @@ it('filters the docs table across instant navigation without changing source lin
 
   document.body.innerHTML = '<article>' + heading + table + '</article>';
   navigate();
-  expect(screen.getByRole('status')).toHaveTextContent('3 of 3');
-  expect(rows()).toHaveLength(3);
+  expect(screen.getByRole('status')).toHaveTextContent('6 of 6');
+  expect(rows()).toHaveLength(6);
 });

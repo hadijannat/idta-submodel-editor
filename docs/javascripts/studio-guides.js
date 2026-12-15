@@ -2,18 +2,25 @@
 // Material replaces the article during instant navigation, including browser Back.
 let scrollRegions;
 function enhanceStudioGuides() {
-  // Material wraps wide tables in scrolling containers. Make overflow reachable
-  // with the keyboard, without turning every short table into a tab stop.
+  // Keep wide tables and code samples reachable with the keyboard. Leave
+  // explicit author-defined tab stops alone.
   if (typeof ResizeObserver !== 'undefined') {
     scrollRegions?.disconnect();
     scrollRegions = new ResizeObserver((entries) => {
       for (const { target } of entries) {
-        if (target.scrollWidth > target.clientWidth) target.tabIndex = 0;
-        else target.removeAttribute('tabindex');
+        if (target.scrollWidth > target.clientWidth) {
+          if (!target.hasAttribute('tabindex')) {
+            target.tabIndex = 0;
+            target.dataset.studioScroll = '';
+          }
+        } else if (target.hasAttribute('data-studio-scroll')) {
+          target.removeAttribute('tabindex');
+          delete target.dataset.studioScroll;
+        }
       }
     });
     document
-      .querySelectorAll('article .md-typeset__scrollwrap')
+      .querySelectorAll('article .md-typeset__scrollwrap, article pre > code')
       .forEach((el) => scrollRegions.observe(el));
   }
   const section = document.querySelector('article #published-releases');
@@ -36,7 +43,14 @@ function enhanceStudioGuides() {
     row.cells[2]
       .querySelector('a')
       ?.setAttribute('aria-label', version + ' · IDTA ' + number + ' source files');
-    return { row, values, text: 'idta ' + values[0] + ' ' + values[1] + ' v' + values[2] };
+    // The Content Hub assigns 02011-1 to the IEC extension alone. Its Git
+    // folder and the general hierarchy template both use 02011.
+    const alias = number === '02011' && title.includes('81346') ? '02011-1' : '';
+    return {
+      row,
+      values,
+      text: 'idta ' + values[0] + ' ' + alias + ' ' + values[1] + ' v' + values[2],
+    };
   });
   table.setAttribute('data-studio-releases', '');
   table.setAttribute('aria-labelledby', section.id);
@@ -71,7 +85,19 @@ function enhanceStudioGuides() {
   section.after(controls);
 
   function update() {
-    const words = query.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const words = query.value
+      .toLowerCase()
+      .replace(/idta(?=\d)/g, 'idta ')
+      .split(/[\s@]+/)
+      .filter(Boolean);
+    // A version names a release line or an exact patch. A search for 2.2
+    // must not match the last two components of 1.2.2.
+    const versions = [];
+    const terms = [];
+    for (const word of words) {
+      if (/^v?\d+\.\d+(\.\d+)?$/.test(word)) versions.push(word.replace(/^v/, ''));
+      else terms.push(word);
+    }
     let shown = 0;
     for (const { row, values, text } of rows) {
       const match =
@@ -80,7 +106,10 @@ function enhanceStudioGuides() {
         (filter.value === 'classic' && values[4] === 'passed') ||
         (filter.value === 'buyer' && values[5] === 'passed') ||
         (filter.value === 'blocked' && values[5] === 'blocked');
-      row.hidden = !match || !words.every((word) => text.includes(word));
+      const release = versions.every(
+        (version) => values[2] === version || values[2].startsWith(version + '.')
+      );
+      row.hidden = !match || !release || !terms.every((word) => text.includes(word));
       if (!row.hidden) shown++;
     }
     count.textContent = shown
