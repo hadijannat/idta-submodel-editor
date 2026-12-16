@@ -21,6 +21,7 @@ import {
 } from './model';
 import { dialogTrigger } from './dialogTrigger';
 import {
+  fieldId,
   materialValues,
   variableIssue,
   variableKey,
@@ -320,7 +321,7 @@ function TreeRow(props: RowProps) {
   const title = label(key, locale);
   const sm = draft.environment.submodels![index];
   const code = codeOf(catalogue, sm);
-  const id = 'element-' + index + '-' + path.join('-');
+  const id = fieldId(index, path);
   const group = path.length === 2 ? children(sm)[path[0]] : undefined;
   const variable =
     code === '02066' && group && template
@@ -609,6 +610,7 @@ function TreeRow(props: RowProps) {
         </div>
       ) : el.modelType === 'File' ? (
         <FileField
+          id={id}
           field={props.fileFields?.get(el)}
           title={title}
           el={el}

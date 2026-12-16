@@ -1,11 +1,11 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { guideTree } from './guideTree';
-import { fieldTarget, quantityUnit, quantityUnits } from './guided';
+import { destination, fieldLocation, missingTemplate } from './issueTarget';
 import { indexIdentities, quickIssues } from './catalogue';
 import PublishedFields, { PublishedPreview } from './PublishedFields';
 import { AllFields, FieldGuide, ValueInput } from './Fields';
 import { FileField } from './FileField';
-import { countryName, label, titles } from './language';
+import { label, titles } from './language';
 import { Language, useText } from './locale';
 import {
   assureField,
@@ -13,13 +13,11 @@ import {
   children,
   codeOf,
   langValues,
-  keyFor,
   includesTemplate,
   lookup,
   makeShell,
   nameplate,
   pin,
-  partPath,
   putFile,
   removeAt,
   setText,
@@ -31,8 +29,8 @@ import {
 } from './model';
 import { dialogTrigger } from './dialogTrigger';
 import { Control, Icon, Modal } from './ui';
-import pump from './pump.svg';
-import type { Catalogue, Code, Draft, Element, Mutate, Screen, Submodel } from './types';
+import { Preview, GuidedPreview } from './ProductPreview';
+import type { Catalogue, Code, Draft, Mutate, Screen } from './types';
 
 interface Props {
   draft: Draft;
@@ -55,195 +53,6 @@ interface Props {
   historyStep: number;
   undo?: () => void;
   redo?: () => void;
-}
-const groups: Record<Exclude<Screen, 'fields' | 'structure'>, string[]> = {
-  maker: [
-    'ManufacturerName',
-    'CityName',
-    'PostalCode',
-    'CountryCode',
-    'StreetName',
-    'StreetNo',
-    'ManufacturerId',
-  ],
-  product: [
-    'TypeNameOfProduct',
-    'SerialNumber',
-    'UniqueProductIdentifier',
-    'ModelNameOfProduct',
-    'ArticleNumber',
-    'DateOfManufacture',
-    'CountryOfOrigin',
-    'ProductTypeId',
-    'OrderCodeOfProduct',
-  ],
-  files: [
-    'CompanyLogo',
-    'MarkingFile',
-    'Markings',
-    'TypeOfConformityRegulation',
-    'IdentifierOfCertificate',
-    'DateOfIssue',
-    'EndOfValidity',
-  ],
-  identity: ['shell', 'asset', 'kind', 'source'],
-};
-function destination(key: string): Screen {
-  const normalized =
-    key
-      .replace(/^submodels\[\d+\]\./, '')
-      .split('.')
-      .pop() || key;
-  if (key.startsWith('Markings[')) return 'fields';
-  if (key.startsWith('TypeNameOfProduct')) return 'product';
-  if (/submodels\[\d+\]\.id$/.test(key)) return 'identity';
-  return (
-    (Object.entries(groups).find(([, ids]) => ids.includes(normalized))?.[0] as Screen) ?? 'fields'
-  );
-}
-
-function GuidedPreview({ sm, code, d }: { sm: Submodel; code: '02034' | '02066'; d: Draft }) {
-  const locale = useContext(Language);
-  const t = useText();
-  const read = (field?: Element) =>
-    [textOf(field, locale), textOf(field), ...langValues(field).map((v) => v.text)].find((value) =>
-      value.trim()
-    ) ?? '';
-  const measurement = (field?: Element) => {
-    const value = read(field);
-    if (!field || !value) return t('No value yet', 'Noch kein Wert');
-    const unit = quantityUnits.find(([unit]) => unit === quantityUnit(field));
-    return unit ? value + ' ' + t(unit[1], unit[2]) : value;
-  };
-  const materials = code === '02034';
-  const group = lookup(sm, 'MaterialSystemProperties');
-  const rows = materials
-    ? (group ? children(group) : [])
-        .map((field) => [label(field.idShort || '', locale), read(field)])
-        .filter(([, value]) => value.trim())
-    : children(sm)
-        .filter((field) => field.modelType === 'SubmodelElementCollection')
-        .map((field) => [
-          read(lookup(field, 'key')) || label(field.idShort || '', locale),
-          measurement(lookup(field, 'currentValue')),
-        ]);
-  return (
-    <section className="preview guidedPreview">
-      <div className="previewTop">
-        <div className="overline">
-          <span className="tealDot" />
-          {t('Live preview', 'Vorschau')}
-        </div>
-        <span className="miniTag">IDTA {code}</span>
-      </div>
-      <h2>{d.label}</h2>
-      {d.example && <span className="micro">{t('Example', 'Beispiel')}</span>}
-      {rows.length ? (
-        <dl>
-          {rows.map(([name, value], i) => (
-            <div key={i}>
-              <dt>{name}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <p>
-          {materials
-            ? t('Entered material values appear here.', 'Hier erscheinen Ihre Materialangaben.')
-            : t(
-                'Selected variables and readings appear here.',
-                'Hier erscheinen ausgewählte Variablen und Messwerte.'
-              )}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function Preview({ d }: { d: Draft }) {
-  const locale = useContext(Language);
-  const t = useText();
-  const np = nameplate(d);
-  const value = (key: string) =>
-    textOf(lookup(np, key), locale) ||
-    textOf(lookup(np, key)) ||
-    langValues(lookup(np, key))[0]?.text;
-  const title = value('TypeNameOfProduct') || d.label;
-  const loc = [value('CityName'), countryName(value('CountryCode') || '', locale)]
-    .filter(Boolean)
-    .join(' · ');
-  const logo = d.files.find(
-    (p) =>
-      p.path === partPath(value('CompanyLogo') || '') &&
-      ['image/png', 'image/jpeg', 'image/svg+xml'].includes(p.media) &&
-      /\.(png|jpe?g|svg)$/i.test(p.path)
-  );
-  const kind = shellOf(d)?.assetInformation.assetKind;
-  return (
-    <section className={'preview ' + (d.example ? 'samplePreview' : '')}>
-      <div className="previewTop">
-        <div className="overline">
-          <span className="tealDot" />
-          {t('Live preview', 'Vorschau')}
-        </div>
-        {d.example && <span className="micro">{t('Example', 'Beispiel')}</span>}
-      </div>
-      {d.example ? (
-        <img className="pump" src={pump} alt={t('Example pump', 'Beispielpumpe')} />
-      ) : (
-        <div className="productDrawing">
-          {logo ? (
-            <img
-              alt={t('Company logo', 'Firmenlogo')}
-              src={'data:' + logo.media + ';base64,' + logo.data}
-            />
-          ) : (
-            <svg
-              viewBox="0 0 250 110"
-              className="technicalDrawing"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.25"
-              aria-hidden="true"
-            >
-              <path d="M66 41 125 9l59 32v30l-59 31-59-31z" fill="#d0e7e5" />
-              <path d="m66 41 59 32 59-32-59-32z" fill="#f3fbfa" />
-              <path d="M125 73v29l59-31V41Z" fill="#a8d1d1" />
-              <path d="m96 25 59 32v15l-9 5V62L87 30z" fill="#8bbbbb" />
-              <path d="m76 58 20 11v9L76 67z" fill="#fcffff" />
-              <path
-                d="m32 80 38-20M180 31l28-16M124 9v93M66 71l59-30 59 30"
-                strokeDasharray="3 4"
-                opacity=".55"
-              />
-            </svg>
-          )}
-        </div>
-      )}
-      <div className="previewBody">
-        <div className="row spread">
-          <h2>{title}</h2>
-          {kind && <span className="miniTag">{kind}</span>}
-        </div>
-        <div className="mono productKey">
-          {[d.label !== title ? d.label : null, value('SerialNumber')]
-            .filter(Boolean)
-            .join(' / ') ||
-            shellOf(d)?.idShort ||
-            t('Draft', 'Entwurf')}
-        </div>
-        {np && (
-          <div className="makerLine">
-            <strong>
-              {value('ManufacturerName') || t('Manufacturer pending', 'Hersteller fehlt')}
-            </strong>
-            {loc && <small>{loc}</small>}
-          </div>
-        )}
-      </div>
-    </section>
-  );
 }
 
 export default function Editor(props: Props) {
@@ -340,29 +149,15 @@ export default function Editor(props: Props) {
   const hasMarkings = !!lookup(np, 'Markings');
   const phase = tabs.findIndex(([id]) => id === selected);
   function issueAction(key: string) {
-    const missing = templates.find((template) => template.number === key);
-    if (missing) return dialogTrigger(() => onAdd(keyFor(missing)));
+    const missing = missingTemplate(catalogue, key);
+    if (missing) return dialogTrigger(() => onAdd(missing));
     if (key === 'source') return dialogTrigger(() => setSourceOpen(true));
     return () => jump(key);
   }
   function jump(key: string) {
-    if (key.startsWith('Markings[')) {
-      if (np) setIndex(d.environment.submodels!.indexOf(np));
-      go('fields', 'Markings');
-      return;
-    }
-    const sub = /^submodels\[(\d+)\]/.exec(key);
-    const target = sub && d.environment.submodels?.[Number(sub[1])];
-    if (sub && target && destination(key) === 'fields') {
-      const i = Number(sub[1]);
-      setIndex(i);
-      const guideCode = codeOf(catalogue, target);
-      go('fields', guideCode && 'key' in catalogue[guideCode] ? key : fieldTarget(target, i, key));
-      return;
-    }
-    const dest = destination(key);
-    if (dest !== 'identity' && np && !isNameplate) setIndex(d.environment.submodels!.indexOf(np));
-    go(dest, key);
+    const target = fieldLocation(d, catalogue, key);
+    if (target.index !== undefined) setIndex(target.index);
+    go(target.screen, target.key);
   }
   useEffect(() => {
     if (!focus) return;
@@ -371,9 +166,10 @@ export default function Editor(props: Props) {
       .split('.')
       .pop();
     const input = /^element-\d+(?:-\d+)+$/.test(focus)
-      ? document.querySelector<HTMLElement>(
-          '[data-tree="' + focus + '"] input, [data-tree="' + focus + '"] select'
-        ) || document.getElementById(focus)
+      ? document.getElementById(focus) ||
+        document.querySelector<HTMLElement>(
+          '[data-tree="' + focus + '"] input:not([hidden]), [data-tree="' + focus + '"] select'
+        )
       : document.getElementById('studio-' + focus) || document.getElementById('studio-' + id);
     if (input) {
       for (

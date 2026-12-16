@@ -1521,3 +1521,28 @@ test('finds either bound of a range in an imported model', async ({ page }) => {
   await page.getByLabel('Search fields').fill('12349');
   await expect(page.getByText('No matching fields in this submodel.')).toBeVisible();
 });
+
+test('opens the second marking file picker from the template review without changing the first', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Use 52062').click();
+  await section(page, 'All fields').click();
+  await page.getByLabel('Search fields').fill('Marking');
+  await button(page, 'Add item').click();
+  await expect(button(page, 'Remove Marking')).toHaveCount(2);
+  await section(page, 'Manufacturer').click();
+  await review(page);
+  const issue = page.locator('.problemRow').filter({
+    hasText: 'submodels[0].Markings[1].MarkingFile',
+  });
+  await expect(issue).toContainText('Enter marking file.');
+  await issue.getByRole('button', { name: 'Fix' }).click();
+  const pickers = page
+    .locator('[data-key="MarkingFile"]')
+    .getByRole('button', { name: /Choose file|Replace/ });
+  await expect(pickers).toHaveCount(2);
+  await expect(pickers.nth(1)).toBeFocused();
+  await expect(pickers.first()).toHaveAccessibleName(/Replace/);
+  await expect(pickers.nth(1)).toHaveAccessibleName(/Choose file/);
+});
