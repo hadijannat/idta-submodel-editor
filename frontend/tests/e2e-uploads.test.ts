@@ -53,7 +53,8 @@ it('sends binary PDF and AASX uploads with their original form fields', async ()
     await check(pdf.form, 'document.pdf', 'application/pdf');
     await check(aasx.form, 'pump.aasx', 'application/asset-administration-shell-package+xml');
   } finally {
+    const closed = once(server, 'close');
     server.close();
-    await context.dispose();
+    await Promise.all([closed, context.dispose()]);
   }
 });

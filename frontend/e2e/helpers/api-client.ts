@@ -271,36 +271,39 @@ export function toElementFormData(value: unknown): ElementFormData {
     if (isLanguageMap(value)) {
       return { value };
     }
-    // Otherwise, recursively transform nested objects
-    const elements: Record<string, ElementFormData> = {};
-    for (const [key, nested] of Object.entries(value)) {
-      elements[key] = toElementFormData(nested);
-    }
-    return { elements };
+    return fromElementValues(value);
   }
   return { value };
 }
 
-function isSubmodelFormData(value: unknown): value is SubmodelFormData {
+/** Build a form from raw fields, even when the only field is named "elements". */
+export function fromElementValues(fields: Record<string, unknown>) {
+  return {
+    elements: Object.fromEntries(
+      Object.entries(fields).map(([key, value]) => [key, toElementFormData(value)] as const)
+    ),
+  };
+}
+
+type SubmittedForm = SubmodelFormData | { elements: null; metadata?: SubmodelFormData['metadata'] };
+
+function isSubmittedForm(value: unknown): value is SubmittedForm {
   return (
     isPlainObject(value) &&
-    isPlainObject(value.elements) &&
-    // A flat submission may have a field named "elements" alongside other fields.
     Object.keys(value).every((key) => key === 'elements' || key === 'metadata') &&
-    Object.values(value.elements).every(isPlainObject) &&
+    (value.elements === null ||
+      (isPlainObject(value.elements) && Object.values(value.elements).every(isPlainObject))) &&
     (value.metadata === undefined || value.metadata === null || isPlainObject(value.metadata))
   );
 }
 
+/** A complete form takes precedence. Use fromElementValues for ambiguous raw fields. */
 export function toSubmodelFormData(
-  formData: Record<string, unknown> | SubmodelFormData | null | undefined
+  formData: Record<string, unknown> | SubmittedForm | null | undefined
 ): SubmodelFormData {
-  if (isSubmodelFormData(formData)) return formData;
-  const elements: Record<string, ElementFormData> = {};
-  for (const [key, value] of Object.entries(formData || {})) {
-    elements[key] = toElementFormData(value);
-  }
-  return { elements };
+  if (!isSubmittedForm(formData)) return fromElementValues(formData ?? {});
+  // Mirror the backend validator without modifying the caller's form.
+  return formData.elements === null ? { ...formData, elements: {} } : formData;
 }
 
 /**

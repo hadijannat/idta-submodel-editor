@@ -15,6 +15,8 @@ Use this file to record prioritized review findings and remediation status for e
 | --- | --- | --- |
 | P3 | Four file download handlers, three successful review observers and repeated selectors in the Studio browser suites could drift apart. | Centralize the shared actions in studio-helpers.ts. Keep the dialog path for interrupted requests in studio.spec.ts. The same 102 cases in 14 files passed in Chromium, WebKit and Firefox, including report comparison and rejected requests. |
 | P2 | The shared API helper treated a property named `elements` as a complete form. Loose multipart types also hid incompatible requests from TypeScript. | Distinguish structured forms from individual fields and pass typed file data to Playwright. Transformation and loopback tests preserve metadata, uploaded bytes, filenames and an explicit false OCR flag. |
+| P3 | A lone collection called `elements` can resemble a complete form, and the backend accepts a null element map. | Share field conversion through `fromElementValues` for explicitly raw data. Test both representations and normalize a null form map without mutating its metadata. |
+| P3 | The upload test could finish before its loopback server closed. | Wait for the close event and Playwright disposal together. Repeat the test on each supported Node version used in this review. |
 
 ### Industrial onboarding and contributor guide · 2026-12-16
 
