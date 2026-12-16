@@ -9,6 +9,13 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio guide registry · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The v6 endpoint previously returned every installed plan. A staged guide could make a cached client reject the whole catalogue. | `releases.py` selects each immutable set by its reviewed source and plan hashes. `test_studio_releases.py` stages a new guide and compares six responses byte for byte, then checks missing and altered entries. |
+| P2 | The five quick starts lacked browser checks for a changed release or source digest. | The compiler generates `clientRelease.json` alongside the existing pins. The retry test in `catalogue.spec.ts` covers both mismatches and recovers the saved product. |
+
 ### Supplier Studio client compatibility baseline · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |

@@ -13,7 +13,8 @@ import json
 import re
 from pathlib import Path
 
-from app.services.studio.models import compact, semantic
+from app.services.studio import releases
+from app.services.studio.models import catalogue, compact, semantic
 from app.services.studio.published import CHILDREN, DIRECTORY, LIST
 from app.services.studio.safety import digest
 from scripts.build_studio_catalogue import OUTPUT, UPSTREAM, repository
@@ -366,6 +367,27 @@ def build(files: dict[str, bytes]) -> dict[str, bytes]:
     return result
 
 
+def client_contract(registry: dict) -> tuple[str, str]:
+    """Refuse drift before writing any generated frontend or backend files."""
+    quick = catalogue()
+    selected = releases.select(releases.CURRENT, quick, registry)
+    if (
+        quick.keys() & registry.keys()
+        or selected.keys() != quick.keys() | registry.keys()
+    ):
+        raise releases.ReleaseMismatch(
+            "Add new guides to a new client release before compiling them."
+        )
+    quick_sources = {
+        key: {"version": entry["version"], "sha256": entry["sha256"]}
+        for key, entry in selected.items()
+        if key in quick
+    }
+    contract = {"version": releases.CURRENT, "quickStarts": quick_sources}
+    pins = {k: v["planSha256"] for k, v in selected.items() if k in registry}
+    return json.dumps(contract, indent=2) + "\n", json.dumps(pins, indent=2) + "\n"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
@@ -375,9 +397,8 @@ def main() -> None:
     outputs = build(files)
     # A cached client must not open a saved product with a different rule set.
     registry = json.loads(outputs["index.json"])
-    pins = (
-        json.dumps({k: v["planSha256"] for k, v in registry.items()}, indent=2) + "\n"
-    )
+    contract_path = CLIENT_PINS.with_name("clientRelease.json")
+    contract, pins = client_contract(registry)
     # Only an exact, reviewed source can lead from a rejected package to a
     # separate blank guide. The reader still refuses to rewrite that package.
     embedded_path = CLIENT_PINS.with_name("embeddedSources.json")
@@ -393,6 +414,10 @@ def main() -> None:
         + "\n"
     )
     if args.check:
+        if contract_path.read_text() != contract:
+            raise SystemExit(
+                "The client version or quick starts differ from the release."
+            )
         if embedded_path.read_text() != embedded:
             raise SystemExit(
                 "The embedded source pins differ from the selected releases."
@@ -410,6 +435,7 @@ def main() -> None:
             if data != previous:
                 raise SystemExit(f"Guide differs from the pinned source: {name}")
     else:
+        contract_path.write_text(contract)
         embedded_path.write_text(embedded)
         CLIENT_PINS.write_text(pins)
         DIRECTORY.mkdir(exist_ok=True)

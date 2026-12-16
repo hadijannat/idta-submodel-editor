@@ -1,5 +1,7 @@
-export const guideCodes = ['02006', '02003', '02004', '02034', '02066'] as const;
-export type QuickCode = (typeof guideCodes)[number];
+import clientRelease from './clientRelease.json';
+
+export type QuickCode = keyof typeof clientRelease.quickStarts;
+export const guideCodes = Object.keys(clientRelease.quickStarts) as QuickCode[];
 export type PublishedCode = `${string}@${string}`;
 export type Code = QuickCode | PublishedCode;
 export type Locale = 'en' | 'de';

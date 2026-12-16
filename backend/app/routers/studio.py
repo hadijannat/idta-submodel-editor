@@ -14,7 +14,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.config import get_settings
-from app.services.studio import plant, published
+from app.services.studio import plant, published, releases
 from app.services.studio.backup import restore
 from app.services.studio.delivery import batch, inspect, read_buyer, review
 from app.services.studio.handoff import deliver, open_delivery
@@ -36,114 +36,25 @@ router = APIRouter(prefix="/api/studio", tags=["supplier-studio"])
 _batch_slots = BoundedSemaphore(2)
 
 
-# Each Studio client has labels and editors for a fixed set of guides. A cached
-# client predating guide negotiation expects exactly the original three.
-_V1_GUIDES = ("02006", "02003", "02004")
-_V2_GUIDES = (*_V1_GUIDES, "02034", "02066")
-# Keep the release sets stable for older browser tabs during staged updates.
-_V3_PLANS = (
-    "02002@1.0.4",
-    "02007@1.0.3",
-    "02013@1.0.3",
-    "02014@1.0.3",
-    "02019@1.0.4",
-    "02022@1.0.3",
-    "02029-1@1.0.2",
-    "02031-1@1.0",
-    "02031-2@1.0",
-    "02038-1@1.0.3",
-    "02046@1.0.2",
-    "02099-1@1.0.2",
-)
-
-
-_V4_PLANS = (
-    "02002@1.0.4",
-    "02004@2.0.4",
-    "02005@1.0.2",
-    "02005@1.1.2",
-    "02006@3.0.3",
-    "02007@1.0.3",
-    "02008@1.1.3",
-    "02009@1.0.2",
-    "02013@1.0.3",
-    "02014@1.0.3",
-    "02019@1.0.4",
-    "02022@1.0.3",
-    "02023@1.0.3",
-    "02029-1@1.0.2",
-    "02031-1@1.0",
-    "02031-2@1.0",
-    "02032@1.0.1",
-    "02035-1@1.0.1",
-    "02035-2@1.0.2",
-    "02035-3@1.0.2",
-    "02035-4@1.0.2",
-    "02035-5@1.0.2",
-    "02035-6@1.0.2",
-    "02035-7@1.0.2",
-    "02038-1@1.0.3",
-    "02046@1.0.2",
-    "02047@1.0.3",
-    "02080@1.0.2",
-    "02097@1.0",
-    "02099-1@1.0.2",
-)
-
-
-_V5_PLANS = (
-    *_V4_PLANS,
-    "02001@1.0.3",
-    "02001@1.0.3~pea",
-    "02010@1.0.3",
-    "02011@1.1.4",
-    "02011@1.0.3",
-    "02012@1.0.2",
-    "02015@2.0.3",
-    "02016@2.0.2",
-    "02018@1.0.2",
-    "02020@1.0.3",
-    "02021@1.0.3",
-    "02026@1.0.3",
-    "02027@1.0.2",
-    "02027@2.0.1",
-    "02036@1.0.1",
-    "02037-1@1.0",
-    "02045@1.0.2",
-    "02048@1.0.1",
-    "02053@1.0.3",
-    "02056@1.0.3",
-    "02058@1.0.2",
-    "02059@1.0.2",
-    "02060@1.0.2",
-)
-
-
 @router.get("/templates")
-def templates(
-    guides: Literal["v1", "v2", "v3", "v4", "v5", "v6"] = "v1",
-) -> dict[str, dict]:
+def templates(guides: releases.Version = "v1") -> dict[str, dict]:
     """Return only the guides supported by the requested client version."""
-    available = catalogue()
-    codes = _V1_GUIDES if guides == "v1" else _V2_GUIDES
-    result = {code: available[code] for code in codes}
-    if guides == "v3":
-        result.update({k: published.summaries()[k] for k in _V3_PLANS})
-    if guides == "v4":
-        result.update({k: published.summaries()[k] for k in _V4_PLANS})
-    if guides == "v5":
-        result.update({k: published.summaries()[k] for k in _V5_PLANS})
-    if guides == "v6":
-        result.update(published.summaries())
-    return result
+    try:
+        plans = {} if guides in ("v1", "v2") else published.summaries()
+        return releases.select(guides, catalogue(), plans)
+    except releases.ReleaseMismatch as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
 
 
 @router.get("/guides/{code}", response_class=Response)
 def published_guide(code: str) -> Response:
-    """Load one release on demand. Only installed plans are addressable."""
-    if code not in published.summaries():
-        raise HTTPException(404, "This published guide is not installed.")
-    return Response(content=published.plan_bytes(code), media_type="application/json")
+    """Load one release on demand. Only released plans are addressable."""
+    try:
+        if code not in published.summaries():
+            raise HTTPException(404, "This published guide is not installed.")
+        return Response(content=published.plan_bytes(code), media_type="application/json")
+    except releases.ReleaseMismatch as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
 
 
 @router.get("/catalogue", response_class=Response)
