@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { button, find, locate, openFields, openPlan, review, saved } from './published-helpers';
+import { button, find, locate, openFields, openPlan, review, saved } from './studio-helpers';
 
 test('announces conflicting imported roles until the supplier chooses one', async ({ page }) => {
   const plan = await openPlan(page, '02020@1.0.3');

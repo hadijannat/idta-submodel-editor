@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { button, dialog } from './published-helpers';
+import { button, dialog } from './studio-helpers';
 
 test('distinguishes IDTA release lines, old patches and Hub identifiers in the catalogue', async ({
   page,

@@ -88,7 +88,7 @@ export interface ElementFormData {
 
 export interface SubmodelFormData {
   elements: Record<string, ElementFormData>;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface SemanticSearchResult {
@@ -281,10 +281,21 @@ export function toElementFormData(value: unknown): ElementFormData {
   return { value };
 }
 
-export function toSubmodelFormData(formData: Record<string, unknown>): SubmodelFormData {
-  if (isPlainObject(formData) && 'elements' in formData) {
-    return formData as SubmodelFormData;
-  }
+function isSubmodelFormData(value: unknown): value is SubmodelFormData {
+  return (
+    isPlainObject(value) &&
+    isPlainObject(value.elements) &&
+    // A flat submission may have a field named "elements" alongside other fields.
+    Object.keys(value).every((key) => key === 'elements' || key === 'metadata') &&
+    Object.values(value.elements).every(isPlainObject) &&
+    (value.metadata === undefined || value.metadata === null || isPlainObject(value.metadata))
+  );
+}
+
+export function toSubmodelFormData(
+  formData: Record<string, unknown> | SubmodelFormData | null | undefined
+): SubmodelFormData {
+  if (isSubmodelFormData(formData)) return formData;
   const elements: Record<string, ElementFormData> = {};
   for (const [key, value] of Object.entries(formData || {})) {
     elements[key] = toElementFormData(value);
@@ -638,19 +649,13 @@ export class APIClient {
     templateName: string,
     options?: { provider?: string; use_ocr?: boolean }
   ): Promise<MagicImportJob> {
-    const formData: Record<string, unknown> = {
-      file: {
-        name: 'document.pdf',
-        mimeType: 'application/pdf',
-        buffer: pdfFile,
-      },
-      template_name: templateName,
-    };
-    if (options?.provider) formData['provider'] = options.provider;
-    if (options?.use_ocr !== undefined) formData['use_ocr'] = options.use_ocr;
-
     const response = await this.request.post(`${this.baseURL}/api/magic-import/jobs`, {
-      multipart: formData as Record<string, unknown>,
+      multipart: {
+        file: { name: 'document.pdf', mimeType: 'application/pdf', buffer: pdfFile },
+        template_name: templateName,
+        ...(options?.provider ? { provider: options.provider } : {}),
+        ...(options?.use_ocr === undefined ? {} : { use_ocr: options.use_ocr }),
+      },
     });
     return response.json();
   }
@@ -841,7 +846,7 @@ export class APIClient {
     filename: string,
     name?: string
   ): Promise<{ success: boolean; template?: Template; error?: string }> {
-    const formData: Record<string, unknown> = {
+    const formData = {
       file: {
         name: filename,
         mimeType: 'application/asset-administration-shell-package+xml',

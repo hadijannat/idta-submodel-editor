@@ -7,10 +7,11 @@ import {
   locate,
   members,
   review,
+  reviewTrigger,
   saved,
   select,
   start,
-} from './published-helpers';
+} from './studio-helpers';
 
 test('combines all seven battery parts, keeping shared definitions only after individual confirmation', async ({
   page,
@@ -64,9 +65,7 @@ test('combines all seven battery parts, keeping shared definitions only after in
   await page.reload();
   await expect(page.getByText(/downloaded guide has changed/)).toBeVisible();
   await expect(page.getByLabel('Switch submodel')).toHaveCount(0);
-  await expect(
-    page.getByRole('banner').getByRole('button', { name: /^Review(?: package)?$/ })
-  ).toBeDisabled();
+  await expect(reviewTrigger(page)).toBeDisabled();
   fail = false;
   await button(page, 'Retry').click();
   await expect(page.getByLabel('Switch submodel').locator('option')).toHaveCount(7);

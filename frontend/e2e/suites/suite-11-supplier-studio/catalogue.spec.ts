@@ -1,35 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
-import type { Catalogue, Element as Field, Environment, Report } from '../../../src/studio/types';
-
-const dialog = (page: Page) => page.getByRole('dialog');
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const choose = (page: Page, code: string) =>
-  dialog(page)
-    .getByRole('button', { name: new RegExp('^IDTA ' + code + ' ·') })
-    .click();
-async function save(page: Page, name: string) {
-  const [download] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
-  return readFile(await download.path());
-}
-async function review(page: Page) {
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      (r) => r.url().endsWith('/api/studio/review') && r.request().method() === 'POST'
-    ),
-    page
-      .getByRole('banner')
-      .getByRole('button', { name: /^Review(?: package)?$/ })
-      .click(),
-  ]);
-  expect(response.ok()).toBe(true);
-  return {
-    api: response.url(),
-    report: (await response.json()) as Report,
-    sent: response.request().postDataJSON(),
-  };
-}
+import { expect, test } from '@playwright/test';
+import type { Catalogue, Element as Field, Environment } from '../../../src/studio/types';
+import { button, chooseCatalogueEntry, dialog, download, review, saved } from './studio-helpers';
 
 test('loads on demand, compares both inventories, exports only results and recovers from a catalogue outage', async ({
   page,
@@ -75,7 +47,7 @@ test('loads on demand, compares both inventories, exports only results and recov
   await search.fill('IDTA02034 MaterialNumber');
   await expect(rows).toHaveCount(1);
   await expect(view.getByRole('status')).toHaveText('1 release');
-  const csv = (await save(page, 'Save CSV')).toString().trim().split('\r\n');
+  const csv = (await download(page, 'Save CSV')).toString().trim().split('\r\n');
   expect(csv).toHaveLength(2);
   expect(csv[1]).toContain('"IDTA 02034"');
   expect(csv[1]).toContain('"v1.0.1","Yes"');
@@ -250,7 +222,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   await type.click();
   await button(page, 'Browse all IDTA templates').click();
   await search.fill('ERP 02034');
-  await choose(page, '02034');
+  await chooseCatalogueEntry(page, '02034');
   await button(page, 'Use guided template').click();
   await expect(view.getByLabel('Product label')).toHaveValue('Assembly 42');
   await expect(type).toHaveAttribute('aria-pressed', 'true');
@@ -302,11 +274,11 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   await expect(view.locator('.choice[aria-pressed=true]')).toContainText('02066');
   await button(page, 'Browse all IDTA templates').click();
   await search.fill('02034');
-  await choose(page, '02034');
+  await chooseCatalogueEntry(page, '02034');
   await expect(button(page, 'Already in product')).toBeDisabled();
   await button(page, 'Back to results').click();
   await search.fill('PVM APWT');
-  await choose(page, '02066');
+  await chooseCatalogueEntry(page, '02066');
   await button(page, 'Use guided template').click();
   await view.getByRole('button', { name: 'Add submodel', exact: true }).click();
   const groups = guides['02066'].environment.submodels![0].submodelElements!;
@@ -395,9 +367,9 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   await expect(duration).toBeFocused();
   await expect(duration).toHaveValue('PT0S');
   await duration.fill('P0D');
-  await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+  await saved(page);
   await page.reload();
-  const { report, api, sent } = await review(page);
+  const { report, api, environment } = await review(page);
   expect(report.ready, JSON.stringify(report.issues)).toBe(true);
   expect(report.templates).toEqual(['02034', '02066']);
   const ids = view.locator('.materialIds');
@@ -418,7 +390,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
   await ids.locator('summary').click();
   expect(report.buyer).toEqual(buyer);
   expect(report.reader.status).toBe('passed');
-  const archive = await save(page, 'Buyer ZIP');
+  const archive = await download(page, 'Buyer ZIP');
   const result = await page.request.post(new URL('/api/studio/open?purpose=delivery', api).href, {
     multipart: { file: { name: 'example.zip', mimeType: 'application/zip', buffer: archive } },
   });
@@ -431,7 +403,7 @@ test('fulfils a buyer request with all eight material fields, all 19 variables a
     createHash('sha256').update(archive).digest('hex')
   );
   const env: Environment = reopened.environment;
-  expect(env).toEqual(sent.environment);
+  expect(env).toEqual(environment);
   expect(env.assetAdministrationShells![0].assetInformation.assetKind).toBe('Type');
   const [record, variables] = env.submodels!;
   const fields = record.submodelElements![0].value as Field[];
@@ -472,7 +444,7 @@ test('keeps the IDTA 02034 comparison on its own product in a mixed batch', asyn
       await page.getByLabel('City', { exact: true }).fill('Jena');
       await page.getByLabel('Country', { exact: true }).selectOption('DE');
     }
-    await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+    await saved(page);
     await button(page, 'Supplier Studio home').click();
   }
   await button(page, 'Check catalogue').click();
@@ -500,7 +472,7 @@ test('preserves a saved product across incompatible guide sets and a changed pla
   await page.goto('/studio');
   await button(page, 'Open example').click();
   await button(page, 'Use 52062').click();
-  await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+  await saved(page);
   const product = page.url();
 
   // An older backend ignores the query and returns only the original three guides.

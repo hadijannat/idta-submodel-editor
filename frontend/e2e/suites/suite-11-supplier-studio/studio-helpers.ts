@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import type { Element, Environment, FilePart, Plan, Report } from '../../../src/studio/types';
 
@@ -6,6 +7,20 @@ export const field = (page: Page, id: string) => page.locator('[data-field="' + 
 export const dialog = (page: Page) => page.getByRole('dialog');
 export const saved = (page: Page) =>
   expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+
+export const reviewTrigger = (page: Page) =>
+  page.getByRole('banner').getByRole('button', { name: /^Review(?: package)?$/ });
+
+export async function chooseCatalogueEntry(page: Page, code: string) {
+  await dialog(page)
+    .getByRole('button', { name: new RegExp('^IDTA ' + code + ' ·') })
+    .click();
+}
+
+export async function download(page: Page, name: string) {
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
+  return readFile(await file.path());
+}
 
 export async function openPlan(page: Page, code: string): Promise<Plan> {
   const response = page.waitForResponse(
@@ -54,21 +69,20 @@ export async function find(page: Page, name: string) {
   await page.locator('.guideBody .guideJump').first().click();
   return field(page, name);
 }
+// Capture the model the browser actually sent, before any later edit.
 export async function review(page: Page) {
   const [response] = await Promise.all([
     page.waitForResponse(
       (r) => r.url().endsWith('/api/studio/review') && r.request().method() === 'POST'
     ),
-    page
-      .getByRole('banner')
-      .getByRole('button', { name: /^Review(?: package)?$/ })
-      .click(),
+    reviewTrigger(page).click(),
   ]);
   expect(response.ok()).toBe(true);
   const { environment, files }: { environment: Environment; files: FilePart[] } = response
     .request()
     .postDataJSON();
   return {
+    api: response.url(),
     environment,
     files,
     report: (await response.json()) as Report,

@@ -11,7 +11,7 @@ import {
   review,
   saved,
   start,
-} from './published-helpers';
+} from './studio-helpers';
 
 test('chooses the PEA template from the shared MTP source and preserves both endpoints', async ({
   page,

@@ -9,6 +9,13 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Shared Studio browser test actions · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P3 | Four file download handlers, three successful review observers and repeated selectors in the Studio browser suites could drift apart. | Centralize the shared actions in studio-helpers.ts. Keep the dialog path for interrupted requests in studio.spec.ts. The same 102 cases in 14 files passed in Chromium, WebKit and Firefox, including report comparison and rejected requests. |
+| P2 | The shared API helper treated a property named `elements` as a complete form. Loose multipart types also hid incompatible requests from TypeScript. | Distinguish structured forms from individual fields and pass typed file data to Playwright. Transformation and loopback tests preserve metadata, uploaded bytes, filenames and an explicit false OCR flag. |
+
 ### Industrial onboarding and contributor guide · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |

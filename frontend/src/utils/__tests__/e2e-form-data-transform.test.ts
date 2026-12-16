@@ -203,6 +203,25 @@ describe('E2E API Client: toSubmodelFormData', () => {
     expect(result).toBe(existing);
   });
 
+  it('wraps a plain property named elements and preserves structured metadata', () => {
+    expect(toSubmodelFormData({ elements: 'Pump parts' })).toEqual({
+      elements: { elements: { value: 'Pump parts' } },
+    });
+    const envelope = { elements: {}, metadata: { submodelId: 'urn:sample:123' } };
+    expect(toSubmodelFormData(envelope)).toBe(envelope);
+  });
+
+  it('keeps form fields alongside a collection named elements', () => {
+    expect(toSubmodelFormData({ elements: {}, SerialNumber: 'A1' })).toEqual({
+      elements: { elements: { elements: {} }, SerialNumber: { value: 'A1' } },
+    });
+  });
+
+  it('preserves a prepared form with null metadata', () => {
+    const form = { elements: { SerialNumber: { value: 'A1' } }, metadata: null };
+    expect(toSubmodelFormData(form)).toBe(form);
+  });
+
   it('transforms complex Digital Nameplate data', () => {
     const input = {
       URIOfTheProduct: 'https://example.com/product/001',
@@ -246,10 +265,10 @@ describe('E2E API Client: toSubmodelFormData', () => {
   });
 
   it('handles null and undefined form data gracefully', () => {
-    expect(toSubmodelFormData(null as unknown as Record<string, unknown>)).toEqual({
+    expect(toSubmodelFormData(null)).toEqual({
       elements: {},
     });
-    expect(toSubmodelFormData(undefined as unknown as Record<string, unknown>)).toEqual({
+    expect(toSubmodelFormData(undefined)).toEqual({
       elements: {},
     });
   });

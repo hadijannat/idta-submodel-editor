@@ -9,7 +9,7 @@ import {
   openPlan,
   review,
   saved,
-} from './published-helpers';
+} from './studio-helpers';
 
 test('searches a large interface by local scheme name without changing other references', async ({
   page,
