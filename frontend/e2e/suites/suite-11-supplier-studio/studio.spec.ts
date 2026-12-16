@@ -536,7 +536,7 @@ test('a recipient can inspect the buyer ZIP and explicitly apply its request', a
   await review(page);
   const local = JSON.parse((await download(page, 'Save report')).toString());
   const zip = await download(page, 'Buyer ZIP');
-  await verifyRecipient(browser, page.url(), local, zip);
+  await verifyRecipient(browser, page.url(), local, zip, 'apply');
 });
 
 test('reviews the documented pump buyer request and verifies the received product', async ({
@@ -578,14 +578,16 @@ test('reviews the documented pump buyer request and verifies the received produc
   await review(page);
   const file = await download(page, 'Download AASX');
   expect(receipt.report.sha256).toBe(createHash('sha256').update(file).digest('hex'));
-  await verifyRecipient(browser, page.url(), receipt, zip);
+  await verifyRecipient(browser, page.url(), receipt, zip, 'skip');
+  await verifyRecipient(browser, page.url(), receipt, zip, 'apply');
 });
 
 async function verifyRecipient(
   browser: Browser,
   origin: string,
   local: { report: { sha256: string; buyer: unknown } },
-  zip: Buffer
+  zip: Buffer,
+  choice: 'apply' | 'skip'
 ) {
   const recipient = await browser.newPage();
   try {
@@ -598,14 +600,19 @@ async function verifyRecipient(
     await expect(recipient.getByText(/Buyer ZIP matched/)).toBeVisible();
     const apply = recipient.getByRole('checkbox', { name: /Apply the enclosed request/ });
     await expect(apply).not.toBeChecked();
-    await apply.check();
+    if (choice === 'apply') await apply.check();
     await button(recipient, 'Open as new draft').click();
     await saved(recipient);
     await review(recipient);
     const fresh = JSON.parse((await download(recipient, 'Save report')).toString());
     expect(fresh.source.archiveSha256).toBe(createHash('sha256').update(zip).digest('hex'));
     expect(fresh.report.sha256).toBe(local.report.sha256);
-    expect(fresh.report.buyer).toEqual(local.report.buyer);
+    if (choice === 'apply') {
+      expect(fresh.report.buyer).toEqual(local.report.buyer);
+    } else {
+      expect(fresh.report.buyer).toBeNull();
+      await expect(recipient.getByText('No buyer request applied', { exact: true })).toBeVisible();
+    }
     expect(fresh.acceptedValues).toHaveLength(0);
   } finally {
     await recipient.close();
