@@ -15,6 +15,7 @@ Use this file to record prioritized review findings and remediation status for e
 | --- | --- | --- |
 | P1 | The v6 endpoint previously returned every installed plan. A staged guide could make a cached client reject the whole catalogue. | `releases.py` selects each immutable set by its reviewed source and plan hashes. `test_studio_releases.py` stages a new guide and compares six responses byte for byte, then checks missing and altered entries. |
 | P2 | The five quick starts lacked browser checks for a changed release or source digest. | The compiler generates `clientRelease.json` alongside the existing pins. The retry test in `catalogue.spec.ts` covers both mismatches and recovers the saved product. |
+| P2 | Reading all five quick starts could block a v1 user when a later file was unavailable. | `models.py` caches each quick start independently. The release API tests exercise a missing v2 source, an unreadable plan and a valid compressed file with the wrong contents. |
 
 ### Supplier Studio client compatibility baseline · 2026-12-16
 

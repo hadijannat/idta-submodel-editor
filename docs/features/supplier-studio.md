@@ -275,8 +275,8 @@ Each version adds keys to the previous version. The first two sets pin the
 quick-start source files. Later sets pin the decompressed bytes of each plan.
 A staged plan stays hidden until its client release includes it. If a
 required plan is missing or its digest changes, the affected request fails.
-Restore the matching service resources and choose **Retry** to reopen the
-saved product.
+Restore the matching service image and restart its workers to reload cached
+resources. Choose **Retry** to reopen the saved product.
 
 When adding a release, retain the previous files and append a new manifest
 entry with the reviewed keys and hashes. Update `Version` and `CURRENT` in

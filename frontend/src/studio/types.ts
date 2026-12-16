@@ -1,7 +1,9 @@
 import clientRelease from './clientRelease.json';
 
 export type QuickCode = keyof typeof clientRelease.quickStarts;
-export const guideCodes = Object.keys(clientRelease.quickStarts) as QuickCode[];
+export const guideCodes: readonly QuickCode[] = Object.keys(
+  clientRelease.quickStarts
+) as QuickCode[];
 export type PublishedCode = `${string}@${string}`;
 export type Code = QuickCode | PublishedCode;
 export type Locale = 'en' | 'de';

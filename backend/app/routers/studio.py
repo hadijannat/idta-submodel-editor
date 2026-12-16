@@ -41,7 +41,7 @@ def templates(guides: releases.Version = "v1") -> dict[str, dict]:
     """Return only the guides supported by the requested client version."""
     try:
         plans = {} if guides in ("v1", "v2") else published.summaries()
-        return releases.select(guides, catalogue(), plans)
+        return releases.select(guides, catalogue(guides), plans)
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc
 

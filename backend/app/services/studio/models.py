@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import json
 import re
+import zlib
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
@@ -16,7 +17,7 @@ import aas_core3_1
 from aas_core3 import jsonization as j30, verification as v30, xmlization as x30
 from aas_core3_1 import jsonization as j31, verification as v31, xmlization as x31
 
-from . import published
+from . import published, releases
 from .guide_integers import excessive_digits, integer_length_hint
 from .package import unpack
 from .safety import MAX_MODEL, StudioError, digest, read_json, xml_root
@@ -251,10 +252,10 @@ def semantic(node: dict) -> str:
     return next((k["value"] for k in node.get("semanticId", {}).get("keys", [])), "")
 
 
-@lru_cache(maxsize=1)
-def catalogue() -> dict[str, dict]:
-    result = {}
-    for number, (title, version, source) in TEMPLATES.items():
+@lru_cache(maxsize=len(TEMPLATES))
+def _quick_start(number: str) -> dict:
+    title, version, source = TEMPLATES[number]
+    try:
         data = (RESOURCES / source).read_bytes()
         if source.endswith(".gz"):
             raw = gzip.decompress(data)
@@ -263,15 +264,25 @@ def catalogue() -> dict[str, dict]:
             raw = data
             model, fmt, _, _ = unpack(data)
             obj, _ = parse_model(model, fmt)
-        result[number] = {
-            "number": number,
-            "title": title,
-            "version": version,
-            "environment": obj,
-            "semanticId": semantic(obj["submodels"][0]),
-            "sha256": digest(raw),
-        }
-    return result
+        semantic_id = semantic(obj["submodels"][0])
+    except (OSError, EOFError, zlib.error, StudioError, KeyError, IndexError) as exc:
+        raise releases.ReleaseMismatch(
+            "An installed quick start cannot be read."
+        ) from exc
+    return {
+        "number": number,
+        "title": title,
+        "version": version,
+        "environment": obj,
+        "semanticId": semantic_id,
+        "sha256": digest(raw),
+    }
+
+
+def catalogue(version: releases.Version | None = None) -> dict[str, dict]:
+    # A v1 client needs only its original three files, even during a v2 rollout.
+    expected = releases.pins(version) if version is not None else TEMPLATES
+    return {key: _quick_start(key) for key in TEMPLATES if key in expected}
 
 
 @lru_cache(maxsize=1)

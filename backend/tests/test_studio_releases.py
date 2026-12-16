@@ -1,5 +1,6 @@
 """Protect saved drafts when installed guide resources change between releases."""
 
+import gzip
 import json
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import published, releases
+from app.services.studio import models, published, releases
 from app.services.studio.models import catalogue
 from scripts.build_studio_guides import CLIENT_PINS, client_contract
 
@@ -21,13 +22,41 @@ def test_the_compiler_and_browser_use_the_same_contract():
     assert CLIENT_PINS.with_name("clientRelease.json").read_text() == contract
 
 
-def test_missing_plan_file_has_a_retryable_service_error(monkeypatch, tmp_path):
+def test_v1_does_not_depend_on_quick_starts_added_in_v2(monkeypatch):
+    title, version, _ = models.TEMPLATES["02066"]
+    monkeypatch.setitem(
+        models.TEMPLATES, "02066", (title, version, "unavailable.json.gz")
+    )
+    models._quick_start.cache_clear()
+    client = TestClient(app)
+    try:
+        assert client.get("/api/studio/templates?guides=v2").status_code == 503
+        response = client.get("/api/studio/templates")
+        assert response.status_code == 200
+        assert set(response.json()) == {"02006", "02003", "02004"}
+    finally:
+        models._quick_start.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        (None, "cannot be read"),
+        (b"damaged", "cannot be read"),
+        (gzip.compress(b"{}"), "does not match"),
+    ],
+)
+def test_missing_or_changed_plan_file_has_a_retryable_service_error(
+    monkeypatch, tmp_path, payload, message
+):
     published.summaries()
     published.plan_bytes.cache_clear()
     monkeypatch.setattr(published, "DIRECTORY", tmp_path)
+    if payload is not None:
+        (tmp_path / (KEY + ".json.gz")).write_bytes(payload)
     response = TestClient(app).get("/api/studio/guides/" + KEY)
     assert response.status_code == 503
-    assert "cannot be read" in response.text and str(tmp_path) not in response.text
+    assert message in response.text and str(tmp_path) not in response.text
 
 
 def test_a_staged_guide_does_not_change_any_released_client(monkeypatch, tmp_path):
