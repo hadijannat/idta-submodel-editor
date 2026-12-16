@@ -351,8 +351,8 @@ class TestLossIsReported:
         assert schema["idShort"] == "First"
         assert schema["readWarnings"] == [
             "This package contains 2 submodels. The form shows 'First' only. "
-            "The export includes all submodels and updates local links to the new ID. "
-            "Review the full package before sharing."
+            "JSON and AASX include all loaded submodels. PDF shows the edited submodel. "
+            "Changing its ID updates local links. Review the full package before sharing."
         ]
 
 

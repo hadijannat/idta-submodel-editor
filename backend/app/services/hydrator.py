@@ -150,6 +150,20 @@ class HydratorService:
         aasx.DictSupplementaryFileContainer,
     ]:
         """Hydrate a template once and return the in-memory AAS stores."""
+        objects, files, _ = self.hydrate_package(template_aasx_bytes, form_data, output_kind)
+        return objects, files
+
+    def hydrate_package(
+        self,
+        template_aasx_bytes: bytes,
+        form_data: dict[str, Any],
+        output_kind: OutputKind | None = None,
+    ) -> tuple[
+        model.DictObjectStore[model.Identifiable],
+        aasx.DictSupplementaryFileContainer,
+        model.Submodel,
+    ]:
+        """Keep the edited model available even if its new ID changes selection order."""
         object_store: model.DictObjectStore[model.Identifiable] = model.DictObjectStore()
         file_store = aasx.DictSupplementaryFileContainer()
 
@@ -182,15 +196,16 @@ class HydratorService:
         )
 
         settings = get_settings()
-        if settings.semantic_embed_concept_descriptions:
-            self._embed_concept_descriptions(object_store, submodel)
-
         if output_kind is None:
             output_kind = getattr(settings, "export_submodel_kind", "instance")
         if output_kind != "template":
             self._finalize_instance(object_store, submodel, template_submodel_id)
 
-        return object_store, file_store
+        # A generated instance ID can free a template ID for a concept.
+        if settings.semantic_embed_concept_descriptions:
+            self._embed_concept_descriptions(object_store, submodel)
+
+        return object_store, file_store, submodel
 
     def _finalize_instance(
         self,
@@ -1173,14 +1188,8 @@ class PDFExportService:
             warnings: Pre-computed validation warnings
             display_template_name: Template name to display in PDF header
         """
-        from app.services.parser import ParserService
-
-        # First hydrate, then parse for display
-        hydrator = HydratorService()
-        hydrated = hydrator.hydrate_submodel(template_aasx_bytes, form_data)
-
-        parser = ParserService()
-        parsed = parser.parse_aasx_to_ui_schema(hydrated)
+        objects, files, edited = HydratorService().hydrate_package(template_aasx_bytes, form_data)
+        parsed = ParserService().schema_for_submodel(objects, files, edited)
 
         # Generate conformance summary if requested
         conformance_data = None

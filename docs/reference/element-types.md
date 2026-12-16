@@ -107,7 +107,8 @@ metamodel only accepts in a finished submodel:
 - package parts that are marked as external although they are in the package
 
 The schema endpoints return `readWarnings` for missing elements, shortened
-names and packages that contain more than one submodel. The editor shows
+names, broken shell links and packages that contain more than one submodel.
+The editor shows
 these notices in **Configure Instance**, **Fill Fields** and **Review & Export**.
 Check the full package and resolve any missing data before sharing it.
 

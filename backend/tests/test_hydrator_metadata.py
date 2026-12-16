@@ -1,6 +1,6 @@
 import json
 from io import BytesIO
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from basyx.aas import model
@@ -9,7 +9,7 @@ from basyx.aas.adapter import aasx as aasx_adapter
 from app.errors import APIError, ErrorCode
 from app.routers.export import export_submodel
 from app.schemas.form_data import SubmodelFormData
-from app.services.hydrator import HydratorService
+from app.services.hydrator import HydratorService, PDFExportService
 from app.services.parser import ParserService
 from app.utils.aasx_reader import SafeAASXReader
 
@@ -184,9 +184,11 @@ def _aas_for_submodel(submodel: model.Submodel) -> model.AssetAdministrationShel
 def _create_aasx_from_submodel(
     submodel: model.Submodel, *extra: model.Identifiable
 ) -> bytes:
-    object_store: model.DictObjectStore[model.Identifiable] = model.DictObjectStore(
-        [_aas_for_submodel(submodel), submodel, *extra]
-    )
+    return _package(_aas_for_submodel(submodel), submodel, *extra)
+
+
+def _package(*objects: model.Identifiable) -> bytes:
+    object_store = model.DictIdentifiableStore(objects)
     file_store = aasx_adapter.DictSupplementaryFileContainer()
 
     buffer = BytesIO()
@@ -427,15 +429,19 @@ def test_late_link_failure_restores_both_relationship_ends_shell_and_index():
     shell = _aas_for_submodel(source)
     original = model.ModelReference.from_referable(source)
 
+    extension = model.Extension("context", refers_to=[original])
+
     class RejectSecondLink(model.RelationshipElement):
         def __setattr__(self, name, value):
             if name == "second" and value is not None and value.key[0].value == "urn:new":
                 assert self.first.key[0].value == "urn:new"
                 assert _aas_submodel_reference_ids(shell) == ["urn:new"]
+                assert next(iter(extension.refers_to)).key[0].value == "urn:new"
                 raise RuntimeError("rejected second link")
             super().__setattr__(name, value)
 
     relation = RejectSecondLink(id_short="Links", first=original, second=original)
+    relation.add_extension(extension)
     other = model.Submodel(id_="urn:other", submodel_element=[relation])
     store = model.DictObjectStore([source, other, shell])
     with pytest.raises(RuntimeError, match="rejected second link"):
@@ -449,3 +455,122 @@ def test_late_link_failure_restores_both_relationship_ends_shell_and_index():
     assert _aas_submodel_reference_ids(shell) == ["urn:source"]
     assert relation.first is original
     assert relation.second is original
+    assert extension.refers_to == {original}
+
+
+@pytest.mark.parametrize("requested", ["urn:delivery:1", None])
+def test_pdf_uses_edited_model_even_when_its_new_id_changes_sort_order(requested):
+    edited = model.Submodel(
+        id_="urn:SubmodelTemplate:A",
+        id_short="Edited",
+        submodel_element=[model.Property("Name", model.datatypes.String, value="Original")],
+    )
+    other = model.Submodel(id_="urn:SubmodelTemplate:B", id_short="Other")
+    empty = _aas_for_submodel(other)
+    empty.id = "urn:unrelated"
+    empty.submodel.clear()
+    template = _package(empty, _aas_for_submodel(edited), edited, other)
+    assert ParserService().parse_aasx_to_ui_schema(template)["submodelId"] == edited.id
+    service = PDFExportService()
+    render = Mock(return_value=b"report")
+    service.generate_pdf = render
+    form = {"metadata": {"submodelId": requested}, "elements": {"Name": {"value": "Delivered"}}}
+
+    assert service.generate_pdf_from_form(template, form) == b"report"
+    schema = render.call_args.args[0]
+    assert schema["idShort"] == "Edited"
+    assert schema["submodelId"] not in (edited.id, other.id)
+    if requested:
+        assert schema["submodelId"] == requested
+    assert schema["elements"][0]["value"] == "Delivered"
+    assert schema["aas"]["id"] == "urn:test-aas"
+
+
+def test_embedding_uses_final_instance_id_for_operation_inputs(monkeypatch):
+    identifier = "urn:source"
+    source = model.Submodel(
+        id_=identifier,
+        id_short="Source",
+        submodel_element=[
+            model.Operation(
+                id_short="Measure",
+                input_variable=[
+                    model.Property(
+                        "Length",
+                        model.datatypes.String,
+                        semantic_id=model.ExternalReference(
+                            key=(model.Key(model.KeyTypes.GLOBAL_REFERENCE, identifier),)
+                        ),
+                    )
+                ],
+            )
+        ],
+    )
+    settings = Mock(semantic_embed_concept_descriptions=True)
+    monkeypatch.setattr("app.services.hydrator.get_settings", lambda: settings)
+    template = _create_aasx_from_submodel(source)
+    form = {"metadata": {"submodelId": identifier}}
+
+    store, _ = HydratorService().hydrate_to_stores(template, form, "instance")
+    assert isinstance(store.get_item(identifier), model.ConceptDescription)
+    (instance,) = [item for item in store if isinstance(item, model.Submodel)]
+    assert instance.id != identifier
+    assert instance.administration.template_id == identifier
+    with pytest.raises(ValueError, match="semantic identifier"):
+        HydratorService().hydrate_to_stores(template, form, "template")
+
+
+def test_readable_target_survives_a_malformed_link_but_export_is_blocked():
+    name = model.Property("Name", model.datatypes.String, value="Readable")
+    source = model.Submodel(id_="urn:source", id_short="Source", submodel_element=[name])
+    decoy = model.Submodel(id_="urn:SubmodelTemplate:other", id_short="Other")
+    shell = _aas_for_submodel(source)
+    shell.submodel.add(model.ModelReference.from_referable(name))
+    template = _package(shell, decoy, source)
+
+    schema = ParserService().parse_aasx_to_ui_schema(template)
+    assert schema["submodelId"] == source.id
+    assert schema["elements"][0]["value"] == "Readable"
+    assert any("shell" in warning and "link" in warning for warning in schema["readWarnings"])
+    with pytest.raises(ValueError, match="direct submodel reference"):
+        HydratorService().hydrate_submodel(template, {"metadata": {"submodelId": "urn:next"}})
+
+
+def test_extension_links_in_all_objects_follow_the_edited_submodel():
+    name = model.Property("Name", model.datatypes.String, value="Original")
+    source = model.Submodel(id_="urn:source", id_short="Source", submodel_element=[name])
+    note = model.Property("Note", model.datatypes.String)
+    other = model.Submodel(id_="urn:other", id_short="Other", submodel_element=[note])
+    shell = _aas_for_submodel(source)
+    concept = model.ConceptDescription(id_="urn:concept")
+    link = model.ModelReference.from_referable(name)
+    unrelated = model.ModelReference.from_referable(other)
+    for owner in (shell, source, other, note, concept):
+        owner.add_extension(model.Extension("context", refers_to=[link, unrelated]))
+    template = _package(shell, source, other, concept)
+
+    data = HydratorService().hydrate_submodel(
+        template, {"metadata": {"submodelId": "urn:delivery"}}
+    )
+    store = model.DictIdentifiableStore()
+    with SafeAASXReader(BytesIO(data)) as reader:
+        reader.read_into(store, aasx_adapter.DictSupplementaryFileContainer())
+    delivered = store.get_item("urn:delivery")
+    peer = store.get_item("urn:other")
+    (nested,) = peer.submodel_element
+    (expected,) = delivered.submodel_element
+    for owner in (store.get_item(shell.id), delivered, peer, nested, store.get_item(concept.id)):
+        refs = owner.get_extension_by_name("context").refers_to
+        assert {ref.resolve(store) for ref in refs} == {expected, peer}
+
+
+def test_missing_target_does_not_assign_an_unrelated_shell_to_a_fallback_model():
+    source = model.Submodel(id_="urn:source", id_short="Readable")
+    shell = _aas_for_submodel(model.Submodel(id_="urn:missing"))
+    template = _package(shell, source)
+    schema = ParserService().parse_aasx_to_ui_schema(template)
+    assert schema["submodelId"] == source.id
+    assert schema["aas"] is None
+    assert any("shell link" in warning for warning in schema["readWarnings"])
+    with pytest.raises(ValueError, match="missing submodel"):
+        HydratorService().hydrate_submodel(template, {})

@@ -21,7 +21,7 @@ from app.services.format_rules import (
     find_irdi_enumeration,
     find_referenced_standards,
 )
-from app.services.submodel_identity import first_shell, primary_submodel
+from app.services.submodel_identity import first_shell, inspect_shell_links, primary_submodel
 from app.services.template_constraints import (
     extract_constraints,
     normalize_cardinality,
@@ -129,7 +129,7 @@ class ParserService:
 
         with SafeAASXReader(BytesIO(aasx_bytes)) as reader:
             reader.read_into(object_store, file_store)
-            read_warnings = list(getattr(reader, "read_issues", None) or [])
+            read_warnings = reader.read_issues
 
         # Find the AAS and submodel
         aas = first_shell(object_store)
@@ -137,16 +137,33 @@ class ParserService:
         if not submodel:
             raise ValueError("No Submodel found in AASX file")
 
+        return self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
+
+    def schema_for_submodel(
+        self,
+        object_store: model.DictObjectStore[model.Identifiable],
+        file_store: aasx.DictSupplementaryFileContainer,
+        submodel: model.Submodel,
+        read_warnings: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Build the form or report for an already selected model and its own shell."""
+        warnings = list(read_warnings or [])
+        aas, broken = inspect_shell_links(object_store, submodel)
+        if broken:
+            warnings.append(
+                "A shell link is missing its submodel or points to a different object. "
+                "Repair the source package before exporting."
+            )
         submodel_count = sum(1 for obj in object_store if isinstance(obj, model.Submodel))
         if submodel_count > 1:
-            read_warnings.append(
+            warnings.append(
                 f"This package contains {submodel_count} submodels. The form shows "
-                f"'{submodel.id_short}' only. The export includes all submodels "
-                "and updates local links to the new ID. Review the full package before sharing."
+                f"'{submodel.id_short or submodel.id}' only. "
+                "JSON and AASX include all loaded submodels. PDF shows the edited submodel. "
+                "Changing its ID updates local links. Review the full package before sharing."
             )
 
-        submodel_id = submodel.id
-        logger.info(f"Parsing submodel: {submodel.id_short} ({submodel_id})")
+        logger.info("Parsing submodel: %s (%s)", submodel.id_short, submodel.id)
 
         # Extract AAS metadata for PDF export
         aas_metadata = self._extract_aas_metadata(aas) if aas else None
@@ -157,9 +174,9 @@ class ParserService:
         logger.debug(f"Built semantic index with {len(semantic_index)} ConceptDescriptions")
 
         schema = self._build_submodel_schema(
-            aas_metadata, submodel, submodel_id, object_store, semantic_index, file_store
+            aas_metadata, submodel, object_store, semantic_index, file_store
         )
-        schema["readWarnings"] = read_warnings
+        schema["readWarnings"] = warnings
         if schema.get("kind") == "Template":
             # Values in a template are illustrations from the specification,
             # not data of the user's asset.
@@ -193,14 +210,13 @@ class ParserService:
         self,
         aas_metadata: dict[str, Any] | None,
         submodel: model.Submodel,
-        submodel_id: str | None,
         object_store: model.DictObjectStore,
         semantic_index: SemanticIndex,
         file_store,
     ) -> dict[str, Any]:
         return {
             "aas": aas_metadata,
-            "submodelId": submodel_id,
+            "submodelId": submodel.id,
             "idShort": submodel.id_short,
             "semanticId": self._serialize_reference(submodel.semantic_id),
             "description": dict(submodel.description) if submodel.description else None,

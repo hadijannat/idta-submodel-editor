@@ -147,8 +147,10 @@ Only the edited submodel is converted to an instance. Both JSON and AASX
 include the full set of loaded submodels and concept descriptions. AASX
 also packages referenced supplementary files. A rename updates shell
 links and local model references in reference elements, relationships and
-events throughout the package. External and semantic references retain
-their targets. A conflicting ID or a broken shell link returns HTTP 400.
+events and in `Extension.refersTo` throughout the package. External and
+semantic references retain their targets. A conflicting ID or a broken
+shell link returns HTTP 400 on export. A PDF uses the edited submodel and
+the first shell linked to it, even when a new ID changes the sort order.
 
 Inspect the schema's `readWarnings` for source data the reader could not
 preserve. [Template Operations](../features/template-ops.md#identify-the-product-instance)

@@ -23,7 +23,12 @@ editing. The classic editor uses the first shell's links to choose a submodel.
 Among linked submodels, it prefers identifiers containing
 `SubmodelTemplate` (case insensitive). It breaks ties by sorting identifiers
 alphabetically. Without a matching link it applies the same preference across
-the package.
+the package. A malformed shell link produces a warning. You can still inspect
+the readable model, but you must repair the link before exporting.
+
+The PDF shows the edited submodel even if you change its identifier.
+It includes asset details from the first shell that links to that model.
+When no shell links to it, those details are omitted.
 
 For a JSON or AASX instance export, use a unique submodel ID for your product.
 If you keep the template ID, the exporter generates a new instance ID and
