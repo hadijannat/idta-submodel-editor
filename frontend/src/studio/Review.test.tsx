@@ -170,11 +170,15 @@ describe('review actions', () => {
     fireEvent.click(await button('Clear selection'));
     fireEvent.click(await button('Select up to 100'));
     fireEvent.click(await button('Run checks'));
-    fireEvent.click(await button('Download ZIP'));
-    await waitFor(() => expect(download).toHaveBeenCalledOnce());
+    const downloadButton = await button('Download ZIP');
     expect(checkBatch).toHaveBeenCalledWith([draft], all, expect.any(AbortSignal));
-    expect(verifyCatalogue).toHaveBeenCalledTimes(3);
-    for (const args of verifyCatalogue.mock.calls) expect(args).toEqual([all]);
+    // The hidden draft changes after the review but before downloading.
+    verifyCatalogue.mockRejectedValueOnce(new Error('Catalogue changed'));
+    fireEvent.click(downloadButton);
+    await screen.findByText('Catalogue changed');
+    expect(verifyCatalogue).toHaveBeenLastCalledWith(all);
+    expect(download).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Download ZIP' })).toBeNull();
   });
 
   it.each(['Save report', 'Download ZIP'])(

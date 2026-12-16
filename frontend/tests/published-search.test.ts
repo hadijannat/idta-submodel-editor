@@ -12,6 +12,8 @@ import {
 import hub from '../src/studio/idta-hub.json';
 import { guideCodes } from '../src/studio/types';
 import { index as guides, registry } from './publishedFixtures';
+import { draft } from './studioFixtures';
+import { filterProducts, indexProducts } from '../src/studio/productIndex';
 
 const resources = '../backend/app/services/studio/resources/';
 const library: Library = JSON.parse(readFileSync(resources + 'idta-catalogue.json', 'utf8'));
@@ -220,4 +222,37 @@ describe('Supplier Studio release search', () => {
     expect(findRows(sample, 'notes@release.pdf', 'all', 'any', false)).toHaveLength(1);
     expect(findRows(sample, 'asset@1.2.20', 'all', 'any', false)).toHaveLength(0);
   });
+});
+
+it('keeps pending guide checks separate from known issues and ready drafts', () => {
+  const unloaded = guides['02017@1.2.2'];
+  const products = ['pending', 'input', 'ready'].map((id) => {
+    const d = draft(id);
+    d.environment.assetAdministrationShells = [
+      {
+        id: 'urn:shell:' + id,
+        modelType: 'AssetAdministrationShell',
+        assetInformation: { assetKind: 'Instance', globalAssetId: 'urn:asset:' + id },
+      },
+    ];
+    d.environment.submodels = [
+      {
+        id: 'urn:submodel:' + id,
+        modelType: 'Submodel',
+        idShort: 'CustomData',
+        semanticId: id === 'ready' ? undefined : unloaded.reference,
+      },
+    ];
+    if (id === 'input') d.importIssues = ['Missing column'];
+    return d;
+  });
+  const rows = indexProducts(products, {
+    ...registry,
+    '02066': { ...registry['02066'], environment: { submodels: [] } },
+  });
+  for (const scope of ['pending', 'input', 'ready'] as const) {
+    expect(filterProducts(rows, '', scope).map(({ d }) => d.id)).toEqual([scope]);
+  }
+  expect(rows[0].heading).toEqual([unloaded.title, unloaded.titleDe]);
+  expect(rows[2].heading).toEqual(['CustomData', 'CustomData']);
 });

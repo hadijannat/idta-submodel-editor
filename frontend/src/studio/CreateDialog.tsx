@@ -32,11 +32,14 @@ export default function CreateDialog({
   buyer: Buyer | null;
 }) {
   const t = useText();
-  const lang = useContext(Language);
   const [query, setQuery] = useState('');
-  const choices = (Object.keys(catalogue) as Code[])
-    .sort((a, b) => (a === '02006' ? -1 : b === '02006' ? 1 : a.localeCompare(b)))
-    .filter((code) => !includesTemplate(addTo?.environment.submodels, catalogue[code]));
+  const choices = useMemo(
+    () =>
+      (Object.keys(catalogue) as Code[])
+        .sort((a, b) => (a === '02006' ? -1 : b === '02006' ? 1 : a.localeCompare(b)))
+        .filter((code) => !includesTemplate(addTo?.environment.submodels, catalogue[code])),
+    [catalogue, addTo]
+  );
   const [code, setCode] = useState<Code | undefined>(
     preferred && choices.includes(preferred)
       ? preferred
@@ -197,35 +200,12 @@ export default function CreateDialog({
                   )}
                 </small>
               )}
-              <div className="templateChoices">
-                {visible.map((key) => {
-                  const item = catalogue[key];
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={selected === key}
-                      className={'choice ' + (selected === key ? 'selected' : '')}
-                      onClick={() => setCode(key)}
-                    >
-                      <Icon name={guideIcon(key)} size={20} />
-                      <span className="flex">
-                        {titles(item)[lang === 'en' ? 0 : 1]}
-                        <small>
-                          IDTA {item.number} · v{item.version}
-                        </small>
-                      </span>
-                      {selected === key && <Icon name="check" />}
-                    </button>
-                  );
-                })}
-              </div>
-              {choice && 'key' in choice && (
-                <p className="caption">{choice.start[lang === 'en' ? 0 : 1]}</p>
-              )}
-              {choice && 'key' in choice && choice.notes && (
-                <Feedback kind="hint" message={choice.notes[lang === 'en' ? 0 : 1]} />
-              )}
+              <GuideChoices
+                catalogue={catalogue}
+                visible={visible}
+                selected={selected}
+                onSelect={setCode}
+              />
               {conflicts.length > 0 && (
                 <DefinitionReview key={String(selected) + '-' + addTo?.rev} conflicts={conflicts} />
               )}
@@ -281,5 +261,53 @@ export default function CreateDialog({
         </form>
       )}
     </Modal>
+  );
+}
+
+function GuideChoices({
+  catalogue,
+  visible,
+  selected,
+  onSelect,
+}: {
+  catalogue: Catalogue;
+  visible: Code[];
+  selected?: Code;
+  onSelect: (code: Code) => void;
+}) {
+  const lang = useContext(Language);
+  const choice = selected && catalogue[selected];
+  return (
+    <>
+      <div className="templateChoices">
+        {visible.map((key) => {
+          const item = catalogue[key];
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={selected === key}
+              className={'choice ' + (selected === key ? 'selected' : '')}
+              onClick={() => onSelect(key)}
+            >
+              <Icon name={guideIcon(key)} size={20} />
+              <span className="flex">
+                {titles(item)[lang === 'en' ? 0 : 1]}
+                <small>
+                  IDTA {item.number} · v{item.version}
+                </small>
+              </span>
+              {selected === key && <Icon name="check" />}
+            </button>
+          );
+        })}
+      </div>
+      {choice && 'key' in choice && (
+        <p className="caption">{choice.start[lang === 'en' ? 0 : 1]}</p>
+      )}
+      {choice && 'key' in choice && choice.notes && (
+        <Feedback kind="hint" message={choice.notes[lang === 'en' ? 0 : 1]} />
+      )}
+    </>
   );
 }

@@ -48,16 +48,22 @@ export function indexProducts(drafts: Draft[], catalogue: Catalogue) {
         'ModelNameOfProduct',
         'ManufacturerName',
       ]);
+      const primary = plate ?? d.environment.submodels?.[0];
+      let heading: readonly string[] | undefined;
       let pending = false;
       for (const sm of d.environment.submodels ?? []) {
         const code = codeOf(catalogue, sm);
         if (!code) {
-          terms.push(titleFor(catalogue, sm));
+          const name = titleFor(catalogue, sm);
+          if (sm === primary) heading = [name, name];
+          terms.push(name);
           continue;
         }
         const guide = catalogue[code];
         pending ||= 'key' in guide && !guide.plan;
-        terms.push('IDTA ' + guide.number, ...titles(guide));
+        const names = titles(guide);
+        if (sm === primary) heading = names;
+        terms.push('IDTA ' + guide.number, ...names);
         if (code === '02034') {
           const material = lookup(sm, 'MaterialSystemProperties');
           addFields(terms, material, ['MaterialNumber', 'ProductName']);
@@ -71,7 +77,13 @@ export function indexProducts(drafts: Draft[], catalogue: Catalogue) {
         : pending
           ? 'pending'
           : 'ready';
-      return { d, issues, status, text: searchText(...terms) };
+      return {
+        d,
+        issues,
+        status,
+        heading: heading ?? ['Submodel', 'Submodel'],
+        text: searchText(...terms),
+      };
     });
 }
 

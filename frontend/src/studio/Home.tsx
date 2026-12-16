@@ -1,38 +1,21 @@
-import { useContext, useMemo, useRef, useState } from 'react';
+import { useContext } from 'react';
 import { standalone } from './api';
 import { Language, useText } from './locale';
-import { codeOf, nameplate, titleFor } from './model';
-import { titles } from './language';
 import { dialogTrigger } from './dialogTrigger';
-import { Control, Icon } from './ui';
-import type { Catalogue, Draft, Locale, QuickCode } from './types';
+import { Icon } from './ui';
+import type { QuickCode } from './types';
 import { guideCodes } from './types';
 import { guideIcon, starts } from './quickStarts';
-import { filterProducts, indexProducts, type ProductScope } from './productIndex';
+import ProductList, { type ProductListProps } from './ProductList';
 import pump from './pump.svg';
 import './home.css';
 
-interface Props {
-  drafts: Draft[];
-  catalogue: Catalogue;
-  onEdit: (d: Draft) => void;
+interface Props extends ProductListProps {
   onNew: (code?: QuickCode | 'all') => void;
   onBrowse: () => void;
   onExample: () => void;
   onOpen: () => void;
-  onImport: () => void;
   onBuyer: () => void;
-  onBatch: (visible?: ReadonlySet<string>) => void;
-  onDelete: (d: Draft) => void;
-}
-function when(stamp: number, locale: Locale) {
-  const date = new Date(stamp);
-  return new Intl.DateTimeFormat(locale, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
 }
 
 export default function Home({
@@ -50,27 +33,6 @@ export default function Home({
 }: Props) {
   const t = useText();
   const locale = useContext(Language);
-  const [query, setQuery] = useState('');
-  const [scope, setScope] = useState<ProductScope>('all');
-  const [hideExamples, setHideExamples] = useState(false);
-  const search = useRef<HTMLInputElement>(null);
-  const list = useMemo(() => indexProducts(drafts, catalogue), [drafts, catalogue]);
-  const shown = hideExamples ? list.filter(({ d }) => !d.example) : list;
-  const filtered = filterProducts(shown, query, scope);
-  const countsByStatus = { input: 0, pending: 0, ready: 0 };
-  for (const { status } of shown) countsByStatus[status]++;
-  const counts = [
-    ['all', t('All products', 'Alle Produkte'), shown.length],
-    ['input', t('Needs input', 'Eingabe fehlt'), countsByStatus.input],
-    ['pending', t('Review pending', 'Prüfung ausstehend'), countsByStatus.pending],
-    ['ready', t('Ready to check', 'Prüfbereit'), countsByStatus.ready],
-  ] as const;
-  function reset() {
-    setScope('all');
-    setQuery('');
-    setHideExamples(false);
-    search.current?.focus();
-  }
   const sample = drafts.find((d) => d.example);
   return (
     <main className="container home">
@@ -206,142 +168,14 @@ export default function Home({
           </section>
         </>
       ) : (
-        <>
-          <div className="productFilters">
-            <div
-              className="productScopes"
-              role="group"
-              aria-label={t('Filter products', 'Produkte filtern')}
-            >
-              {counts.map(([key, title, count]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={scope === key}
-                  onClick={() => setScope(key)}
-                >
-                  {title} <span>{count}</span>
-                </button>
-              ))}
-            </div>
-            {sample && (
-              <label className="row gap-sm">
-                <input
-                  type="checkbox"
-                  checked={hideExamples}
-                  onChange={(e) => setHideExamples(e.target.checked)}
-                />
-                {t('Hide examples', 'Beispiele ausblenden')}
-              </label>
-            )}
-          </div>
-          <div className="workbar">
-            <label className="search">
-              <Icon name="search" />
-              <input
-                type="search"
-                ref={search}
-                aria-label={t('Find a product', 'Produkt suchen')}
-                placeholder={t(
-                  'Find a product, asset ID or buyer',
-                  'Produkt, Anlagen-ID oder Kunde suchen'
-                )}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <span className="productCount" role="status">
-              {filtered.length} {t('of', 'von')} {list.length}{' '}
-              {list.length === 1 ? t('product', 'Produkt') : t('products', 'Produkten')}
-            </span>
-            <div className="spacer" />
-            <button className="button light" onClick={dialogTrigger(onImport)}>
-              <Icon name="table" />
-              {t('Import data', 'Daten importieren')}
-            </button>
-            <button
-              className="button teal"
-              disabled={!filtered.length}
-              onClick={dialogTrigger(() =>
-                onBatch(
-                  filtered.length === drafts.length
-                    ? undefined
-                    : new Set(filtered.map(({ d }) => d.id))
-                )
-              )}
-            >
-              <Icon name="layers" />
-              {t('Check catalogue', 'Katalog prüfen')}
-            </button>
-          </div>
-          <section className="card productTable">
-            <div className="productHeader">
-              <span>{t('Product', 'Produkt')}</span>
-              <span>{t('Buyer', 'Kunde')}</span>
-              <span>{t('Draft status', 'Entwurfsstatus')}</span>
-              <span>{t('Last edit', 'Letzte Änderung')}</span>
-              <span />
-            </div>
-            {filtered.map(({ d, issues, status }) => {
-              const sm = nameplate(d) ?? d.environment.submodels?.[0];
-              const code = codeOf(catalogue, sm);
-              return (
-                <div key={d.id} className="productLine">
-                  <button className="productOpen" onClick={() => onEdit(d)}>
-                    <span className="row">
-                      <span className="thumb">
-                        {d.example ? <img src={pump} alt="" /> : <Icon name="cube" size={25} />}
-                      </span>
-                      <span className="flex">
-                        <strong>{d.label}</strong>
-                        <small>
-                          {code
-                            ? titles(catalogue[code])[locale === 'en' ? 0 : 1]
-                            : titleFor(catalogue, sm)}
-                          {(d.environment.submodels?.length ?? 0) > 1
-                            ? ' +' + ((d.environment.submodels?.length ?? 1) - 1)
-                            : ''}
-                          {d.example ? t(' · Example', ' · Beispiel') : ''}
-                        </small>
-                      </span>
-                    </span>
-                    <span>{d.buyer?.name || '—'}</span>
-                    <span>
-                      {status === 'input' ? (
-                        <span className="badge amber">
-                          {issues.length} {t('to fix', 'offen')}
-                        </span>
-                      ) : status === 'pending' ? (
-                        <span className="badge neutral">
-                          {t('Review pending', 'Prüfung ausstehend')}
-                        </span>
-                      ) : (
-                        <span className="badge">{t('Ready to check', 'Prüfbereit')}</span>
-                      )}
-                    </span>
-                    <span className="date">{when(d.updated, locale)}</span>
-                  </button>
-                  <Control
-                    icon="delete"
-                    title={t('Remove ', 'Entfernen ') + d.label}
-                    onClick={dialogTrigger(() => onDelete(d))}
-                  />
-                </div>
-              );
-            })}
-            {!filtered.length && (
-              <div className="empty">
-                {t(
-                  'No matching drafts. Try a different name or filter.',
-                  'Kein passender Entwurf. Filter oder Suchbegriff ändern.'
-                )}
-                <button type="button" className="textButton" onClick={reset}>
-                  {t('Clear filters', 'Filter zurücksetzen')}
-                </button>
-              </div>
-            )}
-          </section>
-        </>
+        <ProductList
+          drafts={drafts}
+          catalogue={catalogue}
+          onEdit={onEdit}
+          onImport={onImport}
+          onBatch={onBatch}
+          onDelete={onDelete}
+        />
       )}
       <div className="footerLine">
         <span>
