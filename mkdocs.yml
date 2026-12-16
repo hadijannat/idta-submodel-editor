@@ -30,7 +30,7 @@ theme:
 extra_css:
   - stylesheets/studio.css
 extra_javascript:
-  - path: javascripts/studio-guides.js
+  - path: javascripts/studio-guide-table.js
     type: module
 
 nav:
