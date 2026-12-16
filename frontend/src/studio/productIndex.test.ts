@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
+import { assert, expect, it, vi } from 'vitest';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
 import { reviewTarget } from './issueTarget';
+import { shellOf } from './model';
 import { draft, quickStarts } from '../../tests/studioFixtures';
 import { filterProducts, indexProducts } from './productIndex';
 import type { Catalogue, Draft, Element, Submodel } from './types';
@@ -116,25 +117,32 @@ it('keeps a hidden ID conflict visible and updates the result after editing and 
   const search = (candidate: Draft) =>
     filterProducts(indexProducts([candidate, other], catalogue), 'P-402', 'input');
 
-  const [row] = search(original);
+  const rows = search(original);
+  expect(rows).toHaveLength(1);
+  const [row] = rows;
   expect(row.d).toBe(original);
-  expect(row.issues.map((issue) => issue.key)).toEqual(['asset']);
+  expect(row.issues).toMatchObject([{ group: 'identity', key: 'asset' }]);
+  const [{ group, key, message }] = row.issues;
   const target = reviewTarget(original, catalogue, {
-    group: 'identity',
-    path: 'asset',
+    group,
+    path: key,
+    message,
     severity: 'error',
-    message: row.issues[0].message,
   });
   expect(target).toMatchObject({ screen: 'identity', key: 'asset' });
 
   const edited = editDraft(original, (copy) => {
-    copy.environment.assetAdministrationShells![0].assetInformation.globalAssetId = 'urn:asset:2';
-  })!;
+    const shell = shellOf(copy);
+    assert.isDefined(shell, 'The sample pump must have a shell');
+    shell.assetInformation.globalAssetId = 'urn:asset:2';
+  });
+  assert.isDefined(edited, 'Replacing a duplicate ID should create an edit');
   const current = stamp(edited, 'Replace asset ID', 10);
   expect(search(current)).toEqual([]);
   const ready = filterProducts(indexProducts([other, current], catalogue), '02006', 'ready');
   expect(ready.map((r) => r.d.id)).toEqual(['P-402', 'P-403']);
-  const undo = moveEdit(remember(emptyHistory, original), current, 'undo')!;
-  expect(search(undo.next)[0].issues).toEqual(row.issues);
+  const undo = moveEdit(remember(emptyHistory, original), current, 'undo');
+  assert.isDefined(undo, 'The edit should be reversible');
+  expect(search(undo.next)).toMatchObject([{ issues: row.issues }]);
   expect([original, other]).toEqual(before);
 });
