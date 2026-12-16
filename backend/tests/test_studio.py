@@ -8,6 +8,7 @@ import io
 import json
 import zlib
 from copy import deepcopy
+from importlib.metadata import PackageNotFoundError
 from urllib.parse import quote
 from zipfile import ZipFile
 
@@ -471,6 +472,23 @@ def test_reader_mismatch_blocks_a_strict_profile_and_is_visible_otherwise(
     assert warn["issues"][0]["path"].endswith(".idShort")
     fail = submit(client, {**unit(), "buyer": buyer("reader")})
     assert not fail["ready"] and "data" not in fail and fail["roundtrip"]
+
+
+def test_reader_metadata_failure_obeys_the_buyer_policy(client, monkeypatch):
+    def unavailable(_package):
+        raise PackageNotFoundError("local installation detail")
+
+    monkeypatch.setattr(reader, "version", unavailable)
+    optional = submit(client, unit())
+    strict = submit(client, {**unit(), "buyer": buyer("reader")})
+    assert optional["ready"] and optional["data"]
+    assert not strict["ready"] and "data" not in strict
+    for report, severity in [(optional, "warning"), (strict, "error")]:
+        assert report["roundtrip"]
+        assert report["reader"]["status"] == "unreadable"
+        assert report["reader"]["reason"] == "PackageNotFoundError"
+        assert report["issues"][0]["severity"] == severity
+        assert "local installation detail" not in json.dumps(report)
 
 
 def test_comparison_preserves_value_order_and_all_reference_keys():

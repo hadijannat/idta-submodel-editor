@@ -9,6 +9,7 @@ from collections import Counter
 from copy import deepcopy
 from io import BytesIO
 from pathlib import PurePosixPath
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
@@ -538,26 +539,20 @@ def test_buyer_uses_each_material_occurrence_in_supplier_order(client, filled_in
     assert sum(i["path"] == "definitions" for i in invalid["issues"]) == 1
 
 
-def test_a_strict_review_resolves_each_occurrence_once_without_editing_input(
-    monkeypatch,
-):
+def test_a_strict_review_resolves_each_occurrence_once_without_editing_input():
     payload = product("02034", "materials", "definitions", "reader")
     source = deepcopy(payload)
-    resolved = []
-    resolve = models.template_of
-
-    def counted(submodel):
-        resolved.append(submodel["id"])
-        return resolve(submodel)
-
-    monkeypatch.setattr(models, "template_of", counted)
-    report, data = delivery.review(payload, set())
+    # Count index lookups inside the resolver, including calls via imported aliases.
+    with patch.object(models, "_guide_index", wraps=models._guide_index) as index:
+        report, data = delivery.review(payload, set())
     assert report["ready"] and data
-    assert resolved == [sm["id"] for sm in source["environment"]["submodels"]]
+    assert index.call_count == len(source["environment"]["submodels"])
     assert payload == source
 
 
-def test_resolving_a_known_source_does_not_rebuild_the_quick_start_catalogue(monkeypatch):
+def test_resolving_a_known_source_does_not_rebuild_the_quick_start_catalogue(
+    monkeypatch,
+):
     # The release check may build the index once. Looking up individual
     # candidates after that should not enumerate every quick start again.
     entry = catalogue()["02004"]
@@ -570,5 +565,7 @@ def test_resolving_a_known_source_does_not_rebuild_the_quick_start_catalogue(mon
     monkeypatch.setattr(models, "catalogue", unexpected_catalogue)
     assert models.template_of(handover) == "02004"
     assert models.source_for("02004") == entry
-    assert models.definitions_for("02004") == entry["environment"]["conceptDescriptions"]
+    assert (
+        models.definitions_for("02004") == entry["environment"]["conceptDescriptions"]
+    )
     assert models.source_for("02004@2.0.4")["version"] == "2.0.4"

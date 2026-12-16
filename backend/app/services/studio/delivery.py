@@ -9,14 +9,14 @@ from typing import Any
 
 from . import published, reader, releases
 from .attachments import file_checks
-from .buyer import buyer_checks, read_buyer
+from .buyer import Buyer, buyer_checks, definition_issue, read_buyer
 from .material import material_id_differences
 from .models import (
     ENGINES,
     FORMATS,
     GuideMatch,
     catalogue,
-    check_guides,
+    check_guide,
     compact,
     issue,
     legacy_iec_count,
@@ -112,13 +112,29 @@ def _package_issues(
     parts: list[Part],
     matches: tuple[GuideMatch, ...],
     *,
-    embedded: bool,
+    buyer: Buyer | None = None,
 ) -> list[dict]:
-    return (
-        _identity_checks(obj, peers)
-        + check_guides(matches)
-        + file_checks(obj, parts, matches, embedded=embedded)
-    )
+    issues = _identity_checks(obj, peers)
+    supplied = None
+    if buyer and "definitions" in buyer.require:
+        supplied = {cd["id"]: cd for cd in obj.get("conceptDescriptions", [])}
+
+    # Compare definitions while the guide is still in the bounded plan cache.
+    # Preserve supplier order and report each release's definition issues last.
+    checked: set[str] = set()
+    definitions = []
+    for match in matches:
+        issues.extend(check_guide(match))
+        if supplied is not None and match.code and match.code not in checked:
+            checked.add(match.code)
+            if problem := definition_issue(match.code, supplied):
+                definitions.append(problem)
+
+    embedded = buyer is not None and "embedded" in buyer.require
+    issues.extend(file_checks(obj, parts, matches, embedded=embedded))
+    if buyer:
+        issues.extend(buyer_checks(buyer, parts, matches))
+    return issues + definitions
 
 
 def _template_sources(
@@ -159,7 +175,7 @@ def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
     issues = [issue("files", message) for message in notes]
     issues += verify_model(obj, target)
     # Resolve each guide before checking reserved source IDs.
-    issues += _package_issues(obj, set(), parts, match_guides(obj), embedded=False)
+    issues += _package_issues(obj, set(), parts, match_guides(obj))
     try:
         decode_files([p.as_json() for p in parts])
     except StudioError as exc:
@@ -227,15 +243,7 @@ def review(
             if match.code and match.code in unavailable:
                 raise releases.PlanUnavailable(match.code, unavailable[match.code])
     report["templates"], report["templateSources"] = _template_sources(matches)
-    problems += _package_issues(
-        obj,
-        peers,
-        parts,
-        matches,
-        embedded=buyer is not None and "embedded" in buyer.require,
-    )
-    if buyer:
-        problems += buyer_checks(obj, buyer, parts, matches)
+    problems += _package_issues(obj, peers, parts, matches, buyer=buyer)
     if payload.get("unresolvedInput"):
         problems.append(
             issue(

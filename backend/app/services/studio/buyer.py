@@ -176,27 +176,22 @@ def _required_guides(buyer: Buyer, by_code: dict[str, list[GuideMatch]]) -> list
     return result
 
 
-def _definition_checks(obj: dict, by_code: dict[str, list[GuideMatch]]) -> list[dict]:
-    supplied = {cd["id"]: cd for cd in obj.get("conceptDescriptions", [])}
-    result = []
-    for code in by_code:
-        source = source_for(code)
-        # Omitted originals cannot satisfy a buyer asking for unchanged definitions.
-        changed = len(source.get("omittedDefinitions", []))
-        changed += sum(cd != supplied.get(cd["id"]) for cd in definitions_for(code))
-        if changed:
-            result.append(
-                issue(
-                    "buyer",
-                    f"{changed} missing or changed definitions from IDTA {source['number']}.",
-                    "definitions",
-                )
-            )
-    return result
+def definition_issue(code: str, supplied: dict[str, dict]) -> dict | None:
+    source = source_for(code)
+    # Omitted originals cannot satisfy a buyer asking for unchanged definitions.
+    changed = len(source.get("omittedDefinitions", []))
+    changed += sum(cd != supplied.get(cd["id"]) for cd in definitions_for(code))
+    if not changed:
+        return None
+    return issue(
+        "buyer",
+        f"{changed} missing or changed definitions from IDTA {source['number']}.",
+        "definitions",
+    )
 
 
 def buyer_checks(
-    obj: dict, buyer: Buyer, parts: list[Part], matches: tuple[GuideMatch, ...]
+    buyer: Buyer, parts: list[Part], matches: tuple[GuideMatch, ...]
 ) -> list[dict]:
     by_code: dict[str, list[GuideMatch]] = {}
     for match in matches:
@@ -224,6 +219,4 @@ def buyer_checks(
         result.extend(_nameplate_checks(plates[0], buyer, parts))
 
     result.extend(_required_guides(buyer, by_code))
-    if "definitions" in buyer.require:
-        result.extend(_definition_checks(obj, by_code))
     return result

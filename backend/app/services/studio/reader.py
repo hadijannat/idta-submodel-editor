@@ -136,11 +136,9 @@ def reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
 
 
 def independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
-    info = {
-        "engine": "BaSyx Python " + version("basyx-python-sdk"),
-        "status": "not-tested",
-    }
+    info = {"engine": "BaSyx Python"}
     try:
+        info["engine"] += " " + version("basyx-python-sdk")
         store: model.DictIdentifiableStore[model.Identifiable] = (
             model.DictIdentifiableStore()
         )
