@@ -10,6 +10,15 @@ test('distinguishes IDTA release lines, old patches and Hub identifiers in the c
   const panel = dialog(page);
   const query = panel.getByRole('searchbox');
   const rows = panel.getByRole('listitem');
+  for (const [phrase, release] of [
+    ['DPP', '02099-1 · v1.0.2'],
+    ['02066 PVM', '02066 · v1.0.1'],
+    ['Digitales Typenschild v4.0', '02006 · v4.0'],
+  ]) {
+    await query.fill(phrase);
+    await expect(rows, phrase).toHaveCount(1);
+    await expect(rows, phrase).toContainText(release);
+  }
   await query.fill('02017 v1.2');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('02017 · v1.2.2');

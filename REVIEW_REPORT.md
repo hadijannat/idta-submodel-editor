@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Shared release search · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | The reference missed DPP and German terms accepted in Studio. Separate filters could disagree about exact revisions. | Both use `releaseSearch.ts`. The frontend unit suite in `frontend/tests/studio-reference.test.ts` checks the generated copy and all 75 current keys, labels and PDF filenames. |
+| P2 | The two guides packaged together in IDTA 02001 could drift across clients. | Centralized the companion identity. `catalogue.spec.ts` tests an inconsistent reference separately from a consistent but incorrect PEA identity and verifies saved product recovery. |
+| P2 | Cached pages loaded a module as a classic script. New pages could also reuse an outdated filter. | `mkdocs.yml` loads `studio-guide-table.js` as a module. The old `studio-guides.js` URL uses dynamic import for cached pages. Vitest checks the old entry point. |
+
 ### Supplier Studio guide registry · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |

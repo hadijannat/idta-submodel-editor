@@ -1,9 +1,26 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { Script } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { findRows, indexLibrary, type Library } from '../src/studio/libraryIndex';
 import { registry } from './publishedFixtures';
+
+it('ships the current Studio search implementation with the static reference', () => {
+  execFileSync(process.execPath, ['scripts/build-release-search.mjs', '--check']);
+});
+
+it('keeps the classic script URL usable by cached documentation pages', async () => {
+  const script = readFileSync('../docs/javascripts/studio-guides.js', 'utf8');
+  // Browsers parse this URL as a classic script in previously built HTML.
+  new Script(script);
+  const subscribe = vi.fn();
+  vi.stubGlobal('document$', { subscribe });
+  await import('../../docs/javascripts/studio-guides.js');
+  await vi.dynamicImportSettled();
+  expect(subscribe).toHaveBeenCalledOnce();
+});
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -15,7 +32,7 @@ it('filters the docs table across instant navigation without changing source lin
   const user = userEvent.setup();
   let navigate = () => {};
   vi.stubGlobal('document$', { subscribe: (fn: () => void) => (navigate = fn) });
-  await import('../../docs/javascripts/studio-guides.js');
+  await import('../../docs/javascripts/studio-guide-table.js');
   const table = `<table>
     <thead><tr><th>IDTA</th><th>Title</th><th>Source</th><th>Original</th><th>Classic</th><th>ZIP</th></tr></thead>
     <tbody>
@@ -106,7 +123,7 @@ it('filters the docs table across instant navigation without changing source lin
   expect(rows()).toHaveLength(6);
 });
 
-it('keeps printed revisions and the Sensor 4.0 series aligned with the published catalogue', async () => {
+it('uses the same release identities, printed revisions and aliases as Studio', async () => {
   const library: Library = JSON.parse(
     readFileSync('../backend/app/services/studio/resources/idta-catalogue.json', 'utf8')
   );
@@ -127,9 +144,22 @@ it('keeps printed revisions and the Sensor 4.0 series aligned with the published
     row.insertCell().append(link);
     row.insertCell().textContent = version;
   }
-  await import('../../docs/javascripts/studio-guides.js');
+  await import('../../docs/javascripts/studio-guide-table.js');
   const field = screen.getByRole('searchbox');
+  const shown = (query: string) => {
+    fireEvent.input(field, { target: { value: query } });
+    return Array.from(body.rows)
+      .filter((row) => !row.hidden)
+      .map((row) => row.cells[0].textContent + '@' + row.cells[2].textContent);
+  };
   for (const [query, expected] of [
+    ['DPP', '02099-1@1.0.2'],
+    ['02066 PVM', '02066@1.0.1'],
+    ['digitales Typenschild v4.0', '02006@4.0'],
+    ['02001@1.0.3~pea', '02001@1.0.3'],
+    ['02001 @ v1.0.3~pea', '02001@1.0.3'],
+    ['ProcessEquipmentAssembly', '02001@1.0.3'],
+    ['02011@1.0.3~pea', ''],
     ['Sensor 4.0', '02029-1@1.0.2'],
     ['sensor  4.0 measurement value', '02029-1@1.0.2'],
     ['Sensor v4.0', ''],
@@ -141,10 +171,7 @@ it('keeps printed revisions and the Sensor 4.0 series aligned with the published
     ['IDTA-02035-1', '02035-1@1.0.1'],
     ['IDTA-02035-4', '02035-4@1.0.2'],
   ]) {
-    fireEvent.input(field, { target: { value: query } });
-    const results = Array.from(body.rows)
-      .filter((row) => !row.hidden)
-      .map((row) => row.cells[0].textContent + '@' + row.cells[2].textContent);
+    const results = shown(query);
     expect(results, query).toEqual(expected ? [expected] : []);
     expect(
       findRows(index, query, 'published', 'any', false).map(
@@ -152,5 +179,16 @@ it('keeps printed revisions and the Sensor 4.0 series aligned with the published
       ),
       query
     ).toEqual(results);
+  }
+  for (const entry of library.entries.filter((e) => e.status === 'published')) {
+    const { version, pdf } = entry.releases[0];
+    const key = entry.number + '@' + version;
+    for (const query of [
+      key,
+      'IDTA ' + entry.number + ' v' + version,
+      pdf?.split('/').pop() ?? '',
+    ]) {
+      expect(shown(query), query).toEqual([key]);
+    }
   }
 });

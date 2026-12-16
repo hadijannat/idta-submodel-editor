@@ -13,6 +13,7 @@ import {
   type Report,
 } from './types';
 import { identities } from './model';
+import { companionKey, pea } from './releaseSearch';
 import type { Library } from './libraryIndex';
 
 export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
@@ -80,10 +81,8 @@ function isSummary(code: string, entry: PublishedGuide) {
     !!entry &&
     code === entry.key &&
     (code === entry.number + '@' + entry.version ||
-      (code === '02001@1.0.3~pea' &&
-        entry.number === '02001' &&
-        entry.version === '1.0.3' &&
-        entry.semanticId === 'https://admin-shell.io/vdi/2658/1/0/PEASubmodel')) &&
+      (code === companionKey(entry.number, entry.version) &&
+        entry.semanticId === pea.semanticId)) &&
     /^02\d{3}(?:-\d+)?@\d+\.\d+(?:\.\d+)?(?:~pea)?$/.test(code) &&
     typeof entry.title === 'string' &&
     typeof entry.titleDe === 'string' &&
