@@ -6,6 +6,25 @@ Open [Supplier Studio](http://localhost:8080/studio) with the editor services ru
 
 Use HTTPS when hosting the browser workspace outside localhost or a loopback address. The browser needs a secure context to generate product identifiers and verify downloaded bytes.
 
+## Choose a starting point
+
+| What you have | Where to start | What happens next |
+| --- | --- | --- |
+| An AASX, JSON, XML or buyer ZIP | **Check a file** | Inspect the contents before creating or replacing a draft. |
+| A CSV or Excel export | **Import a catalogue** | Map the columns and preview each row before saving. |
+| A request from a customer | **Respond to a request** | Load the request or choose delivery rules. |
+| A template number or name | **Start with a template** | Pick a quick start by version or use **Browse all guides** to search the installed choices. |
+
+![Supplier Studio showing the pump example, file and spreadsheet import, buyer request and five versioned quick starts](supplier-studio-start.png)
+
+When you already have drafts, choose **New product** to reach the same guides. Use **IDTA catalogue** for published sources, older versions and file comparisons.
+
+## Prioritize your product list
+
+**Needs input** shows drafts with known issues. **Review pending** means a guide still has to load before Studio can check its fields. **Ready to check** means the quick checks found no issues. Run **Review package** to check the actual export.
+
+Search within a status by product or model name, manufacturer, buyer, identifier or template. For example, enter `Centrifugal pump` to find both example products or paste a product link to narrow the list. Studio checks names in every language on the nameplate. **Hide examples** keeps fictional products out of view. **Check catalogue** lists only matching products. It still checks for identifier conflicts with products outside the selection. Clear the filters to see the whole list again.
+
 ## Try a complete delivery
 
 1. Select **Open example**. Pump P-402 has a missing postal code. **View source row** shows the fictional supplier record that contains it.

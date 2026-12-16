@@ -571,19 +571,27 @@ export function ChangeList({ changes, name }: { changes: ReturnType<typeof diff>
 
 export function BatchDialog({
   drafts,
+  visibleIds,
   verifyCatalogue,
   close,
   open,
 }: {
   drafts: Draft[];
+  visibleIds?: ReadonlySet<string>;
   verifyCatalogue: VerifyCatalogue;
   close: () => void;
   open: (d: Draft) => void;
 }) {
   const t = useText();
+  // Limit the selection to the current view. Keep the whole catalogue for
+  // duplicate ID detection, revision checks and the final pre-download check.
+  const candidates = useMemo(
+    () => (visibleIds ? drafts.filter((d) => visibleIds.has(d.id)) : drafts),
+    [drafts, visibleIds]
+  );
   const [ids, setIds] = useState(() => {
     const examplesOnly = drafts.every((d) => d.example);
-    return drafts
+    return candidates
       .filter((d) => examplesOnly || !d.example)
       .slice(0, 100)
       .map((d) => d.id);
@@ -600,7 +608,7 @@ export function BatchDialog({
         : [...exceptions, ...available];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const selected = drafts.filter((d) => ids.includes(d.id));
+  const selected = candidates.filter((d) => ids.includes(d.id));
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
   async function run() {
@@ -669,6 +677,14 @@ export function BatchDialog({
               'Bis zu 100 Produkte auswählen. Das ZIP enthält eine Datei je erfolgreicher Zeile und ein Protokoll für jede Auswahl.'
             )}
           </p>
+          {visibleIds && (
+            <p className="caption">
+              {t(
+                'Only matching products are listed. IDs are checked across all products.',
+                'Nur passende Produkte werden angezeigt. IDs werden über alle Produkte hinweg geprüft.'
+              )}
+            </p>
+          )}
           <div className="row spread">
             <strong>
               {ids.length} {t('selected', 'ausgewählt')}
@@ -676,7 +692,7 @@ export function BatchDialog({
             <button
               className="textButton"
               disabled={busy}
-              onClick={() => setIds(ids.length ? [] : drafts.slice(0, 100).map((d) => d.id))}
+              onClick={() => setIds(ids.length ? [] : candidates.slice(0, 100).map((d) => d.id))}
             >
               {ids.length
                 ? t('Clear selection', 'Auswahl löschen')
@@ -684,7 +700,7 @@ export function BatchDialog({
             </button>
           </div>
           <div className="scrollList bordered">
-            {drafts.map((d) => (
+            {candidates.map((d) => (
               <label key={d.id} className="check listCheck">
                 <input
                   type="checkbox"

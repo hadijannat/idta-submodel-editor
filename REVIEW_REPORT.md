@@ -9,6 +9,15 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier workspace and filtered batch review · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | Home.tsx repeated template lookups while typing and offered no way to narrow a batch to the visible products. | Index product search once per catalogue or draft change. Filter the selectable rows while retaining whole-catalogue identity and revision checks. Review.test.tsx and product-workspace.spec.ts cover the distinction. |
+| P2 | Product search missed the nameplate product name and link. | productIndex.ts indexes multilingual names and identifiers. The unit test covers German names and the example browser test finds both pumps by type and only P-402 by its link. |
+| P2 | Selecting Home while example files loaded could open the first product after the user had left. | Preserve the latest navigation and keep both examples in Products. The delayed-CSV browser test reproduces the race and checks both products after reload. |
+| P3 | Five common starts and pending status were difficult to find. | Added keyboard-accessible shortcuts with exact release versions, separate guide selection, bilingual status counts and an empty-result reset. Checked narrow screens in German. |
+
 ### On-demand Claude reviews · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |
