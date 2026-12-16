@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Reproducible conformance fixtures · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | Generating Carbon Footprint twice produced two instance IDs for a single example. | Share one hydrated model per pair in `generate_fixtures.py`. Check the shell link and original template ID in `test_generate_fixtures.py`. |
+| P2 | Normalizing only the standalone file left set ordering unstable inside the AASX. | Compare both serialized models before writing matching JSON bytes. Test disagreement, including a boolean changing to a number, and verify both SVG parts and their declared media types. |
+| P2 | With no existing minimal example, the default writer generated AAS 3.1 XML that the compatibility validator rejected. | Use the AAS 3.0 writer for this example. Test validation, the shell link and the manufacturer value in a clean directory, and preserve an existing file. |
+
 ### Shared Studio browser test actions · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |
