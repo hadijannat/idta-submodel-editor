@@ -170,12 +170,12 @@ export interface PublishedGuide {
 export type Guide = PublishedGuide | Template;
 export type Catalogue = Record<QuickCode, Template> & Record<PublishedCode, PublishedGuide>;
 export interface FilePart {
-  path: string;
-  data: string;
-  sha256: string;
-  size: number;
-  media: string;
-  role: 'file' | 'metadata' | 'thumbnail';
+  readonly path: string;
+  readonly data: string;
+  readonly sha256: string;
+  readonly size: number;
+  readonly media: string;
+  readonly role: 'file' | 'metadata' | 'thumbnail';
 }
 export interface Issue {
   path: string;
@@ -218,14 +218,14 @@ export interface SourceRow {
   cells: string[];
 }
 export interface Citation {
-  key: string;
-  value: string;
-  text: string;
-  file: string;
-  page?: number;
-  row?: number;
-  sha256: string;
-  restored?: boolean;
+  readonly key: string;
+  readonly value: string;
+  readonly text: string;
+  readonly file: string;
+  readonly page?: number;
+  readonly row?: number;
+  readonly sha256: string;
+  readonly restored?: boolean;
 }
 export interface Draft {
   id: string;

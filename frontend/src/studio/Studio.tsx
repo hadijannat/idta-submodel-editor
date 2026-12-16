@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogue, persistenceStatus, standalone } from './api';
 import BuyerDialog from './BuyerDialog';
-import { fitsModel } from './backup';
+import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
 import { fieldTarget } from './guided';
 import { useProductGuides } from './useGuide';
 import { makeExamples } from './catalogue';
@@ -56,19 +56,6 @@ type Dialog =
   | null;
 type SaveState = 'saved' | 'saving' | 'error';
 const urlId = () => location.hash.replace(/^#product\//, '');
-const listLimit = 30;
-
-function stamp(d: Draft, action: string): Draft {
-  const now = Date.now();
-  const previous = d.history[d.history.length - 1];
-  const recent = previous?.action === action && now - previous.at < 3000;
-  return {
-    ...d,
-    updated: now,
-    rev: d.rev + 1,
-    history: [...(recent ? d.history.slice(0, -1) : d.history), { action, at: now }].slice(-150),
-  };
-}
 
 export default function Studio() {
   const [catalogue, setCatalogue] = useState<Catalogue>();
@@ -92,8 +79,7 @@ export default function Studio() {
   const [busy, setBusy] = useState('');
   const [retry, setRetry] = useState(0);
   const [historyStep, setHistoryStep] = useState(0);
-  const [back, setBack] = useState<Draft[]>([]);
-  const [forward, setForward] = useState<Draft[]>([]);
+  const [edits, setEdits] = useState(emptyHistory);
   const [writes] = useState(() => createWriteQueue());
   const queued = useRef(0);
   // Imports and deletions publish only after IndexedDB commits. Keep those drafts
@@ -164,8 +150,7 @@ export default function Studio() {
       setIndex(0);
       setScreen('maker');
       setFocus({ key: '', sequence: 0 });
-      setBack([]);
-      setForward([]);
+      setEdits(emptyHistory);
     };
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
@@ -259,8 +244,7 @@ export default function Studio() {
     setFocus((last) => ({ key: '', sequence: last.sequence + 1 }));
     setScreen('maker');
     setPendingBuyer(null);
-    setBack([]);
-    setForward([]);
+    setEdits(emptyHistory);
     close();
     window.scrollTo(0, 0);
   }
@@ -272,13 +256,13 @@ export default function Studio() {
       document.querySelector('.workspaceGrid')?.scrollIntoView({ block: 'start' });
   }
   function update(next: Draft, action: string) {
-    const newer = stamp(next, action);
+    const newer = stamp(next, action, Date.now());
     const result = current.current.map((d) => (d.id === newer.id ? newer : d));
     current.current = result;
     setDrafts(result);
     save([newer]);
   }
-  const mutate: Mutate = (change, action) => {
+  function editableDraft() {
     const previous = current.current.find((d) => d.id === active);
     if (
       !previous ||
@@ -292,23 +276,16 @@ export default function Studio() {
           'Der Entwurf wurde inzwischen geändert. Produkt prüfen und erneut versuchen.'
         )
       );
-      return false;
+      return;
     }
+    return previous;
+  }
+  const mutate: Mutate = (change, action) => {
+    const previous = editableDraft();
+    if (!previous) return false;
     try {
-      // Attachments are immutable. Reuse their byte strings and concept descriptions.
-      const environment = {
-        ...previous.environment,
-        assetAdministrationShells: structuredClone(previous.environment.assetAdministrationShells),
-        submodels: structuredClone(previous.environment.submodels),
-      };
-      const next = {
-        ...previous,
-        environment,
-        files: previous.files.slice(),
-        citations: previous.citations.slice(),
-      };
-      change(next);
-      if (!fitsModel(next.environment, previous.environment)) {
+      const next = editDraft(previous, change);
+      if (!next) {
         setError(
           t(
             'The model would exceed 6 MiB. Reduce inline data. Your draft is unchanged.',
@@ -317,10 +294,8 @@ export default function Studio() {
         );
         return false;
       }
-      next.citations = currentCitations(next);
       setError('');
-      setForward([]);
-      setBack((stack) => [...stack.slice(1 - listLimit), previous]);
+      setEdits((history) => remember(history, previous));
       update(next, action);
       return true;
     } catch (e) {
@@ -328,26 +303,22 @@ export default function Studio() {
       return false;
     }
   };
-  function move(undo: boolean) {
-    if (!draft || reserved.current.has(draft.id)) return;
-    const source = undo ? back : forward;
-    const value = source[source.length - 1];
-    if (!value) return;
+  function move(direction: 'undo' | 'redo') {
+    const previous = editableDraft();
+    if (!previous) return;
+    const result = moveEdit(edits, previous, direction);
+    if (!result) return;
     setHistoryStep((step) => step + 1);
-    if (undo) {
-      setBack(source.slice(0, -1));
-      setForward([...forward, draft]);
-    } else {
-      setForward(source.slice(0, -1));
-      setBack([...back, draft]);
-    }
-    if (index >= (value.environment.submodels?.length ?? 0)) {
+    setEdits(result.history);
+    if (index >= (result.next.environment.submodels?.length ?? 0)) {
       setIndex(0);
       go('maker');
     }
     update(
-      { ...value, history: draft.history, rev: draft.rev },
-      undo ? t('Undid edit', 'Änderung rückgängig') : t('Redid edit', 'Änderung wiederholt')
+      result.next,
+      direction === 'undo'
+        ? t('Undid edit', 'Änderung rückgängig')
+        : t('Redid edit', 'Änderung wiederholt')
     );
   }
   function publish(saved: Draft[]) {
@@ -357,7 +328,7 @@ export default function Studio() {
     setDrafts(merged);
   }
   function insert(items: Draft[], reason: string) {
-    const saved = items.map((d) => stamp(d, reason));
+    const saved = items.map((d) => stamp(d, reason, Date.now()));
     publish(saved);
     save(saved);
     visit(saved[0]);
@@ -370,7 +341,7 @@ export default function Studio() {
     reserved.current = new Set(items.map((item) => item.id));
     try {
       const saved = items.map((d) =>
-        stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'))
+        stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'), Date.now())
       );
       const preferences = mapping
         ? { ...prefs, mappings: [...prefs.mappings, mapping] }
@@ -746,8 +717,8 @@ export default function Studio() {
             onCopy={() => open('copy')}
             onEdit={(d) => visit(d)}
             historyStep={historyStep}
-            undo={back.length ? () => move(true) : undefined}
-            redo={forward.length ? () => move(false) : undefined}
+            undo={edits.back.length ? () => move('undo') : undefined}
+            redo={edits.forward.length ? () => move('redo') : undefined}
           />
         ) : (
           <Home
