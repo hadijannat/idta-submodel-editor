@@ -10,7 +10,7 @@ import {
   UpgradeBlocked,
 } from './storage';
 import { useWorkspace } from './useWorkspace';
-import type { Catalogue, Draft } from './types';
+import { draft, quickStarts as catalogue } from '../../tests/studioFixtures';
 
 vi.mock('./api', () => ({ getCatalogue: vi.fn(), persistenceStatus: vi.fn() }));
 vi.mock('./storage', async (original) => {
@@ -23,8 +23,7 @@ vi.mock('./storage', async (original) => {
   };
 });
 
-const product = { id: 'pump', rev: 1 } as Draft;
-const catalogue = {} as Catalogue;
+const product = draft('pump');
 const write = vi.fn<() => Promise<void>>();
 const report = vi.fn();
 const leave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
@@ -75,6 +74,22 @@ describe('workspace storage lifecycle', () => {
     expect(vi.mocked(persistenceStatus).mock.calls.flat()).toEqual(['saved', 'saving', 'saved']);
     unmount();
     expect(vi.mocked(getCatalogue).mock.calls[1][0]?.aborted).toBe(true);
+  });
+
+  it('offers retry for a blank startup error and protects work after an unknown write error', async () => {
+    vi.mocked(getCatalogue).mockRejectedValueOnce(new Error('  '));
+    const { result } = renderHook(() => useWorkspace('pump', report));
+    await waitFor(() => expect(result.current.startup).toMatch(/open the workspace/i));
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.draft).toBe(product));
+    write.mockRejectedValueOnce(null);
+    await act(async () => {
+      expect(await result.current.removeDraft(product)).toBe('unavailable');
+    });
+    expect(result.current.failed).toMatch(/back up/i);
+    expect(result.current.status).toBe('error');
+    expect(result.current.draft).toBe(product);
+    expect(leave()).toBe(false);
   });
 
   it('warns about a blocked upgrade and protects temporary data without writing it', async () => {

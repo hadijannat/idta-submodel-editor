@@ -14,6 +14,10 @@ import type { Catalogue, Draft, Preferences } from './types';
 
 type SaveState = 'saved' | 'saving' | 'error';
 
+function failureMessage(error: unknown, fallback: string) {
+  return error instanceof Error && error.message?.trim() ? error.message : fallback;
+}
+
 // A failed storage read still permits a temporary workspace. Return the failure
 // as data so a superseded request cannot disable writes for the active attempt.
 async function restoreWorkspace() {
@@ -73,8 +77,12 @@ export function useWorkspace(active: string, setError: (message: string) => void
         replaceDrafts(restored.drafts);
         setPrefs(restored.prefs);
       })
-      .catch((error: Error) => {
-        if (!signal.aborted) setStartup(error.message);
+      .catch((error: unknown) => {
+        if (!signal.aborted) {
+          setStartup(
+            failureMessage(error, 'Could not open the workspace. Check the connection and retry.')
+          );
+        }
       });
     return () => controller.abort();
   }, [attempt, replaceDrafts]);
@@ -122,7 +130,9 @@ export function useWorkspace(active: string, setError: (message: string) => void
         storageFailed.current = true;
         persistenceStatus('error');
         setStatus('error');
-        setFailed((e as Error).message);
+        setFailed(
+          failureMessage(e, 'Could not save on this device. Back up your work before leaving.')
+        );
         return 'unavailable';
       } finally {
         queued.current--;

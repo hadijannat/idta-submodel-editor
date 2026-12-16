@@ -7,8 +7,9 @@ import {
   PreferenceConflict,
 } from './storage';
 import type { Draft } from './types';
+import { draft } from '../../tests/studioFixtures';
 
-const edit = (rev: number, id = 'pump') => ({ id, rev }) as Draft;
+const edit = (rev: number, id = 'pump') => ({ ...draft(id), rev });
 
 describe('draft write queue', () => {
   it('coalesces slow consecutive saves and checks the revision before the first pending edit', async () => {
