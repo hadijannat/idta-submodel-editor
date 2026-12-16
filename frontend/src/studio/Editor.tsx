@@ -382,8 +382,9 @@ export default function Editor(props: Props) {
         group = group.parentElement?.closest('details') ?? null
       )
         group.open = true;
+      // Finish the jump before focus so the user's next click stays on its target.
+      input.scrollIntoView({ block: 'center', behavior: 'instant' });
       input.focus({ preventScroll: true });
-      input.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
   }, [focus, focusRequest, selected, hasMarkings]);
   function updateField(key: string, value: string, language = 'en') {

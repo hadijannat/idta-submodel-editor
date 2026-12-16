@@ -9,6 +9,13 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Draft changes and undo history · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | Editing, undo and redo in Studio.tsx applied different checks to pending operations. | Guard both paths against stale revisions, reservations and navigation. draftHistory.test.ts checks 30 edits, 150 activity entries, citation restoration, file reuse and failed edits. The Studio browser test verifies undo, redo, branching and reload. |
+| P2 | Editor.tsx scrolled after focusing an error. A quick Undo could miss the control. | Position the field before focusing it. The collision case in studio.spec.ts now verifies the field stays still and Undo restores the original ID. |
+
 ### Shared release search · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |

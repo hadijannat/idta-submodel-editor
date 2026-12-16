@@ -95,6 +95,33 @@ test('confirms a supplier value, recovers the draft and reopens the exact checke
   expect((await download(page, 'Download AASX')).equals(file)).toBe(true);
 });
 
+test('keeps undo local to each visit and saves the new branch after redo', async ({ page }) => {
+  await openSample(page);
+  const postal = page.getByLabel('Postal code', { exact: true });
+  const undo = button(page, 'Undo');
+  const redo = button(page, 'Redo');
+  const original = await postal.inputValue();
+  await button(page, 'Use 52062').click();
+  await saved(page);
+  await undo.click();
+  await expect(postal).toHaveValue(original);
+  await redo.click();
+  await expect(postal).toHaveValue('52062');
+  await undo.click();
+  await postal.fill('10115');
+  await expect(redo).toBeDisabled();
+  await saved(page);
+  await page.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await page.goBack();
+  await expect(postal).toHaveValue('10115');
+  await expect(undo).toBeDisabled();
+  await page.reload();
+  await expect(postal).toHaveValue('10115');
+  await expect(redo).toBeDisabled();
+});
+
 test('directs a collision and a buyer-specific language requirement to the right fields', async ({
   page,
 }) => {
@@ -111,6 +138,15 @@ test('directs a collision and a buyer-specific language requirement to the right
   await review(page);
   await button(page, 'Fix').click();
   await expect(id).toBeFocused();
+  // A correction should be stationary by the time the user can act on it.
+  const shift = await id.evaluate(async (input) => {
+    const top = input.getBoundingClientRect().top;
+    for (let frame = 0; frame < 4; frame++) {
+      await new Promise(requestAnimationFrame);
+    }
+    return Math.abs(input.getBoundingClientRect().top - top);
+  });
+  expect(shift).toBeLessThan(1);
   await button(page, 'Undo').click();
   await expect(id).toHaveValue(other);
   await button(page, 'Buyer requirements').click();
