@@ -72,6 +72,9 @@ jobs:
       - name: Run actionlint
         run: actionlint
 
+      - name: Install GitHub expression evaluator for workflow tests
+        run: npm ci --prefix .github/scripts --ignore-scripts --no-audit --no-fund
+
       - name: Test workflow helpers
         run: python -m unittest discover -s .github/scripts -p 'test_*.py'
 

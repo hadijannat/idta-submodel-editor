@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### On-demand Claude reviews · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P3 | claude-code-review.yml ran on routine PR updates. claude.yml also allocated a runner for unrelated comments. | Removed automatic reviews and retries. The job checks the new message and its author before checkout. Workflow tests evaluate the real condition with trusted and untrusted messages, and verify events, action pins and supported inputs. |
+
 ### Workspace persistence and recovery · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |
