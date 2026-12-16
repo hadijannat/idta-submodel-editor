@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { guideTree } from './guideTree';
 import { fieldLocation, indexIssues, missingTemplate } from './issueTarget';
-import { indexIdentities, quickIssues } from './catalogue';
+import { indexIdentities, quickIssues } from './productChecks';
 import PublishedFields, { PublishedPreview } from './PublishedFields';
 import { AllFields, FieldGuide, ValueInput } from './Fields';
 import { FileField } from './FileField';

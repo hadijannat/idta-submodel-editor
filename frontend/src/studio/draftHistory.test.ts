@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelLimit } from './backup';
+import { modelLimit } from './modelSize';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
 import { lookup, nameplate, subRef } from './model';
 import type { Draft } from './types';

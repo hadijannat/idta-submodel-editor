@@ -1,6 +1,7 @@
 import { useContext, useMemo, useRef, useState } from 'react';
 import { attachment, download, exampleFile, saveJson, upload, type Separator } from './api';
-import { columns, guess, indexIdentities, proposeUpdate, quickIssues, toDrafts } from './catalogue';
+import { columns, guess, proposeUpdate, toDrafts } from './catalogue';
+import { indexIdentities, quickIssues } from './productChecks';
 import { label } from './language';
 import { Language, useText } from './locale';
 import { assureField, diff, examples, lookup, nameplate, setText, snapshot, textOf } from './model';

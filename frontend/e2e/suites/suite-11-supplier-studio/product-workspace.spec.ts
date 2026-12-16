@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { button, dialog } from './published-helpers';
+import { button, dialog, review, saved } from './published-helpers';
 
 test('starts with the chosen release and opens all installed guides without a catalogue request', async ({
   page,
@@ -137,4 +137,45 @@ test('keeps the home destination when the example finishes after a navigation', 
   await expect(page.locator('.productOpen')).toHaveCount(2);
   await page.reload();
   await expect(page.locator('.productOpen')).toHaveCount(2);
+});
+
+test('edits a loaded product offline and checks the saved change after reconnecting', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/studio');
+  await button(page, 'Open example').click();
+  const postcode = page.getByLabel('Postal code', { exact: true });
+  const original = await postcode.inputValue();
+  await saved(page);
+
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/')) requests.push(path);
+  });
+  await context.setOffline(true);
+  await button(page, 'Supplier Studio home').click();
+  await button(page, 'Needs input 1').click();
+  await page.getByRole('searchbox', { name: 'Find a product' }).fill('P-402');
+  await page.locator('.productOpen').filter({ hasText: 'P-402' }).click();
+  await button(page, 'Use 52062').click();
+  await expect(postcode).toHaveValue('52062');
+  await button(page, 'Undo').click();
+  await expect(postcode).toHaveValue(original);
+  await button(page, 'Redo').click();
+  await expect(postcode).toHaveValue('52062');
+  await saved(page);
+  await expect(button(page, 'Download AASX')).toHaveCount(0);
+  await button(page, 'Supplier Studio home').click();
+  await expect(button(page, 'Ready to check 2')).toBeVisible();
+  expect(requests).toEqual([]);
+
+  await context.setOffline(false);
+  await page.reload();
+  await page.locator('.productOpen').filter({ hasText: 'P-402' }).click();
+  await expect(postcode).toHaveValue('52062');
+  const { report } = await review(page);
+  expect(report.ready).toBe(true);
+  await expect(button(page, 'Download AASX')).toBeVisible();
 });

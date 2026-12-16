@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fitsModel, modelBytes, saveDraft } from './backup';
+import { saveDraft } from './backup';
+import { fitsModel, modelBytes } from './modelSize';
 import { buyerArchive, check, checkBatch } from './api';
 import { draft } from '../../tests/studioFixtures';
 
