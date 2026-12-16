@@ -17,7 +17,7 @@ def iterate_all_elements(
     """
     if elements is None:
         return
-    for element in list(elements):
+    for element in elements:
         if not isinstance(element, model.SubmodelElement):
             # Older SDK releases wrap operation variables in a holder object.
             element = getattr(element, "value", None)

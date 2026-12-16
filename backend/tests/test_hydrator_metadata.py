@@ -420,3 +420,32 @@ def test_rejected_store_update_rolls_back_id_and_links(monkeypatch):
     assert source.id == "urn:source"
     assert "urn:new" not in store
     assert _aas_submodel_reference_ids(shell) == ["urn:source"]
+
+
+def test_late_link_failure_restores_both_relationship_ends_shell_and_index():
+    source = model.Submodel(id_="urn:source")
+    shell = _aas_for_submodel(source)
+    original = model.ModelReference.from_referable(source)
+
+    class RejectSecondLink(model.RelationshipElement):
+        def __setattr__(self, name, value):
+            if name == "second" and value is not None and value.key[0].value == "urn:new":
+                assert self.first.key[0].value == "urn:new"
+                assert _aas_submodel_reference_ids(shell) == ["urn:new"]
+                raise RuntimeError("rejected second link")
+            super().__setattr__(name, value)
+
+    relation = RejectSecondLink(id_short="Links", first=original, second=original)
+    other = model.Submodel(id_="urn:other", submodel_element=[relation])
+    store = model.DictObjectStore([source, other, shell])
+    with pytest.raises(RuntimeError, match="rejected second link"):
+        HydratorService()._apply_metadata_with_reference_updates(
+            store, source, {"submodelId": "urn:new"}
+        )
+
+    assert store.get_item("urn:source") is source
+    assert source.id == "urn:source"
+    assert "urn:new" not in store
+    assert _aas_submodel_reference_ids(shell) == ["urn:source"]
+    assert relation.first is original
+    assert relation.second is original

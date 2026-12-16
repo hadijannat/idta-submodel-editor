@@ -104,6 +104,11 @@ test.describe('Template Selection', () => {
 
       // Verify we're in the editor by checking for the form container (main section)
       await expect(formEditor.formContainer).toBeVisible({ timeout: 30000 });
+      const scope = /all loaded submodels and concept descriptions/i;
+      for (const format of ['AASX', 'JSON']) {
+        const button = page.getByRole('button', { name: `Export ${format}`, exact: true });
+        await expect(button).toHaveAccessibleDescription(scope);
+      }
     });
 
     test('keeps package notices visible when going straight from configuration to export', async ({

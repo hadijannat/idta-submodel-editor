@@ -181,10 +181,16 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         />
       </div>
 
+      <p className="export-scope" id="export-scope">
+        JSON and AASX include all loaded submodels and concept descriptions. AASX also includes
+        their referenced files. Check the full package before sharing.
+      </p>
+
       <div className="export-actions">
         <button
           type="button"
           className="btn btn-primary btn-export"
+          aria-describedby="export-scope"
           onClick={() => handleExport('aasx', onExportAasx)}
           disabled={!!exporting || verifying}
         >
@@ -194,6 +200,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         <button
           type="button"
           className="btn btn-secondary btn-export"
+          aria-describedby="export-scope"
           onClick={() => handleExport('json', onExportJson)}
           disabled={!!exporting || verifying}
         >

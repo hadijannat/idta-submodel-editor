@@ -37,6 +37,10 @@ descriptions, even those outside the shell links. The AASX can also contain
 their referenced files. Use the original package to check any read warnings,
 including shortened names. Run conformance checks for the buyer's AAS version.
 
+When deploying this change, update the web app before or alongside the API.
+An older open tab can miss the package notices. Save a copy of any edits,
+refresh the tab, and reopen the source package before exporting.
+
 ## Overview
 
 Template Operations provides tools for:
