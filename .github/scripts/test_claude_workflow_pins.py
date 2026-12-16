@@ -16,10 +16,8 @@ except ImportError:  # pragma: no cover - CI installs yamllint, which brings PyY
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-WORKFLOW_PATHS = (
-    REPO_ROOT / ".github" / "workflows" / "claude.yml",
-    REPO_ROOT / ".github" / "workflows" / "claude-code-review.yml",
-)
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+CLAUDE_WORKFLOW = WORKFLOWS / "claude.yml"
 ACTION_METADATA_URL_TEMPLATE = (
     "https://raw.githubusercontent.com/anthropics/claude-code-action/{sha}/action.yml"
 )
@@ -56,59 +54,39 @@ def _iter_workflow_steps(workflow: dict[str, Any]):
 
 def _claude_action_sha(step: dict[str, Any]) -> str | None:
     uses = step.get("uses")
-    if not isinstance(uses, str):
+    if not isinstance(uses, str) or not uses.lower().startswith(
+        "anthropics/claude-code-action@"
+    ):
         return None
-    match = CLAUDE_ACTION_USES_PATTERN.match(uses)
-    return match.group(1) if match else None
+    match = CLAUDE_ACTION_USES_PATTERN.fullmatch(uses)
+    if not match:
+        raise AssertionError(f"Pin {uses} to a full commit SHA.")
+    return match.group(1)
 
 
-def _extract_action_shas(workflow_path: Path) -> set[str]:
-    workflow = _load_yaml_mapping(workflow_path.read_text(), str(workflow_path))
-    return {
-        sha
-        for step in _iter_workflow_steps(workflow)
-        if (sha := _claude_action_sha(step)) is not None
-    }
-
-
-def _extract_shared_sha() -> str:
-    pinned_shas: dict[str, set[str]] = {}
-
-    for workflow_path in WORKFLOW_PATHS:
-        matches = _extract_action_shas(workflow_path)
-        if not matches:
-            raise AssertionError(f"{workflow_path} does not pin anthropics/claude-code-action.")
-        pinned_shas[workflow_path.name] = matches
-
-    for workflow_name, matches in pinned_shas.items():
-        if len(matches) != 1:
-            raise AssertionError(
-                f"{workflow_name} should use one shared anthropics/claude-code-action SHA."
-            )
-
-    shared_shas = {next(iter(matches)) for matches in pinned_shas.values()}
-    if len(shared_shas) != 1:
-        raise AssertionError(
-            "Claude workflows should stay on the same anthropics/claude-code-action SHA."
-        )
-
-    return next(iter(shared_shas))
-
-
-def _extract_used_inputs(workflow_path: Path) -> set[str]:
-    workflow = _load_yaml_mapping(workflow_path.read_text(), str(workflow_path))
-    used_inputs: set[str] = set()
-    for step in _iter_workflow_steps(workflow):
-        if _claude_action_sha(step) is None:
+def _claude_config() -> tuple[str, set[str]]:
+    """Audit every invocation, including retries and any new workflows."""
+    pins: set[str] = set()
+    inputs: set[str] = set()
+    for path in WORKFLOWS.iterdir():
+        if path.suffix not in {".yml", ".yaml"}:
             continue
-        with_block = step.get("with", {})
-        if not isinstance(with_block, dict):
-            raise AssertionError(
-                f"{workflow_path.name} has a Claude action step with a non-mapping with: block."
-            )
-        used_inputs.update(str(key) for key in with_block)
+        workflow = _load_yaml_mapping(path.read_text(), str(path))
+        for step in _iter_workflow_steps(workflow):
+            sha = _claude_action_sha(step)
+            if sha is None:
+                continue
+            if path != CLAUDE_WORKFLOW:
+                raise AssertionError(f"Unexpected Claude invocation in {path.name}.")
+            pins.add(sha)
+            with_block = step.get("with")
+            if not isinstance(with_block, dict) or not with_block:
+                raise AssertionError("Missing Claude action inputs.")
+            inputs.update(with_block)
 
-    return used_inputs
+    if len(pins) != 1:
+        raise AssertionError("Claude attempts must use one pinned action SHA.")
+    return pins.pop(), inputs
 
 
 @functools.lru_cache(maxsize=1)
@@ -136,31 +114,52 @@ def _fetch_supported_inputs(sha: str) -> set[str]:
 
 
 class ClaudeWorkflowPinTests(unittest.TestCase):
-    def test_claude_workflows_share_one_pinned_action_sha(self) -> None:
-        self.assertRegex(_extract_shared_sha(), r"^[0-9a-f]{40}$")
+    def test_claude_is_on_demand_only(self) -> None:
+        workflow = _load_yaml_mapping(CLAUDE_WORKFLOW.read_text(), str(CLAUDE_WORKFLOW))
+        # PyYAML treats an unquoted "on" as True under YAML 1.1.
+        self.assertEqual(
+            workflow.get("on", workflow.get(True)),
+            {
+                "issue_comment": {"types": ["created"]},
+                "pull_request_review_comment": {"types": ["created"]},
+                "issues": {"types": ["opened"]},
+                "pull_request_review": {"types": ["submitted"]},
+            },
+        )
+        jobs = workflow["jobs"]
+        self.assertEqual(set(jobs), {"claude"})
+        guard = jobs["claude"]["if"]
+        for source in ("comment", "review", "issue"):
+            self.assertIn(
+                f"""contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.{source}.author_association)""",
+                guard,
+            )
+            self.assertIn(f"contains(github.event.{source}.body, '@claude')", guard)
+        self.assertIn("contains(github.event.issue.title, '@claude')", guard)
+        _, inputs = _claude_config()
+        self.assertFalse(
+            {"prompt", "assignee_trigger", "label_trigger", "trigger_phrase"} & inputs
+        )
 
-    def test_claude_workflow_inputs_are_parseable(self) -> None:
-        for workflow_path in WORKFLOW_PATHS:
-            self.assertTrue(_extract_used_inputs(workflow_path))
+    def test_claude_attempts_share_one_pinned_action_sha(self) -> None:
+        pinned_sha, _ = _claude_config()
+        self.assertRegex(pinned_sha, r"^[0-9a-f]{40}$")
+        with self.assertRaises(AssertionError):
+            _claude_action_sha({"uses": "anthropics/claude-code-action@main"})
 
     @unittest.skipUnless(
         os.environ.get("CI") or os.environ.get("VERIFY_CLAUDE_ACTION_INPUTS"),
         "network-dependent upstream action metadata check; set VERIFY_CLAUDE_ACTION_INPUTS=1 to run locally",
     )
     def test_pinned_claude_action_supports_all_workflow_inputs(self) -> None:
-        pinned_sha = _extract_shared_sha()
+        pinned_sha, used_inputs = _claude_config()
         supported_inputs = _fetch_supported_inputs(pinned_sha)
 
-        for workflow_path in WORKFLOW_PATHS:
-            used_inputs = _extract_used_inputs(workflow_path)
-            missing_inputs = used_inputs - supported_inputs
-            self.assertFalse(
-                missing_inputs,
-                (
-                    f"{workflow_path.name} uses unsupported anthropics/claude-code-action inputs "
-                    f"for {pinned_sha}: {sorted(missing_inputs)}"
-                ),
-            )
+        missing_inputs = used_inputs - supported_inputs
+        self.assertFalse(
+            missing_inputs,
+            f"Unsupported Claude inputs for {pinned_sha}: {sorted(missing_inputs)}",
+        )
 
 
 if __name__ == "__main__":

@@ -59,6 +59,14 @@ Run the relevant checks for the area you changed:
 - If you touched high-risk correctness/security flows, update:
   - `REVIEW_REPORT.md`
 
+### Request a Claude review
+
+Claude runs on demand. A repository owner, member, or collaborator can leave a
+PR comment such as `@claude review this change for data loss on retry`. A mention
+in a new issue, issue comment, inline PR comment, or submitted review also works.
+Opening a PR, pushing commits, assigning an issue, and ordinary comments do
+not request a review. Claude is advisory and separate from the required checks.
+
 ## Branch and Commit Guidelines
 
 - Use clear, imperative commit messages.

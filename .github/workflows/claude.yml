@@ -6,12 +6,24 @@ on:
   pull_request_review_comment:
     types: [created]
   issues:
-    types: [opened, assigned]
+    types: [opened]
   pull_request_review:
     types: [submitted]
 
 jobs:
   claude:
+    # Check only the new message and its author, never the existing thread.
+    # The pinned action checks exact mention boundaries before calling Claude.
+    if: >-
+      (github.event_name == 'issues' &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) &&
+       (contains(github.event.issue.title, '@claude') || contains(github.event.issue.body, '@claude'))) ||
+      (github.event_name == 'pull_request_review' &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association) &&
+       contains(github.event.review.body, '@claude')) ||
+      ((github.event_name == 'issue_comment' || github.event_name == 'pull_request_review_comment') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+       contains(github.event.comment.body, '@claude'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,81 +37,29 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Evaluate Claude trigger
-        id: trigger
-        shell: bash
-        run: |
-          set -euo pipefail
-          SHOULD_RUN="false"
-          EVENT="${GITHUB_EVENT_NAME}"
-          PAYLOAD="${GITHUB_EVENT_PATH}"
-          TEXT=""
-          ASSOCIATION=""
-
-          case "${EVENT}" in
-            issue_comment|pull_request_review_comment)
-              TEXT="$(jq -r '.comment.body // ""' "${PAYLOAD}")"
-              ASSOCIATION="$(jq -r '.comment.author_association // ""' "${PAYLOAD}")"
-              ;;
-            pull_request_review)
-              TEXT="$(jq -r '.review.body // ""' "${PAYLOAD}")"
-              ASSOCIATION="$(jq -r '.review.author_association // ""' "${PAYLOAD}")"
-              ;;
-            issues)
-              TEXT="$(jq -r '(.issue.title // "") + "\n" + (.issue.body // "")' "${PAYLOAD}")"
-              ASSOCIATION="$(jq -r '.issue.author_association // ""' "${PAYLOAD}")"
-              ;;
-          esac
-
-          if echo "${TEXT}" | grep -qi '@claude'; then
-            case "${ASSOCIATION}" in
-              OWNER|MEMBER|COLLABORATOR)
-                SHOULD_RUN="true"
-                ;;
-            esac
-          fi
-
-          echo "should_run=${SHOULD_RUN}" >> "${GITHUB_OUTPUT}"
-
       - name: Run Claude Code (attempt 1)
-        if: steps.trigger.outputs.should_run == 'true'
         id: claude-attempt-1
         continue-on-error: true
         uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-          # This is an optional setting that allows Claude to read CI results on PRs
           additional_permissions: |
             actions: read
 
-          # Optional: Give a custom prompt to Claude. If this is not specified, Claude will perform the instructions specified in the comment that tagged it.
-          # prompt: 'Update the pull request description to include a summary of changes.'
-
-          # Optional: Add claude_args to customize behavior and configuration
-          # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
-          # or https://code.claude.com/docs/en/cli-reference for available options
-          # claude_args: '--allowed-tools Bash(gh pr:*)'
-
       - name: Run Claude Code (attempt 2)
-        if: steps.trigger.outputs.should_run == 'true' && steps.claude-attempt-1.outcome == 'failure'
+        if: steps.claude-attempt-1.outcome == 'failure'
         id: claude-attempt-2
         continue-on-error: true
         uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
-          # This is an optional setting that allows Claude to read CI results on PRs
           additional_permissions: |
             actions: read
 
-      - name: No-op when Claude is not requested
-        if: steps.trigger.outputs.should_run != 'true'
-        run: echo "No @claude trigger found; marking workflow as successful no-op."
-
       - name: Report Claude runtime instability
         if: >
-          steps.trigger.outputs.should_run == 'true' &&
           steps.claude-attempt-1.outcome == 'failure' &&
           (steps.claude-attempt-2.outcome == 'failure' || steps.claude-attempt-2.outcome == '')
         run: |
