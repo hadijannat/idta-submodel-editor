@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { Element, Report } from '../../../src/studio/types';
+import type { Element } from '../../../src/studio/types';
+import { button, elements, field, review, saved } from './studio-helpers';
 
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const field = (page: Page, id: string) => page.locator('[data-field="' + id + '"]');
 const submit = (page: Page) => button(page, 'Create product');
 const start = async (page: Page, query: string, type = false) => {
   await page.goto('/studio');
@@ -13,25 +12,6 @@ const start = async (page: Page, query: string, type = false) => {
   else await dialog.getByRole('searchbox').fill(query);
   await expect(dialog.locator('.templateChoices .choice[aria-pressed=true]')).toContainText(query);
 };
-const saved = (page: Page) =>
-  expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
-async function review(page: Page) {
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      (r) => r.url().endsWith('/api/studio/review') && r.request().method() === 'POST'
-    ),
-    page
-      .getByRole('banner')
-      .getByRole('button', { name: /^Review(?: package)?$/ })
-      .click(),
-  ]);
-  expect(response.ok()).toBe(true);
-  return {
-    report: (await response.json()) as Report,
-    sm: response.request().postDataJSON().environment.submodels[0] as Element,
-  };
-}
-
 test('loads only the selected guide, retries a corrupt plan and verifies the saved measurement', async ({
   page,
 }) => {
@@ -120,9 +100,9 @@ test('enters an optional DPP list through field search, preserves the code and l
   const ids = field(page, 'contentSpecificationIds').locator('input');
   await ids.last().fill('urn:example:spec:2');
   await saved(page);
-  const { sm, report } = await review(page);
+  const { environment, report } = await review(page);
   expect(report.ready).toBe(false);
-  const rows = sm.submodelElements as Element[];
+  const rows = elements(environment);
   const granularity = rows.find((x) => x.idShort === 'granularity')!;
   expect(granularity.value).toBe('Item');
   expect(granularity.valueId).toBeTruthy();
@@ -155,8 +135,8 @@ test('adds supplier-defined parameters inside the correct process and blocks dup
   await name.fill('FeedRate');
   await expect(add).toBeDisabled();
   await saved(page);
-  const { sm } = await review(page);
-  const groups = sm.submodelElements as Element[];
+  const { environment } = await review(page);
+  const groups = elements(environment);
   const process = (groups.find((x) => x.idShort === 'Processes')!.value as Element[]).find(
     (x) => x.idShort === 'Process01'
   )!;

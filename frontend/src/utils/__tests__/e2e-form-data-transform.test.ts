@@ -8,6 +8,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  fromElementValues,
   isPlainObject,
   isLanguageMap,
   looksLikeElementFormData,
@@ -203,6 +204,45 @@ describe('E2E API Client: toSubmodelFormData', () => {
     expect(result).toBe(existing);
   });
 
+  it('wraps a plain property named elements and preserves structured metadata', () => {
+    expect(toSubmodelFormData({ elements: 'Pump parts' })).toEqual({
+      elements: { elements: { value: 'Pump parts' } },
+    });
+    const envelope = { elements: {}, metadata: { submodelId: 'urn:sample:123' } };
+    expect(toSubmodelFormData(envelope)).toBe(envelope);
+  });
+
+  it('keeps form fields alongside a collection named elements', () => {
+    expect(toSubmodelFormData({ elements: {}, SerialNumber: 'A1' })).toEqual({
+      elements: { elements: { elements: {} }, SerialNumber: { value: 'A1' } },
+    });
+  });
+
+  it('preserves a prepared form with null metadata', () => {
+    const form = { elements: { SerialNumber: { value: 'A1' } }, metadata: null };
+    expect(toSubmodelFormData(form)).toBe(form);
+  });
+
+  it('treats a null elements map as empty and retains metadata without changing the input', () => {
+    const metadata = { submodelId: 'urn:sample:123' };
+    const submission = { elements: null, metadata };
+    expect(toSubmodelFormData(submission)).toEqual({ elements: {}, metadata });
+    expect(submission.elements).toBeNull();
+    expect(toSubmodelFormData({ elements: null })).toEqual({ elements: {} });
+    expect(toSubmodelFormData({ elements: null, SerialNumber: 'A1' })).toEqual({
+      elements: { elements: {}, SerialNumber: { value: 'A1' } },
+    });
+  });
+
+  it('allows a lone collection named elements to be passed explicitly as a raw field', () => {
+    const fields = { elements: { SerialNumber: { value: 'A1' } } };
+    expect(toSubmodelFormData(fields)).toBe(fields);
+    const form = fromElementValues(fields);
+    expect(toSubmodelFormData(form)).toEqual({
+      elements: { elements: { elements: { SerialNumber: { value: 'A1' } } } },
+    });
+  });
+
   it('transforms complex Digital Nameplate data', () => {
     const input = {
       URIOfTheProduct: 'https://example.com/product/001',
@@ -246,10 +286,10 @@ describe('E2E API Client: toSubmodelFormData', () => {
   });
 
   it('handles null and undefined form data gracefully', () => {
-    expect(toSubmodelFormData(null as unknown as Record<string, unknown>)).toEqual({
+    expect(toSubmodelFormData(null)).toEqual({
       elements: {},
     });
-    expect(toSubmodelFormData(undefined as unknown as Record<string, unknown>)).toEqual({
+    expect(toSubmodelFormData(undefined)).toEqual({
       elements: {},
     });
   });

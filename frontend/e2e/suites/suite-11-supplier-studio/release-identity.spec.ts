@@ -1,14 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { expect, test, type Page } from '@playwright/test';
-
-const dialog = (page: Page) => page.getByRole('dialog');
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const choose = (page: Page, code: string) =>
-  dialog(page)
-    .getByRole('button', { name: new RegExp('^IDTA ' + code + ' ·') })
-    .click();
+import { expect, test } from '@playwright/test';
+import { button, chooseCatalogueEntry, dialog, download } from './studio-helpers';
 
 test('opens a specific earlier patch in classic and checks source bytes locally', async ({
   page,
@@ -18,7 +12,7 @@ test('opens a specific earlier patch in classic and checks source bytes locally'
   const view = dialog(page);
   const search = view.getByRole('searchbox');
   await search.fill('02004');
-  await choose(page, '02004');
+  await chooseCatalogueEntry(page, '02004');
   await expect(view.getByRole('combobox')).toHaveValue('2.0.4');
   await expect(button(page, 'Use guided template')).toBeEnabled();
   await view.getByRole('combobox').selectOption('2.0.3');
@@ -39,7 +33,7 @@ test('opens a specific earlier patch in classic and checks source bytes locally'
   await search.fill('IDTA 02004 v2.0.3');
   await expect(view.getByRole('listitem')).toHaveCount(1);
   await search.fill('02034');
-  await choose(page, '02034');
+  await chooseCatalogueEntry(page, '02034');
   await expect(view.getByText(/ZIP blocked by/)).toContainText('Product identifiers');
   const file = gunzipSync(
     await readFile('../backend/app/services/studio/resources/02034-1.0.1.json.gz')
@@ -156,13 +150,7 @@ test('offers both releases with the same AASX bytes and preserves the filtered C
   const view = dialog(page);
   await view.getByRole('searchbox').fill('02034');
   await view.getByRole('combobox', { name: 'Coverage' }).selectOption('guided');
-  async function csv() {
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      button(page, 'Save CSV').click(),
-    ]);
-    return readFile(await download.path(), 'utf8');
-  }
+  const csv = async () => (await download(page, 'Save CSV')).toString('utf8');
   const before = await csv();
   expect(before).toContain('IDTA 02034');
   expect(before).not.toContain('IDTA 02016');

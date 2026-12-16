@@ -10,7 +10,7 @@ import {
   review,
   saved,
   start,
-} from './published-helpers';
+} from './studio-helpers';
 
 test('keeps interface schemes inside their own protocol and flags a removed target', async ({
   page,

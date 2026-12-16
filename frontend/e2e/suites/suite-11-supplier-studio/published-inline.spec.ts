@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Environment } from '../../../src/studio/types';
 import {
   button,
   dialog,
+  download,
   elements,
   field,
   find,
@@ -12,7 +12,7 @@ import {
   review,
   saved,
   start,
-} from './published-helpers';
+} from './studio-helpers';
 
 test('keeps staged bytes and the edited media type when a sibling changes', async ({ page }) => {
   await start(page, '02047');
@@ -249,11 +249,7 @@ test('rejects excessive inline bytes without replacing the saved draft and resto
     }
   }
   await button(page, 'History').click();
-  const [file] = await Promise.all([
-    page.waitForEvent('download'),
-    button(page, 'Back up draft').click(),
-  ]);
-  const copy = await readFile(await file.path());
+  const copy = await download(page, 'Back up draft');
   const check = (env: Environment) => {
     const rows = elements(env);
     for (const [index, name] of names.entries()) {

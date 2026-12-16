@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { button, dialog, review, saved } from './published-helpers';
+import { button, dialog, review, saved } from './studio-helpers';
 
 test('starts with the chosen release and opens all installed guides without a catalogue request', async ({
   page,
@@ -81,7 +81,7 @@ test('combines draft status with search, clears an empty result and distinguishe
   await expect(rows).toHaveCount(2);
   await rows.filter({ hasText: 'P-402' }).click();
   await button(page, 'Use 52062').click();
-  await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
+  await saved(page);
   await button(page, 'Supplier Studio home').click();
   await expect(filters.getByRole('button', { name: 'Ready to check 2' })).toBeVisible();
   await expect(page.getByText('Ready to download', { exact: true })).toHaveCount(0);

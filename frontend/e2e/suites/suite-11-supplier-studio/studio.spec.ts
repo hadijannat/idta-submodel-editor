@@ -1,19 +1,20 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { elements, members, review as checkPackage } from './published-helpers';
+import {
+  button,
+  download,
+  elements,
+  members,
+  review as checkPackage,
+  reviewTrigger,
+  saved,
+} from './studio-helpers';
 
-function button(page: Page, name: string) {
-  return page.getByRole('button', { name, exact: true });
-}
 function section(page: Page, name: string) {
   return page
     .getByRole('navigation', { name: 'Editing sections' })
     .getByRole('button', { name: new RegExp('^' + name) });
-}
-async function download(page: Page, name: string) {
-  const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
-  return readFile(await file.path());
 }
 async function openSample(page: Page) {
   await page.goto('/studio');
@@ -22,19 +23,14 @@ async function openSample(page: Page) {
   await expect(page.getByText('IDTA 02006 · Version 4.0')).toBeVisible();
   await expect(page.locator('.workspaceGrid')).toHaveCSS('display', 'grid');
 }
-async function saved(page: Page) {
-  await expect(page.getByText('Saved on this device', { exact: true })).toBeVisible();
-}
-function reviewTrigger(page: Page) {
-  return page.getByRole('banner').getByRole('button', { name: /^Review(?: package)?$/ });
-}
 async function openFileFromProduct(page: Page) {
   // On compact screens the file picker is on the home page.
   if (!(await button(page, 'Open file').isVisible()))
     await button(page, 'Supplier Studio home').click();
   await button(page, 'Open file').click();
 }
-async function review(page: Page) {
+// Dialog tests also cover rejected or interrupted requests.
+async function openReview(page: Page) {
   await reviewTrigger(page).click();
   await expect(page.getByRole('dialog')).toBeVisible();
 }
@@ -43,7 +39,7 @@ test('confirms a supplier value, recovers the draft and reopens the exact checke
   page,
 }) => {
   await openSample(page);
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('1 issue to fix')).toBeVisible();
   await expect(button(page, 'Download AASX')).toHaveCount(0);
   await button(page, 'Fix').click();
@@ -52,7 +48,7 @@ test('confirms a supplier value, recovers the draft and reopens the exact checke
   await saved(page);
   await page.reload();
   await expect(page.getByLabel('Postal code', { exact: true })).toHaveValue('52062');
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('Ready to download')).toBeVisible();
   const receipt = await download(page, 'Save report');
   const report = JSON.parse(receipt.toString());
@@ -92,7 +88,7 @@ test('confirms a supplier value, recovers the draft and reopens the exact checke
   await page.getByRole('checkbox', { name: /Replace this local draft/ }).check();
   await button(page, 'Replace draft').click();
   await saved(page);
-  await review(page);
+  await openReview(page);
   expect((await download(page, 'Download AASX')).equals(file)).toBe(true);
 });
 
@@ -145,7 +141,7 @@ test('directs a collision and a buyer-specific language requirement to the right
   expect(other).not.toEqual(first);
   await id.fill(first);
   await saved(page);
-  await review(page);
+  await openReview(page);
   await button(page, 'Fix').click();
   await expect(id).toBeFocused();
   // A correction should be stationary by the time the user can act on it.
@@ -164,13 +160,13 @@ test('directs a collision and a buyer-specific language requirement to the right
     .getByRole('combobox', { name: 'Request', exact: true })
     .selectOption({ label: 'Buyer B · v1.0 (example)' });
   await button(page, 'Apply request').click();
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('1 issue to fix')).toBeVisible();
   await button(page, 'Fix').click();
   const german = page.getByLabel('Product name · DE', { exact: true });
   await expect(german).toBeFocused();
   await german.fill('Kreiselpumpe');
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('Ready to download')).toBeVisible();
   const receipt = JSON.parse((await download(page, 'Save report')).toString());
   expect(receipt.report.ids[0]).toBe(other);
@@ -191,14 +187,14 @@ test('starts with a blank nameplate and explicitly omits an empty optional File 
   await page.getByLabel('Postal code', { exact: true }).fill('07743');
   await page.getByLabel('City', { exact: true }).fill('Jena');
   await page.getByLabel('Country', { exact: true }).selectOption('DE');
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('Ready to download')).toBeVisible();
   await page.getByRole('combobox', { name: 'Target model' }).selectOption('3.0');
   await expect(page.getByText(/AAS 3.0 requires a media type here/)).toBeVisible();
   await expect(button(page, 'Download AASX')).toHaveCount(0);
   await button(page, 'Fix').click();
   await button(page, 'Omit empty logo').click();
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('Ready to download')).toBeVisible();
   const result = JSON.parse((await download(page, 'Save report')).toString());
   expect(result.report.target).toBe('3.0');
@@ -280,7 +276,7 @@ for (const action of ['Download AASX', 'Buyer ZIP', 'Download ZIP', 'Save report
         await button(page, 'Supplier Studio home').click();
         await button(page, 'Check catalogue').click();
         await button(page, 'Run checks').click();
-      } else await review(page);
+      } else await openReview(page);
       await expect(button(page, action)).toBeVisible();
       const attempts = await trackDownloads(page);
       await download(page, 'Save report');
@@ -302,7 +298,7 @@ for (const action of ['Download AASX', 'Buyer ZIP', 'Download ZIP', 'Save report
         await button(page, 'Try again').click();
         await expect(page.getByText(/catalogue changed in another tab/)).toBeVisible();
         await page.reload();
-        await review(page);
+        await openReview(page);
         await expect(
           page
             .getByRole('dialog')
@@ -369,11 +365,11 @@ test('moves an unfinished product to another workspace and checks the restored c
   try {
     const input = await restoreBackup(fresh, page.url(), copy);
     await expect(fresh.getByLabel('Postal code', { exact: true })).toHaveValue('');
-    await review(fresh);
+    await openReview(fresh);
     await expect(fresh.getByText('1 issue to fix')).toBeVisible();
     await button(fresh, 'Fix').click();
     await button(fresh, 'Use 52062').click();
-    await review(fresh);
+    await openReview(fresh);
     const report = JSON.parse((await download(fresh, 'Save report')).toString());
     expect(report.acceptedValues.map((c: { key: string }) => c.key)).toEqual(['PostalCode.en']);
     expect(report.restoredNotes.length).toBe(backup.citations.length);
@@ -521,7 +517,7 @@ test('updates a matched unit only after review without clearing blank fields or 
   await expect(page.getByLabel('Postal code', { exact: true })).toHaveValue('10117');
   await expect(page.getByLabel('Manufacturer name', { exact: true })).toHaveValue('Example AG');
   await expect(page.getByLabel('City', { exact: true })).toHaveValue('Berlin');
-  await review(page);
+  await openReview(page);
   const record = JSON.parse((await download(page, 'Save report')).toString());
   expect(record.report.ids).toEqual(['urn:shell', 'urn:asset', 'urn:sub']);
   expect(record.report.ready).toBe(true);
@@ -533,7 +529,7 @@ test('a recipient can inspect the buyer ZIP and explicitly apply its request', a
 }) => {
   await openSample(page);
   await button(page, 'Use 52062').click();
-  await review(page);
+  await openReview(page);
   const local = JSON.parse((await download(page, 'Save report')).toString());
   const zip = await download(page, 'Buyer ZIP');
   await verifyRecipient(browser, page.url(), local, zip, 'apply');
@@ -560,7 +556,7 @@ test('reviews the documented pump buyer request and verifies the received produc
   expect(JSON.parse((await download(page, 'Save request')).toString())).toEqual(requirements);
   await button(page, 'Apply request').click();
 
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('1 issue to fix')).toBeVisible();
   await expect(button(page, 'Buyer ZIP')).toHaveCount(0);
   await button(page, 'Fix').click();
@@ -568,14 +564,14 @@ test('reviews the documented pump buyer request and verifies the received produc
   await expect(german).toBeFocused();
   await german.fill('Kreiselpumpe');
   await saved(page);
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('Ready to download')).toBeVisible();
   const receipt = JSON.parse((await download(page, 'Save report')).toString());
   expect(receipt.report.buyer).toEqual(requirements);
   expect(receipt.report.reader).toMatchObject({ status: 'passed', attachments: 2 });
   const zip = await download(page, 'Buyer ZIP');
   await saved(page);
-  await review(page);
+  await openReview(page);
   const file = await download(page, 'Download AASX');
   expect(receipt.report.sha256).toBe(createHash('sha256').update(file).digest('hex'));
   await verifyRecipient(browser, page.url(), receipt, zip, 'skip');
@@ -603,7 +599,7 @@ async function verifyRecipient(
     if (choice === 'apply') await apply.check();
     await button(recipient, 'Open as new draft').click();
     await saved(recipient);
-    await review(recipient);
+    await openReview(recipient);
     const fresh = JSON.parse((await download(recipient, 'Save report')).toString());
     expect(fresh.source.archiveSha256).toBe(createHash('sha256').update(zip).digest('hex'));
     expect(fresh.report.sha256).toBe(local.report.sha256);
@@ -624,7 +620,7 @@ test('keeps the original IEC 61360 reference until an explicit, reversible updat
 }) => {
   await openSample(page);
   await button(page, 'Use 52062').click();
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('Ready to download')).toBeVisible();
   const original = JSON.parse((await download(page, 'Save report')).toString());
   expect(original.report.legacyIec61360).toBe(1);
@@ -637,7 +633,7 @@ test('keeps the original IEC 61360 reference until an explicit, reversible updat
   await button(page, 'Close').click();
   await saved(page);
   await page.reload();
-  await review(page);
+  await openReview(page);
   await expect(page.getByText('Ready to download')).toBeVisible();
   const current = JSON.parse((await download(page, 'Save report')).toString());
   expect(current.report.legacyIec61360).toBe(0);
@@ -651,7 +647,7 @@ test('keeps the original IEC 61360 reference until an explicit, reversible updat
   await button(page, 'Restore original references').click();
   await button(page, 'Close').click();
   await saved(page);
-  await review(page);
+  await openReview(page);
   const restored = JSON.parse((await download(page, 'Save report')).toString());
   expect(restored.report.sha256).toBe(original.report.sha256);
 });
@@ -1071,7 +1067,7 @@ test('saves one shared logo for 100 products and reloads a smaller review after 
   await page.reload();
   await expect(page.getByRole('button', { name: /^Remove Motor-/ })).toHaveCount(99);
   await page.getByRole('button', { name: /^Motor-2\b/ }).click();
-  await review(page);
+  await openReview(page);
   const report = JSON.parse((await download(page, 'Save report')).toString()).report;
   expect(report.ready).toBe(true);
   expect(report.parts).toContainEqual(
@@ -1185,7 +1181,7 @@ for (const version of [1, 2]) {
         const hashes = backup.files.map((part: { sha256: string }) => part.sha256).sort();
         expect(stored).toEqual({ refs: hashes, inline: false, blobs: hashes });
         await next.reload();
-        await review(next);
+        await openReview(next);
         const report = JSON.parse((await download(next, 'Save report')).toString()).report;
         expect(report.ready).toBe(true);
         expect(report.reader.attachmentsMatch).toBe(true);

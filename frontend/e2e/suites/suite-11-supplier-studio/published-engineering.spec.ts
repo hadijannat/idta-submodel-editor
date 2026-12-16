@@ -13,7 +13,7 @@ import {
   review,
   saved,
   start,
-} from './published-helpers';
+} from './studio-helpers';
 
 test('accepts a calendar only after structural checks and keeps each extension distinct', async ({
   page,

@@ -9,7 +9,7 @@ import {
   review,
   saved,
   start,
-} from './published-helpers';
+} from './studio-helpers';
 
 for (const [number, id, suffix, media, content] of [
   [

@@ -88,7 +88,7 @@ export interface ElementFormData {
 
 export interface SubmodelFormData {
   elements: Record<string, ElementFormData>;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, unknown> | null;
 }
 
 export interface SemanticSearchResult {
@@ -271,25 +271,39 @@ export function toElementFormData(value: unknown): ElementFormData {
     if (isLanguageMap(value)) {
       return { value };
     }
-    // Otherwise, recursively transform nested objects
-    const elements: Record<string, ElementFormData> = {};
-    for (const [key, nested] of Object.entries(value)) {
-      elements[key] = toElementFormData(nested);
-    }
-    return { elements };
+    return fromElementValues(value);
   }
   return { value };
 }
 
-export function toSubmodelFormData(formData: Record<string, unknown>): SubmodelFormData {
-  if (isPlainObject(formData) && 'elements' in formData) {
-    return formData as SubmodelFormData;
-  }
-  const elements: Record<string, ElementFormData> = {};
-  for (const [key, value] of Object.entries(formData || {})) {
-    elements[key] = toElementFormData(value);
-  }
-  return { elements };
+/** Build a form from raw fields, even when the only field is named "elements". */
+export function fromElementValues(fields: Record<string, unknown>) {
+  return {
+    elements: Object.fromEntries(
+      Object.entries(fields).map(([key, value]) => [key, toElementFormData(value)] as const)
+    ),
+  };
+}
+
+type SubmittedForm = SubmodelFormData | { elements: null; metadata?: SubmodelFormData['metadata'] };
+
+function isSubmittedForm(value: unknown): value is SubmittedForm {
+  return (
+    isPlainObject(value) &&
+    Object.keys(value).every((key) => key === 'elements' || key === 'metadata') &&
+    (value.elements === null ||
+      (isPlainObject(value.elements) && Object.values(value.elements).every(isPlainObject))) &&
+    (value.metadata === undefined || value.metadata === null || isPlainObject(value.metadata))
+  );
+}
+
+/** A complete form takes precedence. Use fromElementValues for ambiguous raw fields. */
+export function toSubmodelFormData(
+  formData: Record<string, unknown> | SubmittedForm | null | undefined
+): SubmodelFormData {
+  if (!isSubmittedForm(formData)) return fromElementValues(formData ?? {});
+  // Mirror the backend validator without modifying the caller's form.
+  return formData.elements === null ? { ...formData, elements: {} } : formData;
 }
 
 /**
@@ -638,19 +652,13 @@ export class APIClient {
     templateName: string,
     options?: { provider?: string; use_ocr?: boolean }
   ): Promise<MagicImportJob> {
-    const formData: Record<string, unknown> = {
-      file: {
-        name: 'document.pdf',
-        mimeType: 'application/pdf',
-        buffer: pdfFile,
-      },
-      template_name: templateName,
-    };
-    if (options?.provider) formData['provider'] = options.provider;
-    if (options?.use_ocr !== undefined) formData['use_ocr'] = options.use_ocr;
-
     const response = await this.request.post(`${this.baseURL}/api/magic-import/jobs`, {
-      multipart: formData as Record<string, unknown>,
+      multipart: {
+        file: { name: 'document.pdf', mimeType: 'application/pdf', buffer: pdfFile },
+        template_name: templateName,
+        ...(options?.provider ? { provider: options.provider } : {}),
+        ...(options?.use_ocr === undefined ? {} : { use_ocr: options.use_ocr }),
+      },
     });
     return response.json();
   }
@@ -841,7 +849,7 @@ export class APIClient {
     filename: string,
     name?: string
   ): Promise<{ success: boolean; template?: Template; error?: string }> {
-    const formData: Record<string, unknown> = {
+    const formData = {
       file: {
         name: filename,
         mimeType: 'application/asset-administration-shell-package+xml',
