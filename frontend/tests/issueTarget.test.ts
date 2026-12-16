@@ -1,16 +1,18 @@
+// @vitest-environment node
+import { index } from './publishedFixtures';
+import { draft as makeDraft, quickStarts } from './studioFixtures';
 import { describe, expect, it } from 'vitest';
-import { destination, fieldLocation, reviewTarget } from './issueTarget';
-import { subRef } from './model';
-import type { Catalogue, Draft, Element, Issue, Submodel } from './types';
+import { destination, fieldLocation, indexIssues, reviewTarget } from '../src/studio/issueTarget';
+import { subRef } from '../src/studio/model';
+import type { Catalogue, Draft, Element, Issue, Submodel } from '../src/studio/types';
 
 const plate = 'https://admin-shell.io/idta/cds/nameplate/4';
 const guide = '02029-1@1.0.2';
-const catalogue = {
-  '02006': { number: '02006', semanticId: plate },
-  '02034': { number: '02034', semanticId: 'urn:materials' },
-  '02066': { number: '02066', semanticId: 'urn:kpi' },
-  [guide]: { key: guide, number: '02029-1', semanticId: 'urn:published' },
-} as unknown as Catalogue;
+const catalogue: Catalogue = {
+  ...quickStarts,
+  '02006': { ...quickStarts['02006'], semanticId: plate },
+  [guide]: { ...index[guide], semanticId: 'urn:published' },
+};
 const model = (id: string, submodelElements: Element[] = []): Submodel => ({
   id,
   modelType: 'Submodel',
@@ -21,7 +23,8 @@ const marking = (): Element => ({
   modelType: 'SubmodelElementCollection',
   value: [{ modelType: 'File', idShort: 'MarkingFile' }],
 });
-const draft = {
+const draft: Draft = {
+  ...makeDraft('nameplate'),
   environment: {
     submodels: [
       model('urn:published'),
@@ -29,7 +32,7 @@ const draft = {
         { modelType: 'SubmodelElementList', idShort: 'Markings', value: [marking(), marking()] },
         { modelType: 'Property', idShort: 'CountryOfOrigin' },
       ]),
-      model('urn:kpi', [
+      model(catalogue['02066'].semanticId, [
         {
           modelType: 'SubmodelElementCollection',
           idShort: 'Rate',
@@ -38,7 +41,7 @@ const draft = {
       ]),
     ],
   },
-} as Draft;
+};
 const fix = (path: string, group: Issue['group'] = 'template') =>
   reviewTarget(draft, catalogue, { path, group, severity: 'error', message: 'Check the value.' });
 const jump = (key: string) => fieldLocation(draft, catalogue, key);
@@ -52,6 +55,18 @@ describe('Issue navigation', () => {
   ])('opens %s at the same nameplate field from both views', (key, screen) => {
     expect(jump(key)).toEqual({ index: 1, screen, key });
     expect(fix(key, 'buyer')).toEqual(jump(key));
+  });
+
+  it('counts each issue once and preserves the first message and group order', () => {
+    const first = { key: 'SerialNumber', message: 'First', group: 'template' } as const;
+    const second = { ...first, message: 'Second' };
+    const file = { key: 'Markings[1].MarkingFile', message: 'Attach', group: 'files' } as const;
+    const issues = indexIssues([first, file, second]);
+    expect(issues.first.get(first.key)).toBe(first);
+    expect(issues.groups.get('template')).toEqual([first, second]);
+    expect(issues.counts.get('product')).toBe(2);
+    expect(issues.counts.get('fields')).toBe(1);
+    expect(issues.counts.has('maker')).toBe(false);
   });
 
   it('resolves an indexed property and never sends the second marking to the first file picker', () => {

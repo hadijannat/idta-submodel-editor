@@ -13,7 +13,7 @@ Use this file to record prioritized review findings and remediation status for e
 
 | Priority | Finding | Resolution and evidence |
 | --- | --- | --- |
-| P1 | A review link for a second marking could select the first marking by field name, and tree focus could land on a hidden upload input. | `issueTarget.ts` keeps the exact submodel and row. `Fields.tsx` assigns the visible picker its element ID. The browser test uses the real template review on a two-row nameplate. It targets the second file and checks that the first remains attached. Unit tests cover the equivalent numeric validator path and missing files. |
+| P1 | A review link for a second marking could select the first marking by field name, and tree focus could land on a hidden upload input. | `issueTarget.ts` keeps the exact submodel and row. `Fields.tsx` assigns the visible picker its element ID. The browser test uses the real template review on a two-row nameplate. It uploads a second SVG and compares the first row and attachment before and after the edit. Unit tests cover the equivalent numeric validator path and missing files. |
 | P2 | Editor hints and package review disagreed about the sections for some product fields. | Both paths share the field groups. Unit checks cover language-specific fields, KPI and published paths, identity, reader and buyer actions. |
 
 ### Supplier workspace and filtered batch review · 2026-12-16

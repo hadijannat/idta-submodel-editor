@@ -51,6 +51,23 @@ export function destination(key: string): Screen {
   );
 }
 
+type LocalIssue = Pick<Issue, 'message' | 'group'> & { key: string };
+
+export function indexIssues(issues: LocalIssue[]) {
+  const first = new Map<string, LocalIssue>();
+  const counts = new Map<Screen, number>();
+  const groups = new Map<string, LocalIssue[]>();
+  for (const item of issues) {
+    if (!first.has(item.key)) first.set(item.key, item);
+    const screen = destination(item.key);
+    counts.set(screen, (counts.get(screen) ?? 0) + 1);
+    const entries = groups.get(item.group);
+    if (entries) entries.push(item);
+    else groups.set(item.group, [item]);
+  }
+  return { first, counts, groups };
+}
+
 export function missingTemplate(catalogue: Catalogue, path: string) {
   const match = Object.values(catalogue).find((template) => template.number === path);
   return match && keyFor(match);

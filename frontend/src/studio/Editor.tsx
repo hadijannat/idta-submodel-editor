@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { guideTree } from './guideTree';
-import { destination, fieldLocation, missingTemplate } from './issueTarget';
+import { fieldLocation, indexIssues, missingTemplate } from './issueTarget';
 import { indexIdentities, quickIssues } from './catalogue';
 import PublishedFields, { PublishedPreview } from './PublishedFields';
 import { AllFields, FieldGuide, ValueInput } from './Fields';
@@ -116,11 +116,9 @@ export default function Editor(props: Props) {
     [sm, published, index]
   );
   const issues = useMemo(
-    () => quickIssues(d, owners, catalogue, tree),
+    () => indexIssues(quickIssues(d, owners, catalogue, tree)),
     [d, owners, catalogue, tree]
   );
-  const issue = (id: string) => issues.find((item) => item.key === id);
-  const count = (id: Screen) => issues.filter((item) => destination(item.key) === id).length;
   const shell = shellOf(d);
   const row = d.sourceRow;
   const postalIndex =
@@ -201,7 +199,7 @@ export default function Editor(props: Props) {
     const el = lookup(np, key) ?? lookup(pin(catalogue, '02006'), key)!;
     const language = opts.language ?? 'en';
     const fieldKey = key === 'TypeNameOfProduct' ? key + '.' + language : key;
-    const error = issue(fieldKey);
+    const error = issues.first.get(fieldKey);
     return (
       <ValueInput
         key={fieldKey}
@@ -227,7 +225,7 @@ export default function Editor(props: Props) {
         title={label(key, locale)}
         el={el}
         draft={d}
-        message={issue(key)?.message}
+        message={issues.first.get(key)?.message}
         onChange={(part, external) =>
           mutate(
             (next) => putFile(next, assureField(next, catalogue, key), part, external),
@@ -243,8 +241,9 @@ export default function Editor(props: Props) {
     value: string | undefined,
     part: number | 'asset' | 'shell'
   ) {
+    const error = issues.first.get(key);
     return (
-      <div key={key} className={'field' + (issue(key) ? ' invalid' : '')}>
+      <div key={key} className={'field' + (error ? ' invalid' : '')}>
         <div className="fieldHead">
           <label htmlFor={'studio-' + key}>{title}</label>
           <span className="spacer" />
@@ -269,7 +268,7 @@ export default function Editor(props: Props) {
             )
           }
         />
-        {issue(key) && <small className="errorText">{issue(key)?.message}</small>}
+        {error && <small className="errorText">{error.message}</small>}
       </div>
     );
   }
@@ -396,7 +395,9 @@ export default function Editor(props: Props) {
                 onClick={() => go(id)}
               >
                 {text}
-                {count(id) > 0 && <span className="count warn">{count(id)}</span>}
+                {issues.counts.has(id) && (
+                  <span className="count warn">{issues.counts.get(id)}</span>
+                )}
               </button>
             ))}
           </nav>
@@ -852,7 +853,7 @@ export default function Editor(props: Props) {
               />
             </div>
             {checks.map((item) => {
-              const errors = issues.filter((q) => q.group === item.group);
+              const errors = issues.groups.get(item.group) ?? [];
               const skip =
                 item.group === 'inspect' ||
                 (item.group === 'buyer' && !d.buyer) ||
