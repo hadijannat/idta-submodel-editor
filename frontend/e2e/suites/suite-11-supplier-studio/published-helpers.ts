@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import type { Element, Environment, Plan, Report } from '../../../src/studio/types';
+import type { Element, Environment, FilePart, Plan, Report } from '../../../src/studio/types';
 
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 export const field = (page: Page, id: string) => page.locator('[data-field="' + id + '"]');
@@ -65,8 +65,12 @@ export async function review(page: Page) {
       .click(),
   ]);
   expect(response.ok()).toBe(true);
+  const { environment, files }: { environment: Environment; files: FilePart[] } = response
+    .request()
+    .postDataJSON();
   return {
-    environment: response.request().postDataJSON().environment as Environment,
+    environment,
+    files,
     report: (await response.json()) as Report,
   };
 }

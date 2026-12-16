@@ -3,26 +3,17 @@ import { standalone } from './api';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
-import { fieldTarget } from './guided';
+import { reviewTarget } from './issueTarget';
 import { useProductGuides } from './useGuide';
 import { makeExamples } from './catalogue';
 import Editor from './Editor';
 import Home from './Home';
 import CreateDialog from './CreateDialog';
 import ImportData, { Datasheet } from './ImportData';
-import { BackupButton, History, Inspector, OpenDialog } from './Inspect';
+import { BackupButton, History, Inspector } from './Inspect';
+import { OpenDialog } from './OpenDialog';
 import { Language } from './locale';
-import {
-  attachTemplate,
-  codeOf,
-  createDraft,
-  currentCitations,
-  duplicate,
-  fields,
-  nameplate,
-  keyFor,
-  resolve,
-} from './model';
+import { attachTemplate, createDraft, currentCitations, duplicate, keyFor } from './model';
 import Review, { BatchDialog } from './Review';
 import { dialogTrigger } from './dialogTrigger';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
@@ -331,86 +322,13 @@ export default function Studio() {
   function fix(item: Issue) {
     close();
     if (!draft || !catalogue) return;
-    const missing = Object.values(catalogue).find((template) => template.number === item.path);
-    if (missing) {
-      open('add', keyFor(missing));
+    const target = reviewTarget(draft, catalogue, item);
+    if ('dialog' in target) {
+      open(target.dialog, target.code);
       return;
     }
-    if (item.path === 'definitions') {
-      open('definitions');
-      return;
-    }
-    if (
-      item.group === 'reader' ||
-      item.path.endsWith('administration.templateId') ||
-      item.path.startsWith('$.') ||
-      item.path.startsWith('/')
-    ) {
-      open('inspect');
-      return;
-    }
-    if (item.group === 'identity') {
-      go('identity', item.path);
-      return;
-    }
-    if (item.group === 'input') {
-      setIndex(0);
-      go('maker');
-      return;
-    }
-    const idx = Number(
-      item.path.match(/submodels\[(\d+)\]/)?.[1] ??
-        draft.environment.submodels?.indexOf(nameplate(draft)!) ??
-        0
-    );
-    const i = Math.max(0, idx);
-    setIndex(i);
-    const sm = draft.environment.submodels?.[i];
-    const code = codeOf(catalogue, sm);
-    if (sm && code && 'key' in catalogue[code]) {
-      go('fields', item.path);
-      return;
-    }
-    if (sm && (code === '02034' || code === '02066')) {
-      go('fields', fieldTarget(sm, i, item.path));
-      return;
-    }
-    const indices = Array.from(
-      item.path.matchAll(/(?:submodelElements|submodel_elements|value)\[(\d+)\]/g),
-      (match) => Number(match[1])
-    );
-    const el = indices.length ? resolve(sm, indices) : undefined;
-    const last = item.path.split('.').pop() || '';
-    const name = el?.idShort ?? (item.path.startsWith('TypeNameOfProduct.') ? item.path : last);
-    if (codeOf(catalogue, sm) === '02006') {
-      if (/Markings\[[1-9]\d*\]/.test(item.path)) {
-        go('fields', 'Markings');
-        return;
-      }
-      if (['CountryCode', 'ManufacturerName', 'PostalCode', 'CityName'].includes(name)) {
-        go('maker', name);
-        return;
-      }
-      if (
-        ['CompanyLogo', 'MarkingFile', 'TypeOfConformityRegulation', 'Markings'].includes(name) ||
-        item.group === 'files'
-      ) {
-        go('files', name);
-        return;
-      }
-      if (
-        name.startsWith('TypeNameOfProduct') ||
-        ['SerialNumber', 'UniqueProductIdentifier'].includes(name)
-      ) {
-        go('product', name);
-        return;
-      }
-    }
-    if (item.group === 'buyer' && !name) {
-      open('buyer');
-      return;
-    }
-    go('fields', fields(sm).some((f) => f.node.idShort === name) ? name : '');
+    if (target.index !== undefined) setIndex(target.index);
+    go(target.screen, target.key);
   }
   if (!catalogue)
     return (

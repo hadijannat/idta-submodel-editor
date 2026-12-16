@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { elements, members, review as checkPackage } from './published-helpers';
 
 function button(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true });
@@ -1520,4 +1521,56 @@ test('finds either bound of a range in an imported model', async ({ page }) => {
   }
   await page.getByLabel('Search fields').fill('12349');
   await expect(page.getByText('No matching fields in this submodel.')).toBeVisible();
+});
+
+test('opens the second marking file picker from the template review without changing the first', async ({
+  page,
+}) => {
+  await openSample(page);
+  await button(page, 'Use 52062').click();
+  await section(page, 'All fields').click();
+  await page.getByLabel('Search fields').fill('Marking');
+  await button(page, 'Add item').click();
+  await expect(button(page, 'Remove Marking')).toHaveCount(2);
+  await section(page, 'Manufacturer').click();
+  async function reviewMarkings() {
+    const { environment, files, report } = await checkPackage(page);
+    const rows = members(elements(environment).find((field) => field.idShort === 'Markings'));
+    const markings = rows.map((row) => {
+      const file = members(row).find((field) => field.idShort === 'MarkingFile');
+      return { row, part: files.find((part) => part.path === file?.value) };
+    });
+    return { markings, report };
+  }
+  const before = await reviewMarkings();
+  expect(before.markings[0].part).toBeDefined();
+  const issue = page.locator('.problemRow').filter({
+    hasText: 'submodels[0].Markings[1].MarkingFile',
+  });
+  await expect(issue).toContainText('Enter marking file.');
+  await issue.getByRole('button', { name: 'Fix' }).click();
+  const pickers = page
+    .locator('[data-key="MarkingFile"]')
+    .getByRole('button', { name: /Choose file|Replace/ });
+  await expect(pickers).toHaveCount(2);
+  await expect(pickers.nth(1)).toBeFocused();
+  await expect(pickers.first()).toHaveAccessibleName(/Replace/);
+  await expect(pickers.nth(1)).toHaveAccessibleName(/Choose file/);
+
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), pickers.nth(1).click()]);
+  const buffer = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="13"/></svg>'
+  );
+  await chooser.setFiles({ name: 'second-check.svg', mimeType: 'image/svg+xml', buffer });
+  await expect(page.getByText('second-check.svg', { exact: true })).toBeVisible();
+  await page
+    .getByRole('textbox', { name: 'Marking description *', exact: true })
+    .nth(1)
+    .fill('Second test');
+  await saved(page);
+  const after = await reviewMarkings();
+  expect(after.report.ready).toBe(true);
+  expect(after.markings).toHaveLength(2);
+  expect(after.markings[0]).toEqual(before.markings[0]);
+  expect(after.markings[1].part?.data).toEqual(buffer.toString('base64'));
 });

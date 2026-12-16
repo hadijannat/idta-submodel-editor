@@ -497,9 +497,17 @@ it('flags the second marking when only the first has been filled', () => {
   const group = lookup(nameplate(d), 'Markings')!;
   const spec = lookup(templates()['02006'].environment.submodels![0], 'Markings')!;
   append(group, children(spec)[0]);
-  expect(
-    quickIssues(d, indexIdentities([d]), templates()).filter((item) => item.key === 'Markings[1]')
-  ).toHaveLength(2);
+  const keys = quickIssues(d, indexIdentities([d]), templates()).map((item) => item.key);
+  expect(keys).toContain('Markings[1].MarkingFile');
+  expect(keys).toContain('Markings[1].TypeOfConformityRegulation');
+
+  const missing = lookup(children(group)[1], 'MarkingFile')!;
+  setText(missing, '/files/missing.svg');
+  const issue = quickIssues(d, indexIdentities([d]), templates()).find(
+    (item) => item.group === 'files'
+  );
+  const listIndex = children(nameplate(d)!).indexOf(group);
+  expect(issue?.key).toBe(`submodels[0].submodelElements[${listIndex}].value[1].value[0]`);
 });
 
 describe('IEC 61360 template references', () => {

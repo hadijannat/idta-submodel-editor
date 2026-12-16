@@ -39,23 +39,38 @@ export function materialValues(sm: Submodel, template: Submodel) {
   return children(spec).filter((field) => filled(lookup(group, field.idShort!))).length;
 }
 
-// Translate either a verifier's array indices or a template's named path to one
-// field. currentValue and comment recur once in every process variable group.
-export function fieldTarget(sm: Submodel, index: number, path: string) {
+// Review paths use either model indices or names such as Markings[1].MarkingFile.
+// If the field itself is absent, focus its closest existing container.
+export function fieldIndices(sm: Submodel, path: string) {
   let node: Element = sm;
   const indices: number[] = [];
-  for (const token of path
-    .replace(/^environment\./, '')
-    .split('.')
-    .slice(1)) {
-    const items = children(node);
-    const numeric = /^(?:submodelElements|submodel_elements|value)\[(\d+)\]$/.exec(token);
-    const i = numeric ? Number(numeric[1]) : items.findIndex((child) => child.idShort === token);
-    if (!items[i]) break;
+  function descend(i: number) {
+    const next = children(node)[i];
+    if (!next) return false;
     indices.push(i);
-    node = items[i];
+    node = next;
+    return true;
   }
-  return indices.length ? 'element-' + index + '-' + indices.join('-') : '';
+  const relative = path.replace(/^(?:environment\.)?submodels\[\d+\]\.?/, '');
+  for (const token of relative.split('.')) {
+    const numeric = /^(?:submodelElements|submodel_elements|value)\[(\d+)\]$/.exec(token);
+    if (numeric) {
+      if (!descend(Number(numeric[1]))) break;
+      continue;
+    }
+    const row = /^(.+)\[(\d+)\]$/.exec(token);
+    const key = row ? row[1] : token;
+    if (!descend(children(node).findIndex((child) => child.idShort === key))) break;
+    if (row && (node.modelType !== 'SubmodelElementList' || !descend(Number(row[2])))) break;
+  }
+  return indices;
+}
+
+export const fieldId = (index: number, path: number[]) =>
+  path.length ? 'element-' + index + '-' + path.join('-') : '';
+
+export function fieldTarget(sm: Submodel, index: number, path: string) {
+  return fieldId(index, fieldIndices(sm, path));
 }
 
 // IDTA 02066 §1.6.3 lists these quantity units. The v1.0.1 files omit the unit

@@ -271,21 +271,27 @@ export function quickIssues(
         ]) {
           if (!textOf(lookup(item, key)).trim())
             items.push({
-              key: index ? 'Markings[' + index + ']' : key,
+              key: index ? 'Markings[' + index + '].' + key : key,
               group: 'template',
               message: 'Add the ' + label + ' for marking ' + (index + 1) + '.',
             });
         }
       });
-    for (const { node: el } of fields(np).filter((f) => f.node.modelType === 'File')) {
+    const index = d.environment.submodels!.indexOf(np);
+    for (const { node: el, path: indices } of fields(np)) {
+      if (el.modelType !== 'File') continue;
       const path = partPath(textOf(el));
-      const key = el === lookup(np, el.idShort || '') ? el.idShort || 'files' : 'Markings[all]';
-      if (path.startsWith('/') && !d.files.some((f) => f.path === path))
+      if (path.startsWith('/') && !d.files.some((f) => f.path === path)) {
+        const key =
+          el.idShort && lookup(np, el.idShort) === el
+            ? el.idShort
+            : `submodels[${index}].submodelElements[${indices.join('].value[')}]`;
         items.push({
           key,
           group: 'files',
           message: 'Select the missing file ' + path.split('/').pop() + '.',
         });
+      }
     }
   }
   const subs = d.environment.submodels ?? [];
