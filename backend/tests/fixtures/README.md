@@ -32,7 +32,10 @@ A refresh hydrates each filled template once. Each example has a stable
 submodel identifier. The shell points to that instance, and the template
 identifier stays in its administration data. The generator runs both export
 paths and compares the embedded JSON with the standalone JSON before it
-writes the pair. A disagreement stops generation.
+writes the pair. A disagreement stops generation. The generator stages
+both files before replacing either one. If replacing the JSON file fails,
+it restores the previous package or removes the newly created one. If the
+process is killed during a refresh, run it again before using the files.
 
 The generator sorts `isCaseOf` and `valueReferencePairs` consistently.
 It preserves the order of keys in a reference and the order of submodel

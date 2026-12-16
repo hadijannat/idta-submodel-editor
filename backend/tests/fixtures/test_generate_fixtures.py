@@ -154,7 +154,11 @@ async def test_carbon_footprint_pair_shares_one_stable_identity(tmp_path, monkey
         id_="urn:example:footprint-template",
         id_short="CarbonFootprint",
         kind=model.ModellingKind.TEMPLATE,
-        submodel_element=[model.Property("ProductCarbonFootprint", model.datatypes.String)],
+        submodel_element=[
+            model.Property("ProductCarbonFootprint", model.datatypes.String),
+            model.Property("CalculationMethod", model.datatypes.String),
+            model.Property("Unit", model.datatypes.String),
+        ],
     )
     shell = model.AssetAdministrationShell(
         id_="urn:example:asset-shell",
@@ -190,6 +194,11 @@ async def test_carbon_footprint_pair_shares_one_stable_identity(tmp_path, monkey
         (submodel,) = exported["submodels"]
         assert submodel["id"] == "urn:example:submodel:carbon-footprint-filled"
         assert submodel["administration"]["templateId"] == footprint.id
+        assert [field["idShort"] for field in submodel["submodelElements"]] == [
+            "ProductCarbonFootprint",
+            "CalculationMethod",
+            "Unit",
+        ]
         (link,) = exported["assetAdministrationShells"][0]["submodels"]
         assert link["keys"][0]["value"] == submodel["id"]
     assert packages[0] == packages[1]
@@ -284,3 +293,34 @@ async def test_fixture_pair_accepts_reordered_object_keys(tmp_path, monkeypatch)
     with zipfile.ZipFile(tmp_path / "carbon-footprint-filled.aasx") as archive:
         standalone = (tmp_path / "carbon-footprint-filled.json").read_bytes()
         assert archive.read("aasx/data.json") == standalone
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("operation", ["write_bytes", "replace"])
+async def test_failed_json_write_preserves_previous_pair(tmp_path, monkeypatch, existing, operation):
+    example = model.Submodel(id_="urn:example:footprint", id_short="CarbonFootprint")
+    fetcher = fixture_source(tmp_path, monkeypatch, example)
+    package = tmp_path / "carbon-footprint-filled.aasx"
+    companion = package.with_suffix(".json")
+    if existing:
+        package.write_bytes(b"previous package")
+        companion.write_bytes(b"previous JSON")
+    original = getattr(Path, operation)
+
+    def fail_json(path, arg):
+        if path.name == companion.name:
+            raise OSError("cannot write companion")
+        return original(path, arg)
+
+    monkeypatch.setattr(Path, operation, fail_json)
+    with pytest.raises(OSError, match="cannot write companion"):
+        await generate_fixtures.generate_carbon_footprint_filled(
+            fetcher, ParserService(), HydratorService()
+        )
+    if existing:
+        assert package.read_bytes() == b"previous package"
+        assert companion.read_bytes() == b"previous JSON"
+        assert set(tmp_path.iterdir()) == {package, companion}
+    else:
+        assert not list(tmp_path.iterdir())

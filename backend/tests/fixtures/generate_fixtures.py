@@ -15,7 +15,9 @@ import re
 import subprocess
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from shutil import copy2
+from tempfile import TemporaryDirectory
+from typing import Any, NamedTuple
 from zipfile import ZipFile
 
 from aas_core3 import types as aas30, xmlization as xml30
@@ -199,7 +201,7 @@ def normalize_fixture_json(data: Any) -> Any:
     return data
 
 
-def fixture_bytes(data: Any, *, sort_keys: bool = False) -> bytes:
+def fixture_bytes(data: dict[str, object], *, sort_keys: bool = False) -> bytes:
     return json.dumps(data, sort_keys=sort_keys, allow_nan=False).encode("utf-8")
 
 
@@ -224,20 +226,48 @@ def required_elements(schema: dict[str, Any]) -> dict[str, Any]:
     return elements
 
 
+def save_pair(stem: str, package: bytes, payload: bytes) -> None:
+    """Stage both files beside their destinations and roll back a failed second rename."""
+    aasx = OUTPUT_AASX / f"{stem}.aasx"
+    companion = OUTPUT_JSON / f"{stem}.json"
+    with (
+        TemporaryDirectory(dir=aasx.parent) as aasx_stage,
+        TemporaryDirectory(dir=companion.parent) as json_stage,
+    ):
+        new_aasx = Path(aasx_stage) / aasx.name
+        new_json = Path(json_stage) / companion.name
+        new_aasx.write_bytes(package)
+        new_json.write_bytes(payload)
+        previous = Path(aasx_stage) / "previous.aasx"
+        if aasx.exists():
+            copy2(aasx, previous)
+        new_aasx.replace(aasx)
+        try:
+            new_json.replace(companion)
+        except OSError:
+            if previous.exists():
+                previous.replace(aasx)
+            else:
+                aasx.unlink()
+            raise
+
+
+class FilledExample(NamedTuple):
+    stem: str
+    elements: dict[str, Any]
+    images: dict[str, Path] | None = None
+
+
 def write_filled_pair(
-    stem: str,
-    hydrator: HydratorService,
-    aasx_bytes: bytes,
-    elements: dict[str, Any],
-    images: dict[str, Path] | None = None,
+    example: FilledExample, hydrator: HydratorService, aasx_bytes: bytes
 ) -> None:
     """Write both formats from one instance with a stable example ID."""
     form_data = {
-        "elements": elements,
-        "metadata": {"submodelId": f"urn:example:submodel:{stem}"},
+        "elements": example.elements,
+        "metadata": {"submodelId": f"urn:example:submodel:{example.stem}"},
     }
     objects, files = hydrator.hydrate_to_stores(aasx_bytes, form_data)
-    for part, image in (images or {}).items():
+    for part, image in (example.images or {}).items():
         with image.open("rb") as stream:
             if files.add_file(part, stream, SVG_MEDIA_TYPE) != part:
                 raise ValueError(f"Nameplate fixture part already exists: {part}")
@@ -250,14 +280,13 @@ def write_filled_pair(
     with ZipFile(BytesIO(package)) as source:
         embedded = normalize_fixture_json(json.loads(source.read("aasx/data.json")))
         if fixture_bytes(embedded, sort_keys=True) != fixture_bytes(standalone, sort_keys=True):
-            raise ValueError(f"{stem} JSON and AASX exports disagree")
+            raise ValueError(f"{example.stem} JSON and AASX exports disagree")
         payload = fixture_bytes(standalone)
         with ZipFile(output, "w") as archive:
             for part in source.infolist():
                 data = payload if part.filename == "aasx/data.json" else source.read(part)
                 archive.writestr(part, data)
-    (OUTPUT_AASX / f"{stem}.aasx").write_bytes(output.getvalue())
-    (OUTPUT_JSON / f"{stem}.json").write_bytes(payload)
+    save_pair(example.stem, output.getvalue(), payload)
 
 
 async def generate_digital_nameplate_filled(
@@ -293,7 +322,8 @@ async def generate_digital_nameplate_filled(
             ]
         }
 
-    write_filled_pair("digital-nameplate-filled", hydrator, aasx_bytes, elements, images)
+    example = FilledExample("digital-nameplate-filled", elements, images)
+    write_filled_pair(example, hydrator, aasx_bytes)
 
 
 async def generate_ai_dataset_template(fetcher: TemplateFetcherService) -> None:
@@ -316,7 +346,8 @@ async def generate_carbon_footprint_filled(
     aasx_bytes = await fetcher.fetch_template_aasx(template_path)
     schema = parser.parse_aasx_to_ui_schema(aasx_bytes)
 
-    write_filled_pair("carbon-footprint-filled", hydrator, aasx_bytes, required_elements(schema))
+    example = FilledExample("carbon-footprint-filled", required_elements(schema))
+    write_filled_pair(example, hydrator, aasx_bytes)
 
 
 async def generate_minimal_example() -> None:
