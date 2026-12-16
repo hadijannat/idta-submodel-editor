@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Offline product checks and draft sizing · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | Product filtering imported the example downloader and undo imported the backup adapter. | Move shared field checks and model sizing into standalone modules. A Node test rejects network and storage imports and follows a hidden asset ID conflict through edit and undo. A browser test edits a loaded example offline, then verifies the saved change after reconnecting. |
+
 ### Classic editor submodel selection and export · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |

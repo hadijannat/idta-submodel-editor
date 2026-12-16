@@ -123,3 +123,31 @@ npx playwright test e2e/suites/suite-11-supplier-studio/catalogue.spec.ts --grep
 Record a new contract alongside existing versions when introducing new guides.
 Derive each expected hash from the released client's sorted plan map. Keep
 that expectation independent of the current service index.
+
+### Local product checks
+
+Keep product filtering, issue destinations and undo usable while the browser
+is offline. The product list, editor and import preview share the identifier
+index and field checks in `frontend/src/studio/productChecks.ts`. Check the
+full list for duplicate identifiers before filtering. The draft history and
+backup use the same compact UTF-8 limit in `modelSize.ts`.
+
+The following test runs in Node and fails if those calculations load the
+network or storage adapter. It follows a duplicate asset ID from a filtered
+list to a correction and back through undo.
+
+```sh
+npm --prefix frontend run test:unit -- src/studio/productIndex.test.ts
+```
+
+After loading the examples, the browser test disconnects from the network,
+filters the product list, edits a postcode and uses undo and redo. It checks
+that these actions make no API calls. Then it reconnects, reloads the draft
+and requests a package review. Starting Studio and checking a delivery
+still require the service.
+
+Run the scenario from `frontend/` with the local services running.
+
+```sh
+npx playwright test e2e/suites/suite-11-supplier-studio/product-workspace.spec.ts --project=chromium --grep 'edits a loaded product offline' --retries=0
+```

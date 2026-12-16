@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { guess, indexIdentities, proposeUpdate, quickIssues, toDrafts } from './catalogue';
+import { guess, proposeUpdate, toDrafts } from './catalogue';
+import { indexIdentities, quickIssues } from './productChecks';
 import {
   append,
   assureField,

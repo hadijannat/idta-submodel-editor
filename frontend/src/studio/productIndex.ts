@@ -1,4 +1,4 @@
-import { indexIdentities, quickIssues } from './catalogue';
+import { indexIdentities, quickIssues } from './productChecks';
 import { titles } from './language';
 import { searchText } from './libraryIndex';
 import {
