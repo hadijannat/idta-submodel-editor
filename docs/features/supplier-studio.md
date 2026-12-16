@@ -37,6 +37,35 @@ Example products and test marks are fictional. Start from **New product** for re
 
 ![Package review with model, buyer, file and independent reader results](supplier-studio-review.png)
 
+### Try a bilingual buyer request
+
+A pump buyer needs the product name in English and German. The attached
+logo and test marking must travel with the product. The receiver asks for
+Digital Nameplate 4.0 in an AAS 3.1 package with JSON inside.
+
+1. Save the [sample buyer request](pump-buyer.request.json) as a JSON file.
+   In the example pump P-402, confirm **Use 52062** if the postal code is
+   still missing.
+2. Open **Buyer requirements** and choose **Load JSON**. Check the request
+   name **Example pump buyer** and version **1.0**. Choose **Apply request**.
+3. Select **Review package**. The English name is present. Select **Fix** on
+   the missing translation and enter `Kreiselpumpe` in **Product name · DE**.
+4. Review the package again. Confirm the independent reader passed and both
+   attachments are present. Choose **Save report** if you need an internal
+   record, then **Buyer ZIP**. The download returns you to the product.
+5. In a fresh browser profile, use **Check a file** to open the ZIP. Look for
+   **Buyer ZIP matched**. Check **Apply the enclosed request** if you agree
+   with the rules, then select **Open as new draft** and run the review again.
+
+The ZIP contains `product.aasx`, `checks.json`, `Review.txt` and
+`buyer.request.json`. Compare the SHA-256 of the product with the one in
+the report. The ZIP itself has a different digest. The receipt is unsigned.
+Confirm the sender separately and test the file in the intended receiving system.
+
+For a real order, start with **Respond to a request** from an empty
+workspace, load the buyer’s own JSON file and select **Choose product**.
+Use the customer’s terminology and translations.
+
 ## Find the right IDTA release
 
 [Browse the published releases](../reference/studio-guides.md) for a direct link to each specification, its source files and the results for that version.
@@ -205,6 +234,24 @@ If you use the browser’s Back or Forward button while Studio saves a spreadshe
 A buyer request that finishes saving after you leave its dialog remains available in the request list. Select it again to apply it to a product.
 
 **Check catalogue** checks up to 100 selected products. Its ZIP contains the successful files and a `manifest.json` entry for every selected row. Inspect **Exceptions** to open the corresponding products. A batch ZIP is a catalogue export. To open one of its products, extract its AASX, JSON or XML first.
+
+## Check an incoming file
+
+1. In a new workspace, choose **Check a file**. If you already have products,
+   choose **Open file**. Select the AASX, JSON, XML or buyer ZIP. You can
+   inspect it before deciding whether to save a draft.
+2. Check the model result, warnings and **Attachment inventory** when files
+   are present. For JSON, confirm the intended AAS version with the sender.
+3. For a buyer ZIP, look for **Buyer ZIP matched** and review the enclosed
+   requirements. For a separate product file, use **Compare with report**
+   if the sender supplied a checks JSON. Investigate any mismatch with the
+   sender before using the data.
+4. Choose **Open as new draft** for an editable product. If an existing draft
+   has the same IDs, review the conflict before replacing it. Packages with
+   multiple shells are available for inspection only.
+
+A matching receipt describes the file you opened. Confirm the sender separately.
+See [what the checks cover](#how-to-read-the-checks) and [what to share](#what-to-share).
 
 ## What to share
 

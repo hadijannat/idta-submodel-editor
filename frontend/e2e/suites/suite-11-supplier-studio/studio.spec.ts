@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { elements, members, review as checkPackage } from './published-helpers';
 
 function button(page: Page, name: string) {
@@ -536,10 +536,61 @@ test('a recipient can inspect the buyer ZIP and explicitly apply its request', a
   await review(page);
   const local = JSON.parse((await download(page, 'Save report')).toString());
   const zip = await download(page, 'Buyer ZIP');
+  await verifyRecipient(browser, page.url(), local, zip);
+});
+
+test('reviews the documented pump buyer request and verifies the received product', async ({
+  page,
+  browser,
+}) => {
+  const request = await readFile(
+    new URL('../../../../docs/features/pump-buyer.request.json', import.meta.url)
+  );
+  const requirements = JSON.parse(request.toString());
+  await openSample(page);
+  await button(page, 'Use 52062').click();
+  await saved(page);
+  await button(page, 'Buyer requirements').click();
+  await page.getByRole('dialog').locator('input[type=file]').setInputFiles({
+    name: 'pump-buyer.request.json',
+    mimeType: 'application/json',
+    buffer: request,
+  });
+  await expect(page.getByLabel('Buyer name', { exact: true })).toHaveValue(requirements.name);
+  expect(JSON.parse((await download(page, 'Save request')).toString())).toEqual(requirements);
+  await button(page, 'Apply request').click();
+
+  await review(page);
+  await expect(page.getByText('1 issue to fix')).toBeVisible();
+  await expect(button(page, 'Buyer ZIP')).toHaveCount(0);
+  await button(page, 'Fix').click();
+  const german = page.getByLabel('Product name · DE', { exact: true });
+  await expect(german).toBeFocused();
+  await german.fill('Kreiselpumpe');
+  await saved(page);
+  await review(page);
+  await expect(page.getByText('Ready to download')).toBeVisible();
+  const receipt = JSON.parse((await download(page, 'Save report')).toString());
+  expect(receipt.report.buyer).toEqual(requirements);
+  expect(receipt.report.reader).toMatchObject({ status: 'passed', attachments: 2 });
+  const zip = await download(page, 'Buyer ZIP');
+  await saved(page);
+  await review(page);
+  const file = await download(page, 'Download AASX');
+  expect(receipt.report.sha256).toBe(createHash('sha256').update(file).digest('hex'));
+  await verifyRecipient(browser, page.url(), receipt, zip);
+});
+
+async function verifyRecipient(
+  browser: Browser,
+  origin: string,
+  local: { report: { sha256: string; buyer: unknown } },
+  zip: Buffer
+) {
   const recipient = await browser.newPage();
   try {
-    await recipient.goto(new URL('/studio', page.url()).href);
-    await button(recipient, 'Open file').click();
+    await recipient.goto(new URL('/studio', origin).href);
+    await recipient.getByRole('button', { name: /^Check a file/ }).click();
     await recipient
       .getByRole('dialog')
       .locator('input[type=file]')
@@ -559,7 +610,7 @@ test('a recipient can inspect the buyer ZIP and explicitly apply its request', a
   } finally {
     await recipient.close();
   }
-});
+}
 
 test('keeps the original IEC 61360 reference until an explicit, reversible update', async ({
   page,

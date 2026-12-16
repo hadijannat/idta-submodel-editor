@@ -9,6 +9,13 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Industrial onboarding and contributor guide · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | The README and docs did not walk a supplier through a changed buyer request and a separate recipient check. | Add the bilingual pump request and workflow. studio.spec.ts verifies delivery is blocked until the named translation is supplied, checks the product digest and opens the ZIP with a fresh recipient profile. |
+| P3 | A new contributor had to trace the product across the UI and backend without a guide. | Map the workflow to its modules in docs/reference/product-workflow.md. Run its focused commands, build the docs strictly and check all four task links and the sample JSON in Chromium and WebKit. |
+
 ### Offline product checks and draft sizing · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |
