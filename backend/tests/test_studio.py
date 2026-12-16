@@ -17,7 +17,7 @@ from openpyxl import Workbook
 from PIL import Image, ImageFile, PngImagePlugin
 
 from app.main import app
-from app.services.studio import delivery
+from app.services.studio import delivery, reader
 from app.services.studio.models import (
     IEC61360_ALIASES,
     IEC61360_ID,
@@ -387,10 +387,25 @@ def test_every_required_marking_file_must_be_checkable(client):
     markings["value"].append(other)
     payload["files"].append(second.as_json())
     result = submit(client, payload)
-    assert not result["ready"]
-    assert any(
-        i["group"] == "buyer" and i["path"] == "MarkingFile" for i in result["issues"]
-    )
+    assert not result["ready"] and "data" not in result
+    assert [i["path"] for i in result["issues"] if i["group"] == "buyer"] == [
+        "submodels[0].Markings[1].MarkingFile"
+    ]
+
+    # Shared file bytes still need a separate repair link for each occurrence.
+    obj = payload["environment"]
+    extra_id = "urn:example:submodel:additional"
+    obj["submodels"].insert(0, {"modelType": "Submodel", "id": extra_id})
+    link = deepcopy(obj["assetAdministrationShells"][0]["submodels"][0])
+    link["keys"][0]["value"] = extra_id
+    obj["assetAdministrationShells"][0]["submodels"].insert(0, link)
+    markings["value"].insert(0, deepcopy(other))
+    result = submit(client, payload)
+    assert not result["ready"] and "data" not in result
+    assert [i["path"] for i in result["issues"] if i["group"] == "buyer"] == [
+        "submodels[1].Markings[0].MarkingFile",
+        "submodels[1].Markings[2].MarkingFile",
+    ]
 
 
 def test_link_is_never_fetched_and_embedded_rule_is_enforced(client):
@@ -450,7 +465,7 @@ def test_reader_mismatch_blocks_a_strict_profile_and_is_visible_otherwise(
             "firstDifference": "environment.submodels[0].idShort",
         }
 
-    monkeypatch.setattr(delivery, "_independent", altered)
+    monkeypatch.setattr(reader, "independent", altered)
     warn = submit(client, unit())
     assert warn["ready"] and warn["issues"][0]["severity"] == "warning"
     assert warn["issues"][0]["path"].endswith(".idShort")
@@ -463,15 +478,15 @@ def test_comparison_preserves_value_order_and_all_reference_keys():
         "modelType": "SubmodelElementList",
         "value": [{"value": "A"}, {"value": "B"}],
     }
-    assert delivery._comparison_view(left) == delivery._comparison_view(
+    assert reader.comparison_view(left) == reader.comparison_view(
         {**left, "orderRelevant": True}
     )
     right = {**left, "value": list(reversed(left["value"]))}
-    assert delivery._comparison_view(left) != delivery._comparison_view(right)
-    different = delivery._first_change(left, right)
+    assert reader.comparison_view(left) != reader.comparison_view(right)
+    different = reader.first_change(left, right)
     assert different == "environment.value[0].value"
     refs = {"keys": [{"value": "urn:a"}, {"value": "urn:b"}]}
-    assert delivery._comparison_view(refs) != delivery._comparison_view(
+    assert reader.comparison_view(refs) != reader.comparison_view(
         {"keys": list(reversed(refs["keys"]))}
     )
 
@@ -514,9 +529,9 @@ def test_disconnected_catalogue_stops_before_next_product(client, monkeypatch):
     calls = []
     original = delivery.review
 
-    def counted(row, peers, *, include_data):
+    def counted(row, peers, **options):
         calls.append(row["label"])
-        return original(row, peers, include_data=include_data)
+        return original(row, peers, **options)
 
     async def disconnected(_request):
         return bool(calls)

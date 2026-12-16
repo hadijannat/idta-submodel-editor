@@ -10,7 +10,7 @@ from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Iterator
+from typing import Any, Iterator, NamedTuple
 
 import aas_core3
 import aas_core3_1
@@ -329,8 +329,8 @@ def template_of(sm: dict) -> str | None:
 
     found = []
     for code in matches:
-        if code in catalogue():
-            template = catalogue()[code]["environment"]["submodels"][0]
+        if code in TEMPLATES:
+            template = _quick_start(code)["environment"]["submodels"][0]
             reference = template["semanticId"]
             template_id = template.get("administration", {}).get("templateId")
         else:
@@ -344,12 +344,12 @@ def template_of(sm: dict) -> str | None:
 
 
 def source_for(code: str) -> dict:
-    return catalogue().get(code) or published.summaries()[code]
+    return _quick_start(code) if code in TEMPLATES else published.summaries()[code]
 
 
 def definitions_for(code: str) -> list:
-    if code in catalogue():
-        return catalogue()[code]["environment"]["conceptDescriptions"]
+    if code in TEMPLATES:
+        return _quick_start(code)["environment"]["conceptDescriptions"]
     return published.guide(code)["conceptDescriptions"]
 
 
@@ -477,7 +477,7 @@ def _compare_fields(
 
 def has_guided_values(sm: dict, number: str) -> bool:
     """Check only the declared fields in their own collection, including zero values."""
-    expected = catalogue()[number]["environment"]["submodels"][0]
+    expected = _quick_start(number)["environment"]["submodels"][0]
     for group in expected["submodelElements"]:
         item = field(sm, group["idShort"])
         if item.get("modelType") != group["modelType"] or item.get(
@@ -498,10 +498,27 @@ def has_guided_values(sm: dict, number: str) -> bool:
     return False
 
 
+class GuideMatch(NamedTuple):
+    index: int
+    submodel: dict
+    code: str | None
+
+
+def match_guides(obj: dict) -> tuple[GuideMatch, ...]:
+    """Resolve each occurrence once, in supplier order, for this request only."""
+    return tuple(
+        GuideMatch(index, sm, template_of(sm))
+        for index, sm in enumerate(obj.get("submodels", []))
+    )
+
+
 def template_checks(obj: dict) -> list[dict]:
+    return check_guides(match_guides(obj))
+
+
+def check_guides(matches: tuple[GuideMatch, ...]) -> list[dict]:
     result = []
-    for index, sm in enumerate(obj.get("submodels", [])):
-        number = template_of(sm)
+    for index, sm, number in matches:
         path = f"submodels[{index}]"
         if not number:
             if semantic(sm) in _guide_index():
@@ -578,7 +595,8 @@ def template_checks(obj: dict) -> list[dict]:
                     issue("template", "No product values entered.", path, warning=True)
                 )
             continue
-        template = catalogue()[number]["environment"]["submodels"][0]
+        source = _quick_start(number)
+        template = source["environment"]["submodels"][0]
         # Table 1 of IDTA 02034 fixes this idShort in addition to the semantic ID.
         if number == "02034" and sm.get("idShort") != template["idShort"]:
             result.append(
@@ -593,7 +611,7 @@ def template_checks(obj: dict) -> list[dict]:
             result.append(
                 issue(
                     "template",
-                    f"Check the semantic reference and declared template ID against IDTA {number} v{catalogue()[number]['version']}.",
+                    f"Check the semantic reference and declared template ID against IDTA {number} v{source['version']}.",
                     f"{path}.administration.templateId",
                 )
             )

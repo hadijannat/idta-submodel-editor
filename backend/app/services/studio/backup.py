@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .delivery import Buyer
+from .buyer import Buyer
 from .models import compact, parse_model
 from .package import decode_files
 from .safety import StudioError, digest, read_json

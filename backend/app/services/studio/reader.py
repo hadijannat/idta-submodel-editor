@@ -1,0 +1,188 @@
+"""Independent BaSyx read-back of the exact AASX bytes and comparison diagnostics."""
+
+from __future__ import annotations
+
+import io
+import re
+from importlib.metadata import version
+from typing import Any
+
+from basyx.aas import model
+from basyx.aas.adapter import aasx, json as basyx_json
+
+from .models import compact, nodes
+from .package import Part
+from .safety import digest, read_json, safe_path
+
+
+def comparison_view(value: Any, field_name: str = "") -> Any:
+    """Compare two SDK views without rewriting either model or its exported bytes.
+
+    Account for metamodel defaults and set-valued associations. Reference keys,
+    ordinary values, list indices and the text of every definition remain exact.
+    See IDTA 01001, HasKind, Qualifier and SubmodelElementList.
+    """
+    if isinstance(value, dict):
+        item = {key: comparison_view(v, key) for key, v in value.items()}
+        if value.get("modelType") == "Submodel":
+            item.setdefault("kind", "Instance")
+        if value.get("modelType") == "SubmodelElementList":
+            item.setdefault("orderRelevant", True)
+        if field_name == "qualifiers":
+            item.setdefault("kind", "ConceptQualifier")
+        # Give each nested object a consistent key order for set comparison.
+        return dict(sorted(item.items()))
+    if isinstance(value, list):
+        items = [comparison_view(v, field_name) for v in value]
+        if field_name in {
+            "assetAdministrationShells",
+            "submodels",
+            "conceptDescriptions",
+            "isCaseOf",
+            "supplementalSemanticIds",
+            # IDTA 01003-a v3.1.1, Value List Attributes. Compare the set of
+            # complete pairs, preserving duplicates and value-to-ID bindings.
+            "valueReferencePairs",
+        } or (
+            items
+            and all(
+                isinstance(v, dict) and "language" in v and "text" in v for v in items
+            )
+        ):
+            return sorted(items, key=compact)
+        return items
+    return value
+
+
+def first_change(left: Any, right: Any, path: str = "environment") -> str | None:
+    """Locate a difference without copying any supplier values into diagnostics."""
+    if isinstance(left, dict) and isinstance(right, dict):
+        for key in sorted(left.keys() | right.keys()):
+            if key not in left or key not in right:
+                return f"{path}.{key}"
+            diff = first_change(left[key], right[key], f"{path}.{key}")
+            if diff:
+                return diff
+    elif isinstance(left, list) and isinstance(right, list):
+        if len(left) != len(right):
+            return path
+        for index, (a, b) in enumerate(zip(left, right)):
+            diff = first_change(a, b, f"{path}[{index}]")
+            if diff:
+                return diff
+    elif left != right:
+        return path
+    return None
+
+
+def source_difference(obj: dict, independent: dict) -> str | None:
+    """Compare as sets, then report root indices in the supplier's original order."""
+    source = comparison_view(obj)
+    diff = first_change(source, comparison_view(independent))
+    match = re.match(
+        r"environment\.(submodels|assetAdministrationShells|conceptDescriptions)\[(\d+)\]",
+        diff or "",
+    )
+    if diff and match:
+        name, index = match.groups()
+        identifier = source[name][int(index)]["id"]
+        for i, item in enumerate(obj[name]):
+            if item["id"] == identifier:
+                return f"environment.{name}[{i}]" + diff[match.end() :]
+    return diff
+
+
+def reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
+    if target == "3.0" and fmt == "aasx-xml" and reader.get("reason") == "KeyError":
+        return (
+            "BaSyx 2.1 requires the 3.1 XML namespace. "
+            "For a second read of AAS 3.0, use an AASX with JSON."
+        )
+    diff = reader.get("firstDifference")
+    if diff and ".qualifiers[" in diff and diff.endswith(".value"):
+        return (
+            "BaSyx returned a different qualifier value. It can omit an explicit false. "
+            "Check the recipient's reader. The original model was kept."
+        )
+    if diff and diff.endswith(".specificAssetIds"):
+        return (
+            "BaSyx returned different entity asset identifiers. It can add an empty "
+            "specificAssetIds array when the original has none. "
+            "Check the recipient's reader. The original model was kept."
+        )
+    if diff and diff.endswith(".value"):
+        row = next(
+            (el for path, el in nodes(obj, "environment") if f"{path}.value" == diff),
+            {},
+        )
+        if row.get("valueType") == "xs:duration":
+            return (
+                "BaSyx did not return this duration exactly. Check the original measurement. "
+                "For zero use P0D. For exactly one hour use PT1H. No value was changed."
+            )
+        if row.get("valueType") in ("xs:float", "xs:double"):
+            return (
+                "BaSyx did not return this floating-point value exactly. Check precision "
+                "and notation with the buyer. For example, 0 can return as 0.0. "
+                "The original value was kept."
+            )
+        if row.get("valueType") == "xs:dateTime":
+            return (
+                "BaSyx did not return this timestamp exactly. Check the time zone and "
+                "fractional seconds. For UTC, Z can return as +00:00. "
+                "The original value was kept."
+            )
+    return "The independent reader could not confirm the entire model, identifiers and attachments."
+
+
+def independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
+    info = {
+        "engine": "BaSyx Python " + version("basyx-python-sdk"),
+        "status": "not-tested",
+    }
+    try:
+        store: model.DictIdentifiableStore[model.Identifiable] = (
+            model.DictIdentifiableStore()
+        )
+        files = aasx.DictSupplementaryFileContainer()
+        with aasx.AASXReader(io.BytesIO(data), failsafe=False) as reader:
+            reader.read_into(store, files)
+        expected = {
+            o["id"]
+            for kind in (
+                "assetAdministrationShells",
+                "submodels",
+                "conceptDescriptions",
+            )
+            for o in obj.get(kind, [])
+        }
+        observed = {o.id for o in store}
+        wanted = {
+            p.path: (digest(p.content), p.media) for p in parts if p.role == "file"
+        }
+        actual = {
+            safe_path(name): (
+                files.get_sha256(name).hex(),
+                files.get_content_type(name),
+            )
+            for name in files
+        }
+        rendered = io.StringIO()
+        basyx_json.write_aas_json_file(rendered, store)
+        independent = read_json(rendered.getvalue().encode())
+        first_change = source_difference(obj, independent)
+        model_match = first_change is None
+        match = expected == observed and wanted == actual and model_match
+        return {
+            **info,
+            "status": "passed" if match else "different",
+            "modelMatches": model_match,
+            "firstDifference": first_change,
+            "identifiersMatch": expected == observed,
+            "attachmentsMatch": wanted == actual,
+            "identifiables": len(observed),
+            "attachments": len(actual),
+        }
+    except Exception as exc:
+        # A second reader is evidence, never a fallback for the normative model check.
+        return {**info, "status": "unreadable", "reason": type(exc).__name__}

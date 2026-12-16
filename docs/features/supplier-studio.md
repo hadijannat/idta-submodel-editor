@@ -308,12 +308,15 @@ template ID. If both still match, delivery stays blocked until the operator
 resolves the overlap. An unknown external extension still
 receives a warning. Direct reviews, batch checks, file inspection and Buyer ZIP
 creation verify the current registry even if the caller skipped the catalogue.
-A missing entry or mismatched quick-start digest returns HTTP 503. Each
-on-demand plan is checked against its digest when loaded. If only a plan
-file is missing or damaged, reviewing one affected product returns HTTP 503.
+A missing registry entry or mismatched pin returns HTTP 503 when Studio
+needs that release. A direct request for an unknown or unreleased guide
+returns HTTP 404. Each on-demand plan is checked against its digest when
+loaded. If only a plan file is missing or damaged, reviewing one affected
+product returns HTTP 503.
 **Check catalogue** lists the affected products in the manifest and still
-packages all other products that passed. Retry the affected products after
-the operator restores the service.
+packages all other products that passed. Studio reads a damaged plan only
+once per batch. Retry the affected products after the operator restores the
+service.
 Restore the matching service image and restart its workers to reload cached
 resources. Choose **Retry** to reopen the saved product.
 

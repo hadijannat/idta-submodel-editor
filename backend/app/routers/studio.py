@@ -16,7 +16,8 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from app.config import get_settings
 from app.services.studio import plant, published, releases
 from app.services.studio.backup import restore
-from app.services.studio.delivery import batch, inspect, read_buyer, review
+from app.services.studio.buyer import read_buyer
+from app.services.studio.delivery import batch, inspect, review
 from app.services.studio.handoff import deliver, open_delivery
 from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part

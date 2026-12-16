@@ -24,6 +24,10 @@ class ReleaseMismatch(StudioError):
 class PlanUnavailable(ReleaseMismatch):
     """The registry is intact, but a specific on-demand plan cannot be used."""
 
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
 
 @lru_cache(maxsize=1)
 def _contracts() -> dict[Version, Mapping[str, str]]:

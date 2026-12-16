@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import delivery, handoff, published
+from app.services.studio import delivery, handoff, published, reader
 from app.services.studio.models import (
     RESOURCES,
     catalogue,
@@ -476,7 +476,7 @@ def test_value_reference_pairs_are_a_set_but_integrity_of_each_pair_is_required(
     )
 
     def view(*rows):
-        return delivery._comparison_view({"valueReferencePairs": list(rows)})
+        return reader.comparison_view({"valueReferencePairs": list(rows)})
 
     assert view(a, b) == view(b, a)
     assert view(a, b) != view(a)
@@ -485,7 +485,7 @@ def test_value_reference_pairs_are_a_set_but_integrity_of_each_pair_is_required(
     assert view(a, b) != view(
         dict(a, valueId=b["valueId"]), dict(b, valueId=a["valueId"])
     )
-    assert delivery._comparison_view({"keys": [a, b]}) != delivery._comparison_view(
+    assert reader.comparison_view({"keys": [a, b]}) != reader.comparison_view(
         {"keys": [b, a]}
     )
 
