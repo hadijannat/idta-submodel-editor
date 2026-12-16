@@ -29,6 +29,8 @@ from app.services.occurrences import (
     occurrence_id_shorts,
 )
 from app.services.parser import ParserService
+from app.services.submodel_elements import iterate_all_elements
+from app.services.submodel_identity import first_shell, primary_submodel, set_submodel_id
 from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
 from app.utils.aasx_reader import SafeAASXReader
 from app.utils.aasx_writer import ConformantAASXWriter
@@ -100,38 +102,6 @@ def _strip_timezone_suffix(text: str) -> str:
     return _TIMEZONE_SUFFIX_RE.sub("", text)
 
 
-def iterate_all_elements(elements):
-    """
-    Yield every SubmodelElement below ``elements``, however it is nested.
-
-    Besides collections, lists and entity statements this descends into
-    relationship annotations and operation variables, so it reaches every
-    element that can carry a qualifier.
-    """
-    if elements is None:
-        return
-    for element in list(elements):
-        if not isinstance(element, model.SubmodelElement):
-            # Older SDK releases wrap operation variables in a holder object.
-            element = getattr(element, "value", None)
-            if not isinstance(element, model.SubmodelElement):
-                continue
-        yield element
-        if isinstance(element, (model.SubmodelElementCollection, model.SubmodelElementList)):
-            yield from iterate_all_elements(element.value)
-        elif isinstance(element, model.Entity):
-            yield from iterate_all_elements(element.statement)
-        elif isinstance(element, model.AnnotatedRelationshipElement):
-            yield from iterate_all_elements(element.annotation)
-        elif isinstance(element, model.Operation):
-            for variables in (
-                element.input_variable,
-                element.output_variable,
-                element.in_output_variable,
-            ):
-                yield from iterate_all_elements(variables)
-
-
 class HydratorService:
     """
     Service for hydrating AAS templates with form data.
@@ -180,6 +150,20 @@ class HydratorService:
         aasx.DictSupplementaryFileContainer,
     ]:
         """Hydrate a template once and return the in-memory AAS stores."""
+        objects, files, _ = self.hydrate_package(template_aasx_bytes, form_data, output_kind)
+        return objects, files
+
+    def hydrate_package(
+        self,
+        template_aasx_bytes: bytes,
+        form_data: dict[str, Any],
+        output_kind: OutputKind | None = None,
+    ) -> tuple[
+        model.DictObjectStore[model.Identifiable],
+        aasx.DictSupplementaryFileContainer,
+        model.Submodel,
+    ]:
+        """Keep the edited model available even if its new ID changes selection order."""
         object_store: model.DictObjectStore[model.Identifiable] = model.DictObjectStore()
         file_store = aasx.DictSupplementaryFileContainer()
 
@@ -188,19 +172,14 @@ class HydratorService:
             reader.read_into(object_store, file_store)
 
         # Find the submodel
-        aas_obj = self._find_aas(object_store)
-        submodel = self._find_submodel(object_store, aas_obj)
+        aas_obj = first_shell(object_store)
+        submodel = primary_submodel(object_store, aas_obj)
         if not submodel:
             raise ValueError("No Submodel found in template")
 
         logger.info(f"Hydrating submodel: {submodel.id_short}")
-        template_submodel_id = self._get_identifiable_id(submodel)
+        template_submodel_id = submodel.id
 
-        self._apply_metadata_with_reference_updates(
-            object_store,
-            submodel,
-            form_data.get("metadata"),
-        )
         self._apply_pcf_trace(submodel, file_store, form_data.get("metadata"))
         ensure_activity_list_in_submodel(submodel, form_data)
 
@@ -208,16 +187,25 @@ class HydratorService:
         elements_data = form_data.get("elements", {})
         self._hydrate_elements(submodel.submodel_element, elements_data)
 
-        settings = get_settings()
-        if settings.semantic_embed_concept_descriptions:
-            self._embed_concept_descriptions(object_store, submodel)
+        # Apply the rename last so echoed form values cannot put a reference
+        # back on the template ID after it was rewritten.
+        self._apply_metadata_with_reference_updates(
+            object_store,
+            submodel,
+            form_data.get("metadata"),
+        )
 
+        settings = get_settings()
         if output_kind is None:
             output_kind = getattr(settings, "export_submodel_kind", "instance")
         if output_kind != "template":
             self._finalize_instance(object_store, submodel, template_submodel_id)
 
-        return object_store, file_store
+        # A generated instance ID can free a template ID for a concept.
+        if settings.semantic_embed_concept_descriptions:
+            self._embed_concept_descriptions(object_store, submodel)
+
+        return object_store, file_store, submodel
 
     def _finalize_instance(
         self,
@@ -236,26 +224,16 @@ class HydratorService:
         - ``administration.templateId`` records which template guided the
           instance, unless the form already set it.
         """
+        if template_submodel_id and submodel.id == template_submodel_id:
+            set_submodel_id(object_store, submodel, f"urn:uuid:{uuid.uuid4()}")
+            logger.info("Assigned new instance ID %s", submodel.id)
+
         submodel.kind = model.ModellingKind.INSTANCE
         self._strip_template_qualifiers(submodel)
         for element in iterate_all_elements(submodel.submodel_element):
             self._strip_template_qualifiers(element)
 
         if template_submodel_id:
-            if self._get_identifiable_id(submodel) == template_submodel_id:
-                new_id = f"urn:uuid:{uuid.uuid4()}"
-                logger.info(
-                    "Submodel still had the template's ID; assigned %s", new_id
-                )
-                self._set_identifiable_id(submodel, new_id)
-                self._rewrite_aas_submodel_references(
-                    object_store, template_submodel_id, new_id
-                )
-                self._refresh_object_store_identity(
-                    object_store, submodel, template_submodel_id
-                )
-                self._assert_aas_reference_integrity(object_store)
-
             if submodel.administration is None:
                 submodel.administration = model.AdministrativeInformation(
                     template_id=template_submodel_id
@@ -278,27 +256,13 @@ class HydratorService:
         file_store: aasx.DictSupplementaryFileContainer,
     ) -> bytes:
         """Serialize hydrated stores to AASX bytes."""
-        # Write back to AASX
+        # write_aas follows shell links and can drop other submodels and
+        # concept descriptions. Serialize the same complete store as JSON.
         output = BytesIO()
         with _ExportAASXWriter(output) as writer:
-            aas_ids = [
-                obj.id for obj in object_store if isinstance(obj, model.AssetAdministrationShell)
-            ]
-            if aas_ids:
-                writer.write_aas(
-                    aas_ids=aas_ids,
-                    object_store=object_store,
-                    file_store=file_store,
-                    write_json=True,
-                )
-            else:
-                writer.write_all_aas_objects(
-                    "/aasx/data.json",
-                    object_store,
-                    file_store,
-                    write_json=True,
-                )
-
+            writer.write_all_aas_objects(
+                "/aasx/data.json", object_store, file_store, write_json=True
+            )
         return output.getvalue()
 
     def serialize_stores_to_json(
@@ -333,73 +297,6 @@ class HydratorService:
         )
         return self.serialize_stores_to_json(object_store)
 
-    def _find_submodel(
-        self,
-        object_store: model.DictObjectStore,
-        aas_obj: model.AssetAdministrationShell | None = None,
-    ) -> model.Submodel | None:
-        """Find the primary template Submodel deterministically."""
-        submodels = [obj for obj in object_store if isinstance(obj, model.Submodel)]
-        if not submodels:
-            return None
-
-        def submodel_id(submodel: model.Submodel) -> str:
-            return str(getattr(submodel, "id_", None) or getattr(submodel, "id", "") or "")
-
-        def preferred_submodel(candidates: list[model.Submodel]) -> model.Submodel:
-            template_submodels = [
-                submodel
-                for submodel in candidates
-                if "submodeltemplate" in submodel_id(submodel).lower()
-            ]
-            if template_submodels:
-                return sorted(template_submodels, key=submodel_id)[0]
-            return sorted(candidates, key=submodel_id)[0]
-
-        referenced_ids = self._aas_submodel_reference_ids(aas_obj)
-        if referenced_ids:
-            referenced_submodels = [
-                submodel for submodel in submodels if submodel_id(submodel) in referenced_ids
-            ]
-            if referenced_submodels:
-                return preferred_submodel(referenced_submodels)
-
-        return preferred_submodel(submodels)
-
-    def _find_aas(
-        self,
-        object_store: model.DictObjectStore,
-    ) -> model.AssetAdministrationShell | None:
-        """Find the first AssetAdministrationShell in the object store."""
-        for obj in object_store:
-            if isinstance(obj, model.AssetAdministrationShell):
-                return obj
-        return None
-
-    def _aas_submodel_reference_ids(
-        self,
-        aas_obj: model.AssetAdministrationShell | None,
-    ) -> set[str]:
-        if aas_obj is None:
-            return set()
-        result = set()
-        for ref in aas_obj.submodel or []:
-            if getattr(ref, "key", None):
-                result.add(ref.key[-1].value)
-        return result
-
-    def _get_identifiable_id(self, identifiable: model.Identifiable) -> str:
-        """Return the current BaSyx identifier as a string."""
-        return str(getattr(identifiable, "id", ""))
-
-    @staticmethod
-    def _set_identifiable_id(identifiable: model.Identifiable, new_id: str) -> None:
-        """Set the identifier under whichever attribute this SDK release uses."""
-        if hasattr(identifiable, "id_"):
-            setattr(identifiable, "id_", new_id)
-        else:
-            setattr(identifiable, "id", new_id)
-
     def _apply_metadata_with_reference_updates(
         self,
         object_store: model.DictObjectStore[model.Identifiable],
@@ -407,124 +304,18 @@ class HydratorService:
         metadata: dict[str, Any] | None,
     ) -> None:
         """Apply metadata and keep AAS/submodel references consistent."""
-        old_submodel_id = self._get_identifiable_id(submodel)
-        self._apply_metadata(submodel, metadata)
-        new_submodel_id = self._get_identifiable_id(submodel)
-
-        if old_submodel_id and new_submodel_id and old_submodel_id != new_submodel_id:
-            self._rewrite_aas_submodel_references(
-                object_store,
-                old_submodel_id,
-                new_submodel_id,
-            )
-            self._refresh_object_store_identity(
-                object_store,
-                submodel,
-                old_submodel_id,
-            )
-
-        self._assert_aas_reference_integrity(object_store)
-
-    def _rewrite_aas_submodel_references(
-        self,
-        object_store: model.DictObjectStore[model.Identifiable],
-        old_id: str,
-        new_id: str,
-    ) -> None:
-        """Rewrite AAS submodel references that target a changed Submodel ID."""
-        for obj in object_store:
-            if not isinstance(obj, model.AssetAdministrationShell):
-                continue
-            refs = obj.submodel or set()
-            rewritten_refs: set[model.ModelReference[model.Submodel]] = {
-                self._rewrite_aas_submodel_reference(ref, old_id, new_id)
-                for ref in refs
-            }
-            obj.submodel = rewritten_refs
-
-    def _rewrite_aas_submodel_reference(
-        self,
-        ref: model.ModelReference[model.Submodel],
-        old_id: str,
-        new_id: str,
-    ) -> model.ModelReference[model.Submodel]:
-        keys = list(ref.key or ())
-        if not keys or keys[-1].value != old_id:
-            return ref
-
-        keys[-1] = model.Key(keys[-1].type, new_id)
-        return model.ModelReference(
-            key=tuple(keys),
-            type_=ref.type,
-            referred_semantic_id=ref.referred_semantic_id,
-        )
-
-    def _refresh_object_store_identity(
-        self,
-        object_store: model.DictObjectStore[model.Identifiable],
-        identifiable: model.Identifiable,
-        old_id: str,
-    ) -> None:
-        """
-        Refresh DictObjectStore's private ID index after an Identifiable ID change.
-
-        BaSyx documents that DictObjectStore does not update its mapping when an
-        Identifiable ID mutates. Hydration intentionally supports submodel ID
-        edits, so we must repair the store before serialization.
-        """
-        backend = getattr(object_store, "_backend", None)
-        if isinstance(backend, dict) and backend.get(old_id) is identifiable:
-            del backend[old_id]
-        object_store.add(identifiable)
-
-    def _assert_aas_reference_integrity(
-        self,
-        object_store: model.DictObjectStore[model.Identifiable],
-    ) -> None:
-        """Ensure every AAS submodel reference points to a Submodel in the store."""
-        submodel_ids = {
-            self._get_identifiable_id(obj)
-            for obj in object_store
-            if isinstance(obj, model.Submodel)
-        }
-        for obj in object_store:
-            if not isinstance(obj, model.AssetAdministrationShell):
-                continue
-            for ref in obj.submodel or ():
-                keys = list(ref.key or ())
-                if not keys:
-                    raise ValueError("AAS contains an empty submodel reference")
-                target_id = keys[-1].value
-                if target_id not in submodel_ids:
-                    raise ValueError(
-                        "AAS submodel reference points to missing submodel: "
-                        f"{target_id}"
-                    )
-
-    def _apply_metadata(
-        self,
-        submodel: model.Submodel,
-        metadata: dict[str, Any] | None,
-    ) -> None:
-        """Apply user-provided metadata updates to the submodel."""
-        if not metadata:
-            return
 
         def normalize_text(value: Any) -> str | None:
-            if value is None:
-                return None
-            if isinstance(value, str):
-                trimmed = value.strip()
-                return trimmed if trimmed else None
-            return None
+            return (value.strip() or None) if isinstance(value, str) else None
+
+        requested_id = normalize_text(metadata.get("submodelId")) if metadata else None
+        set_submodel_id(object_store, submodel, requested_id)
+        if not metadata:
+            return
 
         id_short = normalize_text(metadata.get("idShort"))
         if id_short:
             submodel.id_short = id_short
-
-        submodel_id = normalize_text(metadata.get("submodelId"))
-        if submodel_id:
-            self._set_identifiable_id(submodel, submodel_id)
 
         admin_data = metadata.get("administration")
         if isinstance(admin_data, dict):
@@ -1247,57 +1038,27 @@ class HydratorService:
         submodel: model.Submodel,
     ) -> None:
         """Ensure ConceptDescriptions exist for external semantic references."""
-        from basyx.aas import model
-
-        existing_ids: set[str] = set()
-        for obj in object_store:
-            if not isinstance(obj, model.ConceptDescription):
-                continue
-            concept_id = getattr(obj, "id", None)
-            if concept_id:
-                existing_ids.add(str(concept_id))
-
-        def ensure_for_reference(semantic_ref, id_short: str | None) -> None:
-            if semantic_ref is None:
+        def ensure_for(item: model.Submodel | model.SubmodelElement) -> None:
+            ref = item.semantic_id
+            if not isinstance(ref, model.ExternalReference) or not ref.key:
                 return
-            if isinstance(semantic_ref, model.ModelReference):
-                try:
-                    resolved = semantic_ref.resolve(object_store)
-                    if isinstance(resolved, model.ConceptDescription):
-                        return
-                except (KeyError, model.UnexpectedTypeError):
+            semantic_id = ref.key[0].value
+            if semantic_id in object_store:
+                if isinstance(object_store.get_item(semantic_id), model.ConceptDescription):
                     return
-            if isinstance(semantic_ref, model.ExternalReference):
-                keys = semantic_ref.key or ()
-                if not keys:
-                    return
-                semantic_id = keys[0].value
-                if semantic_id in existing_ids:
-                    return
-                cd = model.ConceptDescription(id_=semantic_id)
-                if id_short:
-                    cd.id_short = id_short
-                    cd.display_name = model.MultiLanguageNameType({"en": id_short})
-                object_store.add(cd)
-                existing_ids.add(semantic_id)
+                raise ValueError(
+                    "A semantic identifier is already used by another object. "
+                    "Choose a different product ID or correct the semantic reference."
+                )
+            concept = model.ConceptDescription(id_=semantic_id)
+            if item.id_short:
+                concept.id_short = item.id_short
+                concept.display_name = model.MultiLanguageNameType({"en": item.id_short})
+            object_store.add(concept)
 
-        ensure_for_reference(getattr(submodel, "semantic_id", None), submodel.id_short)
-
-        for element in self._iterate_elements(submodel.submodel_element):
-            ensure_for_reference(getattr(element, "semantic_id", None), element.id_short)
-
-    def _iterate_elements(self, elements):
-        """Yield all nested SubmodelElements."""
-        from basyx.aas import model
-
-        for element in elements:
-            yield element
-            if isinstance(element, model.SubmodelElementCollection):
-                yield from self._iterate_elements(element.value)
-            elif isinstance(element, model.SubmodelElementList):
-                yield from self._iterate_elements(element.value)
-            elif isinstance(element, model.Entity):
-                yield from self._iterate_elements(element.statement)
+        ensure_for(submodel)
+        for element in iterate_all_elements(submodel.submodel_element):
+            ensure_for(element)
 
     def _clone_element(self, element: model.SubmodelElement) -> model.SubmodelElement:
         """
@@ -1390,8 +1151,8 @@ class PDFExportService:
 
             weasy_pdf.pydyf.PDF = _CompatPDF
 
-        # Load and render template
-        env = Environment(loader=FileSystemLoader(self.template_dir))
+        # Supplier fields are text. The report layout needs no external resources.
+        env = Environment(loader=FileSystemLoader(self.template_dir), autoescape=True)
         template = env.get_template(template_name)
         html_content = template.render(
             submodel=submodel_data,
@@ -1399,8 +1160,7 @@ class PDFExportService:
             conformance=conformance_data,
         )
 
-        # Convert to PDF
-        html = HTML(string=html_content)
+        html = HTML(string=html_content, url_fetcher=weasyprint.URLFetcher(allowed_protocols=()))
         return html.write_pdf()
 
     def generate_pdf_from_form(
@@ -1427,14 +1187,8 @@ class PDFExportService:
             warnings: Pre-computed validation warnings
             display_template_name: Template name to display in PDF header
         """
-        from app.services.parser import ParserService
-
-        # First hydrate, then parse for display
-        hydrator = HydratorService()
-        hydrated = hydrator.hydrate_submodel(template_aasx_bytes, form_data)
-
-        parser = ParserService()
-        parsed = parser.parse_aasx_to_ui_schema(hydrated)
+        objects, files, edited = HydratorService().hydrate_package(template_aasx_bytes, form_data)
+        parsed = ParserService().schema_for_submodel(objects, files, edited)
 
         # Generate conformance summary if requested
         conformance_data = None

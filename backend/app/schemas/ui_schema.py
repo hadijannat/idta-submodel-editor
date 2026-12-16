@@ -308,8 +308,8 @@ class SubmodelUISchema(BaseModel):
     readWarnings: list[str] = Field(
         default_factory=list,
         description=(
-            "What could not be read from the template, for example elements "
-            "the AAS library rejected. Empty when the template was read in full."
+            "Unreadable elements, shortened names and notices about other "
+            "submodels included in the export."
         ),
     )
 

@@ -10,6 +10,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx
 
 from app.services.parser import ParserService
+from app.services.submodel_identity import primary_submodel
 
 
 def _external_reference(value: str) -> model.ExternalReference:
@@ -144,7 +145,6 @@ class TestParserService:
 
     def test_find_submodel_prefers_template_identifier(self):
         """Multi-submodel AASX packages should select the template submodel."""
-        parser = ParserService()
         asset_id = model.Submodel(
             id_="urn:asset-identification",
             id_short="AssetIdentification",
@@ -181,13 +181,12 @@ class TestParserService:
         )
         object_store = model.DictObjectStore([aas_obj, asset_id, template])
 
-        selected = parser._find_submodel(object_store, aas_obj)
+        selected = primary_submodel(object_store, aas_obj)
 
         assert selected is template
 
     def test_find_submodel_ignores_unreferenced_template_identifier(self):
         """AAS references should take precedence over unreferenced template-looking decoys."""
-        parser = ParserService()
         referenced = model.Submodel(
             id_="urn:referenced-submodel",
             id_short="ReferencedSubmodel",
@@ -221,7 +220,7 @@ class TestParserService:
         )
         object_store = model.DictObjectStore([aas_obj, decoy, referenced])
 
-        selected = parser._find_submodel(object_store, aas_obj)
+        selected = primary_submodel(object_store, aas_obj)
 
         assert selected is referenced
 
@@ -304,3 +303,12 @@ class TestXSDMapping:
         from app.utils.xsd_mapping import get_input_type
 
         assert get_input_type(None) == "text"
+
+
+def test_primary_submodel_resolves_ties_independently_of_store_order():
+    first = model.Submodel(id_="urn:SubmodelTemplate:A")
+    second = model.Submodel(id_="urn:SubmodelTemplate:B")
+    other = model.Submodel(id_="urn:A")
+    assert primary_submodel([]) is None
+    assert primary_submodel([other, second, first]) is first
+    assert primary_submodel([first, other, second]) is first

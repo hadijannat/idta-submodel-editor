@@ -16,6 +16,38 @@ before switching.
 
 ![Handover Documentation 2.0.3 stays selected when the catalogue only lists 2.0.4.](template-version.png)
 
+## Identify the product instance
+
+For a package with several submodels, check the name shown in the form before
+editing. The classic editor uses the first shell's links to choose a submodel.
+Among linked submodels, it prefers identifiers containing
+`SubmodelTemplate` (case insensitive). It breaks ties by sorting identifiers
+alphabetically. Without a matching link it applies the same preference across
+the package. A malformed shell link produces a warning. You can still inspect
+the readable model, but you must repair the link before exporting.
+
+The PDF shows the edited submodel even if you change its identifier.
+Supplier values appear as plain text. The renderer does not fetch files or web
+resources, so keep any custom report layout self-contained.
+It includes asset details from the first shell that links to that model.
+When no shell links to it, those details are omitted.
+
+For a JSON or AASX instance export, use a unique submodel ID for your product.
+If you keep the template ID, the exporter generates a new instance ID and
+updates the shell links and local references to the edited submodel. If
+another object already owns the requested ID, choose a different one and
+export again. Repair a missing or malformed shell link in the source package.
+
+**Review the whole package before sharing.** The form shows one submodel.
+Both JSON and AASX include the other loaded submodels and concept
+descriptions, even those outside the shell links. The AASX can also contain
+their referenced files. Use the original package to check any read warnings,
+including shortened names. Run conformance checks for the buyer's AAS version.
+
+When deploying this change, update the web app before or alongside the API.
+An older open tab can miss the package notices. Save a copy of any edits,
+refresh the tab, and reopen the source package before exporting.
+
 ## Overview
 
 Template Operations provides tools for:

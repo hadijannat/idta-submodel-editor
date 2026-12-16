@@ -106,8 +106,10 @@ metamodel only accepts in a finished submodel:
 - a qualifier type that is repeated on one element (the first one is used)
 - package parts that are marked as external although they are in the package
 
-If something still cannot be read, the form says so above the first field
-("This template could not be read completely") with the number of missing
-elements and the reason. The same list is returned as `readWarnings` by the
-schema endpoints. It also notes when a package holds several submodels, of
-which the form shows one.
+The schema endpoints return `readWarnings` for missing elements, shortened
+names, broken shell links and packages that contain more than one submodel.
+The editor shows
+these notices in **Configure Instance**, **Fill Fields** and **Review & Export**.
+Check the full package and resolve any missing data before sharing it.
+
+![A package notice reports shortened names and the five submodels included in a delivery.](../features/template-package-notices.png)

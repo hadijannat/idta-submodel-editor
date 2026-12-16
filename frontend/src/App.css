@@ -803,7 +803,7 @@ body {
   background: rgba(255, 193, 7, 0.15);
   border: 1px solid rgba(255, 193, 7, 0.4);
   border-radius: 6px;
-  color: #8a6d1d;
+  color: #684e0e;
   font-size: 0.875rem;
 }
 
@@ -1573,6 +1573,13 @@ body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   font-size: 0.875rem;
+}
+
+.export-scope {
+  margin: 0 0 var(--spacing-md);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--color-text);
 }
 
 .export-actions {

@@ -104,6 +104,34 @@ test.describe('Template Selection', () => {
 
       // Verify we're in the editor by checking for the form container (main section)
       await expect(formEditor.formContainer).toBeVisible({ timeout: 30000 });
+      const scope = /all loaded submodels and concept descriptions/i;
+      for (const format of ['AASX', 'JSON']) {
+        const button = page.getByRole('button', { name: `Export ${format}`, exact: true });
+        await expect(button).toHaveAccessibleDescription(scope);
+      }
+    });
+
+    test('keeps package notices visible when going straight from configuration to export', async ({
+      page,
+    }) => {
+      const notices = [
+        'The reader shortened 2 names to 64 characters. Check the original file before delivery.',
+        'This package contains 5 submodels. Review the full package before sharing.',
+      ];
+      await page.route('**/api/editor/templates/*/schema*', async (route) => {
+        const response = await route.fetch();
+        const schema = await response.json();
+        await route.fulfill({ response, json: { ...schema, readWarnings: notices } });
+      });
+      await templateSelector.selectTemplate('Digital Nameplate');
+      const editor = new FormEditorPage(page);
+      const alert = page.getByRole('main').getByRole('alert').filter({ hasText: notices[0] });
+      await expect(alert.getByRole('listitem')).toHaveText(notices);
+      await editor.goToStep('export');
+      await expect(alert).toBeVisible();
+      await expect(alert.getByRole('listitem')).toHaveText(notices);
+      await editor.goToStep('fill-fields');
+      await expect(alert.getByRole('listitem')).toHaveText(notices);
     });
 
     test('search then select workflow works', async ({ page }) => {

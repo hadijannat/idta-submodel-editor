@@ -496,6 +496,17 @@ function App() {
       return null;
     }
 
+    const packageNotices = schema.readWarnings?.length ? (
+      <div className="template-read-warnings" role="alert">
+        <strong>Check the source package before sharing</strong>
+        <ul>
+          {schema.readWarnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
+
     if (wizardStep === 2) {
       return (
         <div className="wizard-panel">
@@ -503,6 +514,8 @@ function App() {
             <h2>Configure Instance</h2>
             <p>Review identifiers and choose the template version you want to instantiate.</p>
           </div>
+
+          {packageNotices}
 
           <div className="wizard-card">
             <div className="template-summary">
@@ -707,16 +720,7 @@ function App() {
             )}
           </div>
 
-          {(schema.readWarnings?.length ?? 0) > 0 && (
-            <div className="template-read-warnings" role="alert">
-              <strong>This template could not be read completely.</strong>
-              <ul>
-                {schema.readWarnings?.map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          {packageNotices}
 
           <div className="form-toolbar">
             <div className="form-toolbar-info">
@@ -810,6 +814,8 @@ function App() {
             <h2>Review & Export</h2>
           <p>Validate required fields and export when ready.</p>
         </div>
+
+        {packageNotices}
 
         <div className="wizard-card review-summary">
           <div className="review-summary-item">
