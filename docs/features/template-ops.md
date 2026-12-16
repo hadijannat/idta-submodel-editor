@@ -2,6 +2,20 @@
 
 Manage template versions, compare schemas, and migrate data when templates change.
 
+## Choose the release for a delivery
+
+Check the number and patch in the buyer's request. In **Configure Instance**,
+compare **Release in use** with that request before entering product data.
+For example, Handover Documentation 2.0.3 and 2.0.4 are different releases.
+
+If the version list omits the active patch, the picker keeps that patch marked
+**in use**. If the list fails or takes longer than 30 seconds, choose
+**Retry version list**. You can keep editing the current form while you wait.
+Selecting a different release loads its schema. Save a copy of your work
+before switching.
+
+![Handover Documentation 2.0.3 stays selected when the catalogue only lists 2.0.4.](template-version.png)
+
 ## Overview
 
 Template Operations provides tools for:
