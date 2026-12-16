@@ -44,7 +44,7 @@ For a single submodel, open the classic editor and select **Digital Nameplate v4
 
 ## Find a template
 
-In **IDTA catalogue**, search by number, title, field, semantic ID, filename or SHA-256. **Find by local file** compares the bytes on your device. The same file can appear in several releases. Confirm the intended version with your buyer.
+In **IDTA catalogue**, paste `02017@1.2.2` for one patch or `02017 v1.2` for a release line. Paste a specification’s PDF filename or search by title, field, semantic ID, model filename or SHA-256. **Find by local file** compares the bytes on your device. The same file can appear in several releases. Confirm the intended version with your buyer.
 
 | What you need | Start here |
 | --- | --- |

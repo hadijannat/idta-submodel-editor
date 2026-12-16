@@ -385,11 +385,9 @@ export function CreateDialog({
   const [kind, setKind] = useState('Instance');
   const [name, setName] = useState(original ? original.label + t(' copy', ' Kopie') : '');
   const [all, setAll] = useState(false);
-  const visible = choices.filter((key) =>
-    query.trim()
-      ? quickSearch(catalogue, key, query)
-      : all || !code || key === code || !('key' in catalogue[key])
-  );
+  const visible = query.trim()
+    ? choices.filter(quickSearch(catalogue, query))
+    : choices.filter((key) => all || !code || key === code || !('key' in catalogue[key]));
   // A partial number such as 02031 matches several parts. Waiting for an
   // explicit choice prevents fetching a plan for the wrong part mid-search.
   const selected =
@@ -494,8 +492,8 @@ export function CreateDialog({
                   <input
                     type="search"
                     placeholder={t(
-                      'Search title, 02006 or semantic ID',
-                      'Titel, 02006 oder semantische ID'
+                      'Title, 02017@1.2.2 or semantic ID',
+                      'Titel, 02017@1.2.2 oder semantische ID'
                     )}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}

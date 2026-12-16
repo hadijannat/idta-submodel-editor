@@ -96,8 +96,8 @@ describe('The release shown to a supplier', () => {
     expect(findRows(index, '2.0.30', 'all', 'any', true)).toHaveLength(0);
     expect(findRows(index, '', 'all', 'any', true)).toHaveLength(2);
     expect(findRows(index, '02034', 'all', 'any', true)).toHaveLength(0);
-    expect(quickSearch(guides, '02004', 'Ubergabedokumentation 02004 v2.0.3')).toBe(true);
-    expect(quickSearch(guides, '02004', '2.0.4')).toBe(false);
+    expect(quickSearch(guides, 'Ubergabedokumentation 02004 v2.0.3')('02004')).toBe(true);
+    expect(quickSearch(guides, '2.0.4')('02004')).toBe(false);
   });
   it('recognises parts, semantic identifiers, field names and file digests', () => {
     const parts = indexLibrary(

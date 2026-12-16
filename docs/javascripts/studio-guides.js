@@ -40,6 +40,15 @@ function enhanceStudioGuides() {
     const pdf = row.cells[1].querySelector('a');
     pdf?.setAttribute('aria-label', title + ' · IDTA ' + number + ' ' + version + ' PDF');
     const specification = pdf?.title.toLowerCase() || '';
+    // A printed specification revision can cover several template patches.
+    const path = decodeURIComponent(pdf?.pathname || '');
+    const filename = path.split('/').pop().toLowerCase();
+    const prefix = /^idta[ _-]*(02\d{3}(?:[-_]\d+)*)/.exec(filename)?.[1]?.replace(/_/g, '-');
+    const printed = [prefix];
+    if (path.endsWith('/Contact Information/1/0/2/IDTA 02002-1-0_Submodel_ContactInformation.pdf'))
+      printed.push('02002-1-0-1');
+    if (path.endsWith('/DEXPI/1/0/2/IDTA 02012-1-0-2_Submodel_DEXPI.pdf'))
+      printed.push('02012-1-0');
     row.cells[2]
       .querySelector('a')
       ?.setAttribute('aria-label', version + ' · IDTA ' + number + ' source files');
@@ -49,6 +58,8 @@ function enhanceStudioGuides() {
     return {
       row,
       values,
+      filename,
+      printed,
       text: ['idta', values[0], alias, values[1], specification, 'v' + values[2]].join(' '),
     };
   });
@@ -93,25 +104,38 @@ function enhanceStudioGuides() {
   function update() {
     const words = query.value
       .toLowerCase()
+      .trim()
+      .replace(/^idta[-_](?=02\d{3})/, 'idta ')
       .replace(/idta(?=\d)/g, 'idta ')
+      // Sensor 4.0 names the series. Sensor v4.0 still requests a release.
+      .replace(/\bsensor\s+4\.0\b(?!\.\d)/g, 'sensor4.0')
+      .replace(/\bversion\s+(?=\d+\.\d+)/g, '')
       .split(/[\s@]+/)
       .filter(Boolean);
     // A version names a release line or an exact patch. A search for 2.2
     // must not match the last two components of 1.2.2.
     const versions = [];
     const terms = [];
+    const codes = [];
+    const name = query.value.trim().toLowerCase();
     for (const word of words) {
       if (/^v?\d+\.\d+(\.\d+)?$/.test(word)) versions.push(word.replace(/^v/, ''));
-      else terms.push(word);
+      else if (/^02\d{3}[-_]\d+-\d+(?:-\d+)?$/.test(word)) codes.push(word.replace(/_/g, '-'));
+      else if (word !== '·') terms.push(word);
     }
     const check = checks.get(filter.value);
     let shown = 0;
-    for (const { row, values, text } of rows) {
+    for (const { row, values, text, filename, printed } of rows) {
       const match = !check || values[check.column] === check.result;
       const release = versions.every(
         (version) => values[2] === version || values[2].startsWith(version + '.')
       );
-      row.hidden = !match || !release || !terms.every((word) => text.includes(word));
+      const found = name.endsWith('.pdf')
+        ? filename === name
+        : release &&
+          codes.every((code) => printed.includes(code)) &&
+          terms.every((word) => text.includes(word));
+      row.hidden = !match || !found;
       if (!row.hidden) shown++;
     }
     count.textContent = shown

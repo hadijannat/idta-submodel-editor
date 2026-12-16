@@ -1,10 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { findRows, indexLibrary, type Library } from '../src/studio/libraryIndex';
+import { registry } from './publishedFixtures';
 
 afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.resetModules();
 });
 
 it('filters the docs table across instant navigation without changing source links', async () => {
@@ -15,7 +19,7 @@ it('filters the docs table across instant navigation without changing source lin
   const table = `<table>
     <thead><tr><th>IDTA</th><th>Title</th><th>Source</th><th>Original</th><th>Classic</th><th>ZIP</th></tr></thead>
     <tbody>
-      <tr><td>02017</td><td><a href="/pdf-old" title="Asset Interfaces Description">Asset interfaces</a></td><td><a href="/v1">1.0.1</a></td><td>Opens</td><td>Passed</td><td>Blocked</td></tr>
+      <tr><td>02017</td><td><a href="/pub/IDTA%2002017-1-0_Submodel_Asset%20Interfaces.pdf" title="Asset Interfaces Description">Asset interfaces</a></td><td><a href="/v1">1.0.1</a></td><td>Opens</td><td>Passed</td><td>Blocked</td></tr>
       <tr><td>02017</td><td><a href="/pdf" title="Asset Interfaces Description">Asset interfaces</a></td><td><a href="/v2">1.2.2</a></td><td>Opens</td><td>Passed</td><td>Passed</td></tr>
       <tr><td>02035-6</td><td>Battery</td><td>1.0.2</td><td>Blocked</td><td>Check</td><td>N/A</td></tr>
       <tr><td>02011</td><td>IEC 81346 structure</td><td>1.0.3</td><td>Opens</td><td>Check</td><td>N/A</td></tr>
@@ -51,6 +55,13 @@ it('filters the docs table across instant navigation without changing source lin
     ['description 02017 v1.2', 1],
     ['IDTA02017 v1.2', 1],
     ['02017@1.2.2', 1],
+    ['IDTA 02017 · Version 1.2.2', 1],
+    ['IDTA-02035-6', 1],
+    ['IDTA_02035-6', 1],
+    ['IDTA 02017-1-0', 1],
+    ['IDTA 02017-1-0_Submodel_Asset Interfaces.pdf', 1],
+    ['IDTA 02017-1-0-1', 0],
+    ['IDTA 02017-1-0 v1.2', 0],
     ['1.2.20', 0],
     ['2.2', 0],
     ['1.2.2', 1],
@@ -93,4 +104,53 @@ it('filters the docs table across instant navigation without changing source lin
   navigate();
   expect(screen.getByRole('status')).toHaveTextContent('6 of 6');
   expect(rows()).toHaveLength(6);
+});
+
+it('keeps printed revisions and the Sensor 4.0 series aligned with the published catalogue', async () => {
+  const library: Library = JSON.parse(
+    readFileSync('../backend/app/services/studio/resources/idta-catalogue.json', 'utf8')
+  );
+  const index = indexLibrary(library, registry);
+  document.body.innerHTML = `<article><h2 id="published-releases">Published releases</h2>
+    <table><thead><tr><th>IDTA</th><th>Title</th><th>Source</th></tr></thead><tbody></tbody></table></article>`;
+  const body = document.querySelector('tbody');
+  if (!body) throw new Error('Missing release table');
+  for (const entry of library.entries.filter((e) => e.status === 'published')) {
+    const { pdf, version } = entry.releases[0];
+    if (!pdf) throw new Error('Missing specification for ' + entry.number);
+    const row = body.insertRow();
+    row.insertCell().textContent = entry.number;
+    const link = document.createElement('a');
+    link.href = '/' + pdf;
+    link.title = entry.title;
+    link.textContent = entry.title;
+    row.insertCell().append(link);
+    row.insertCell().textContent = version;
+  }
+  await import('../../docs/javascripts/studio-guides.js');
+  const field = screen.getByRole('searchbox');
+  for (const [query, expected] of [
+    ['Sensor 4.0', '02029-1@1.0.2'],
+    ['sensor  4.0 measurement value', '02029-1@1.0.2'],
+    ['Sensor v4.0', ''],
+    ['Sensor 4.0.1', ''],
+    ['IDTA 02002-1-0-1', '02002@1.0.4'],
+    ['IDTA 02012-1-0', '02012@1.0.2'],
+    ['IDTA 02011-1-1', '02011@1.1.4'],
+    ['IDTA 02011-1', '02011@1.0.3'],
+    ['IDTA-02035-1', '02035-1@1.0.1'],
+    ['IDTA-02035-4', '02035-4@1.0.2'],
+  ]) {
+    fireEvent.input(field, { target: { value: query } });
+    const results = Array.from(body.rows)
+      .filter((row) => !row.hidden)
+      .map((row) => row.cells[0].textContent + '@' + row.cells[2].textContent);
+    expect(results, query).toEqual(expected ? [expected] : []);
+    expect(
+      findRows(index, query, 'published', 'any', false).map(
+        ({ entry, release }) => entry.number + '@' + release.version
+      ),
+      query
+    ).toEqual(results);
+  }
 });

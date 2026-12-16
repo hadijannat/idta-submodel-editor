@@ -160,10 +160,10 @@ describe('Process values and material records', () => {
       },
     } as Catalogue;
     const names = titles(guides['02034']);
-    expect(quickSearch(guides, '02034', 'MaterialNumber')).toBe(true);
+    expect(quickSearch(guides, 'MaterialNumber')('02034')).toBe(true);
     expect(names).toHaveLength(2);
-    expect(quickSearch(guides, '02034', 'Produktname')).toBe(true);
-    expect(quickSearch(guides, '02066', 'APT')).toBe(true);
-    expect(quickSearch(guides, '02066', 'ProducedQuantity')).toBe(true);
+    expect(quickSearch(guides, 'Produktname')('02034')).toBe(true);
+    expect(quickSearch(guides, 'APT')('02066')).toBe(true);
+    expect(quickSearch(guides, 'ProducedQuantity')('02066')).toBe(true);
   });
 });

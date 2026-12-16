@@ -132,6 +132,7 @@ const aliases: Record<string, string> = {
   '02006': 'digitales typenschild nameplate',
   '02011': 'bom bill of materials stückliste',
   '02020': 'capability skills fähigkeit',
+  '02029-1': 'sensor4.0',
   '02034': 'material master erp pdm plm pim materialstamm materialnummer',
   '02036': 'pcn product change notification produktänderung',
   '02048': 'predictive maintenance zustandsüberwachung',
@@ -156,18 +157,87 @@ export function matches(text: string, query: string) {
     .every((token) => text.includes(token));
 }
 
-// An explicit ID or patch is a constraint, never a substring of a digest or filename.
+// Content Hub and the repository spell this title differently. Its 4.0 is
+// part of the name of the sensor series, not the release of the template.
+function templateText(...terms: (string | undefined)[]) {
+  return searchText(terms.join(' ').replace(/\bsensor\s+4\.0\b(?!\.\d)/gi, 'sensor4.0'));
+}
+const lineVersion = (version: string) => version.split('.').slice(0, 2).join('.');
+
+// Quick starts ship the model itself, without the release catalogue. Keep
+// these five filenames tied to the exact releases and checked against the snapshot.
+const quickPdfs: Record<string, string> = {
+  '02003@2.0.4': 'IDTA 02003_2-0-1_Template_TechnicalData.pdf',
+  '02004@2.0.3': 'IDTA 02004-2-0_Submodel_Handover Documentation.pdf',
+  '02006@4.0': 'IDTA 02006-4-0_Submodel_Digital Nameplate.pdf',
+  '02034@1.0.1': 'IDTA 02034-1-0 Submodel_CreationAndClassificationOfMaterial.pdf',
+  '02066@1.0.1': 'IDTA 02066_Submodel_PVM.pdf',
+};
+
+function specificationMatch(pdf: string | null | undefined, code: string) {
+  const name = pdf?.split('/').pop();
+  const printed = /^IDTA[ _-]*(02\d{3}(?:[-_]\d+)*)/i.exec(name || '');
+  if (printed?.[1].replace(/_/g, '-') === code) return true;
+  // The covers of these two PDFs differ from their filenames. Scope the
+  // alternate identifiers to these documents, never to an inferred patch.
+  return (
+    (code === '02002-1-0-1' &&
+      pdf ===
+        'published/Contact Information/1/0/2/IDTA 02002-1-0_Submodel_ContactInformation.pdf') ||
+    (code === '02012-1-0' && pdf === 'published/DEXPI/1/0/2/IDTA 02012-1-0-2_Submodel_DEXPI.pdf')
+  );
+}
+
 function queryFilter(query: string) {
-  const tokens = searchText(query).trim().split(/\s+/);
-  const number = tokens.find((s) => /^02\d{3}(?:-\d+)?$/.test(s));
-  const version = tokens.find((s) => /^\d+\.\d+\.\d+$/.test(s));
+  const numbers: string[] = [];
+  const versions: string[] = [];
+  const terms: string[] = [];
+  const companions: string[] = [];
+  const specifications: string[] = [];
+  const input = templateText(query)
+    .trim()
+    .replace(/^idta[-_](?=02\d{3})/, 'idta ')
+    .replace(/\bversion\s+(?=\d+\.\d+)/g, '');
+  const file = /\.(?:aasx|json|pdf)$/.test(input);
+  const pdfName = /^(?:idta[ _-]*\d|smt_).*\.pdf$/.test(input) ? searchText(query.trim()) : '';
+  for (const word of input.split(/\s+/)) {
+    if (!word || word === '·' || pdfName) continue;
+    // Only split a complete catalogue key. Keep @ inside IRIs and filenames.
+    const key = /^(02\d{3}(?:-\d+)?|zvei)@v?(\d+\.\d+(?:\.\d+)?)(~pea)?$/.exec(word);
+    if (key) {
+      numbers.push(key[1]);
+      versions.push(key[2]);
+      if (key[3]) companions.push(key[1] + '@' + key[2] + key[3]);
+    } else if (!file && /^02\d{3}[-_]\d+-\d+(?:-\d+)?$/.test(word))
+      specifications.push(word.replace(/_/g, '-'));
+    else if (word === 'zvei' || /^02\d{3}(?:-\d+)?$/.test(word)) numbers.push(word);
+    else if (/^\d+\.\d+(?:\.\d+)?$/.test(word)) versions.push(word);
+    else terms.push(word);
+  }
   return {
-    version,
-    accepts(id: string, patch: string, text: string) {
+    exactPatch: versions.some((version) => version.split('.').length === 3),
+    accepts(
+      number: string,
+      version: string,
+      text: string,
+      source: string,
+      secondary?: string,
+      pdf?: string | null
+    ) {
+      if (pdfName) return searchText(pdf?.split('/').pop()) === pdfName;
+      if (!specifications.every((code) => specificationMatch(pdf, code))) return false;
+      if (companions.some((companion) => companion !== secondary)) return false;
+      const id = number.toLowerCase();
       return (
-        (!number || id === number || id.startsWith(number + '-')) &&
-        (!version || patch === version) &&
-        tokens.every((token) => text.includes(token))
+        numbers.every(
+          (n) =>
+            n === id ||
+            id.startsWith(n + '-') ||
+            (n === '02011-1' && id === '02011' && source.includes('81346')) ||
+            (n === '02099-1' && id === '02099')
+        ) &&
+        versions.every((v) => version === v || lineVersion(version) === v) &&
+        terms.every((token) => text.includes(token))
       );
     },
   };
@@ -239,7 +309,7 @@ export function indexLibrary(library: Library, catalogue: Catalogue) {
             .map((f) => (f.name.toLowerCase().endsWith('.aasx') ? 'AASX' : 'JSON'))
         )
       ).sort();
-      const text = searchText(
+      const text = templateText(
         identifier(entry.number),
         entry.title,
         entry.name,
@@ -265,14 +335,7 @@ export function indexLibrary(library: Library, catalogue: Catalogue) {
 }
 export type LibraryRow = ReturnType<typeof indexLibrary>[number][number];
 export type Coverage =
-  | 'any'
-  | 'guided'
-  | 'inspect'
-  | 'blocked'
-  | 'classic'
-  | 'attention'
-  | 'zip'
-  | 'both';
+  'any' | 'guided' | 'inspect' | 'blocked' | 'classic' | 'attention' | 'zip' | 'both';
 export type Status = TemplateLine['status'] | 'all';
 export function findRows(
   index: LibraryRow[][],
@@ -283,10 +346,14 @@ export function findRows(
 ) {
   const filter = queryFilter(query);
   return index.flatMap((versions) => {
-    const selected = versions.filter(({ entry, release, text, guided, formats, current }) => {
+    const selected = versions.filter((row) => {
+      const { entry, release, text, guided, formats, current } = row;
       if (status !== 'all' && entry.status !== status) return false;
-      if (!current && !history && !filter.version && coverage !== 'guided') return false;
-      if (!filter.accepts(entry.number, release.version, text)) return false;
+      if (!current && !history && !filter.exactPatch && coverage !== 'guided') return false;
+      if (
+        !filter.accepts(entry.number, release.version, text, entry.name, row.secondary, release.pdf)
+      )
+        return false;
       switch (coverage) {
         case 'guided':
           return !!guided;
@@ -310,7 +377,6 @@ export function findRows(
   });
 }
 
-const lineVersion = (version: string) => version.split('.').slice(0, 2).join('.');
 export function compareHub(hub: HubEntry[], index: LibraryRow[][]) {
   return hub.map((item) => {
     // Hub and Git use different identifiers for the extension and the DPP.
@@ -336,9 +402,16 @@ export function compareHub(hub: HubEntry[], index: LibraryRow[][]) {
       item,
       row,
       relation,
-      text: searchText(item.title, identifier(item.number), item.version, item.status),
+      text: templateText(item.title, identifier(item.number), item.version, item.status),
     };
   });
+}
+
+export function findHubRows(comparison: ReturnType<typeof compareHub>, query: string) {
+  const filter = queryFilter(query);
+  return comparison.filter(({ item, text }) =>
+    filter.accepts(item.number, item.version, text, item.title)
+  );
 }
 
 // Keep exact IDTA numbers, file hashes and versions as text. Neutralise spreadsheet formulas.
@@ -384,19 +457,25 @@ export function releaseCsv(rows: LibraryRow[], commit: string) {
     ]),
   ]);
 }
-export function quickSearch(catalogue: Catalogue, code: Code, query: string) {
-  const t = catalogue[code];
-  return queryFilter(query).accepts(
-    t.number,
-    t.version,
-    searchText(
-      identifier(t.number),
-      ...guidedTerms(catalogue, code),
-      aliases[t.number],
-      t.title,
+export function quickSearch(catalogue: Catalogue, query: string) {
+  const filter = queryFilter(query);
+  return (code: Code) => {
+    const t = catalogue[code];
+    return filter.accepts(
+      t.number,
       t.version,
-      t.semanticId,
-      'key' in t ? (t.templateId ?? '') : t.environment.submodels?.[0].administration?.templateId
-    )
-  );
+      templateText(
+        identifier(t.number),
+        ...guidedTerms(catalogue, code),
+        aliases[t.number],
+        t.title,
+        t.version,
+        t.semanticId,
+        'key' in t ? (t.templateId ?? '') : t.environment.submodels?.[0].administration?.templateId
+      ),
+      'key' in t ? t.source : t.title,
+      code,
+      'key' in t ? t.pdf : quickPdfs[t.number + '@' + t.version]
+    );
+  };
 }
