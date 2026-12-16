@@ -107,8 +107,10 @@ function isSummary(code: string, entry: PublishedGuide) {
   );
 }
 
-export async function getCatalogue() {
-  const catalogue = await request<Catalogue>('/templates?guides=' + clientRelease.version);
+export async function getCatalogue(signal?: AbortSignal) {
+  const catalogue = await request<Catalogue>('/templates?guides=' + clientRelease.version, {
+    signal,
+  });
   const extra = Object.entries(catalogue ?? {}).filter(
     ([key]) => !guideCodes.some((k) => k === key)
   );

@@ -1298,6 +1298,28 @@ test('allows an explicit separator after auto-detection and reloads a large mapp
   await expect(button(page, 'Create drafts (1)')).toBeEnabled();
 });
 
+test('keeps unsaved changes available as a backup when browser storage is unavailable', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', {
+      get() {
+        throw new Error('Storage disabled');
+      },
+    });
+  });
+  await openSample(page);
+  await expect(page.getByText(/Browser storage is unavailable/)).toBeVisible();
+  await button(page, 'Use 52062').click();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved on this device', { exact: true })).toHaveCount(0);
+  const copy = JSON.parse((await download(page, 'Back up draft')).toString());
+  expect(copy.studioDraft).toBe(1);
+  expect(copy.citations).toContainEqual(
+    expect.objectContaining({ key: 'PostalCode.en', value: '52062' })
+  );
+});
+
 test('shows how to recover from an upgrade blocked by another tab', async ({ page, context }) => {
   const previous = await context.newPage();
   await previous.goto('/studio-assets/mark.svg');
