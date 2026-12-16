@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from .delivery import inspect, read_buyer, review
+from .buyer import read_buyer
+from .delivery import inspect, review
 from .models import ENGINES, FORMATS, compact
 from .package import archive
 from .safety import MAX_TOTAL, MIB, StudioError, b64, digest, read_json, read_zip

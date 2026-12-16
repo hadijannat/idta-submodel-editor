@@ -10,7 +10,7 @@ from functools import lru_cache
 from itertools import islice
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Iterator
+from typing import Any, Iterator, NamedTuple
 
 import aas_core3
 import aas_core3_1
@@ -329,8 +329,8 @@ def template_of(sm: dict) -> str | None:
 
     found = []
     for code in matches:
-        if code in catalogue():
-            template = catalogue()[code]["environment"]["submodels"][0]
+        if code in TEMPLATES:
+            template = _quick_start(code)["environment"]["submodels"][0]
             reference = template["semanticId"]
             template_id = template.get("administration", {}).get("templateId")
         else:
@@ -344,12 +344,12 @@ def template_of(sm: dict) -> str | None:
 
 
 def source_for(code: str) -> dict:
-    return catalogue().get(code) or published.summaries()[code]
+    return _quick_start(code) if code in TEMPLATES else published.summaries()[code]
 
 
 def definitions_for(code: str) -> list:
-    if code in catalogue():
-        return catalogue()[code]["environment"]["conceptDescriptions"]
+    if code in TEMPLATES:
+        return _quick_start(code)["environment"]["conceptDescriptions"]
     return published.guide(code)["conceptDescriptions"]
 
 
@@ -477,7 +477,7 @@ def _compare_fields(
 
 def has_guided_values(sm: dict, number: str) -> bool:
     """Check only the declared fields in their own collection, including zero values."""
-    expected = catalogue()[number]["environment"]["submodels"][0]
+    expected = _quick_start(number)["environment"]["submodels"][0]
     for group in expected["submodelElements"]:
         item = field(sm, group["idShort"])
         if item.get("modelType") != group["modelType"] or item.get(
@@ -498,139 +498,155 @@ def has_guided_values(sm: dict, number: str) -> bool:
     return False
 
 
+class GuideMatch(NamedTuple):
+    index: int
+    submodel: dict
+    code: str | None
+
+
+def match_guides(obj: dict) -> tuple[GuideMatch, ...]:
+    """Resolve each occurrence once, in supplier order, for this request only."""
+    return tuple(
+        GuideMatch(index, sm, template_of(sm))
+        for index, sm in enumerate(obj.get("submodels", []))
+    )
+
+
 def template_checks(obj: dict) -> list[dict]:
+    return [item for match in match_guides(obj) for item in check_guide(match)]
+
+
+def check_guide(match: GuideMatch) -> list[dict]:
+    index, sm, number = match
     result = []
-    for index, sm in enumerate(obj.get("submodels", [])):
-        number = template_of(sm)
-        path = f"submodels[{index}]"
-        if not number:
-            if semantic(sm) in _guide_index():
-                result.append(
-                    issue(
-                        "template",
-                        "This semantic ID is shared. Check the full reference and the exact template ID.",
-                        f"{path}.administration.templateId",
-                    )
-                )
-                continue
-            if published.staged_identities(semantic(sm)):
-                result.append(
-                    issue(
-                        "template",
-                        "This template is installed but unreleased. Its field rules and definitions cannot be checked.",
-                        path,
-                    )
-                )
-                continue
+    path = f"submodels[{index}]"
+    if not number:
+        if semantic(sm) in _guide_index():
             result.append(
                 issue(
                     "template",
-                    f"No pinned template for {sm.get('idShort') or sm['id']}. Field rules were not checked.",
-                    path,
-                    warning=True,
-                )
-            )
-            continue
-        if number in published.summaries():
-            meta = published.summaries()[number]
-            if not _matches_reference(sm, meta["reference"], meta["templateId"]):
-                result.append(
-                    issue(
-                        "template",
-                        f"Check the semantic reference and declared template ID against IDTA {meta['number']} v{meta['version']}.",
-                        f"{path}.administration.templateId",
-                    )
-                )
-            if omitted := meta.get("omittedDefinitions"):
-                result.append(
-                    issue(
-                        "template",
-                        f"IDTA {meta['number']} has invalid or conflicting definitions. The guide excludes: "
-                        + ", ".join(omitted),
-                        path,
-                        warning=True,
-                    )
-                )
-            plan = published.guide(number)["root"]
-            result.extend(
-                issue("template", message, location)
-                for message, location in islice(
-                    published.check_fields(plan, sm, path), 100
-                )
-            )
-            if not any(
-                n["modelType"]
-                in {
-                    "Property",
-                    "MultiLanguageProperty",
-                    "Range",
-                    "File",
-                    "Blob",
-                    "ReferenceElement",
-                    "RelationshipElement",
-                    "BasicEventElement",
-                    "Capability",
-                }
-                and present(n)
-                for _, n in nodes(sm)
-            ):
-                result.append(
-                    issue("template", "No product values entered.", path, warning=True)
-                )
-            continue
-        template = catalogue()[number]["environment"]["submodels"][0]
-        # Table 1 of IDTA 02034 fixes this idShort in addition to the semantic ID.
-        if number == "02034" and sm.get("idShort") != template["idShort"]:
-            result.append(
-                issue(
-                    "template",
-                    f"Use the IDTA 02034 submodel name {template['idShort']}.",
-                    f"{path}.idShort",
-                )
-            )
-        expected_id = template.get("administration", {}).get("templateId")
-        if not _matches_reference(sm, template["semanticId"], expected_id):
-            result.append(
-                issue(
-                    "template",
-                    f"Check the semantic reference and declared template ID against IDTA {number} v{catalogue()[number]['version']}.",
+                    "This semantic ID is shared. Check the full reference and the exact template ID.",
                     f"{path}.administration.templateId",
                 )
             )
-        result.extend(
-            _compare_fields(
-                template["submodelElements"],
-                sm.get("submodelElements", []),
-                path,
-                number=number,
-            )
-        )
-        if number in {"02034", "02066"} and not has_guided_values(sm, number):
+            return result
+        if published.staged_identities(semantic(sm)):
             result.append(
                 issue(
                     "template",
-                    "No material values entered."
-                    if number == "02034"
-                    else "No process values entered.",
+                    "This template is installed but unreleased. Its field rules and definitions cannot be checked.",
+                    path,
+                )
+            )
+            return result
+        result.append(
+            issue(
+                "template",
+                f"No pinned template for {sm.get('idShort') or sm['id']}. Field rules were not checked.",
+                path,
+                warning=True,
+            )
+        )
+        return result
+    if number in published.summaries():
+        meta = published.summaries()[number]
+        if not _matches_reference(sm, meta["reference"], meta["templateId"]):
+            result.append(
+                issue(
+                    "template",
+                    f"Check the semantic reference and declared template ID against IDTA {meta['number']} v{meta['version']}.",
+                    f"{path}.administration.templateId",
+                )
+            )
+        if omitted := meta.get("omittedDefinitions"):
+            result.append(
+                issue(
+                    "template",
+                    f"IDTA {meta['number']} has invalid or conflicting definitions. The guide excludes: "
+                    + ", ".join(omitted),
                     path,
                     warning=True,
                 )
             )
-        if number == "02006":
-            for key in ("CountryCode", "CountryOfOrigin"):
-                value = field(sm, key).get("value", "")
-                if value and not (
-                    isinstance(value, str)
-                    and len(value) == 2
-                    and value.isascii()
-                    and value.isalpha()
-                    and value.isupper()
-                ):
-                    result.append(
-                        issue(
-                            "template",
-                            "Use a two-letter uppercase country code.",
-                            f"{path}.{key}",
-                        )
+        plan = published.guide(number)["root"]
+        result.extend(
+            issue("template", message, location)
+            for message, location in islice(published.check_fields(plan, sm, path), 100)
+        )
+        if not any(
+            n["modelType"]
+            in {
+                "Property",
+                "MultiLanguageProperty",
+                "Range",
+                "File",
+                "Blob",
+                "ReferenceElement",
+                "RelationshipElement",
+                "BasicEventElement",
+                "Capability",
+            }
+            and present(n)
+            for _, n in nodes(sm)
+        ):
+            result.append(
+                issue("template", "No product values entered.", path, warning=True)
+            )
+        return result
+    source = _quick_start(number)
+    template = source["environment"]["submodels"][0]
+    # Table 1 of IDTA 02034 fixes this idShort in addition to the semantic ID.
+    if number == "02034" and sm.get("idShort") != template["idShort"]:
+        result.append(
+            issue(
+                "template",
+                f"Use the IDTA 02034 submodel name {template['idShort']}.",
+                f"{path}.idShort",
+            )
+        )
+    expected_id = template.get("administration", {}).get("templateId")
+    if not _matches_reference(sm, template["semanticId"], expected_id):
+        result.append(
+            issue(
+                "template",
+                f"Check the semantic reference and declared template ID against IDTA {number} v{source['version']}.",
+                f"{path}.administration.templateId",
+            )
+        )
+    result.extend(
+        _compare_fields(
+            template["submodelElements"],
+            sm.get("submodelElements", []),
+            path,
+            number=number,
+        )
+    )
+    if number in {"02034", "02066"} and not has_guided_values(sm, number):
+        result.append(
+            issue(
+                "template",
+                "No material values entered."
+                if number == "02034"
+                else "No process values entered.",
+                path,
+                warning=True,
+            )
+        )
+    if number == "02006":
+        for key in ("CountryCode", "CountryOfOrigin"):
+            value = field(sm, key).get("value", "")
+            if value and not (
+                isinstance(value, str)
+                and len(value) == 2
+                and value.isascii()
+                and value.isalpha()
+                and value.isupper()
+            ):
+                result.append(
+                    issue(
+                        "template",
+                        "Use a two-letter uppercase country code.",
+                        f"{path}.{key}",
                     )
+                )
     return result

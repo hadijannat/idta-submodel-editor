@@ -6,13 +6,14 @@ import base64
 import hashlib
 import json
 from copy import deepcopy
+from unittest.mock import patch
 from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import delivery, handoff, published
+from app.services.studio import delivery, handoff, published, reader
 from app.services.studio.models import (
     RESOURCES,
     catalogue,
@@ -273,7 +274,10 @@ def test_released_clients_keep_their_exact_guides(version, count, expected):
     assert {key: entries[key] for key in quick} == quick
     pins = {k: v["planSha256"] for k, v in entries.items() if k not in quick}
     assert len(pins) == count
-    assert hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest() == expected
+    assert (
+        hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest()
+        == expected
+    )
     if version == "v4":
         assert "02035-1@1.0.1" in pins and "02001@1.0.3" not in pins
 
@@ -476,7 +480,7 @@ def test_value_reference_pairs_are_a_set_but_integrity_of_each_pair_is_required(
     )
 
     def view(*rows):
-        return delivery._comparison_view({"valueReferencePairs": list(rows)})
+        return reader.comparison_view({"valueReferencePairs": list(rows)})
 
     assert view(a, b) == view(b, a)
     assert view(a, b) != view(a)
@@ -485,7 +489,7 @@ def test_value_reference_pairs_are_a_set_but_integrity_of_each_pair_is_required(
     assert view(a, b) != view(
         dict(a, valueId=b["valueId"]), dict(b, valueId=a["valueId"])
     )
-    assert delivery._comparison_view({"keys": [a, b]}) != delivery._comparison_view(
+    assert reader.comparison_view({"keys": [a, b]}) != reader.comparison_view(
         {"keys": [b, a]}
     )
 
@@ -557,16 +561,11 @@ def test_list_ordering_compares_effective_flags_without_mutating_the_import(
     assert "orderRelevant" not in row
 
 
-@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
-def test_seven_part_battery_delivery_preserves_definitions_and_reports_all_exceptions(
-    fmt,
-):
-    codes = [k for k in GUIDES if k.startswith("02035-")]
-    assert len(codes) == 7
+def combined_product(codes, fmt="aasx-json"):
     payload = product(codes[0], fmt)
     env = payload["environment"]
     shell = env["assetAdministrationShells"][0]
-    definitions = {cd["id"]: cd for cd in env["conceptDescriptions"]}
+    definitions = {cd["id"]: cd for cd in env.get("conceptDescriptions", [])}
     conflicts = set()
     for code in codes[1:]:
         additional = product(code, fmt)["environment"]
@@ -576,14 +575,44 @@ def test_seven_part_battery_delivery_preserves_definitions_and_reports_all_excep
         ref = additional["assetAdministrationShells"][0]["submodels"][0]
         ref["keys"][0]["value"] = sm["id"]
         shell["submodels"].append(ref)
-        for cd in additional["conceptDescriptions"]:
+        for cd in additional.get("conceptDescriptions", []):
             if definitions.setdefault(cd["id"], cd) != cd:
                 conflicts.add(cd["id"])
+    env["conceptDescriptions"] = list(definitions.values())
+    return payload, conflicts
+
+
+def test_definition_checks_do_not_reread_evicted_guides():
+    codes = GUIDES[:9]
+    payload, _ = combined_product(codes)
+    del payload["environment"]["conceptDescriptions"]
+    # Count actual plan loads, including the first load for each release.
+    published.guide.cache_clear()
+    published.plan_bytes.cache_clear()
+    with patch.object(published.gzip, "open", wraps=published.gzip.open) as reads:
+        report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    assert report["templates"] == [
+        published.summaries()[code]["number"] for code in codes
+    ]
+    assert any(issue["path"] == "definitions" for issue in report["issues"])
+    assert [call.args[0] for call in reads.call_args_list] == [
+        published.DIRECTORY / (code + ".json.gz") for code in codes
+    ]
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_seven_part_battery_delivery_preserves_definitions_and_reports_all_exceptions(
+    fmt,
+):
+    codes = [k for k in GUIDES if k.startswith("02035-")]
+    assert len(codes) == 7
+    payload, conflicts = combined_product(codes, fmt)
+    env = payload["environment"]
     assert conflicts == {
         "0173-1#02-AAO099#004",
         "urn:samm:io.admin-shell.idta.batterypass.technical_data:1.0.0#manufacturerIdentifier",
     }
-    env["conceptDescriptions"] = list(definitions.values())
     original = deepcopy(env)
     report, data = delivery.review(payload, set())
     assert not report["ready"] and data is None

@@ -9,13 +9,14 @@ from collections import Counter
 from copy import deepcopy
 from io import BytesIO
 from pathlib import PurePosixPath
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import delivery
+from app.services.studio import delivery, models, reader
 from app.services.studio.models import catalogue, nodes
 from scripts.build_studio_catalogue import UPSTREAM, release_table
 
@@ -402,11 +403,10 @@ def test_reader_diagnostics_use_the_supplier_order_after_set_comparison():
     second = {"id": "urn:a", "idShort": "A"}
     source = {"submodels": [first, second]}
     observed = {"submodels": [dict(second), first]}
-    assert delivery._source_difference(source, observed) is None
+    assert reader.source_difference(source, observed) is None
     observed["submodels"][0]["idShort"] = "Updated"
     assert (
-        delivery._source_difference(source, observed)
-        == "environment.submodels[1].idShort"
+        reader.source_difference(source, observed) == "environment.submodels[1].idShort"
     )
 
 
@@ -510,3 +510,62 @@ def test_field_type_and_semantic_identity_remain_strict(client):
         "submodels[0].ActualPersonnelWorkTime.currentValue",
         "submodels[0].ActualUnitProcessingTime",
     }
+
+
+@pytest.mark.parametrize("filled_index", [0, 1, None])
+def test_buyer_uses_each_material_occurrence_in_supplier_order(client, filled_index):
+    payload = product("02034", "materials", "definitions")
+    obj = payload["environment"]
+    shell = obj["assetAdministrationShells"][0]
+    second = deepcopy(obj["submodels"][0])
+    second["id"] = "urn:example:sub:second"
+    obj["submodels"].append(second)
+    link = deepcopy(shell["submodels"][0])
+    link["keys"][0]["value"] = second["id"]
+    shell["submodels"].append(link)
+    for index, submodel in enumerate(obj["submodels"]):
+        if index != filled_index:
+            del submodel["submodelElements"][0]["value"]
+    result = review(client, payload)
+    assert result["templates"] == ["02034", "02034"]
+    assert [row["submodel"] for row in result["templateSources"]] == [0, 1]
+    assert result["ready"] is (filled_index is not None), result["issues"]
+    assert [row["path"] for row in result["issues"] if row["group"] == "buyer"] == (
+        ["submodels[0]"] if filled_index is None else []
+    )
+    obj["conceptDescriptions"].pop()
+    invalid = review(client, payload)
+    assert not invalid["ready"]
+    assert sum(i["path"] == "definitions" for i in invalid["issues"]) == 1
+
+
+def test_a_strict_review_resolves_each_occurrence_once_without_editing_input():
+    payload = product("02034", "materials", "definitions", "reader")
+    source = deepcopy(payload)
+    # Count index lookups inside the resolver, including calls via imported aliases.
+    with patch.object(models, "_guide_index", wraps=models._guide_index) as index:
+        report, data = delivery.review(payload, set())
+    assert report["ready"] and data
+    assert index.call_count == len(source["environment"]["submodels"])
+    assert payload == source
+
+
+def test_resolving_a_known_source_does_not_rebuild_the_quick_start_catalogue(
+    monkeypatch,
+):
+    # The release check may build the index once. Looking up individual
+    # candidates after that should not enumerate every quick start again.
+    entry = catalogue()["02004"]
+    handover = entry["environment"]["submodels"][0]
+    assert models.template_of(handover) == "02004"
+
+    def unexpected_catalogue():
+        pytest.fail("A warm lookup rebuilt the full quick-start catalogue")
+
+    monkeypatch.setattr(models, "catalogue", unexpected_catalogue)
+    assert models.template_of(handover) == "02004"
+    assert models.source_for("02004") == entry
+    assert (
+        models.definitions_for("02004") == entry["environment"]["conceptDescriptions"]
+    )
+    assert models.source_for("02004@2.0.4")["version"] == "2.0.4"

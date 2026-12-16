@@ -9,6 +9,18 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio delivery and independent read-back · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The buyer check for artwork it could not inspect reported only `MarkingFile`. Fix could open the first marking when the second needed replacement. | Keep the exact submodel and row in each buyer issue. The API test covers the second file and two rows that share bytes on a non-first nameplate. The buyer requirement still blocks delivery. |
+| P2 | A strict material review resolved the same release six times. The field and buyer checks separately identified matching submodels. | `match_guides` resolves every occurrence once per request. `buyer.py` groups by release while retaining supplier order. As before, one filled occurrence satisfies the material rule. Tests verify both positions, the first empty index, missing definitions and unchanged input. |
+| P2 | With nine distinct guides and required definitions, review opened 18 plan files. | Compare definitions while validating each release. The regression checks nine reads, keeps the eight-entry shared cache and preserves report order. |
+| P2 | Missing BaSyx distribution metadata interrupted review before the independent reader could report its status. | Report the read as unconfirmed. Verify that optional checks warn, mandatory checks block and no local exception detail reaches the report. |
+| P3 | Resolving a shared identity rebuilt the quick-start dictionary twice per candidate. | Look up a single cached source after the initial release check. A regression test rejects a second catalogue build during source resolution. |
+| P3 | A damaged guide could be decompressed once per affected row. A local 100-row export read the same bad file 100 times. | Remember failures by guide key within one batch. The regression checks that unrelated rows still deliver, and that restoring the file lets the next request succeed immediately. |
+| P2 | Attachment rules, buyer policy and independent SDK comparison were embedded in the delivery workflow. | Extracted `attachments.py`, `buyer.py` and `reader.py`. Compared 304 synthetic review outcomes, package hashes and inspections against the previous code. The comparison includes strict-reader and definition failures. |
+
 ### Supplier Studio inspection and issue navigation · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |

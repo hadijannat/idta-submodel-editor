@@ -79,10 +79,12 @@ def plan_bytes(code: str) -> bytes:
         with gzip.open(DIRECTORY / (code + ".json.gz")) as stream:
             raw = stream.read(MAX_MODEL + 1)
     except (OSError, EOFError, zlib.error) as exc:
-        raise releases.PlanUnavailable("The installed guide cannot be read.") from exc
+        raise releases.PlanUnavailable(
+            code, "The installed guide cannot be read."
+        ) from exc
     if len(raw) > MAX_MODEL or digest(raw) != meta["planSha256"]:
         raise releases.PlanUnavailable(
-            "The installed guide does not match the release index."
+            code, "The installed guide does not match the release index."
         )
     return raw
 

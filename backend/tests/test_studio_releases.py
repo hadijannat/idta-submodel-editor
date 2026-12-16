@@ -5,7 +5,6 @@ import gzip
 import hashlib
 import io
 import json
-from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -13,125 +12,13 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services.studio import models, published, releases
-from app.services.studio.models import catalogue
-from scripts.build_studio_guides import CLIENT_PINS, client_contract
+from scripts.build_studio_guides import client_contract
 
 from .test_studio import REVIEW, buyer, submit, unit, upload
+from .test_studio_published import MEASUREMENT as KEY
 from .test_studio_published import product
 
-KEY = "02029-1@1.0.2"
 FUTURE = "02998@1.0.0"
-
-
-def test_the_compiler_and_browser_use_the_same_contract():
-    contract, pins = client_contract(published.summaries())
-    assert CLIENT_PINS.read_text() == pins
-    assert CLIENT_PINS.with_name("clientRelease.json").read_text() == contract
-
-
-def test_v1_does_not_depend_on_quick_starts_added_in_v2(monkeypatch):
-    title, version, _ = models.TEMPLATES["02066"]
-    monkeypatch.setitem(
-        models.TEMPLATES, "02066", (title, version, "unavailable.json.gz")
-    )
-    models._quick_start.cache_clear()
-    client = TestClient(app)
-    try:
-        assert client.get("/api/studio/templates?guides=v2").status_code == 503
-        response = client.get("/api/studio/templates")
-        assert response.status_code == 200
-        assert set(response.json()) == {"02006", "02003", "02004"}
-    finally:
-        models._quick_start.cache_clear()
-
-
-@pytest.mark.parametrize(
-    ("payload", "message"),
-    [
-        (None, "cannot be read"),
-        (b"damaged", "cannot be read"),
-        (gzip.compress(b"{}"), "does not match"),
-    ],
-)
-def test_missing_or_changed_plan_file_has_a_retryable_service_error(
-    monkeypatch, tmp_path, payload, message
-):
-    published.summaries()
-    published.plan_bytes.cache_clear()
-    monkeypatch.setattr(published, "DIRECTORY", tmp_path)
-    if payload is not None:
-        (tmp_path / (KEY + ".json.gz")).write_bytes(payload)
-    response = TestClient(app).get("/api/studio/guides/" + KEY)
-    assert response.status_code == 503
-    assert message in response.text and str(tmp_path) not in response.text
-
-
-def test_a_staged_guide_does_not_change_any_released_client(monkeypatch, tmp_path):
-    entries = published.summaries()
-    client = TestClient(app)
-    path = "/api/studio/templates"
-    baseline = {
-        version: client.get(path, params={"guides": version}).content
-        for version in ("v1", "v2", "v3", "v4", "v5", "v6")
-    }
-    staged = {**entries, FUTURE: {**entries[KEY], "key": FUTURE, "number": "02998"}}
-    with pytest.raises(releases.ReleaseMismatch, match="new client release"):
-        client_contract(staged)
-    (tmp_path / "index.json").write_text(json.dumps(staged))
-    monkeypatch.setattr(published, "DIRECTORY", tmp_path)
-    published._index.cache_clear()
-    try:
-        for version, original in baseline.items():
-            response = client.get(path, params={"guides": version})
-            assert response.status_code == 200
-            assert response.content == original
-        assert client.get("/api/studio/guides/" + FUTURE).status_code == 404
-        assert FUTURE not in published.summaries()
-    finally:
-        published._index.cache_clear()
-
-
-@pytest.mark.parametrize("damage", ["missing", "key", "digest"])
-def test_a_changed_plan_never_replaces_the_released_one(monkeypatch, damage):
-    entries = published.summaries().copy()
-    if damage == "missing":
-        del entries[KEY]
-    else:
-        changes = {"key": FUTURE} if damage == "key" else {"planSha256": "0" * 64}
-        entries[KEY] = {**entries[KEY], **changes}
-    with pytest.raises(releases.ReleaseMismatch):
-        client_contract(entries)
-    monkeypatch.setattr(published, "summaries", lambda: entries)
-    published.plan_bytes.cache_clear()
-    client = TestClient(app)
-    assert client.get("/api/studio/templates?guides=v2").status_code == 200
-    for version in ("v3", "v6"):
-        assert client.get(f"/api/studio/templates?guides={version}").status_code == 503
-    response = client.get("/api/studio/guides/" + KEY)
-    assert response.status_code == (404 if damage == "missing" else 503)
-
-
-def test_quick_starts_and_previously_released_keys_cannot_be_substituted(
-    monkeypatch, tmp_path: Path
-):
-    quick = {**catalogue(), "02066": {**catalogue()["02066"], "sha256": "0" * 64}}
-    assert "02066" not in releases.select("v1", quick, {})
-    with pytest.raises(releases.ReleaseMismatch, match="quick start"):
-        releases.select("v2", quick, {})
-    mislabeled = {**catalogue(), "02066": {**catalogue()["02066"], "version": "2.0"}}
-    with pytest.raises(releases.ReleaseMismatch, match="quick start"):
-        releases.select("v2", mislabeled, {})
-    manifest = json.loads(releases.MANIFEST.read_bytes())
-    manifest["v6"][KEY] = "0" * 64
-    file = tmp_path / "releases.json"
-    file.write_text(json.dumps(manifest))
-    monkeypatch.setattr(releases, "MANIFEST", file)
-    releases._contracts.cache_clear()
-    try:
-        with pytest.raises(releases.ReleaseMismatch, match="repeats"):
-            releases.pins("v6")
-    finally:
-        releases._contracts.cache_clear()
 
 
 @pytest.fixture
@@ -223,6 +110,33 @@ def test_direct_review_rejects_an_incomplete_release(
     assert client.get("/api/studio/templates?guides=v6").status_code == 503
 
 
+def assert_ambiguous_handoff_blocked(client, payload, previous):
+    """The same ambiguous input must fail every path, even with a valid old digest."""
+
+    def check_identity_error(issues):
+        assert any(
+            item["path"] == "submodels[0].administration.templateId"
+            and item["severity"] == "error"
+            for item in issues
+        )
+
+    report = submit(client, payload)
+    assert not report["ready"] and "data" not in report
+    check_identity_error(report["issues"])
+    assert client.post(REVIEW + "?kind=delivery", json=payload).status_code == 422
+    batch = client.post(REVIEW + "?kind=batch", json={"rows": [payload]})
+    assert batch.status_code == 200 and batch.json()["count"] == 0
+    row = batch.json()["products"][0]
+    assert "file" not in row and "data" not in row["report"]
+    assert not row["report"]["ready"]
+    check_identity_error(row["report"]["issues"])
+
+    opened = upload(client, "old.aasx", base64.b64decode(previous["data"]))
+    assert opened.status_code == 200
+    check_identity_error(opened.json()["source"]["issues"])
+    return report
+
+
 @pytest.mark.parametrize("other_has_same_id", [False, True])
 def test_shared_released_guides_require_one_exact_declared_id(
     monkeypatch, isolated_review_index, other_has_same_id
@@ -255,14 +169,14 @@ def test_shared_released_guides_require_one_exact_declared_id(
     monkeypatch.setattr(published, "summaries", lambda: installed)
     isolated_review_index()
 
+    payload["expectedSha256"] = original["sha256"]
     if other_has_same_id:
         assert models.template_of(sm) is None
-        assert not submit(client, payload)["ready"]
+        assert_ambiguous_handoff_blocked(client, payload, original)
     else:
         assert models.template_of(sm) == "02006"
         report = submit(client, payload)
         assert report["ready"] and report["sha256"] == original["sha256"]
-        payload["expectedSha256"] = original["sha256"]
         assert client.post(REVIEW + "?kind=delivery", json=payload).status_code == 200
         batch = client.post(REVIEW + "?kind=batch", json={"rows": [payload]})
         assert batch.json()["count"] == 1
@@ -311,24 +225,8 @@ def test_staged_identity_cannot_silently_select_a_released_guide(
     # delivery without fetching that plan or revealing the staged source.
     assert FUTURE not in published.summaries()
     assert client.get("/api/studio/guides/" + FUTURE).status_code == 404
-    report = submit(client, payload)
-    assert not report["ready"] and "data" not in report
+    report = assert_ambiguous_handoff_blocked(client, payload, previous)
     assert FUTURE not in json.dumps(report)
-    assert any(
-        item["path"] == "submodels[0].administration.templateId"
-        and item["severity"] == "error"
-        for item in report["issues"]
-    )
-    batch = client.post(REVIEW + "?kind=batch", json={"rows": [payload]})
-    assert batch.status_code == 200 and batch.json()["count"] == 0
-    assert client.post(REVIEW + "?kind=delivery", json=payload).status_code == 422
-    inspection = upload(client, "old.aasx", base64.b64decode(previous["data"]))
-    assert inspection.status_code == 200
-    assert any(
-        item["path"] == "submodels[0].administration.templateId"
-        and item["severity"] == "error"
-        for item in inspection.json()["source"]["issues"]
-    )
     if not declared:
         # A supplied template ID distinguishes the two otherwise identical
         # references. Only the released identity may proceed.
@@ -341,11 +239,19 @@ def test_staged_identity_cannot_silently_select_a_released_guide(
 def test_staged_candidates_respect_the_full_reference_and_all_matching_entries(
     monkeypatch, tmp_path, isolated_review_index
 ):
+    client = TestClient(app)
+    payload = product(KEY)
+    sm = payload["environment"]["submodels"][0]
+    sm.setdefault("administration", {})["templateId"] = "urn:example:supplier"
+    original = submit(client, payload)
+    assert original["ready"]
+    name = KEY + ".json.gz"
+    (tmp_path / name).write_bytes((published.DIRECTORY / name).read_bytes())
     released = published.summaries()
     entry = released[KEY]
     reference = entry["reference"]
     assert entry["templateId"] is None
-    sm = {"semanticId": reference}
+    bare = {"semanticId": reference}
     alternate = {
         "type": "ModelReference",
         "keys": [{"type": "Submodel", "value": entry["semanticId"]}],
@@ -360,17 +266,19 @@ def test_staged_candidates_respect_the_full_reference_and_all_matching_entries(
     path.write_text(json.dumps(index))
     monkeypatch.setattr(published, "DIRECTORY", tmp_path)
     isolated_review_index()
+    assert models.template_of(bare) == KEY
     assert models.template_of(sm) == KEY
-    declared = {**sm, "administration": {"templateId": "urn:example:supplier"}}
-    assert models.template_of(declared) == KEY
+    checked = submit(client, payload)
+    assert checked["ready"] and checked["sha256"] == original["sha256"]
     assert models.template_of({"semanticId": alternate}) is None
 
     second = "02998@1.0.1"
     index[second] = staged(second, reference)
     path.write_text(json.dumps(index))
     isolated_review_index()
+    assert models.template_of(bare) is None
     assert models.template_of(sm) is None
-    assert models.template_of(declared) is None
+    assert not submit(client, payload)["ready"]
     assert published.summaries() == released
 
 
@@ -469,3 +377,39 @@ def test_display_copy_and_index_order_are_independent_of_plan_identity():
     revised["titleDe"] = "Messwert"
     revised["start"] = ["New text", "Neuer Text"]
     assert releases.release_pin(revised) == releases.release_pin(original)
+
+
+def test_a_failed_plan_is_read_once_per_batch_and_retried_on_the_next_request(
+    monkeypatch, tmp_path, isolated_review_index
+):
+    client = TestClient(app)
+    rows = [product(KEY), unit(), product(KEY)]
+    initial = submit(client, rows[0])
+    assert initial["ready"]
+    name = KEY + ".json.gz"
+    original = (published.DIRECTORY / name).read_bytes()
+    (tmp_path / "index.json").write_text(json.dumps(published.summaries()))
+    (tmp_path / name).write_bytes(gzip.compress(b"{}"))
+    monkeypatch.setattr(published, "DIRECTORY", tmp_path)
+    isolated_review_index()
+    reads = []
+    read = gzip.open
+
+    def counted(path, *args, **kwargs):
+        reads.append(path)
+        return read(path, *args, **kwargs)
+
+    monkeypatch.setattr(gzip, "open", counted)
+    result = client.post(REVIEW + "?kind=batch", json={"rows": rows}).json()
+    assert result["count"] == 1
+    first, valid, last = result["products"]
+    assert valid["report"]["ready"]
+    assert not first["report"]["ready"] and first["report"] == last["report"]
+    assert first["report"]["issues"][0]["group"] == "template"
+    assert reads.count(tmp_path / name) == 1
+
+    (tmp_path / name).write_bytes(original)
+    retried = client.post(REVIEW + "?kind=batch", json={"rows": rows[:1]}).json()
+    assert retried["count"] == 1
+    assert retried["products"][0]["report"]["sha256"] == initial["sha256"]
+    assert reads.count(tmp_path / name) == 2
