@@ -341,6 +341,16 @@ test('protects a newer draft when a second tab edits an outdated revision', asyn
   await stale.close();
 });
 
+async function restoreBackup(page: Page, source: string, buffer: Buffer) {
+  await page.goto(new URL('/studio', source).href);
+  await button(page, 'Open file').click();
+  const input = page.getByRole('dialog').locator('input[type=file]');
+  await input.setInputFiles({ name: 'Pump.studio.json', mimeType: 'application/json', buffer });
+  await button(page, 'Restore as new draft').click();
+  await saved(page);
+  return input;
+}
+
 test('moves an unfinished product to another workspace and checks the restored copy from scratch', async ({
   page,
   browser,
@@ -356,16 +366,7 @@ test('moves an unfinished product to another workspace and checks the restored c
   expect(backup.baseline).toBeUndefined();
   const fresh = await browser.newPage();
   try {
-    await fresh.goto(new URL('/studio', page.url()).href);
-    await button(fresh, 'Open file').click();
-    const input = fresh.getByRole('dialog').locator('input[type=file]');
-    await input.setInputFiles({
-      name: 'Pump.studio.json',
-      mimeType: 'application/json',
-      buffer: copy,
-    });
-    await button(fresh, 'Restore as new draft').click();
-    await saved(fresh);
+    const input = await restoreBackup(fresh, page.url(), copy);
     await expect(fresh.getByLabel('Postal code', { exact: true })).toHaveValue('');
     await review(fresh);
     await expect(fresh.getByText('1 issue to fix')).toBeVisible();
@@ -1296,6 +1297,73 @@ test('allows an explicit separator after auto-detection and reloads a large mapp
   await expect(dialog.locator('#mapping-unit')).toHaveValue('0');
   await button(page, 'Preview rows').click();
   await expect(button(page, 'Create drafts (1)')).toBeEnabled();
+});
+
+test('keeps unsaved changes available as a backup when browser storage is unavailable', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', {
+      get() {
+        throw new Error('Storage disabled');
+      },
+    });
+  });
+  await openSample(page);
+  await expect(page.getByText(/Browser storage is unavailable/)).toBeVisible();
+  await button(page, 'Use 52062').click();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved on this device', { exact: true })).toHaveCount(0);
+  const copy = JSON.parse((await download(page, 'Back up draft')).toString());
+  expect(copy.studioDraft).toBe(1);
+  expect(copy.citations).toContainEqual(
+    expect.objectContaining({ key: 'PostalCode.en', value: '52062' })
+  );
+});
+
+test('keeps the previous revision after an aborted write and restores the unsaved backup', async ({
+  page,
+  context,
+  browser,
+}) => {
+  await openSample(page);
+  await saved(page);
+  const oldPostcode = await page.getByLabel('Postal code', { exact: true }).inputValue();
+  // Abort after the draft put succeeds, before the transaction can commit.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      if (this.name === 'drafts') {
+        IDBObjectStore.prototype.put = put;
+        request.addEventListener('success', () => this.transaction.abort(), { once: true });
+      }
+      return request;
+    };
+  });
+  await button(page, 'Use 52062').click();
+  await expect(page.getByText('Not saved', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Could not save on this device/)).toBeVisible();
+  const copy = await download(page, 'Back up draft');
+  const previous = await context.newPage();
+  const fresh = await browser.newPage();
+  try {
+    await previous.goto(page.url());
+    await expect(previous.getByLabel('Postal code', { exact: true })).toHaveValue(oldPostcode);
+    await restoreBackup(fresh, page.url(), copy);
+    await fresh.reload();
+    await expect(fresh.getByLabel('Postal code', { exact: true })).toHaveValue('52062');
+    await button(fresh, 'History').click();
+    const restored = JSON.parse((await download(fresh, 'Back up draft')).toString());
+    expect(restored.citations).toContainEqual(
+      expect.objectContaining({ key: 'PostalCode.en', value: '52062', restored: true })
+    );
+    expect(restored.files).toHaveLength(2);
+    expect(restored.files).toEqual(JSON.parse(copy.toString()).files);
+  } finally {
+    await previous.close();
+    await fresh.close();
+  }
 });
 
 test('shows how to recover from an upgrade blocked by another tab', async ({ page, context }) => {

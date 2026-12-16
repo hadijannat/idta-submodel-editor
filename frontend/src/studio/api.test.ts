@@ -2,21 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fitsModel, modelBytes, saveDraft } from './backup';
 import { buyerArchive, check, checkBatch } from './api';
-import type { Draft, FilePart } from './types';
-
-const draft = (id: string, files: FilePart[] = []): Draft => ({
-  id,
-  files,
-  rev: 1,
-  label: id,
-  environment: {},
-  format: 'aasx-json',
-  buyer: null,
-  target: '3.1',
-  history: [],
-  citations: [],
-  updated: 1,
-});
+import { draft } from '../../tests/studioFixtures';
 
 afterEach(() => {
   vi.useRealTimers();

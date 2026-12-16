@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { getCatalogue, persistenceStatus, standalone } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { standalone } from './api';
+import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
 import { fieldTarget } from './guided';
@@ -22,19 +23,9 @@ import {
   resolve,
 } from './model';
 import Review, { BatchDialog } from './Review';
-import {
-  assertCurrent,
-  createWriteQueue,
-  defaults,
-  mergePreferences,
-  recover,
-  RevisionConflict,
-  PreferenceConflict,
-  UpgradeBlocked,
-} from './storage';
 import { dialogTrigger } from './dialogTrigger';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
-import type { Buyer, Catalogue, Code, Draft, Issue, Mutate, Preferences, Screen } from './types';
+import type { Buyer, Code, Draft, Issue, Mutate, Preferences, Screen } from './types';
 import './studio.css';
 
 type Dialog =
@@ -54,13 +45,9 @@ type Dialog =
   | 'batch'
   | 'help'
   | null;
-type SaveState = 'saved' | 'saving' | 'error';
 const urlId = () => location.hash.replace(/^#product\//, '');
 
 export default function Studio() {
-  const [catalogue, setCatalogue] = useState<Catalogue>();
-  const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [prefs, setPrefs] = useState<Preferences>(defaults);
   const [active, setActive] = useState(urlId);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [preferred, setPreferred] = useState<Code>();
@@ -69,74 +56,40 @@ export default function Studio() {
   const [index, setIndex] = useState(0);
   const [screen, setScreen] = useState<Screen>('maker');
   const [focus, setFocus] = useState({ key: '', sequence: 0 });
-  const [writeStatus, setStatus] = useState<SaveState>('saved');
-  const [failure, setFailed] = useState('');
-  const [conflicts, setConflicts] = useState<Record<string, string>>({});
   const [deleting, setDeleting] = useState(false);
   const [deleteWarnings, setDeleteWarnings] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
-  const [startup, setStartup] = useState('');
   const [busy, setBusy] = useState('');
-  const [retry, setRetry] = useState(0);
   const [historyStep, setHistoryStep] = useState(0);
   const [edits, setEdits] = useState(emptyHistory);
-  const [writes] = useState(() => createWriteQueue());
-  const queued = useRef(0);
   // Imports and deletions publish only after IndexedDB commits. Keep those drafts
   // reserved across hash navigation, including callbacks from an earlier render.
   const reserved = useRef(new Set<string>());
   const navigation = useRef(0);
-  const storageFailed = useRef(false);
-  const current = useRef(drafts);
-  current.current = drafts;
-  const draft = drafts.find((d) => d.id === active);
+  const {
+    catalogue,
+    setCatalogue,
+    startup,
+    retry,
+    draft,
+    drafts,
+    latest,
+    updateDraft,
+    addDrafts,
+    removeDraft,
+    commit,
+    status,
+    failed,
+    verifyCatalogue,
+    prefs,
+    settings,
+  } = useWorkspace(active, setError);
   const {
     needed,
     error: guideError,
     retry: retryGuide,
   } = useProductGuides(draft, catalogue, setCatalogue);
-  const failed = failure || conflicts[active] || (!draft ? Object.values(conflicts)[0] : '');
-  const status = failed ? 'error' : writeStatus;
   const t = (en: string, de: string) => (prefs.locale === 'de' ? de : en);
-  useEffect(() => {
-    if (!window.isSecureContext || !globalThis.crypto?.randomUUID || !globalThis.crypto?.subtle) {
-      setStartup(
-        'Open Supplier Studio over HTTPS or on localhost to create product IDs and verify downloads.'
-      );
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const [templates, recovered] = await Promise.all([
-          getCatalogue(),
-          recover().catch((e: unknown) => {
-            storageFailed.current = true;
-            if (!cancelled) {
-              persistenceStatus('error');
-              setFailed(
-                e instanceof UpgradeBlocked
-                  ? e.message + ' This workspace is temporary. Back up any changes before leaving.'
-                  : 'Browser storage is unavailable. Work is temporary. Download before leaving.'
-              );
-              setStatus('error');
-            }
-            return [[], defaults] as [Draft[], Preferences];
-          }),
-        ]);
-        if (cancelled) return;
-        setCatalogue(templates);
-        setDrafts(recovered[0]);
-        setPrefs(recovered[1]);
-        if (!storageFailed.current) persistenceStatus('saved');
-      } catch (e) {
-        if (!cancelled) setStartup((e as Error).message);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [retry]);
   useEffect(() => {
     document.documentElement.lang = prefs.locale;
     document.title = (draft?.label ? draft.label + ' · ' : '') + 'Supplier Studio';
@@ -155,70 +108,6 @@ export default function Studio() {
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
-  useEffect(() => {
-    const guard = (e: BeforeUnloadEvent) => {
-      if (queued.current > 0 || storageFailed.current || writes.hasConflict()) {
-        e.preventDefault();
-        e.returnValue = true;
-      }
-    };
-    window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [writes]);
-  const save = useCallback(
-    async (
-      products: Draft[],
-      remove?: Draft[],
-      preferences?: Preferences
-    ): Promise<'saved' | 'conflict' | 'settings' | 'unavailable'> => {
-      if (storageFailed.current) return 'unavailable';
-      if (!queued.current) persistenceStatus('saving');
-      setStatus('saving');
-      queued.current++;
-      try {
-        await writes.enqueue({ save: products, remove, prefs: preferences, previous: prefs });
-        return 'saved';
-      } catch (e) {
-        if (e instanceof PreferenceConflict) return 'settings';
-        if (e instanceof RevisionConflict) {
-          const affected = [...products, ...(remove ?? [])].filter(
-            (d) => !e.productId || d.id === e.productId
-          );
-          setConflicts((old) => ({
-            ...old,
-            ...Object.fromEntries(affected.map((d) => [d.id, e.message])),
-          }));
-          if (!affected.length) setError(e.message);
-          return 'conflict';
-        }
-        storageFailed.current = true;
-        persistenceStatus('error');
-        setStatus('error');
-        setFailed((e as Error).message);
-        return 'unavailable';
-      } finally {
-        queued.current--;
-        if (!queued.current && !storageFailed.current) {
-          persistenceStatus(writes.hasConflict() ? 'error' : 'saved');
-          setStatus('saved');
-        }
-      }
-    },
-    [writes, prefs]
-  );
-  const verifyCatalogue = useCallback(
-    async (products: Draft[]) => {
-      await writes.settled();
-      if (storageFailed.current || writes.hasConflict())
-        throw new Error('Cannot verify the local catalogue. Back up your work before reloading.');
-      await assertCurrent(products);
-    },
-    [writes]
-  );
-  function settings(next: Preferences) {
-    setPrefs(next);
-    save([], undefined, next);
-  }
   function close() {
     setDialog(null);
     setError('');
@@ -256,14 +145,10 @@ export default function Studio() {
       document.querySelector('.workspaceGrid')?.scrollIntoView({ block: 'start' });
   }
   function update(next: Draft, action: string) {
-    const newer = stamp(next, action, Date.now());
-    const result = current.current.map((d) => (d.id === newer.id ? newer : d));
-    current.current = result;
-    setDrafts(result);
-    save([newer]);
+    updateDraft(stamp(next, action, Date.now()));
   }
   function editableDraft() {
-    const previous = current.current.find((d) => d.id === active);
+    const previous = latest(active);
     if (
       !previous ||
       reserved.current.has(active) ||
@@ -321,16 +206,9 @@ export default function Studio() {
         : t('Redid edit', 'Änderung wiederholt')
     );
   }
-  function publish(saved: Draft[]) {
-    const ids = new Set(saved.map((item) => item.id));
-    const merged = [...saved, ...current.current.filter((item) => !ids.has(item.id))];
-    current.current = merged;
-    setDrafts(merged);
-  }
   function insert(items: Draft[], reason: string) {
     const saved = items.map((d) => stamp(d, reason, Date.now()));
-    publish(saved);
-    save(saved);
+    addDrafts(saved);
     visit(saved[0]);
   }
   async function importProducts(items: Draft[], mapping?: Preferences['mappings'][number]) {
@@ -347,7 +225,7 @@ export default function Studio() {
         ? { ...prefs, mappings: [...prefs.mappings, mapping] }
         : undefined;
       // The preview owns these edits until the products and optional mapping commit together.
-      const result = await save(saved, undefined, preferences);
+      const result = await commit(saved, preferences);
       if (result === 'settings')
         throw new Error(
           t(
@@ -369,8 +247,6 @@ export default function Studio() {
             'Keine Zeilen importiert. Browserspeicher prüfen und die Arbeit vor dem Neuladen sichern.'
           )
         );
-      publish(saved);
-      if (preferences) setPrefs((latest) => mergePreferences(latest, prefs, preferences));
       close();
     } finally {
       reserved.current.clear();
@@ -381,19 +257,14 @@ export default function Studio() {
     reserved.current.add(item.id);
     setDeleting(true);
     try {
-      const result = await save([], [item]);
+      const result = await removeDraft(item);
       if (result === 'conflict') {
         // A rejected delete outlives the dialog, even if the user has switched products.
         setDeleteWarnings((current) => ({ ...current, [item.id]: item.label }));
       }
-      if (result === 'saved') {
-        const list = current.current.filter((d) => d.id !== item.id);
-        current.current = list;
-        setDrafts(list);
-        if (urlId() === item.id) {
-          history.replaceState(null, '', location.pathname + location.search);
-          setActive('');
-        }
+      if (result === 'saved' && urlId() === item.id) {
+        history.replaceState(null, '', location.pathname + location.search);
+        setActive('');
       }
     } finally {
       reserved.current.clear();
@@ -420,14 +291,13 @@ export default function Studio() {
       // A concurrent tab may already have reserved this name and version.
       // Keep both the selector and the product unchanged until the transaction commits.
       const next = { ...prefs, buyers: [...prefs.buyers, profile] };
-      if ((await save([], undefined, next)) !== 'saved')
+      if ((await commit([], next)) !== 'saved')
         throw new Error(
           t(
             'Could not save this buyer request. Check browser storage or reload to see requests saved in another tab.',
             'Kundenanfrage konnte nicht gespeichert werden. Browserspeicher prüfen oder Anfragen aus anderen Tabs neu laden.'
           )
         );
-      setPrefs((latest) => mergePreferences(latest, prefs, next));
     }
     // Returning to the same URL with Forward does not restore the original dialog.
     if (started !== navigation.current || urlId() !== active) return;
@@ -540,13 +410,7 @@ export default function Studio() {
         {startup ? (
           <>
             <Feedback message={startup} />
-            <button
-              className="button primary"
-              onClick={() => {
-                setStartup('');
-                setRetry(retry + 1);
-              }}
-            >
+            <button className="button primary" onClick={retry}>
               Retry
             </button>
           </>

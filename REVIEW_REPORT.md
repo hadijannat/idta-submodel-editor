@@ -9,6 +9,13 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Workspace persistence and recovery · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | In Studio.tsx a superseded storage read could disable writes after the next startup succeeded. | useWorkspace.ts applies only the active recovery result. Hook tests cover late failure, blocked upgrades, failed deletion, conflict isolation and pending writes. The browser test backs up unsaved changes with IndexedDB disabled. |
+| P2 | An empty failure message could leave the startup or save recovery path without instructions. | useWorkspace.ts supplies a fallback for blank or unknown errors. Hook tests cover retry and a rejected deletion. The browser test aborts a draft write before commit, checks the previous revision in a second tab and reloads the restored backup with its source note and both attachments. |
+
 ### Draft changes and undo history · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |
