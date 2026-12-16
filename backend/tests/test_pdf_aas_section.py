@@ -8,6 +8,7 @@ and PDF template rendering with AAS/conformance data.
 from unittest.mock import MagicMock
 
 from app.services.parser import ParserService
+from app.services.submodel_identity import first_shell
 from app.services.pdf_conformance import (
     ConformanceCheck,
     ConformanceSummary,
@@ -19,28 +20,15 @@ class TestParserAASExtraction:
     """Tests for AAS metadata extraction in ParserService."""
 
     def test_find_aas_returns_none_for_empty_store(self):
-        """Test that _find_aas returns None when no AAS exists."""
-        parser = ParserService()
-        mock_store = MagicMock()
-        mock_store.__iter__ = MagicMock(return_value=iter([]))
-
-        result = parser._find_aas(mock_store)
-        assert result is None
+        assert first_shell([]) is None
 
     def test_find_aas_returns_first_aas(self):
-        """Test that _find_aas returns the first AAS in the store."""
         from basyx.aas import model
 
-        parser = ParserService()
-
-        # Create a mock AAS
-        mock_aas = MagicMock(spec=model.AssetAdministrationShell)
-
-        mock_store = MagicMock()
-        mock_store.__iter__ = MagicMock(return_value=iter([mock_aas]))
-
-        result = parser._find_aas(mock_store)
-        assert result is mock_aas
+        first = MagicMock(spec=model.AssetAdministrationShell)
+        second = MagicMock(spec=model.AssetAdministrationShell)
+        other = model.Submodel(id_="urn:submodel")
+        assert first_shell([other, first, second]) is first
 
     def test_serialize_asset_information_none(self):
         """Test serializing None asset information."""

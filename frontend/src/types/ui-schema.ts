@@ -273,7 +273,7 @@ export interface SubmodelUISchema {
   elements: UIElementSchema[];
   supplementaryFiles: string[];
   pcfActivityListInjected?: boolean | null;
-  /** What could not be read from the template; empty when it was read in full. */
+  /** Read issues and notices about other submodels included in the export. */
   readWarnings?: string[];
 }
 

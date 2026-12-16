@@ -58,7 +58,7 @@ The offline index supports JSON/CSV and SQLite FTS. See: [indexing.md](../semant
 | `SEMANTIC_RESOLVE_RATE_LIMIT_PER_MIN` | Resolve rate limit | 120 |
 | `ECLASS_INDEX_PATH` | Offline index path (JSON/CSV/SQLite) | ./cache/semantic/eclass.json |
 | `IEC_CDD_INDEX_PATH` | Offline index path (JSON/CSV/SQLite) | ./cache/semantic/iec_cdd.json |
-| `SEMANTIC_EMBED_CONCEPT_DESCRIPTIONS` | Embed ConceptDescriptions on export | false |
+| `SEMANTIC_EMBED_CONCEPT_DESCRIPTIONS` | Generate missing ConceptDescriptions on export. Loaded descriptions are always included. | false |
 
 ## API Endpoints
 

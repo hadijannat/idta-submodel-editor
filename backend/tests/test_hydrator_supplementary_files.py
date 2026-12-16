@@ -98,6 +98,33 @@ def _stored_content(file_store: aasx.DictSupplementaryFileContainer, name: str) 
     return buffer.getvalue()
 
 
+def test_unlinked_submodel_keeps_its_file_without_copying_loose_parts() -> None:
+    store = model.DictIdentifiableStore()
+    files = aasx.DictSupplementaryFileContainer()
+    with SafeAASXReader(BytesIO(_build_aasx())) as reader:
+        reader.read_into(store, files)
+    linked = next(obj for obj in store if isinstance(obj, model.Submodel))
+    linked.submodel_element.remove(linked.get_referable("TitleImage"))
+    other = model.Submodel(
+        id_="urn:test:other",
+        id_short="Other",
+        submodel_element=[
+            model.File(id_short="Diagram", content_type="image/png", value=MIXED_CASE_PART),
+        ],
+    )
+    store.add(other)
+    files.add_file("/aasx/loose.png", BytesIO(PNG_BYTES), "image/png")
+
+    exported = HydratorService().serialize_stores_to_aasx(store, files)
+
+    _assert_conformant(exported)
+    with zipfile.ZipFile(BytesIO(exported)) as archive:
+        assert archive.read(MIXED_CASE_PART[1:]) == PNG_BYTES
+        assert archive.read(THUMBNAIL_PART[1:]) == THUMBNAIL_BYTES
+        assert "aasx/loose.png" not in archive.namelist()
+    assert sorted(_supplementary_targets(exported)) == sorted([MIXED_CASE_PART, THUMBNAIL_PART])
+
+
 def test_export_without_edits_keeps_mixed_case_file_conformant() -> None:
     exported = HydratorService().hydrate_submodel(_build_aasx(), {"elements": {}})
 

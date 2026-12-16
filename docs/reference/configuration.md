@@ -19,6 +19,7 @@ For quick local startup, use the [repository README](https://github.com/hadijann
 | `CORS_ORIGINS` | Allowed CORS origins (JSON array or comma-separated string) | `http://localhost:8080,http://localhost:5173` |
 | `MAX_UPLOAD_SIZE_MB` | Upload size limit | `50` |
 | `PDF_ENABLED` | Enable PDF export | `true` |
+| `AASX_LENIENT_NAME_TYPES` | Allow the template reader to shorten names exceeding SDK field limits. The schema reports shortening in `readWarnings`. | `true` |
 | `EXPORT_SUBMODEL_KIND` | What an export contains: `instance` (a submodel instance) or `template` (the template with values filled in). See [Export](api-endpoints.md#export). | `instance` |
 
 ### Template Sources and Caching
@@ -61,7 +62,7 @@ Notes:
 |---|---|---|
 | `SEMANTIC_ENABLED` | Enable semantic dictionary features | `true` |
 | `SEMANTIC_PREFER_IRI` | Prefer IRI values when available | `true` |
-| `SEMANTIC_EMBED_CONCEPT_DESCRIPTIONS` | Embed concept descriptions in exported payloads | `false` |
+| `SEMANTIC_EMBED_CONCEPT_DESCRIPTIONS` | Generate missing concept descriptions for semantic references. Source descriptions are retained either way. | `false` |
 | `SEMANTIC_ECLASS_OFFLINE_ENABLED` | Use offline ECLASS index | `true` |
 | `SEMANTIC_IEC_CDD_OFFLINE_ENABLED` | Use offline IEC CDD index | `true` |
 | `SEMANTIC_ECLASS_ONLINE_ENABLED` | Enable ECLASS web-service calls | `false` |

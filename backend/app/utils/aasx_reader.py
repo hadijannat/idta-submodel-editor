@@ -15,14 +15,15 @@ like them to be:
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import pprint
-import threading
-
-import io
 import re
+import threading
 import zipfile
+from collections import Counter
+from contextvars import ContextVar
 from io import BytesIO
 from typing import Any, Iterable
 from xml.etree import ElementTree
@@ -309,6 +310,22 @@ _LENIENT_LANG_STRING_MAX_LENGTH = {
 }
 
 
+# SDK decoders are class methods. Keep per-read counts by limit without
+# storing supplier text or mixing warnings between concurrent reads.
+_shortened_names: ContextVar[Counter[int] | None] = ContextVar(
+    "shortened_names", default=None
+)
+
+
+def _bounded_name(text: str, max_len: int) -> str:
+    if len(text) <= max_len:
+        return text
+    counts = _shortened_names.get()
+    if counts is not None:
+        counts[max_len] += 1
+    return text[:max_len]
+
+
 class TemplateAASFromJsonDecoder(json_deserialization.AASFromJsonDecoder):
     """JSON decoder that keeps template content the strict model rejects."""
 
@@ -344,16 +361,7 @@ class LenientAASFromJsonDecoder(TemplateAASFromJsonDecoder):
             try:
                 lang = json_deserialization._get_ts(desc, "language", str)
                 text = json_deserialization._get_ts(desc, "text", str)
-                if len(text) > max_len:
-                    logger.warning(
-                        "Truncating %s text for '%s' from %d to %d chars",
-                        object_class.__name__,
-                        lang,
-                        len(text),
-                        max_len,
-                    )
-                    text = text[:max_len]
-                ret[lang] = text
+                ret[lang] = _bounded_name(text, max_len)
             except (KeyError, TypeError) as exc:
                 error_message = (
                     "Error while trying to convert JSON object into {}: {} >>> {}".format(
@@ -415,16 +423,7 @@ class LenientAASFromXmlDecoder(TemplateAASFromXmlDecoder):
             text = xml_deserialization._child_text_mandatory(
                 lang_string_elem, xml_deserialization.NS_AAS + "text"
             )
-            if len(text) > max_len:
-                logger.warning(
-                    "Truncating %s text for '%s' from %d to %d chars",
-                    object_class.__name__,
-                    lang,
-                    len(text),
-                    max_len,
-                )
-                text = text[:max_len]
-            collected[lang] = text
+            collected[lang] = _bounded_name(text, max_len)
         return object_class(collected)
 
 
@@ -533,9 +532,12 @@ class SafeAASXReader(aasx.AASXReader):
         self._lost_elements = 0
         self._total_elements = 0
         sdk_logger.addHandler(collector)
+        shortened: Counter[int] = Counter()
+        token = _shortened_names.set(shortened)
         try:
             result = super().read_into(*args, **kwargs)
         finally:
+            _shortened_names.reset(token)
             sdk_logger.removeHandler(collector)
 
         self.read_issues = []
@@ -548,8 +550,13 @@ class SafeAASXReader(aasx.AASXReader):
             hidden = len(collector.messages) - _MAX_REPORTED_READ_ERRORS
             if hidden > 0:
                 self.read_issues.append(f"{hidden} more read error(s) not shown.")
-            for issue in self.read_issues:
-                logger.warning("AASX read issue: %s", issue)
+        for limit, count in sorted(shortened.items()):
+            self.read_issues.append(
+                f"The reader shortened {count} {'name' if count == 1 else 'names'} "
+                f"to {limit} characters. Check the original file before delivery."
+            )
+        for issue in self.read_issues:
+            logger.warning("AASX read issue: %s", issue)
         return result
 
     def _record_element_loss(self, expected: int | None, objects: Iterable[Any]) -> None:

@@ -338,6 +338,44 @@ def _template_with_annotation() -> model.Submodel:
 
 
 class TestNestedInRelationships:
+    @pytest.mark.parametrize("requested", [None, "urn:delivery:123"])
+    def test_local_reference_paths_follow_the_exported_id(self, hydrator, requested):
+        source = _template_with_annotation()
+        name = model.ModelReference.from_referable(source.get_referable("Name"))
+        root = model.ModelReference.from_referable(source)
+        source.get_referable("Link").annotation.add(
+            model.ReferenceElement(id_short="SeeAlso", value=name)
+        )
+        source.submodel_element.add(model.ReferenceElement(id_short="Self", value=root))
+        source.submodel_element.add(
+            model.BasicEventElement(
+                id_short="Changed",
+                observed=name,
+                direction=model.Direction.OUTPUT,
+                state=model.StateOfEvent.ON,
+                message_broker=root,
+            )
+        )
+        form = _form(submodelId=requested)
+        # A pre-filled reference field echoes the template identifier.
+        form["elements"]["Self"] = {"value": TEMPLATE_ID}
+        package = hydrator.hydrate_submodel(_aasx(source), form)
+        store = model.DictIdentifiableStore()
+        with SafeAASXReader(BytesIO(package)) as reader:
+            reader.read_into(store, aasx_adapter.DictSupplementaryFileContainer())
+        instance = _submodel(store)
+        assert instance.id != TEMPLATE_ID
+        if requested:
+            assert instance.id == requested
+        assert instance.administration.template_id == TEMPLATE_ID
+        assert instance.get_referable("Self").value.resolve(store) is instance
+        link = instance.get_referable("Link")
+        event = instance.get_referable("Changed")
+        assert event.message_broker.resolve(store) is instance
+        for ref in (link.first, link.second, link.get_referable("SeeAlso").value, event.observed):
+            assert ref.key[1:] == name.key[1:]
+            assert ref.resolve(store) is instance.get_referable("Name")
+
     def test_qualifiers_on_annotations_are_removed(self, hydrator):
         store, _ = hydrator.hydrate_to_stores(_aasx(_template_with_annotation()), _form())
 

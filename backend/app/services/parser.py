@@ -21,6 +21,7 @@ from app.services.format_rules import (
     find_irdi_enumeration,
     find_referenced_standards,
 )
+from app.services.submodel_identity import first_shell, primary_submodel
 from app.services.template_constraints import (
     extract_constraints,
     normalize_cardinality,
@@ -131,8 +132,8 @@ class ParserService:
             read_warnings = list(getattr(reader, "read_issues", None) or [])
 
         # Find the AAS and submodel
-        aas = self._find_aas(object_store)
-        submodel = self._find_submodel(object_store, aas)
+        aas = first_shell(object_store)
+        submodel = primary_submodel(object_store, aas)
         if not submodel:
             raise ValueError("No Submodel found in AASX file")
 
@@ -140,10 +141,11 @@ class ParserService:
         if submodel_count > 1:
             read_warnings.append(
                 f"This package contains {submodel_count} submodels. The form shows "
-                f"'{submodel.id_short}' only; the others are exported unchanged."
+                f"'{submodel.id_short}' only. The export includes all submodels "
+                "and updates local links to the new ID. Review the full package before sharing."
             )
 
-        submodel_id = getattr(submodel, "id_", None) or getattr(submodel, "id", None)
+        submodel_id = submodel.id
         logger.info(f"Parsing submodel: {submodel.id_short} ({submodel_id})")
 
         # Extract AAS metadata for PDF export
@@ -225,15 +227,6 @@ class ParserService:
             if constraints.get(key)
         }
 
-    def _find_aas(
-        self, object_store: model.DictObjectStore
-    ) -> model.AssetAdministrationShell | None:
-        """Find the first AssetAdministrationShell in the object store."""
-        for obj in object_store:
-            if isinstance(obj, model.AssetAdministrationShell):
-                return obj
-        return None
-
     def _extract_aas_metadata(
         self, aas: model.AssetAdministrationShell
     ) -> dict[str, Any]:
@@ -312,51 +305,6 @@ class ParserService:
                     asset_id.external_subject_id
                 )
             result.append(serialized)
-        return result
-
-    def _find_submodel(
-        self,
-        object_store: model.DictObjectStore,
-        aas: model.AssetAdministrationShell | None = None,
-    ) -> model.Submodel | None:
-        """Find the primary template Submodel deterministically."""
-        submodels = [obj for obj in object_store if isinstance(obj, model.Submodel)]
-        if not submodels:
-            return None
-
-        def submodel_id(submodel: model.Submodel) -> str:
-            return str(getattr(submodel, "id_", None) or getattr(submodel, "id", "") or "")
-
-        def preferred_submodel(candidates: list[model.Submodel]) -> model.Submodel:
-            template_submodels = [
-                submodel
-                for submodel in candidates
-                if "submodeltemplate" in submodel_id(submodel).lower()
-            ]
-            if template_submodels:
-                return sorted(template_submodels, key=submodel_id)[0]
-            return sorted(candidates, key=submodel_id)[0]
-
-        referenced_ids = self._aas_submodel_reference_ids(aas)
-        if referenced_ids:
-            referenced_submodels = [
-                submodel for submodel in submodels if submodel_id(submodel) in referenced_ids
-            ]
-            if referenced_submodels:
-                return preferred_submodel(referenced_submodels)
-
-        return preferred_submodel(submodels)
-
-    def _aas_submodel_reference_ids(
-        self,
-        aas: model.AssetAdministrationShell | None,
-    ) -> set[str]:
-        if aas is None:
-            return set()
-        result = set()
-        for ref in aas.submodel or []:
-            if getattr(ref, "key", None):
-                result.add(ref.key[-1].value)
         return result
 
     def _element_to_schema(

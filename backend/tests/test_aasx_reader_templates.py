@@ -309,6 +309,35 @@ class TestLossIsReported:
         )
         assert schema["readWarnings"] == []
 
+    @pytest.mark.parametrize("fmt", ["json", "xml"])
+    def test_parser_reports_shortened_names_without_disclosing_text(self, fmt):
+        text = "Private-" + "x" * 60
+        if fmt == "json":
+            submodel = {
+                "modelType": "Submodel",
+                "id": "urn:test:sm",
+                "displayName": [{"language": "en", "text": text}],
+            }
+            data = json.dumps({"submodels": [submodel]}).encode()
+        else:
+            data = _environment_xml().replace(
+                b"<id>urn:test:sm</id>",
+                (
+                    "<displayName><langStringNameType><language>en</language>"
+                    f"<text>{text}</text></langStringNameType></displayName>"
+                    "<id>urn:test:sm</id>"
+                ).encode(),
+            )
+        package = _package(data, part=f"aasx/data.{fmt}")
+        submodel, issues = _read(package)
+        assert submodel.display_name["en"] == text[:64]
+        assert len(issues) == 1
+        assert "shortened" in issues[0] and "64" in issues[0]
+        assert "Private-" not in issues[0]
+        assert ParserService().parse_aasx_to_ui_schema(package)["readWarnings"] == issues
+        _, clean_issues = _read(_package(_environment_xml(PLAIN_PROPERTY)))
+        assert clean_issues == []
+
     def test_parser_says_when_a_package_holds_more_submodels(self):
         document = (
             f'<environment xmlns="{NS}"><submodels>'
@@ -321,8 +350,9 @@ class TestLossIsReported:
 
         assert schema["idShort"] == "First"
         assert schema["readWarnings"] == [
-            "This package contains 2 submodels. The form shows 'First' only; "
-            "the others are exported unchanged."
+            "This package contains 2 submodels. The form shows 'First' only. "
+            "The export includes all submodels and updates local links to the new ID. "
+            "Review the full package before sharing."
         ]
 
 

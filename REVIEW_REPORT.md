@@ -9,6 +9,16 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Classic editor submodel selection and export · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P0 | AASX serialization could lose submodels and concept descriptions outside shell links. | Write the same loaded objects as JSON. Archive tests reopen the unlinked model, description and referenced file. The editor warns that the whole package is shared. |
+| P1 | Renames could leave relationship, event and reference element paths pointing to the template. | Update the root of local model references across loaded submodels. Reopen exports with automatic and explicit IDs. Keep semantic references, unrelated roots and external targets intact. |
+| P1 | Reusing an occupied ID could remove the original store entry and redirect shell links before export failed. | Validate ownership and all targets first, then replace the ID through the public SDK store API. Tests cover occupied IDs, missing and malformed links, generated concept collisions, rollback and corrective JSON and AASX errors. |
+| P2 | The reader silently shortened overlong names. | Both XML and JSON now report affected names by count and limit. Tests verify that the warning omits private values and stays visible when going straight from configuration to export. |
+| P2 | The parser and exporter maintained separate copies of the selection rules. | Both use the same deterministic selector. A multi-submodel AASX test confirms that the edited object is the exported one. |
+
 ### Classic editor release selection · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |
