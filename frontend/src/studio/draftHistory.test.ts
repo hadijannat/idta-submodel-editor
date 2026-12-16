@@ -82,6 +82,29 @@ describe('draft history', () => {
     ]);
   });
 
+  it('isolates nested extensions and inline files while preserving shared references', () => {
+    const draft = pump();
+    const sub = draft.environment.submodels![0];
+    const payload = 'QUJD'.repeat(65_536);
+    sub.submodelElements!.push({ modelType: 'Blob', value: payload, contentType: 'text/plain' });
+    const details = { labels: [{ language: 'de', text: 'Pumpe' }], other: null };
+    const extension = { first: details, second: details, ['__proto__']: { label: 'data' } };
+    sub.extra = extension;
+    const next = editDraft(draft, (d) => {
+      const editable = d.environment.submodels![0];
+      const extra = editable.extra as typeof extension;
+      extra.first.labels[0].text = 'Pumpe 403';
+      expect(extra.second.labels[0].text).toBe('Pumpe 403');
+      expect(extra.first.other).toBeNull();
+      expect(Object.getPrototypeOf(extra)).toBe(Object.prototype);
+      expect(Object.keys(extra)).toContain('__proto__');
+      editable.submodelElements![1].value = 'REVG';
+    })!;
+    expect(details.labels[0].text).toBe('Pumpe');
+    expect(sub.submodelElements![1].value).toBe(payload);
+    expect(next.environment.submodels![0].submodelElements![1].value).toBe('REVG');
+  });
+
   it('keeps 30 edits, discards the redo branch after a new edit and isolates products', () => {
     let history = emptyHistory;
     let draft = pump();

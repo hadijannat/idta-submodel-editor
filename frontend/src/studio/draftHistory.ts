@@ -28,6 +28,21 @@ export function stamp(draft: Draft, action: string, at: number): Draft {
   };
 }
 
+// AAS models are JSON trees. Copy their mutable containers and keep immutable
+// strings, especially Base64 Blob values, shared across undo snapshots.
+// Preserve repeated references within the copy, as structuredClone does.
+function copyModel<T>(value: T, seen = new WeakMap<object, object>()): T {
+  if (value === null || typeof value !== 'object') return value;
+  const previous = seen.get(value);
+  if (previous) return previous as T;
+  const copy = (Array.isArray(value) ? value.slice() : { ...value }) as T & object;
+  seen.set(value, copy);
+  for (const key of Object.keys(copy) as (keyof T)[]) {
+    copy[key] = copyModel(copy[key], seen);
+  }
+  return copy;
+}
+
 // Work on an isolated model. Attachments and concept descriptions are replaced
 // as whole records, so large immutable payloads can be shared across edits.
 export function editDraft(previous: Draft, change: Parameters<Mutate>[0]): Draft | undefined {
@@ -35,8 +50,8 @@ export function editDraft(previous: Draft, change: Parameters<Mutate>[0]): Draft
     ...previous,
     environment: {
       ...previous.environment,
-      assetAdministrationShells: structuredClone(previous.environment.assetAdministrationShells),
-      submodels: structuredClone(previous.environment.submodels),
+      assetAdministrationShells: copyModel(previous.environment.assetAdministrationShells),
+      submodels: copyModel(previous.environment.submodels),
     },
     files: previous.files.slice(),
     citations: previous.citations.slice(),

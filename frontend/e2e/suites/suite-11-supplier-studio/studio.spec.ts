@@ -111,7 +111,16 @@ test('keeps undo local to each visit and saves the new branch after redo', async
   await postal.fill('10115');
   await expect(redo).toBeDisabled();
   await saved(page);
-  await page.getByLabel('Switch product').selectOption({ label: 'Pump P-403' });
+  // A hash change queues navigation. An Undo click in the same turn still reaches
+  // the old editor and must not overwrite the product we just left.
+  const products = page.getByLabel('Switch product');
+  const other = await products.locator('option', { hasText: 'Pump P-403' }).getAttribute('value');
+  await expect(undo).toBeEnabled();
+  await undo.evaluate((control: HTMLButtonElement, id) => {
+    location.hash = 'product/' + id;
+    control.click();
+  }, other);
+  await expect(products.locator('option:checked')).toHaveText('Pump P-403');
   await expect(undo).toBeDisabled();
   await expect(redo).toBeDisabled();
   await page.goBack();
