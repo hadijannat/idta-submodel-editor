@@ -7,50 +7,35 @@ from pathlib import Path
 import sys
 import types
 
+import pytest
+
 from app.services.hydrator import PDFExportService
 
 
-class _FakeTemplate:
-    def __init__(self) -> None:
-        self.render_calls = []
-
-    def render(self, **kwargs) -> str:
-        self.render_calls.append(kwargs)
-        return "<html><body>ok</body></html>"
-
-
-class _FakeEnvironment:
-    def __init__(self, loader) -> None:
-        self.loader = loader
-        self._template = _FakeTemplate()
-
-    def get_template(self, template_name: str) -> _FakeTemplate:
-        assert template_name == "pdf_report.html"
-        return self._template
+_TEMPLATE_DIR = str(Path(__file__).resolve().parents[1] / "app" / "templates")
 
 
 class _FakeHTML:
-    def __init__(self, string: str) -> None:
+    def __init__(self, string: str, url_fetcher) -> None:
         self.string = string
+        self.url_fetcher = url_fetcher
 
     def write_pdf(self) -> bytes:
         return b"%PDF-FAKE"
 
 
 def _install_fake_pdf_modules(monkeypatch, pdf_class: type) -> types.SimpleNamespace:
-    fake_jinja2 = types.ModuleType("jinja2")
-    fake_jinja2.Environment = _FakeEnvironment
-    fake_jinja2.FileSystemLoader = lambda template_dir: template_dir
+    from weasyprint import URLFetcher
 
     fake_weasyprint = types.ModuleType("weasyprint")
     fake_weasy_pdf = types.SimpleNamespace(pydyf=types.SimpleNamespace(PDF=pdf_class))
     fake_weasyprint.HTML = _FakeHTML
+    fake_weasyprint.URLFetcher = URLFetcher
     fake_weasyprint.pdf = fake_weasy_pdf
 
     fake_pydyf = types.ModuleType("pydyf")
     fake_pydyf.PDF = pdf_class
 
-    monkeypatch.setitem(sys.modules, "jinja2", fake_jinja2)
     monkeypatch.setitem(sys.modules, "weasyprint", fake_weasyprint)
     monkeypatch.setitem(sys.modules, "pydyf", fake_pydyf)
 
@@ -64,7 +49,7 @@ def test_generate_pdf_adds_compat_shim_for_noarg_pydyf(monkeypatch) -> None:
             self.identifier = None
 
     fake_weasy_pdf = _install_fake_pdf_modules(monkeypatch, NoArgPDF)
-    service = PDFExportService(template_dir="app/templates")
+    service = PDFExportService(template_dir=_TEMPLATE_DIR)
 
     result = service.generate_pdf({"elements": []}, "pdf_report.html")
 
@@ -83,7 +68,7 @@ def test_generate_pdf_keeps_constructor_when_pydyf_has_args(monkeypatch) -> None
             self.identifier = identifier
 
     fake_weasy_pdf = _install_fake_pdf_modules(monkeypatch, ArgPDF)
-    service = PDFExportService(template_dir="app/templates")
+    service = PDFExportService(template_dir=_TEMPLATE_DIR)
 
     result = service.generate_pdf({"elements": []}, "pdf_report.html")
 
@@ -102,8 +87,7 @@ def test_generate_pdf_with_real_pydyf_012_contract() -> None:
 
     original_pdf_class = weasy_pdf.pydyf.PDF
     try:
-        template_dir = Path(__file__).resolve().parents[1] / "app" / "templates"
-        pdf_bytes = PDFExportService(template_dir=str(template_dir)).generate_pdf(
+        pdf_bytes = PDFExportService(template_dir=_TEMPLATE_DIR).generate_pdf(
             {"elements": []},
             "pdf_report.html",
         )
@@ -113,3 +97,24 @@ def test_generate_pdf_with_real_pydyf_012_contract() -> None:
     assert pdf_bytes.startswith(b"%PDF-")
     assert len(pdf_bytes) > 1000
     assert b"%%EOF" in pdf_bytes[-128:]
+
+
+def test_report_treats_supplier_values_as_text_and_blocks_resource_loading(monkeypatch) -> None:
+    import weasyprint
+
+    class InspectReport(_FakeHTML):
+        def write_pdf(self) -> bytes:
+            assert "Pump &lt;b&gt;Series&lt;/b&gt; &amp; motor" in self.string
+            assert "A &amp; B" in self.string
+            with pytest.raises(ValueError, match="disallowed protocol"):
+                self.url_fetcher.fetch("data:text/plain,example")
+            return super().write_pdf()
+
+    monkeypatch.setattr(weasyprint, "HTML", InspectReport)
+    data = {
+        "idShort": "A & B",
+        "elements": [
+            {"modelType": "Property", "idShort": "Name", "value": "Pump <b>Series</b> & motor"}
+        ],
+    }
+    assert PDFExportService(template_dir=_TEMPLATE_DIR).generate_pdf(data) == b"%PDF-FAKE"

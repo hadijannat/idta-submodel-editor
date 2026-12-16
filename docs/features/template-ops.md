@@ -27,6 +27,8 @@ the package. A malformed shell link produces a warning. You can still inspect
 the readable model, but you must repair the link before exporting.
 
 The PDF shows the edited submodel even if you change its identifier.
+Supplier values appear as plain text. The renderer does not fetch files or web
+resources, so keep any custom report layout self-contained.
 It includes asset details from the first shell that links to that model.
 When no shell links to it, those details are omitted.
 

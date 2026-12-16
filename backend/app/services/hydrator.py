@@ -1151,8 +1151,8 @@ class PDFExportService:
 
             weasy_pdf.pydyf.PDF = _CompatPDF
 
-        # Load and render template
-        env = Environment(loader=FileSystemLoader(self.template_dir))
+        # Supplier fields are text. The report layout needs no external resources.
+        env = Environment(loader=FileSystemLoader(self.template_dir), autoescape=True)
         template = env.get_template(template_name)
         html_content = template.render(
             submodel=submodel_data,
@@ -1160,8 +1160,7 @@ class PDFExportService:
             conformance=conformance_data,
         )
 
-        # Convert to PDF
-        html = HTML(string=html_content)
+        html = HTML(string=html_content, url_fetcher=weasyprint.URLFetcher(allowed_protocols=()))
         return html.write_pdf()
 
     def generate_pdf_from_form(

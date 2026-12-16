@@ -8,6 +8,8 @@ from basyx.aas import model
 from app.services.submodel_elements import iterate_all_elements
 
 _Target = TypeVar("_Target", bound=model.Referable)
+_LinkValue = model.ModelReference | set[model.ModelReference]
+_LinkChange = tuple[model.Extension | model.SubmodelElement, str, _LinkValue, _LinkValue]
 
 
 def first_shell(
@@ -102,7 +104,7 @@ def _referables(
 
 def _local_link_changes(
     store: model.DictIdentifiableStore[model.Identifiable], old_id: str, new_id: str
-) -> Iterator[tuple[model.Extension | model.SubmodelElement, str, object, object]]:
+) -> Iterator[_LinkChange]:
     """Stage old and new values without touching semantic or external IDs."""
     for owner in _referables(store):
         for extension in owner.extension:
