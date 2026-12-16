@@ -153,6 +153,34 @@ describe('review actions', () => {
     }
   );
 
+  it('limits batch choices to matching products but verifies the full workspace before delivery', async () => {
+    const hidden = { ...draft, id: 'hidden', label: 'Other product' };
+    const all = [draft, hidden];
+    const verifyCatalogue = vi.fn(async () => {});
+    render(
+      <BatchDialog
+        drafts={all}
+        visibleIds={new Set([draft.id])}
+        verifyCatalogue={verifyCatalogue}
+        close={vi.fn()}
+        open={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('Other product')).toBeNull();
+    fireEvent.click(await button('Clear selection'));
+    fireEvent.click(await button('Select up to 100'));
+    fireEvent.click(await button('Run checks'));
+    const downloadButton = await button('Download ZIP');
+    expect(checkBatch).toHaveBeenCalledWith([draft], all, expect.any(AbortSignal));
+    // The hidden draft changes after the review but before downloading.
+    verifyCatalogue.mockRejectedValueOnce(new Error('Catalogue changed'));
+    fireEvent.click(downloadButton);
+    await screen.findByText('Catalogue changed');
+    expect(verifyCatalogue).toHaveBeenLastCalledWith(all);
+    expect(download).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Download ZIP' })).toBeNull();
+  });
+
   it.each(['Save report', 'Download ZIP'])(
     'allows %s to retry a local write failure without repeating the batch',
     async (action) => {

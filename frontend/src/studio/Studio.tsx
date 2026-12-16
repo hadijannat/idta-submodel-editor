@@ -7,7 +7,8 @@ import { fieldTarget } from './guided';
 import { useProductGuides } from './useGuide';
 import { makeExamples } from './catalogue';
 import Editor from './Editor';
-import Home, { CreateDialog } from './Home';
+import Home from './Home';
+import CreateDialog from './CreateDialog';
 import ImportData, { Datasheet } from './ImportData';
 import { BackupButton, History, Inspector, OpenDialog } from './Inspect';
 import { Language } from './locale';
@@ -30,6 +31,7 @@ import './studio.css';
 
 type Dialog =
   | 'new'
+  | 'guides'
   | 'catalogue'
   | 'open'
   | 'sheet'
@@ -50,6 +52,7 @@ const urlId = () => location.hash.replace(/^#product\//, '');
 export default function Studio() {
   const [active, setActive] = useState(urlId);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [batchIds, setBatchIds] = useState<ReadonlySet<string>>();
   const [preferred, setPreferred] = useState<Code>();
   const [pendingBuyer, setPendingBuyer] = useState<Buyer | null>(null);
   const [removing, setRemoving] = useState<Draft>();
@@ -206,10 +209,10 @@ export default function Studio() {
         : t('Redid edit', 'Änderung wiederholt')
     );
   }
-  function insert(items: Draft[], reason: string) {
+  function insert(items: Draft[], reason: string, openFirst = true) {
     const saved = items.map((d) => stamp(d, reason, Date.now()));
     addDrafts(saved);
-    visit(saved[0]);
+    if (openFirst) visit(saved[0]);
   }
   async function importProducts(items: Draft[], mapping?: Preferences['mappings'][number]) {
     if (reserved.current.size)
@@ -275,10 +278,17 @@ export default function Studio() {
   }
   async function examples() {
     if (!catalogue || busy) return;
+    const started = navigation.current;
     setBusy(t('Preparing two example products…', 'Zwei Beispielprodukte vorbereiten…'));
     setError('');
     try {
-      insert(await makeExamples(catalogue), t('Opened example', 'Beispiel geöffnet'));
+      const products = await makeExamples(catalogue);
+      // A user who already returned Home should see the two saved examples there.
+      insert(
+        products,
+        t('Opened example', 'Beispiel geöffnet'),
+        started === navigation.current && urlId() === active
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -420,7 +430,11 @@ export default function Studio() {
       </div>
     );
   const isCreate =
-    dialog === 'catalogue' || dialog === 'new' || dialog === 'copy' || dialog === 'add';
+    dialog === 'catalogue' ||
+    dialog === 'guides' ||
+    dialog === 'new' ||
+    dialog === 'copy' ||
+    dialog === 'add';
   return (
     <Language.Provider value={prefs.locale}>
       <div className="studio">
@@ -593,15 +607,19 @@ export default function Studio() {
               setPendingBuyer(null);
               open('catalogue');
             }}
-            onNew={() => {
+            onNew={(code) => {
               setPendingBuyer(null);
-              open('new');
+              if (code === 'all') open('guides');
+              else open('new', code);
             }}
             onExample={() => void examples()}
             onOpen={() => open('open')}
             onImport={() => open('sheet')}
             onBuyer={() => open('buyer')}
-            onBatch={() => open('batch')}
+            onBatch={(visible) => {
+              setBatchIds(visible);
+              open('batch');
+            }}
             onDelete={(d) => {
               setRemoving(d);
               open('delete');
@@ -613,6 +631,7 @@ export default function Studio() {
             catalogue={catalogue}
             close={close}
             browse={dialog === 'catalogue'}
+            showAll={dialog === 'guides'}
             preferred={preferred}
             original={dialog === 'copy' ? draft : undefined}
             addTo={dialog === 'add' ? draft : undefined}
@@ -686,6 +705,7 @@ export default function Studio() {
         {dialog === 'batch' && (
           <BatchDialog
             drafts={drafts}
+            visibleIds={batchIds}
             verifyCatalogue={verifyCatalogue}
             close={close}
             open={(d) => visit(d)}
