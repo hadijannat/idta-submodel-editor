@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listTemplates, refreshTemplateCache } from '../../services/api';
 import type { TemplateListResponse } from '../../types/ui-schema';
 import { useTemplateList } from '../useTemplateList';
+import { pending } from './pending';
 
 vi.mock('../../services/api', () => ({
   listTemplates: vi.fn(),
@@ -19,16 +20,6 @@ const available: TemplateListResponse = {
   cached: true,
 };
 const empty = { templates: [], total: 0, cached: false };
-
-function pending<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<T>((success, failure) => {
-    resolve = success;
-    reject = failure;
-  });
-  return { promise, resolve, reject };
-}
 
 async function tick(ms = 0) {
   await act(async () => {

@@ -50,8 +50,13 @@ export function useTemplateSelection() {
   useEffect(() => {
     if (!selectedTemplate) return;
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      finish({ status: 'unavailable' });
+      controller.abort();
+    }, 30_000);
     function finish(versions: VersionList) {
       if (controller.signal.aborted) return;
+      window.clearTimeout(timeout);
       setSelection((current) =>
         current && current.attempt === attempt ? { ...current, versions } : current
       );
@@ -60,7 +65,10 @@ export function useTemplateSelection() {
       (items) => finish({ status: 'ready', items }),
       () => finish({ status: 'unavailable' })
     );
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [selectedTemplate, templateStatus, attempt]);
 
   return {

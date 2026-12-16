@@ -15,7 +15,7 @@ Use this file to record prioritized review findings and remediation status for e
 | --- | --- | --- |
 | P1 | A valid 2.0.3 schema could appear as Latest in the picker when the release list only offered 2.0.4. | `VersionPicker.tsx` retains a missing active version. A real Chromium case confirmed the old mismatch and checks an explicit switch to 2.0.4. |
 | P1 | A malformed version list returned during retry could unmount the form and discard unsaved data. | `services/api.ts` rejects unusable picker entries before rendering. Chromium and WebKit reproduced a crash on a null entry. The recovery case checks two failures, one schema load and the original revision after retry. |
-| P2 | A failed versions request removed the picker without a way to retry. | `useTemplateSelection.ts` separates schema selection from list retrieval, cancels superseded requests and protects the active choice. Tests exercise delayed responses, legacy selection, retry and unchanged instance edits. |
+| P2 | A failed versions request removed the picker without a way to retry. | `useTemplateSelection.ts` separates schema selection from list retrieval, cancels superseded requests and offers retry after 30 seconds if a reply stalls. Tests cover late responses after retry, empty legacy lists and unchanged instance edits. |
 
 ### Supplier Studio delivery and independent read-back · 2026-12-16
 
