@@ -6,11 +6,18 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-08786B.svg)](LICENSE.txt)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18374723.svg)](https://doi.org/10.5281/zenodo.18374723)
 
-**Build an Asset Administration Shell (AAS) your buyer can check.** Start with a supplier spreadsheet, a datasheet or an existing AASX. Choose an IDTA submodel template, confirm proposed values against the source and reopen the exported package before sharing it.
+**Turn a supplier spreadsheet into an Asset Administration Shell (AAS) your buyer can check.** Map the product data, resolve missing fields and reopen the same AASX the buyer receives.
 
-[Run locally](#run-locally) · [Search the catalogue](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases) · [Supplier Studio](docs/features/supplier-studio.md) · [API](docs/reference/api-endpoints.md#supplier-studio) · [macOS](desktop/macos/README.md) · [Documentation](https://hadijannat.github.io/idta-submodel-editor/)
+[Run locally](#run-locally) · [Try a buyer handoff](#try-a-buyer-handoff) · [Search IDTA templates](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases) · [API](docs/reference/api-endpoints.md#supplier-studio) · [macOS](desktop/macos/README.md) · [Documentation](https://hadijannat.github.io/idta-submodel-editor/)
 
-[![Supplier Studio editing the Digital Nameplate of pump P-402. The source spreadsheet suggests postal code 52062 and the delivery panel flags one field to fix.](docs/features/supplier-studio-workspace.png)](docs/features/supplier-studio.md#try-a-complete-delivery)
+[![Supplier Studio with pump P-402, actions for files, catalogues and buyer requests, and five versioned IDTA templates.](docs/features/supplier-studio-start.png)](docs/features/supplier-studio.md#choose-a-starting-point)
+
+| I have | Start with | What to check |
+| --- | --- | --- |
+| A buyer’s requirements | [Respond to a request](docs/features/supplier-studio.md#try-a-bilingual-buyer-request) | Confirm the AAS version, file format, required values and languages. |
+| A CSV or Excel product list | [Import a catalogue](docs/features/supplier-studio.md#check-a-product-catalogue) | Preview the rows and resolve duplicate identifiers before delivery. |
+| An AASX, JSON, XML or buyer ZIP | [Check a file](docs/features/supplier-studio.md#check-an-incoming-file) | Inspect the contents, compare the receipt and decide whether to create a draft. |
+| One template to fill | [Edit one template](#edit-one-template) | Confirm the patch on the form and export a product instance. |
 
 ## Run locally
 
@@ -29,16 +36,17 @@ Open [Supplier Studio](http://localhost:8080/studio) for a product or [the class
 
 ### Try a buyer handoff
 
-1. In Studio, choose **Open example**. Pump P-402 has one missing value on its Digital Nameplate.
-2. Select **View source row**. Compare the city with the supplier spreadsheet, then choose **Use 52062**.
-3. Choose **Review package**. Check the buyer requirements, the files and the independent reader result. **Download AASX** saves the product. **Buyer ZIP** adds the review and the example request.
-4. Open the ZIP with **Open file** in a fresh browser profile. Check the report, decide whether to apply the enclosed request and open a new draft. Run the review again.
+1. In Supplier Studio, select **Open example**. Pump P-402 needs a postal code. Compare **View source row** with the [example spreadsheet](frontend/public/studio-assets/example-catalogue.csv) and choose **Use 52062**.
+2. Select **Review package**. Check the buyer rules, both attachments and the independent reader result. Choose **Buyer ZIP** to package the product with the checks and the example request.
+3. In a fresh browser profile, choose **Check a file** and open the ZIP. Inspect the result, decide whether to apply the enclosed request and choose **Open as new draft**. Review the product again.
 
-The pump and markings are fictional. Use **New product** for real equipment. [Follow the walkthrough](docs/features/supplier-studio.md#try-a-complete-delivery) or [check an entire catalogue](docs/features/supplier-studio.md#check-a-product-catalogue).
+**Try a change in requirements.** Load the [sample buyer request](docs/features/pump-buyer.request.json) on P-402. The buyer needs a German product name as well as an English one. [Follow the correction through to the recipient](docs/features/supplier-studio.md#try-a-bilingual-buyer-request).
+
+The pump and markings are fictional. Use **New product** for real equipment. Keep draft backups and internal reports private. [Choose what to share](docs/features/supplier-studio.md#what-to-share).
 
 ### Edit one template
 
-For a single submodel, open the classic editor and select **Digital Nameplate v4.0**. Enter a product identifier in `UniqueProductIdentifier`, check the remaining fields and export an AASX or JSON instance. A PDF report is available when PDF export is enabled. The classic editor reads templates from the configured repository or local directory. Its available versions can differ from Studio’s bundled snapshot.
+For a single submodel, open the classic editor and select **Digital Nameplate v4.0**. Check [Release in use](docs/features/template-ops.md#choose-the-release-for-a-delivery) against the order. Enter a product identifier in `UniqueProductIdentifier`, check the remaining fields and export an AASX or JSON instance. A PDF report is available when PDF export is enabled. The classic editor reads templates from the configured repository or local directory. Its available versions can differ from Studio’s bundled snapshot.
 
 [How the form is generated](docs/features/template-requirements.md) · [What an export contains](docs/reference/api-endpoints.md#what-an-export-contains)
 
@@ -58,6 +66,8 @@ Studio offers **77 guided choices across all 75 published release lines** in the
 [The table of all 75 published lines](docs/reference/studio-guides.md) links each guide to its specification and source. It separates guided authoring from three checks on the latest published patches. **74** opened an original file, **61** passed the classic editor checks and **19** passed a separate buyer ZIP test using a synthetic classic export. These counts describe the fixtures. Review your own package and test it with the receiving system.
 
 ## How a package is checked
+
+Use **Needs input** to find incomplete drafts. **Review pending** means a guide still has to load. **Ready to check** is the cue to run **Review package**. Inspect the results before sharing a file.
 
 | Stage | What to inspect |
 | --- | --- |
@@ -86,8 +96,10 @@ def get(path):
         return response.read()
 
 
-guides = json.loads(get("templates?guides=v6"))
-pins = json.loads(Path("frontend/src/studio/guidePins.json").read_bytes())
+studio = Path("frontend/src/studio")
+release = json.loads((studio / "clientRelease.json").read_bytes())["version"]
+guides = json.loads(get("templates?guides=" + quote(release, safe="")))
+pins = json.loads((studio / "guidePins.json").read_bytes())
 key = "02017@1.2.2"
 plan = get("guides/" + quote(key, safe=""))
 digest = hashlib.sha256(plan).hexdigest()
@@ -131,6 +143,8 @@ See [configuration](docs/reference/configuration.md) for flags and credentials. 
 
 The React and TypeScript frontend talks to a FastAPI backend. The [macOS app](desktop/macos/README.md) packages the Studio workspace with a local checker. The [classic editor services](backend/app/services/) fetch templates, derive form schemas and rebuild the AAS model from user input. [Studio services](backend/app/services/studio/) handle release matching, review, packaging and reopening.
 
+[Trace a product through the code](docs/reference/product-workflow.md) to find where an edit is saved, a release is matched and a buyer ZIP is checked. The guide includes commands for testing the main steps.
+
 For local development, use Python 3.11–3.14 and Node.js 20.19+ on the 20.x line or 22.13+.
 
 **Backend** · From the repository root in one terminal
@@ -156,6 +170,7 @@ npm run dev
 ```sh
 PYTHONPATH=backend python -m pytest -q backend/tests
 npm --prefix frontend run lint
+npm --prefix frontend run type-check
 npm --prefix frontend run test:unit
 npm --prefix frontend run build
 ```

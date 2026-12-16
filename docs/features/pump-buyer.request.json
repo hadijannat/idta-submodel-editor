@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "name": "Example pump buyer",
+  "version": "1.0",
+  "template": "02006-4.0",
+  "target": "3.1",
+  "format": "aasx-json",
+  "languages": ["en", "de"],
+  "require": ["serial", "link", "logo", "marking", "embedded", "definitions", "reader"]
+}
