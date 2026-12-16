@@ -271,8 +271,11 @@ For Handover Documentation 2.0.4, BaSyx Python 2.1.0 may add an empty `specificA
 Deploy the updated backend before or alongside the web build. The current client requests five quick starts and a lightweight release index with `GET /api/studio/templates?guides=v6`. It loads one plan with `GET /api/studio/guides/{number}@{version}` and verifies the SHA-256 against its bundled pins before editing. When reopening a product, Studio fetches up to four missing plans at once and checks each digest before allowing edits. The companion 02001 template uses `02001@1.0.3~pea`. The `guides=v5` endpoint returns 58 guides, `guides=v4` returns 35 guides, `guides=v3` returns 17 guides and `guides=v2` returns the five quick starts. Earlier clients calling `GET /api/studio/templates` still receive their original three guides, as does an explicit `guides=v1` request. These versions identify Studio's guide sets, independent of the IDTA release numbers. If the set is missing a guide or contains unexpected ones, the current client offers **Retry** before opening a draft.
 
 The release manifest lives in `backend/app/services/studio/resources/guide-releases.json`.
-Each version adds keys to the previous version. The first two sets pin the
-quick-start source files. Later sets pin the decompressed bytes of each plan.
+Each version adds keys to the previous version. Each pin covers the source
+digest, release number, version and semantic ID. For an on-demand guide, it
+also covers the exact reference, template and source IDs, source path,
+definition exclusions, embedded model flag and decompressed plan digest.
+The browser still checks the plan bytes against the original plan SHA-256.
 A staged plan stays hidden until its client release includes it. If a
 product refers only to an unreleased template, Studio blocks delivery until
 the corresponding rules are available. If a staged and a released guide
@@ -282,13 +285,21 @@ resolves the overlap. An unknown external extension still
 receives a warning. Direct reviews, batch checks, file inspection and Buyer ZIP
 creation verify the current registry even if the caller skipped the catalogue.
 A missing entry or mismatched quick-start digest returns HTTP 503. Each
-on-demand plan is checked against its digest when loaded.
+on-demand plan is checked against its digest when loaded. If only a plan
+file is missing or damaged, reviewing one affected product returns HTTP 503.
+**Check catalogue** lists the affected products in the manifest and still
+packages all other products that passed. Retry the affected products after
+the operator restores the service.
 Restore the matching service image and restart its workers to reload cached
 resources. Choose **Retry** to reopen the saved product.
 
 When adding a release, retain the previous files and append a new manifest
-entry with the reviewed keys and hashes. Update `Version` and `CURRENT` in
-`backend/app/services/studio/releases.py`, then run the guide compiler. It
+entry with the reviewed keys and hashes. Calculate new pins with
+`releases.release_pin(entry)` using a quick-start record from `catalogue()`
+or a summary from the guide compiler’s in-memory `index.json`. Check the
+source and plan independently before accepting a new pin. Update `Version`
+and `CURRENT` in `backend/app/services/studio/releases.py`, then run the
+guide compiler. It
 checks the entire selection before writing `clientRelease.json` and
 `guidePins.json`. Keep previously released keys immutable. A corrected plan
 for the same IDTA revision needs a distinct identity and an explicit draft

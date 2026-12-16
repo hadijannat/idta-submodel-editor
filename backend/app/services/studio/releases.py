@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from functools import lru_cache
@@ -9,7 +10,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, get_args
 
-from .safety import StudioError, read_json
+from .safety import StudioError, digest, read_json
 
 Version = Literal["v1", "v2", "v3", "v4", "v5", "v6"]
 CURRENT: Version = "v6"
@@ -18,6 +19,10 @@ MANIFEST = Path(__file__).with_name("resources") / "guide-releases.json"
 
 class ReleaseMismatch(StudioError):
     """The service was packaged with incompatible guide resources."""
+
+
+class PlanUnavailable(ReleaseMismatch):
+    """The registry is intact, but a specific on-demand plan cannot be used."""
 
 
 @lru_cache(maxsize=1)
@@ -55,12 +60,34 @@ def pins(version: Version) -> Mapping[str, str]:
     return _contracts()[version]
 
 
+def release_pin(entry: dict) -> str:
+    """Bind source and plan digests to the identity used to check a product."""
+    # The catalogue commit, PDF and display copy may evolve independently.
+    fields = (
+        "key",
+        "number",
+        "version",
+        "source",
+        "sha256",
+        "sourceId",
+        "semanticId",
+        "reference",
+        "templateId",
+        "planSha256",
+        "omittedDefinitions",
+        "embeddedModel",
+    )
+    contract = {key: entry[key] for key in fields if key in entry}
+    return digest(json.dumps(contract, sort_keys=True, separators=(",", ":")).encode())
+
+
 def check_plan(key: str, entry: dict, expected: Mapping[str, str]) -> None:
     if (
         not isinstance(entry, dict)
         or entry.get("key") != key
         or key not in expected
-        or entry.get("planSha256") != expected[key]
+        or not isinstance(entry.get("title"), str)
+        or release_pin(entry) != expected[key]
     ):
         raise ReleaseMismatch("The installed guide does not match the client release.")
 
@@ -72,7 +99,7 @@ def select(version: Version, quick: dict, plans: dict) -> dict[str, dict]:
     for key, sha in expected.items():
         if "@" not in key:
             entry = quick.get(key)
-            if not entry or entry.get("number") != key or entry.get("sha256") != sha:
+            if not entry or entry.get("number") != key or release_pin(entry) != sha:
                 raise ReleaseMismatch(
                     "A quick start does not match the client release."
                 )

@@ -296,6 +296,15 @@ def _guide_index() -> dict[str, list[str]]:
     return index
 
 
+def _matches_reference(sm: dict, reference: dict, template_id: str | None) -> bool:
+    # A missing template ID cannot contradict a declaration or distinguish
+    # two otherwise identical references, including a staged candidate.
+    declared = sm.get("administration", {}).get("templateId")
+    return sm.get("semanticId") == reference and (
+        declared is None or template_id is None or template_id == declared
+    )
+
+
 def template_of(sm: dict) -> str | None:
     semantic_id = semantic(sm)
     matches = _guide_index().get(semantic_id, [])
@@ -307,15 +316,8 @@ def template_of(sm: dict) -> str | None:
     # IDTA reuses semantic keys across the general and battery templates.
     # Handover 2.0.3 and 2.0.4 even share a templateId. Preserve case, key
     # type and key order, and refuse an ambiguous or contradictory claim.
-    declared = sm.get("administration", {}).get("templateId")
-
-    def exact(reference: dict, template_id: str | None) -> bool:
-        return sm.get("semanticId") == reference and (
-            declared is None or template_id == declared
-        )
-
     # A staged candidate can rule out a match but can never be selected.
-    if any(not ref or exact(ref, tid) for ref, tid in staged):
+    if any(not ref or _matches_reference(sm, ref, tid) for ref, tid in staged):
         return None
 
     found = []
@@ -327,7 +329,7 @@ def template_of(sm: dict) -> str | None:
         else:
             guide = published.summaries()[code]
             reference, template_id = guide["reference"], guide["templateId"]
-        if exact(reference, template_id):
+        if _matches_reference(sm, reference, template_id):
             found.append(code)
     return found[0] if len(found) == 1 else None
 
@@ -522,12 +524,7 @@ def template_checks(obj: dict) -> list[dict]:
             continue
         if number in published.summaries():
             meta = published.summaries()[number]
-            declared = sm.get("administration", {}).get("templateId")
-            if sm.get("semanticId") != meta["reference"] or (
-                declared is not None
-                and meta["templateId"]
-                and declared != meta["templateId"]
-            ):
+            if not _matches_reference(sm, meta["reference"], meta["templateId"]):
                 result.append(
                     issue(
                         "template",
@@ -582,11 +579,8 @@ def template_checks(obj: dict) -> list[dict]:
                     f"{path}.idShort",
                 )
             )
-        declared = sm.get("administration", {}).get("templateId")
         expected_id = template.get("administration", {}).get("templateId")
-        if sm.get("semanticId") != template.get("semanticId") or (
-            declared is not None and expected_id and declared != expected_id
-        ):
+        if not _matches_reference(sm, template["semanticId"], expected_id):
             result.append(
                 issue(
                     "template",

@@ -2,8 +2,11 @@
 
 import base64
 import gzip
+import hashlib
+import io
 import json
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +17,7 @@ from app.services.studio.models import catalogue
 from scripts.build_studio_guides import CLIENT_PINS, client_contract
 
 from .test_studio import REVIEW, buyer, submit, unit, upload
+from .test_studio_published import product
 
 KEY = "02029-1@1.0.2"
 FUTURE = "02998@1.0.0"
@@ -114,6 +118,9 @@ def test_quick_starts_and_previously_released_keys_cannot_be_substituted(
     assert "02066" not in releases.select("v1", quick, {})
     with pytest.raises(releases.ReleaseMismatch, match="quick start"):
         releases.select("v2", quick, {})
+    mislabeled = {**catalogue(), "02066": {**catalogue()["02066"], "version": "2.0"}}
+    with pytest.raises(releases.ReleaseMismatch, match="quick start"):
+        releases.select("v2", mislabeled, {})
     manifest = json.loads(releases.MANIFEST.read_bytes())
     manifest["v6"][KEY] = "0" * 64
     file = tmp_path / "releases.json"
@@ -133,6 +140,8 @@ def isolated_review_index():
 
     def reset():
         published._index.cache_clear()
+        published.guide.cache_clear()
+        published.plan_bytes.cache_clear()
         models._guide_index.cache_clear()
         models._quick_start.cache_clear()
 
@@ -296,6 +305,8 @@ def test_staged_candidates_respect_the_full_reference_and_all_matching_entries(
     monkeypatch.setattr(published, "DIRECTORY", tmp_path)
     isolated_review_index()
     assert models.template_of(sm) == KEY
+    declared = {**sm, "administration": {"templateId": "urn:example:supplier"}}
+    assert models.template_of(declared) == KEY
     assert models.template_of({"semanticId": alternate}) is None
 
     second = "02998@1.0.1"
@@ -303,4 +314,102 @@ def test_staged_candidates_respect_the_full_reference_and_all_matching_entries(
     path.write_text(json.dumps(index))
     isolated_review_index()
     assert models.template_of(sm) is None
+    assert models.template_of(declared) is None
     assert published.summaries() == released
+
+
+@pytest.mark.parametrize("damage", ["missing", "corrupt", "substituted"])
+def test_failed_plan_keeps_other_checked_products_and_batch_manifest(
+    monkeypatch, tmp_path, isolated_review_index, damage
+):
+    client = TestClient(app)
+    affected = product(KEY)
+    assert submit(client, affected)["ready"]
+    rows = [unit("before"), affected, unit("after")]
+    (tmp_path / "index.json").write_text(json.dumps(published.summaries()))
+    if damage != "missing":
+        bad = b"damaged" if damage == "corrupt" else gzip.compress(b"{}")
+        (tmp_path / (KEY + ".json.gz")).write_bytes(bad)
+    monkeypatch.setattr(published, "DIRECTORY", tmp_path)
+    isolated_review_index()
+
+    assert client.post(REVIEW, json=affected).status_code == 503
+    response = client.post(REVIEW + "?kind=batch", json={"rows": rows})
+    assert response.status_code == 200 and str(tmp_path) not in response.text
+    result = response.json()
+    assert result["count"] == 2
+    before, failed, after = result["products"]
+    assert failed["index"] == 2 and "file" not in failed
+    assert not failed["report"]["ready"]
+    problem = failed["report"]["issues"][0]
+    assert problem["severity"] == "error" and problem["group"] == "template"
+    assert "guide" in problem["message"] and str(tmp_path) not in problem["message"]
+    with ZipFile(io.BytesIO(base64.b64decode(result["data"]))) as package:
+        assert set(package.namelist()) == {
+            "manifest.json",
+            before["file"],
+            after["file"],
+        }
+        assert (
+            json.loads(package.read("manifest.json"))["products"] == result["products"]
+        )
+        for entry in (before, after):
+            data = package.read(entry["file"])
+            assert entry["report"]["ready"]
+            assert hashlib.sha256(data).hexdigest() == entry["report"]["sha256"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"semanticId": "urn:example:different-source"},
+        {"reference": {"keys": []}},
+        {"templateId": "urn:example:different-template"},
+        {"sourceId": "urn:example:different-reserved-id"},
+        {"sha256": "0" * 64},
+        {"omittedDefinitions": ["urn:example:definition"]},
+    ],
+)
+def test_a_changed_identity_cannot_bypass_a_released_plan(
+    monkeypatch, isolated_review_index, change
+):
+    client = TestClient(app)
+    affected = product(KEY)
+    affected.pop("buyer")
+    del affected["environment"]["submodels"][0]["submodelElements"]
+    report = submit(client, affected)
+    assert not report["ready"]
+    assert any("MeasuredValue" in i["message"] for i in report["issues"])
+    entries = published.summaries().copy()
+    entries[KEY] = {**entries[KEY], **change}
+    monkeypatch.setattr(published, "summaries", lambda: entries)
+    isolated_review_index()
+    response = client.post(REVIEW, json=affected)
+    assert response.status_code == 503 and "data" not in response.json()
+    assert client.get("/api/studio/templates?guides=v2").status_code == 200
+    assert client.get("/api/studio/templates?guides=v6").status_code == 503
+    assert client.get("/api/studio/guides/" + KEY).status_code == 503
+    opened = upload(
+        client, "incomplete.json", json.dumps(affected["environment"]).encode()
+    )
+    assert opened.status_code == 503
+    with pytest.raises(releases.ReleaseMismatch):
+        client_contract(entries)
+
+
+def test_missing_source_id_cannot_crash_inspection(monkeypatch, isolated_review_index):
+    entries = published.summaries().copy()
+    entries[KEY] = entries[KEY].copy()
+    del entries[KEY]["sourceId"]
+    monkeypatch.setattr(published, "summaries", lambda: entries)
+    data = json.dumps(unit()["environment"]).encode()
+    client = TestClient(app)
+    assert upload(client, "nameplate.json", data).status_code == 503
+
+
+def test_display_copy_and_index_order_are_independent_of_plan_identity():
+    original = published.summaries()[KEY]
+    revised = dict(reversed(list(original.items())))
+    revised["titleDe"] = "Messwert"
+    revised["start"] = ["New text", "Neuer Text"]
+    assert releases.release_pin(revised) == releases.release_pin(original)
