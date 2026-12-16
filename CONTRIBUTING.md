@@ -65,7 +65,12 @@ Claude runs on demand. A repository owner, member, or collaborator can leave a
 PR comment such as `@claude review this change for data loss on retry`. A mention
 in a new issue, issue comment, inline PR comment, or submitted review also works.
 Opening a PR, pushing commits, assigning an issue, and ordinary comments do
-not request a review. Claude is advisory and separate from the required checks.
+not request a review. Each request gets one attempt. Check the logs before
+retrying. Claude is advisory and separate from the required checks.
+
+To test the workflow conditions locally, install the pinned expression evaluator
+with `npm ci --prefix .github/scripts --ignore-scripts`. Then run
+`python -m unittest discover -s .github/scripts -p 'test_*.py'` with PyYAML installed.
 
 ## Branch and Commit Guidelines
 

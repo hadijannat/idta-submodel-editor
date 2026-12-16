@@ -1,0 +1,7 @@
+{
+  "name": "workflow-tests",
+  "private": true,
+  "devDependencies": {
+    "@actions/expressions": "0.3.62"
+  }
+}

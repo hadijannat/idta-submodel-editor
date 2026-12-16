@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import os
 import re
+import subprocess
 import unittest
 import urllib.error
 import urllib.request
@@ -65,8 +66,8 @@ def _claude_action_sha(step: dict[str, Any]) -> str | None:
 
 
 def _claude_config() -> tuple[str, set[str]]:
-    """Audit every invocation, including retries and any new workflows."""
-    pins: set[str] = set()
+    """Reject extra invocations, including retries and new workflows."""
+    pin = None
     inputs: set[str] = set()
     for path in WORKFLOWS.iterdir():
         if path.suffix not in {".yml", ".yaml"}:
@@ -78,15 +79,19 @@ def _claude_config() -> tuple[str, set[str]]:
                 continue
             if path != CLAUDE_WORKFLOW:
                 raise AssertionError(f"Unexpected Claude invocation in {path.name}.")
-            pins.add(sha)
+            if pin is not None:
+                raise AssertionError(
+                    "Only one Claude invocation is allowed per request."
+                )
+            pin = sha
             with_block = step.get("with")
             if not isinstance(with_block, dict) or not with_block:
                 raise AssertionError("Missing Claude action inputs.")
             inputs.update(with_block)
 
-    if len(pins) != 1:
-        raise AssertionError("Claude attempts must use one pinned action SHA.")
-    return pins.pop(), inputs
+    if pin is None:
+        raise AssertionError("Missing on-demand Claude action.")
+    return pin, inputs
 
 
 @functools.lru_cache(maxsize=1)
@@ -128,20 +133,22 @@ class ClaudeWorkflowPinTests(unittest.TestCase):
         )
         jobs = workflow["jobs"]
         self.assertEqual(set(jobs), {"claude"})
-        guard = jobs["claude"]["if"]
-        for source in ("comment", "review", "issue"):
-            self.assertIn(
-                f"""contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.{source}.author_association)""",
-                guard,
-            )
-            self.assertIn(f"contains(github.event.{source}.body, '@claude')", guard)
-        self.assertIn("contains(github.event.issue.title, '@claude')", guard)
         _, inputs = _claude_config()
         self.assertFalse(
             {"prompt", "assignee_trigger", "label_trigger", "trigger_phrase"} & inputs
         )
 
-    def test_claude_attempts_share_one_pinned_action_sha(self) -> None:
+    def test_job_checks_the_message_and_its_author(self) -> None:
+        workflow = _load_yaml_mapping(CLAUDE_WORKFLOW.read_text(), str(CLAUDE_WORKFLOW))
+        script = Path(__file__).with_name("test_claude_guard.mjs")
+        subprocess.run(
+            ["node", str(script)],
+            input=workflow["jobs"]["claude"]["if"],
+            text=True,
+            check=True,
+        )
+
+    def test_claude_uses_one_pinned_action(self) -> None:
         pinned_sha, _ = _claude_config()
         self.assertRegex(pinned_sha, r"^[0-9a-f]{40}$")
         with self.assertRaises(AssertionError):

@@ -37,30 +37,15 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Run Claude Code (attempt 1)
-        id: claude-attempt-1
+      - name: Run Claude Code
+        id: request
         continue-on-error: true
         uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-
           additional_permissions: |
             actions: read
 
-      - name: Run Claude Code (attempt 2)
-        if: steps.claude-attempt-1.outcome == 'failure'
-        id: claude-attempt-2
-        continue-on-error: true
-        uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b
-        with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-
-          additional_permissions: |
-            actions: read
-
-      - name: Report Claude runtime instability
-        if: >
-          steps.claude-attempt-1.outcome == 'failure' &&
-          (steps.claude-attempt-2.outcome == 'failure' || steps.claude-attempt-2.outcome == '')
-        run: |
-          echo "::warning::Claude workflow failed after retries due external action/runtime instability. Marking as non-blocking."
+      - name: Report a failed request
+        if: steps.request.outcome == 'failure'
+        run: echo "::warning::Claude could not complete the request. Check the logs before requesting another review."
