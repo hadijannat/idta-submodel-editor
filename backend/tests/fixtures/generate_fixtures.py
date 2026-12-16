@@ -15,14 +15,19 @@ import re
 import subprocess
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from shutil import copy2
+from tempfile import TemporaryDirectory
+from typing import Any, NamedTuple
+from zipfile import ZipFile
 
+from aas_core3 import types as aas30, xmlization as xml30
 from basyx.aas import model
 from basyx.aas.adapter import aasx as aasx_adapter, json as aas_json
 
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService
 from app.services.parser import ParserService
+from app.services.studio.package import pack
 from app.utils.aasx_reader import SafeAASXReader
 
 OUTPUT_DIR = Path(__file__).resolve().parent
@@ -196,23 +201,92 @@ def normalize_fixture_json(data: Any) -> Any:
     return data
 
 
-def write_normalized_fixture_json(raw_json: str, output_path: Path) -> None:
-    normalized = normalize_fixture_json(json.loads(raw_json))
-    output_path.write_text(json.dumps(normalized), encoding="utf-8")
+def fixture_bytes(data: dict[str, object], *, sort_keys: bool = False) -> bytes:
+    return json.dumps(data, sort_keys=sort_keys, allow_nan=False).encode("utf-8")
 
 
 def write_json_from_aasx(aasx_bytes: bytes, output_path: Path) -> None:
-    object_store: model.DictObjectStore[model.Identifiable] = model.DictObjectStore()
+    object_store: model.DictIdentifiableStore[model.Identifiable] = model.DictIdentifiableStore()
     file_store = aasx_adapter.DictSupplementaryFileContainer()
     with SafeAASXReader(BytesIO(aasx_bytes)) as reader:
         reader.read_into(object_store, file_store)
 
     json_buffer = BytesIO()
     aas_json.write_aas_json_file(json_buffer, object_store)
-    write_normalized_fixture_json(
-        json_buffer.getvalue().decode("utf-8"),
-        output_path,
-    )
+    data = normalize_fixture_json(json.loads(json_buffer.getvalue()))
+    output_path.write_bytes(fixture_bytes(data))
+
+
+def required_elements(schema: dict[str, Any]) -> dict[str, Any]:
+    elements = {}
+    for element in schema.get("elements", []):
+        data = build_element(element)
+        if data is not None:
+            elements[element["idShort"]] = data
+    return elements
+
+
+def save_pair(stem: str, package: bytes, payload: bytes) -> None:
+    """Stage both files beside their destinations and roll back a failed second rename."""
+    aasx = OUTPUT_AASX / f"{stem}.aasx"
+    companion = OUTPUT_JSON / f"{stem}.json"
+    with (
+        TemporaryDirectory(dir=aasx.parent) as aasx_stage,
+        TemporaryDirectory(dir=companion.parent) as json_stage,
+    ):
+        new_aasx = Path(aasx_stage) / aasx.name
+        new_json = Path(json_stage) / companion.name
+        new_aasx.write_bytes(package)
+        new_json.write_bytes(payload)
+        previous = Path(aasx_stage) / "previous.aasx"
+        if aasx.exists():
+            copy2(aasx, previous)
+        new_aasx.replace(aasx)
+        try:
+            new_json.replace(companion)
+        except OSError:
+            if previous.exists():
+                previous.replace(aasx)
+            else:
+                aasx.unlink()
+            raise
+
+
+class FilledExample(NamedTuple):
+    stem: str
+    elements: dict[str, Any]
+    images: dict[str, Path] | None = None
+
+
+def write_filled_pair(
+    example: FilledExample, hydrator: HydratorService, aasx_bytes: bytes
+) -> None:
+    """Write both formats from one instance with a stable example ID."""
+    form_data = {
+        "elements": example.elements,
+        "metadata": {"submodelId": f"urn:example:submodel:{example.stem}"},
+    }
+    objects, files = hydrator.hydrate_to_stores(aasx_bytes, form_data)
+    for part, image in (example.images or {}).items():
+        with image.open("rb") as stream:
+            if files.add_file(part, stream, SVG_MEDIA_TYPE) != part:
+                raise ValueError(f"Nameplate fixture part already exists: {part}")
+
+    package = hydrator.serialize_stores_to_aasx(objects, files)
+    standalone = normalize_fixture_json(json.loads(hydrator.serialize_stores_to_json(objects)))
+    # Object member order is insignificant, but Python equates True with 1.
+    # Compare sorted JSON bytes and keep the original member order on disk.
+    output = BytesIO()
+    with ZipFile(BytesIO(package)) as source:
+        embedded = normalize_fixture_json(json.loads(source.read("aasx/data.json")))
+        if fixture_bytes(embedded, sort_keys=True) != fixture_bytes(standalone, sort_keys=True):
+            raise ValueError(f"{example.stem} JSON and AASX exports disagree")
+        payload = fixture_bytes(standalone)
+        with ZipFile(output, "w") as archive:
+            for part in source.infolist():
+                data = payload if part.filename == "aasx/data.json" else source.read(part)
+                archive.writestr(part, data)
+    save_pair(example.stem, output.getvalue(), payload)
 
 
 async def generate_digital_nameplate_filled(
@@ -224,11 +298,7 @@ async def generate_digital_nameplate_filled(
     aasx_bytes = await fetcher.fetch_template_aasx(template_path)
     schema = parser.parse_aasx_to_ui_schema(aasx_bytes)
 
-    elements = {}
-    for element in schema.get("elements", []):
-        data = build_element(element)
-        if data is not None:
-            elements[element["idShort"]] = data
+    elements = required_elements(schema)
 
     # AAS 3.1 allows empty Files without contentType. Use real examples
     # for the 3.0 checker, which requires contentType even on empty Files.
@@ -252,25 +322,8 @@ async def generate_digital_nameplate_filled(
             ]
         }
 
-    form_data = {
-        "elements": elements,
-        "metadata": {"submodelId": "urn:example:submodel:digital-nameplate-filled"},
-    }
-    objects, files = hydrator.hydrate_to_stores(aasx_bytes, form_data)
-    for part, image in images.items():
-        with image.open("rb") as stream:
-            if files.add_file(part, stream, SVG_MEDIA_TYPE) != part:
-                raise ValueError(f"Nameplate fixture part already exists: {part}")
-
-    hydrated_aasx = hydrator.serialize_stores_to_aasx(objects, files)
-    aasx_path = OUTPUT_AASX / "digital-nameplate-filled.aasx"
-    aasx_path.write_bytes(hydrated_aasx)
-
-    json_path = OUTPUT_JSON / "digital-nameplate-filled.json"
-    write_normalized_fixture_json(
-        hydrator.serialize_stores_to_json(objects),
-        json_path,
-    )
+    example = FilledExample("digital-nameplate-filled", elements, images)
+    write_filled_pair(example, hydrator, aasx_bytes)
 
 
 async def generate_ai_dataset_template(fetcher: TemplateFetcherService) -> None:
@@ -293,23 +346,8 @@ async def generate_carbon_footprint_filled(
     aasx_bytes = await fetcher.fetch_template_aasx(template_path)
     schema = parser.parse_aasx_to_ui_schema(aasx_bytes)
 
-    elements = {}
-    for element in schema.get("elements", []):
-        data = build_element(element)
-        if data is not None:
-            elements[element["idShort"]] = data
-
-    form_data = {"elements": elements}
-
-    hydrated_aasx = hydrator.hydrate_submodel(aasx_bytes, form_data)
-    aasx_path = OUTPUT_AASX / "carbon-footprint-filled.aasx"
-    aasx_path.write_bytes(hydrated_aasx)
-
-    json_path = OUTPUT_JSON / "carbon-footprint-filled.json"
-    write_normalized_fixture_json(
-        hydrator.hydrate_to_json(aasx_bytes, form_data),
-        json_path,
-    )
+    example = FilledExample("carbon-footprint-filled", required_elements(schema))
+    write_filled_pair(example, hydrator, aasx_bytes)
 
 
 async def generate_minimal_example() -> None:
@@ -317,38 +355,35 @@ async def generate_minimal_example() -> None:
     if aasx_path.exists():
         return
 
-    asset_info = model.AssetInformation(global_asset_id="urn:example:asset:1")
-    submodel = model.Submodel(
-        id_="urn:example:submodel:1",
+    # This fixture exercises the 3.0 compatibility validator. The default
+    # BaSyx writer emits 3.1 XML, so select the 3.0 model and writer together.
+    submodel = aas30.Submodel(
+        id="urn:example:submodel:1",
         id_short="ExampleSubmodel",
-        submodel_element=[
-            model.Property(
+        kind=aas30.ModellingKind.INSTANCE,
+        submodel_elements=[
+            aas30.Property(
                 id_short="ManufacturerName",
-                value_type=model.datatypes.String,
+                value_type=aas30.DataTypeDefXSD.STRING,
                 value="ACME",
             )
         ],
     )
-
-    submodel_ref = model.ModelReference.from_referable(submodel)
-
-    aas = model.AssetAdministrationShell(
-        asset_information=asset_info,
-        id_="urn:example:aas:1",
+    shell = aas30.AssetAdministrationShell(
+        id="urn:example:aas:1",
         id_short="ExampleAAS",
-        submodel={submodel_ref},
+        asset_information=aas30.AssetInformation(
+            asset_kind=aas30.AssetKind.INSTANCE, global_asset_id="urn:example:asset:1"
+        ),
+        submodels=[
+            aas30.Reference(
+                aas30.ReferenceTypes.MODEL_REFERENCE,
+                [aas30.Key(aas30.KeyTypes.SUBMODEL, submodel.id)],
+            )
+        ],
     )
-
-    store = model.DictObjectStore([aas, submodel])
-    file_store = aasx_adapter.DictSupplementaryFileContainer()
-
-    with aasx_adapter.AASXWriter(aasx_path) as writer:
-        writer.write_aas(
-            aas_ids=[aas.id],
-            object_store=store,
-            file_store=file_store,
-            write_json=False,
-        )
+    env = aas30.Environment(asset_administration_shells=[shell], submodels=[submodel])
+    aasx_path.write_bytes(pack(xml30.to_str(env).encode("utf-8"), "xml", []))
 
 
 def run_conformance_checks() -> None:
