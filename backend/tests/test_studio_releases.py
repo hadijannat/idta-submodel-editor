@@ -1,5 +1,6 @@
 """Protect saved drafts when installed guide resources change between releases."""
 
+import base64
 import gzip
 import json
 from pathlib import Path
@@ -211,3 +212,95 @@ def test_direct_review_rejects_an_incomplete_release(
     opened = upload(client, "product.json", json.dumps(payload["environment"]).encode())
     assert opened.status_code == 503
     assert client.get("/api/studio/templates?guides=v6").status_code == 503
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_staged_identity_cannot_silently_select_a_released_guide(
+    monkeypatch, tmp_path, isolated_review_index, declared
+):
+    client = TestClient(app)
+    payload = {**unit(), "buyer": buyer("definitions")}
+    sm = payload["environment"]["submodels"][0]
+    template_id = sm["administration"]["templateId"]
+    if not declared:
+        del sm["administration"]["templateId"]
+    previous = submit(client, payload)
+    assert previous["ready"]
+    payload["expectedSha256"] = previous["sha256"]
+    assert client.post(REVIEW + "?kind=delivery", json=payload).status_code == 200
+    staged = {
+        **published.summaries()[KEY],
+        "number": "02998",
+        "key": FUTURE,
+        "reference": sm["semanticId"],
+        "semanticId": models.semantic(sm),
+        "templateId": template_id if declared else "urn:future:template",
+    }
+    (tmp_path / "index.json").write_text(
+        json.dumps({**published.summaries(), FUTURE: staged})
+    )
+    monkeypatch.setattr(published, "DIRECTORY", tmp_path)
+    isolated_review_index()
+
+    # There is no staged plan on disk. A matching identity alone must block
+    # delivery without fetching that plan or revealing the staged source.
+    assert FUTURE not in published.summaries()
+    assert client.get("/api/studio/guides/" + FUTURE).status_code == 404
+    report = submit(client, payload)
+    assert not report["ready"] and "data" not in report
+    assert FUTURE not in json.dumps(report)
+    assert any(
+        item["path"] == "submodels[0].administration.templateId"
+        and item["severity"] == "error"
+        for item in report["issues"]
+    )
+    batch = client.post(REVIEW + "?kind=batch", json={"rows": [payload]})
+    assert batch.status_code == 200 and batch.json()["count"] == 0
+    assert client.post(REVIEW + "?kind=delivery", json=payload).status_code == 422
+    inspection = upload(client, "old.aasx", base64.b64decode(previous["data"]))
+    assert inspection.status_code == 200
+    assert any(
+        item["path"] == "submodels[0].administration.templateId"
+        and item["severity"] == "error"
+        for item in inspection.json()["source"]["issues"]
+    )
+    if not declared:
+        # A supplied template ID distinguishes the two otherwise identical
+        # references. Only the released identity may proceed.
+        sm["administration"]["templateId"] = template_id
+        assert submit(client, payload)["ready"]
+        sm["administration"]["templateId"] = "urn:future:template"
+        assert not submit(client, payload)["ready"]
+
+
+def test_staged_candidates_respect_the_full_reference_and_all_matching_entries(
+    monkeypatch, tmp_path, isolated_review_index
+):
+    released = published.summaries()
+    entry = released[KEY]
+    reference = entry["reference"]
+    assert entry["templateId"] is None
+    sm = {"semanticId": reference}
+    alternate = {
+        "type": "ModelReference",
+        "keys": [{"type": "Submodel", "value": entry["semanticId"]}],
+    }
+    assert alternate != reference
+
+    def staged(key, ref):
+        return {**entry, "number": key.split("@")[0], "key": key, "reference": ref}
+
+    index = {**released, FUTURE: staged(FUTURE, alternate)}
+    path = tmp_path / "index.json"
+    path.write_text(json.dumps(index))
+    monkeypatch.setattr(published, "DIRECTORY", tmp_path)
+    isolated_review_index()
+    assert models.template_of(sm) == KEY
+    assert models.template_of({"semanticId": alternate}) is None
+
+    second = "02998@1.0.1"
+    index[second] = staged(second, reference)
+    path.write_text(json.dumps(index))
+    isolated_review_index()
+    assert models.template_of(sm) is None
+    assert published.summaries() == released

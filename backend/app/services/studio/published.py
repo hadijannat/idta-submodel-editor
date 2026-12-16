@@ -37,32 +37,37 @@ CHILDREN = {
 }
 
 
+# Retain only the identity of staged guides. They must take part in
+# disambiguation without becoming downloadable or loading a plan.
+Identity = tuple[dict | None, str | None]
+
+
 @lru_cache(maxsize=1)
-def _index() -> tuple[dict[str, dict], frozenset[str]]:
+def _index() -> tuple[dict[str, dict], dict[str, tuple[Identity, ...]]]:
     try:
         entries = read_json((DIRECTORY / "index.json").read_bytes())
     except (OSError, ValueError) as exc:
         raise releases.ReleaseMismatch("The guide index cannot be read.") from exc
     allowed = releases.pins(releases.CURRENT)
     released = {k: v for k, v in entries.items() if k in allowed and "@" in k}
-    staged = frozenset(
-        entry["semanticId"]
-        for key, entry in entries.items()
-        if key not in released
-        and isinstance(entry, dict)
-        and isinstance(entry.get("semanticId"), str)
-        and entry["semanticId"]
-    )
-    return released, staged
+    staged: dict[str, list[Identity]] = {}
+    for key, entry in entries.items():
+        if key in released or not isinstance(entry, dict):
+            continue
+        semantic_id = entry.get("semanticId")
+        if isinstance(semantic_id, str) and semantic_id:
+            staged.setdefault(semantic_id, []).append(
+                (entry.get("reference"), entry.get("templateId"))
+            )
+    return released, {key: tuple(group) for key, group in staged.items()}
 
 
 def summaries() -> dict[str, dict]:
     return _index()[0]
 
 
-def is_staged(semantic_id: str) -> bool:
-    # Keep only the identity for diagnostics. Never load an unreleased plan.
-    return semantic_id in _index()[1]
+def staged_identities(semantic_id: str) -> tuple[Identity, ...]:
+    return _index()[1].get(semantic_id, ())
 
 
 @lru_cache(maxsize=8)

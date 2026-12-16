@@ -275,7 +275,10 @@ Each version adds keys to the previous version. The first two sets pin the
 quick-start source files. Later sets pin the decompressed bytes of each plan.
 A staged plan stays hidden until its client release includes it. If a
 product refers only to an unreleased template, Studio blocks delivery until
-the corresponding rules are available. An unknown external extension still
+the corresponding rules are available. If a staged and a released guide
+share an identity, check the full semantic reference and supply the exact
+template ID. If both still match, delivery stays blocked until the operator
+resolves the overlap. An unknown external extension still
 receives a warning. Direct reviews, batch checks, file inspection and Buyer ZIP
 creation verify the current registry even if the caller skipped the catalogue.
 A missing entry or mismatched quick-start digest returns HTTP 503. Each

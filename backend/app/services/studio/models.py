@@ -297,14 +297,28 @@ def _guide_index() -> dict[str, list[str]]:
 
 
 def template_of(sm: dict) -> str | None:
-    matches = _guide_index().get(semantic(sm), [])
-    if len(matches) < 2:
-        return matches[0] if matches else None
+    semantic_id = semantic(sm)
+    matches = _guide_index().get(semantic_id, [])
+    if not matches:
+        return None
+    staged = published.staged_identities(semantic_id)
+    if len(matches) == 1 and not staged:
+        return matches[0]
     # IDTA reuses semantic keys across the general and battery templates.
     # Handover 2.0.3 and 2.0.4 even share a templateId. Preserve case, key
     # type and key order, and refuse an ambiguous or contradictory claim.
-    found = []
     declared = sm.get("administration", {}).get("templateId")
+
+    def exact(reference: dict, template_id: str | None) -> bool:
+        return sm.get("semanticId") == reference and (
+            declared is None or template_id == declared
+        )
+
+    # A staged candidate can rule out a match but can never be selected.
+    if any(not ref or exact(ref, tid) for ref, tid in staged):
+        return None
+
+    found = []
     for code in matches:
         if code in catalogue():
             template = catalogue()[code]["environment"]["submodels"][0]
@@ -313,9 +327,7 @@ def template_of(sm: dict) -> str | None:
         else:
             guide = published.summaries()[code]
             reference, template_id = guide["reference"], guide["templateId"]
-        if sm.get("semanticId") == reference and (
-            declared is None or template_id == declared
-        ):
+        if exact(reference, template_id):
             found.append(code)
     return found[0] if len(found) == 1 else None
 
@@ -490,7 +502,7 @@ def template_checks(obj: dict) -> list[dict]:
                     )
                 )
                 continue
-            if published.is_staged(semantic(sm)):
+            if published.staged_identities(semantic(sm)):
                 result.append(
                     issue(
                         "template",
