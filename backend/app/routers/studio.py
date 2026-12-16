@@ -169,6 +169,8 @@ async def open_file(
         await form.close()
     try:
         return await run_in_threadpool(_upload, name, data, purpose, separator)
+    except releases.ReleaseMismatch as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
     except StudioError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -232,5 +234,7 @@ async def _review_request(request: Request, kind: str) -> dict:
         buffer.extend(chunk)
     try:
         return await run_in_threadpool(_submit, bytes(buffer), kind, request)
+    except releases.ReleaseMismatch as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
     except StudioError as exc:
         raise HTTPException(422, str(exc)) from exc

@@ -12,6 +12,8 @@ from app.services.studio import models, published, releases
 from app.services.studio.models import catalogue
 from scripts.build_studio_guides import CLIENT_PINS, client_contract
 
+from .test_studio import REVIEW, buyer, submit, unit, upload
+
 KEY = "02029-1@1.0.2"
 FUTURE = "02998@1.0.0"
 
@@ -72,7 +74,7 @@ def test_a_staged_guide_does_not_change_any_released_client(monkeypatch, tmp_pat
         client_contract(staged)
     (tmp_path / "index.json").write_text(json.dumps(staged))
     monkeypatch.setattr(published, "DIRECTORY", tmp_path)
-    published.summaries.cache_clear()
+    published._index.cache_clear()
     try:
         for version, original in baseline.items():
             response = client.get(path, params={"guides": version})
@@ -81,7 +83,7 @@ def test_a_staged_guide_does_not_change_any_released_client(monkeypatch, tmp_pat
         assert client.get("/api/studio/guides/" + FUTURE).status_code == 404
         assert FUTURE not in published.summaries()
     finally:
-        published.summaries.cache_clear()
+        published._index.cache_clear()
 
 
 @pytest.mark.parametrize("damage", ["missing", "key", "digest"])
@@ -122,3 +124,90 @@ def test_quick_starts_and_previously_released_keys_cannot_be_substituted(
             releases.pins("v6")
     finally:
         releases._contracts.cache_clear()
+
+
+@pytest.fixture
+def isolated_review_index():
+    """Simulate a fresh service process with a different set of resources."""
+
+    def reset():
+        published._index.cache_clear()
+        models._guide_index.cache_clear()
+        models._quick_start.cache_clear()
+
+    reset()
+    yield reset
+    reset()
+
+
+def test_staged_template_cannot_pass_as_an_unknown_extension(
+    monkeypatch, tmp_path, isolated_review_index
+):
+    client = TestClient(app)
+    payload = {**unit(), "buyer": {**buyer("definitions"), "template": "any"}}
+    payload["environment"].pop("conceptDescriptions", None)
+    reference = payload["environment"]["submodels"][0]["semanticId"]
+    reference["keys"][0]["value"] = "urn:example:staged-guide"
+    previous = submit(client, payload)
+    assert previous["ready"]
+    payload["expectedSha256"] = previous["sha256"]
+    assert client.post(REVIEW + "?kind=delivery", json=payload).status_code == 200
+    staged = {
+        **published.summaries()[KEY],
+        "number": "02998",
+        "key": FUTURE,
+        "reference": reference,
+        "semanticId": reference["keys"][0]["value"],
+    }
+    (tmp_path / "index.json").write_text(
+        json.dumps({**published.summaries(), FUTURE: staged})
+    )
+    monkeypatch.setattr(published, "DIRECTORY", tmp_path)
+    isolated_review_index()
+    report = submit(client, payload)
+    assert not report["ready"] and "data" not in report
+    assert any(
+        i["severity"] == "error" and "unreleased" in i["message"]
+        for i in report["issues"]
+    )
+    batch = client.post(REVIEW + "?kind=batch", json={"rows": [payload]})
+    assert batch.status_code == 200 and batch.json()["count"] == 0
+    assert not batch.json()["products"][0]["report"]["ready"]
+    assert client.post(REVIEW + "?kind=delivery", json=payload).status_code == 422
+    reference["keys"][0]["value"] = "urn:example:unknown-extension"
+    unknown = submit(client, payload)
+    assert unknown["ready"]
+    assert any("No pinned template" in i["message"] for i in unknown["issues"])
+
+
+@pytest.mark.parametrize("damage", ["quick-source", "missing-guide"])
+def test_direct_review_rejects_an_incomplete_release(
+    monkeypatch, tmp_path, isolated_review_index, damage
+):
+    client = TestClient(app)
+    payload = {**unit(), "buyer": buyer("definitions")}
+    original = submit(client, payload)
+    assert original["ready"]
+    payload["expectedSha256"] = original["sha256"]
+    if damage == "quick-source":
+        title, version, source = models.TEMPLATES["02003"]
+        raw = gzip.decompress((models.RESOURCES / source).read_bytes())
+        replacement = tmp_path / source
+        replacement.write_bytes(gzip.compress(raw + b"\n"))
+        monkeypatch.setitem(
+            models.TEMPLATES, "02003", (title, version, str(replacement))
+        )
+    else:
+        entries = published.summaries().copy()
+        del entries[KEY]
+        (tmp_path / "index.json").write_text(json.dumps(entries))
+        monkeypatch.setattr(published, "DIRECTORY", tmp_path)
+    isolated_review_index()
+    for kind in ("product", "delivery", "batch"):
+        body = {"rows": [payload]} if kind == "batch" else payload
+        result = client.post(REVIEW + "?kind=" + kind, json=body)
+        assert result.status_code == 503 and "data" not in result.json()
+        assert str(tmp_path) not in result.text
+    opened = upload(client, "product.json", json.dumps(payload["environment"]).encode())
+    assert opened.status_code == 503
+    assert client.get("/api/studio/templates?guides=v6").status_code == 503

@@ -288,7 +288,10 @@ def catalogue(version: releases.Version | None = None) -> dict[str, dict]:
 @lru_cache(maxsize=1)
 def _guide_index() -> dict[str, list[str]]:
     index: dict[str, list[str]] = {}
-    for key, entry in {**catalogue(), **published.summaries()}.items():
+    # Direct review, inspection and delivery need the same integrity checks as
+    # discovery, even when the caller never requested the browser catalogue.
+    current = releases.select(releases.CURRENT, catalogue(), published.summaries())
+    for key, entry in current.items():
         index.setdefault(entry["semanticId"], []).append(key)
     return index
 
@@ -484,6 +487,15 @@ def template_checks(obj: dict) -> list[dict]:
                         "template",
                         "This semantic ID is shared. Check the full reference and the exact template ID.",
                         f"{path}.administration.templateId",
+                    )
+                )
+                continue
+            if published.is_staged(semantic(sm)):
+                result.append(
+                    issue(
+                        "template",
+                        "This template is installed but unreleased. Its field rules and definitions cannot be checked.",
+                        path,
                     )
                 )
                 continue

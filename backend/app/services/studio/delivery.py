@@ -15,7 +15,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx, json as basyx_json
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from . import plant, published
+from . import plant, published, releases
 from .material import material_id_differences
 from .models import (
     ENGINES,
@@ -832,6 +832,9 @@ def batch(payload: dict, peers: set[str], check_connection: Callable[[], None]) 
                 total += len(data)
                 files[key] = data
                 entry["file"] = key
+        except releases.ReleaseMismatch:
+            # A service packaging problem invalidates the batch, not one row.
+            raise
         except StudioError as exc:
             entry["report"] = {"ready": False, "issues": [issue("input", str(exc))]}
         outcomes.append(entry)

@@ -38,13 +38,31 @@ CHILDREN = {
 
 
 @lru_cache(maxsize=1)
-def summaries() -> dict[str, dict]:
+def _index() -> tuple[dict[str, dict], frozenset[str]]:
     try:
         entries = read_json((DIRECTORY / "index.json").read_bytes())
     except (OSError, ValueError) as exc:
         raise releases.ReleaseMismatch("The guide index cannot be read.") from exc
     allowed = releases.pins(releases.CURRENT)
-    return {k: v for k, v in entries.items() if k in allowed and "@" in k}
+    released = {k: v for k, v in entries.items() if k in allowed and "@" in k}
+    staged = frozenset(
+        entry["semanticId"]
+        for key, entry in entries.items()
+        if key not in released
+        and isinstance(entry, dict)
+        and isinstance(entry.get("semanticId"), str)
+        and entry["semanticId"]
+    )
+    return released, staged
+
+
+def summaries() -> dict[str, dict]:
+    return _index()[0]
+
+
+def is_staged(semantic_id: str) -> bool:
+    # Keep only the identity for diagnostics. Never load an unreleased plan.
+    return semantic_id in _index()[1]
 
 
 @lru_cache(maxsize=8)

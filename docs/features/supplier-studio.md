@@ -274,7 +274,12 @@ The release manifest lives in `backend/app/services/studio/resources/guide-relea
 Each version adds keys to the previous version. The first two sets pin the
 quick-start source files. Later sets pin the decompressed bytes of each plan.
 A staged plan stays hidden until its client release includes it. If a
-required plan is missing or its digest changes, the affected request fails.
+product refers only to an unreleased template, Studio blocks delivery until
+the corresponding rules are available. An unknown external extension still
+receives a warning. Direct reviews, batch checks, file inspection and Buyer ZIP
+creation verify the current registry even if the caller skipped the catalogue.
+A missing entry or mismatched quick-start digest returns HTTP 503. Each
+on-demand plan is checked against its digest when loaded.
 Restore the matching service image and restart its workers to reload cached
 resources. Choose **Retry** to reopen the saved product.
 
