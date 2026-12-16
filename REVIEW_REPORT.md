@@ -9,6 +9,13 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Shared release search · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | The reference missed DPP and German terms accepted in Studio. Separate filters could disagree about exact revisions. | Both use the same search module. The static build checks its generated copy and tests all 75 current keys, labels and PDF filenames. |
+| P2 | The two guides packaged together in IDTA 02001 could drift across clients. | Centralized the companion identity. Test changed provenance, misplaced semantic ID, rejected startup and recovery of a previously saved product. |
+
 ### Supplier Studio guide registry · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |

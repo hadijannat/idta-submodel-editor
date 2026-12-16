@@ -30,7 +30,8 @@ theme:
 extra_css:
   - stylesheets/studio.css
 extra_javascript:
-  - javascripts/studio-guides.js
+  - path: javascripts/studio-guides.js
+    type: module
 
 nav:
   - Home: index.md

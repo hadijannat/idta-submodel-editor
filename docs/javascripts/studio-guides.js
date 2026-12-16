@@ -1,3 +1,5 @@
+import { aliases, companionKey, pea, queryFilter, templateText } from './release-search.js';
+
 // Keep the generated table usable on GitHub and without JavaScript.
 // Material replaces the article during instant navigation, including browser Back.
 let scrollRegions;
@@ -39,29 +41,24 @@ function enhanceStudioGuides() {
       .map((cell) => cell.textContent.trim());
     const pdf = row.cells[1].querySelector('a');
     pdf?.setAttribute('aria-label', title + ' · IDTA ' + number + ' ' + version + ' PDF');
-    const specification = pdf?.title.toLowerCase() || '';
-    // A printed specification revision can cover several template patches.
-    const path = decodeURIComponent(pdf?.pathname || '');
-    const filename = path.split('/').pop().toLowerCase();
-    const prefix = /^idta[ _-]*(02\d{3}(?:[-_]\d+)*)/.exec(filename)?.[1]?.replace(/_/g, '-');
-    const printed = [prefix];
-    if (path.endsWith('/Contact Information/1/0/2/IDTA 02002-1-0_Submodel_ContactInformation.pdf'))
-      printed.push('02002-1-0-1');
-    if (path.endsWith('/DEXPI/1/0/2/IDTA 02012-1-0-2_Submodel_DEXPI.pdf'))
-      printed.push('02012-1-0');
+    const specification = pdf?.title || '';
+    // Match the catalogue's repository-relative path, including cover revisions.
+    const path = decodeURIComponent(pdf?.pathname || '').replace(/^.*\/published\//, 'published/');
     row.cells[2]
       .querySelector('a')
       ?.setAttribute('aria-label', version + ' · IDTA ' + number + ' source files');
-    // The Content Hub assigns 02011-1 to the IEC extension alone. Its Git
-    // folder and the general hierarchy template both use 02011.
-    const alias = number === '02011' && title.includes('81346') ? '02011-1' : '';
-    return {
-      row,
-      values,
-      filename,
-      printed,
-      text: ['idta', values[0], alias, values[1], specification, 'v' + values[2]].join(' '),
-    };
+    // The two guides bundled in this release share a single source row.
+    const secondary = companionKey(number, version);
+    const text = templateText(
+      'IDTA',
+      number,
+      title,
+      specification,
+      aliases[number],
+      version,
+      secondary && pea.terms
+    );
+    return { row, values, number, version, text, path, secondary };
   });
   table.setAttribute('data-studio-releases', '');
   table.setAttribute('aria-labelledby', section.id);
@@ -70,7 +67,7 @@ function enhanceStudioGuides() {
   controls.className = 'studio-filters';
   const query = document.createElement('input');
   query.type = 'search';
-  query.placeholder = 'e.g. 02017 or material';
+  query.placeholder = 'e.g. DPP or 02017 v1.2';
   const filter = document.createElement('select');
   filter.add(new Option('All results', 'all'));
   const checks = new Map([
@@ -102,39 +99,12 @@ function enhanceStudioGuides() {
   section.after(controls);
 
   function update() {
-    const words = query.value
-      .toLowerCase()
-      .trim()
-      .replace(/^idta[-_](?=02\d{3})/, 'idta ')
-      .replace(/idta(?=\d)/g, 'idta ')
-      // Sensor 4.0 names the series. Sensor v4.0 still requests a release.
-      .replace(/\bsensor\s+4\.0\b(?!\.\d)/g, 'sensor4.0')
-      .replace(/\bversion\s+(?=\d+\.\d+)/g, '')
-      .split(/[\s@]+/)
-      .filter(Boolean);
-    // A version names a release line or an exact patch. A search for 2.2
-    // must not match the last two components of 1.2.2.
-    const versions = [];
-    const terms = [];
-    const codes = [];
-    const name = query.value.trim().toLowerCase();
-    for (const word of words) {
-      if (/^v?\d+\.\d+(\.\d+)?$/.test(word)) versions.push(word.replace(/^v/, ''));
-      else if (/^02\d{3}[-_]\d+-\d+(?:-\d+)?$/.test(word)) codes.push(word.replace(/_/g, '-'));
-      else if (word !== '·') terms.push(word);
-    }
+    const search = queryFilter(query.value);
     const check = checks.get(filter.value);
     let shown = 0;
-    for (const { row, values, text, filename, printed } of rows) {
+    for (const { row, values, number, version, text, path, secondary } of rows) {
       const match = !check || values[check.column] === check.result;
-      const release = versions.every(
-        (version) => values[2] === version || values[2].startsWith(version + '.')
-      );
-      const found = name.endsWith('.pdf')
-        ? filename === name
-        : release &&
-          codes.every((code) => printed.includes(code)) &&
-          terms.every((word) => text.includes(word));
+      const found = search.accepts(number, version, text, path || text, secondary, path);
       row.hidden = !match || !found;
       if (!row.hidden) shown++;
     }

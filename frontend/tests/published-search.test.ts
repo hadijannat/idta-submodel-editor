@@ -105,6 +105,18 @@ describe('Supplier Studio release search', () => {
     ]);
   });
 
+  it('only links the PEA guide when both guides have identical source provenance', () => {
+    const key = '02001@1.0.3~pea';
+    for (const field of ['semanticId', 'sha256', 'source', 'commit', 'version'] as const) {
+      const changed = { ...registry, [key]: { ...guides[key], [field]: 'changed' } };
+      const rows = indexLibrary(library, changed);
+      expect(findRows(rows, key, 'published', 'any', false), field).toHaveLength(0);
+      expect(findRows(rows, '02001@1.0.3', 'published', 'any', false)[0].guided).toBe(
+        '02001@1.0.3'
+      );
+    }
+  });
+
   it('accepts all shipped guide keys and keeps the companion distinct from the MTP', () => {
     expect(publishedKeys).toHaveLength(72);
     for (const [key, guide] of Object.entries(guides)) {
