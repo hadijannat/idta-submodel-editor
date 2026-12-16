@@ -223,6 +223,62 @@ def test_direct_review_rejects_an_incomplete_release(
     assert client.get("/api/studio/templates?guides=v6").status_code == 503
 
 
+@pytest.mark.parametrize("other_has_same_id", [False, True])
+def test_shared_released_guides_require_one_exact_declared_id(
+    monkeypatch, isolated_review_index, other_has_same_id
+):
+    client = TestClient(app)
+    payload = {**unit(), "buyer": buyer("definitions")}
+    original = submit(client, payload)
+    assert original["ready"]
+    sm = payload["environment"]["submodels"][0]
+    declared = sm["administration"]["templateId"]
+    # Model a later client release with a second fully pinned guide. The
+    # alternate plan must never be needed to decide the product's identity.
+    other = {
+        **published.summaries()[KEY],
+        "key": FUTURE,
+        "number": "02998",
+        "version": "1.0.0",
+        "semanticId": models.semantic(sm),
+        "reference": sm["semanticId"],
+        "templateId": declared if other_has_same_id else None,
+    }
+    installed = {**published.summaries(), FUTURE: other}
+    pins = releases.pins
+    current = {**pins(releases.CURRENT), FUTURE: releases.release_pin(other)}
+    monkeypatch.setattr(
+        releases,
+        "pins",
+        lambda version: current if version == releases.CURRENT else pins(version),
+    )
+    monkeypatch.setattr(published, "summaries", lambda: installed)
+    isolated_review_index()
+
+    if other_has_same_id:
+        assert models.template_of(sm) is None
+        assert not submit(client, payload)["ready"]
+    else:
+        assert models.template_of(sm) == "02006"
+        report = submit(client, payload)
+        assert report["ready"] and report["sha256"] == original["sha256"]
+        payload["expectedSha256"] = original["sha256"]
+        assert client.post(REVIEW + "?kind=delivery", json=payload).status_code == 200
+        batch = client.post(REVIEW + "?kind=batch", json={"rows": [payload]})
+        assert batch.json()["count"] == 1
+        opened = upload(client, "saved.aasx", base64.b64decode(original["data"]))
+        assert not [
+            i for i in opened.json()["source"]["issues"] if i["severity"] == "error"
+        ]
+
+    sm["administration"]["templateId"] = "urn:example:unrelated"
+    assert models.template_of(sm) is None
+    assert not submit(client, payload)["ready"]
+    del sm["administration"]["templateId"]
+    assert models.template_of(sm) is None
+    assert not submit(client, payload)["ready"]
+
+
 @pytest.mark.parametrize("declared", [True, False])
 def test_staged_identity_cannot_silently_select_a_released_guide(
     monkeypatch, tmp_path, isolated_review_index, declared

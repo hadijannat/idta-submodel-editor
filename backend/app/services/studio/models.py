@@ -296,12 +296,19 @@ def _guide_index() -> dict[str, list[str]]:
     return index
 
 
-def _matches_reference(sm: dict, reference: dict, template_id: str | None) -> bool:
-    # A missing template ID cannot contradict a declaration or distinguish
-    # two otherwise identical references, including a staged candidate.
+def _matches_reference(
+    sm: dict, reference: dict, template_id: str | None, *, shared_release: bool = False
+) -> bool:
+    if sm.get("semanticId") != reference:
+        return False
     declared = sm.get("administration", {}).get("templateId")
-    return sm.get("semanticId") == reference and (
-        declared is None or template_id is None or template_id == declared
+    # Match the browser's codeOf when choosing among released guides. A
+    # declared ID must select an exact candidate. A sole guide may omit its
+    # ID, and a staged guide without an ID still vetoes an ambiguous match.
+    return (
+        declared is None
+        or template_id == declared
+        or (template_id is None and not shared_release)
     )
 
 
@@ -329,7 +336,9 @@ def template_of(sm: dict) -> str | None:
         else:
             guide = published.summaries()[code]
             reference, template_id = guide["reference"], guide["templateId"]
-        if _matches_reference(sm, reference, template_id):
+        if _matches_reference(
+            sm, reference, template_id, shared_release=len(matches) > 1
+        ):
             found.append(code)
     return found[0] if len(found) == 1 else None
 

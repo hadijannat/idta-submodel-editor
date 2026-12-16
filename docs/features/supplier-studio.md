@@ -276,6 +276,11 @@ digest, release number, version and semantic ID. For an on-demand guide, it
 also covers the exact reference, template and source IDs, source path,
 definition exclusions, embedded model flag and decompressed plan digest.
 The browser still checks the plan bytes against the original plan SHA-256.
+When several released guides share a semantic ID, a declared template ID
+must match one guide exactly, including its full semantic reference. A
+guide without an ID cannot claim another guide’s ID. A single released
+guide may still omit its template ID.
+
 A staged plan stays hidden until its client release includes it. If a
 product refers only to an unreleased template, Studio blocks delivery until
 the corresponding rules are available. If a staged and a released guide
