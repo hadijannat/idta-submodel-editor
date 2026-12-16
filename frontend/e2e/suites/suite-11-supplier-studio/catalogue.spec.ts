@@ -513,13 +513,15 @@ test('preserves a saved product across incompatible guide sets and a changed pla
     const data = await response.json();
     if (responseKind === 'partial') delete data['02029-1@1.0.2'];
     if (responseKind === 'changed') data['02029-1@1.0.2'].planSha256 = '0'.repeat(64);
+    if (responseKind === 'source') data['02006'].sha256 = 'f'.repeat(64);
+    if (responseKind === 'version') data['02006'].version = '3.0';
     if (responseKind === 'unknown') data['09999'] = { ...data['02034'], number: '09999' };
     await route.fulfill({ response, json: data });
   });
   await page.reload();
   const mismatch = page.getByText(/needs matching editor services/);
   await expect(mismatch).toBeVisible();
-  for (const kind of ['unknown', 'partial', 'changed']) {
+  for (const kind of ['unknown', 'partial', 'changed', 'source', 'version']) {
     responseKind = kind;
     await Promise.all([
       page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v6')),

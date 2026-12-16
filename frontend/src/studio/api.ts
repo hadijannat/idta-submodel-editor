@@ -1,3 +1,4 @@
+import clientRelease from './clientRelease.json';
 import guidePins from './guidePins.json';
 import embeddedSources from './embeddedSources.json';
 import { API_BASE_URL } from '../services/api';
@@ -108,7 +109,7 @@ function isSummary(code: string, entry: PublishedGuide) {
 }
 
 export async function getCatalogue() {
-  const catalogue = await request<Catalogue>('/templates?guides=v6');
+  const catalogue = await request<Catalogue>('/templates?guides=' + clientRelease.version);
   const extra = Object.entries(catalogue ?? {}).filter(
     ([key]) => !guideCodes.some((k) => k === key)
   );
@@ -123,7 +124,13 @@ export async function getCatalogue() {
     ) ||
     !guideCodes.every((key) => {
       const t = catalogue[key];
-      return t?.number === key && t.environment?.submodels?.[0]?.submodelElements?.length;
+      const source = clientRelease.quickStarts[key];
+      return (
+        t?.number === key &&
+        t.version === source.version &&
+        t.sha256 === source.sha256 &&
+        t.environment?.submodels?.[0]?.submodelElements?.length
+      );
     })
   ) {
     throw new Error(

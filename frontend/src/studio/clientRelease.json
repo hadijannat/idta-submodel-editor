@@ -1,0 +1,25 @@
+{
+  "version": "v6",
+  "quickStarts": {
+    "02006": {
+      "version": "4.0",
+      "sha256": "92e1f46a36d37ed6393ee882700b6d3163c61031d8d28097ba046db3b7f2dd3d"
+    },
+    "02003": {
+      "version": "2.0.4",
+      "sha256": "e4b08344b587053dff4dc5095966b1d32ba91b5f97a0769d4cb59e8f48631327"
+    },
+    "02004": {
+      "version": "2.0.3",
+      "sha256": "ddf667485194f4e1bc5acb1ff53beee93de823c73a97ff7f717a0d14277c10ef"
+    },
+    "02034": {
+      "version": "1.0.1",
+      "sha256": "e1c0b33b33a487d590920afc22ea9b6cfba56a63cd61703745f3f7d2cb548db6"
+    },
+    "02066": {
+      "version": "1.0.1",
+      "sha256": "88f597bef847d0b6d64b2e01bc9cd9200ff60d8d8d426d4185781f16b7f0d795"
+    }
+  }
+}

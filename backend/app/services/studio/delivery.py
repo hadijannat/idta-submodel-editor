@@ -15,7 +15,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx, json as basyx_json
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from . import plant, published
+from . import plant, published, releases
 from .material import material_id_differences
 from .models import (
     ENGINES,
@@ -646,12 +646,10 @@ def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
     if not obj.get("submodels") and not obj.get("assetAdministrationShells"):
         raise StudioError("This file has no shell or submodel to work on.")
     issues = [issue("files", message) for message in notes]
-    issues += (
-        verify_model(obj, target)
-        + _identity_checks(obj, set())
-        + template_checks(obj)
-        + _file_checks(obj, parts, False)
-    )
+    issues += verify_model(obj, target)
+    # Verify the registry before reading source IDs from the installed index.
+    templates = template_checks(obj)
+    issues += _identity_checks(obj, set()) + templates + _file_checks(obj, parts, False)
     try:
         decode_files([p.as_json() for p in parts])
     except StudioError as exc:
@@ -832,6 +830,12 @@ def batch(payload: dict, peers: set[str], check_connection: Callable[[], None]) 
                 total += len(data)
                 files[key] = data
                 entry["file"] = key
+        except releases.PlanUnavailable as exc:
+            # Only rows using this plan fail. Preserve other files and the manifest.
+            entry["report"] = {"ready": False, "issues": [issue("template", str(exc))]}
+        except releases.ReleaseMismatch:
+            # An inconsistent registry invalidates all matches in this batch.
+            raise
         except StudioError as exc:
             entry["report"] = {"ready": False, "issues": [issue("input", str(exc))]}
         outcomes.append(entry)

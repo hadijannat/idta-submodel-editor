@@ -5,11 +5,13 @@ from __future__ import annotations
 import gzip
 import json
 import re
+import zlib
 from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 
+from . import releases
 from .guide_bindings import (
     COLLECTION,
     LIST,
@@ -24,7 +26,7 @@ from .guide_bindings import (
     scheme_paths,
 )
 from .guide_integers import excessive_digits, integer_length_hint, invalid_integer
-from .safety import AML_TYPES, MAX_MODEL, StudioError, digest, media_type, read_json
+from .safety import AML_TYPES, MAX_MODEL, digest, media_type, read_json
 
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
 CHILDREN = {
@@ -35,19 +37,53 @@ CHILDREN = {
 }
 
 
+# Retain only the identity of staged guides. They must take part in
+# disambiguation without becoming downloadable or loading a plan.
+Identity = tuple[dict | None, str | None]
+
+
 @lru_cache(maxsize=1)
+def _index() -> tuple[dict[str, dict], dict[str, tuple[Identity, ...]]]:
+    try:
+        entries = read_json((DIRECTORY / "index.json").read_bytes())
+    except (OSError, ValueError) as exc:
+        raise releases.ReleaseMismatch("The guide index cannot be read.") from exc
+    allowed = releases.pins(releases.CURRENT)
+    released = {k: v for k, v in entries.items() if k in allowed and "@" in k}
+    staged: dict[str, list[Identity]] = {}
+    for key, entry in entries.items():
+        if key in released or not isinstance(entry, dict):
+            continue
+        semantic_id = entry.get("semanticId")
+        if isinstance(semantic_id, str) and semantic_id:
+            staged.setdefault(semantic_id, []).append(
+                (entry.get("reference"), entry.get("templateId"))
+            )
+    return released, {key: tuple(group) for key, group in staged.items()}
+
+
 def summaries() -> dict[str, dict]:
-    return read_json((DIRECTORY / "index.json").read_bytes())
+    return _index()[0]
+
+
+def staged_identities(semantic_id: str) -> tuple[Identity, ...]:
+    return _index()[1].get(semantic_id, ())
 
 
 @lru_cache(maxsize=8)
 def plan_bytes(code: str) -> bytes:
     # Only the bundled registry can select a file. The API never accepts a path.
     meta = summaries()[code]
-    with gzip.open(DIRECTORY / (meta["key"] + ".json.gz")) as stream:
-        raw = stream.read(MAX_MODEL + 1)
+    releases.check_plan(code, meta, releases.pins(releases.CURRENT))
+    try:
+        with gzip.open(DIRECTORY / (code + ".json.gz")) as stream:
+            raw = stream.read(MAX_MODEL + 1)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise releases.PlanUnavailable("The installed guide cannot be read.") from exc
     if len(raw) > MAX_MODEL or digest(raw) != meta["planSha256"]:
-        raise StudioError("The installed guide does not match the release index.")
+        raise releases.PlanUnavailable(
+            "The installed guide does not match the release index."
+        )
     return raw
 
 
