@@ -6,14 +6,12 @@
 
 import { useEffect, useState, useCallback, useMemo, Suspense } from 'react';
 import { FormProvider, useWatch } from 'react-hook-form';
-import type {
-  SpecificationNote,
-  TemplateInfo,
-  TemplateVersionInfo,
-} from './types/ui-schema';
+import type { SpecificationNote, TemplateInfo } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
+import { useTemplateSelection } from './hooks/useTemplateSelection';
 import TemplateSelector from './components/TemplateSelector';
+import VersionPicker from './components/TemplateSelector/VersionPicker';
 import AASRenderer from './components/AASRenderer';
 import ExportPanel from './components/ExportPanel';
 import PCFPanel from './components/PCFPanel';
@@ -21,7 +19,6 @@ import { isPCFTemplate } from './components/PCFPanel/pcfUtils';
 import { PassportView } from './components/PassportMode';
 import { MnestixBrowser } from './components/MnestixBrowser';
 import {
-  getTemplateVersions,
   getPublicSettings,
   getSpecificationNotes,
   templateDocumentUrl,
@@ -42,9 +39,8 @@ import './App.css';
  * Orchestrates the template selection, form rendering, and export flow.
  */
 function App() {
-  const [selectedTemplate, setSelectedTemplate] = useState<TemplateInfo | null>(null);
-  const [templateVersions, setTemplateVersions] = useState<TemplateVersionInfo[]>([]);
-  const [selectedVersion, setSelectedVersion] = useState<string | null>(null);
+  const selection = useTemplateSelection();
+  const { selectedTemplate, selectedVersion, templateStatus, selectTemplate } = selection;
   const [wizardStep, setWizardStep] = useState(1);
   const [showAASBrowser, setShowAASBrowser] = useState(false);
   const [publicSettings, setPublicSettings] = useState<PublicSettings | null>(null);
@@ -59,7 +55,6 @@ function App() {
   const [specNotesState, setSpecNotesState] = useState<
     'idle' | 'loading' | 'ready' | 'unavailable'
   >('idle');
-  const templateStatus = selectedTemplate?.status ?? 'published';
 
   // Load tool registry
   const {
@@ -102,9 +97,8 @@ function App() {
   } = useSubmodelForm({
     templateName: selectedTemplate?.name,
     templateStatus,
-    templateVersion: selectedVersion ?? null,
-    // Legacy listings have no indexed versions and cannot be selected by a catalogue link.
-    allowUnindexedVersion: !!selectedTemplate && !selectedTemplate.versions?.length,
+    templateVersion: selectedVersion,
+    allowUnindexedVersion: selection.allowUnindexedVersion,
   });
 
   const watchedValues = useWatch({ control: form.control }) as
@@ -149,7 +143,7 @@ function App() {
       ? templateDocumentUrl(
           selectedTemplate.name,
           'specification',
-          templateStatus === 'deprecated' ? 'deprecated' : 'published',
+          templateStatus,
           selectedVersion
         )
       : null;
@@ -167,7 +161,7 @@ function App() {
     setSpecNotesState('loading');
     getSpecificationNotes(
       specTemplateName,
-      templateStatus === 'deprecated' ? 'deprecated' : 'published',
+      templateStatus,
       selectedVersion
     )
       .then((result) => {
@@ -205,10 +199,9 @@ function App() {
   );
 
   const handleTemplateSelect = useCallback((template: TemplateInfo, version?: string) => {
-    setSelectedTemplate(template);
-    setSelectedVersion(version ?? null);
+    selectTemplate(template, version);
     setWizardStep(2);
-  }, []);
+  }, [selectTemplate]);
 
   const canConfigure = !!selectedTemplate;
   const canEdit = !!schema && !loading && !error;
@@ -317,43 +310,11 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeUtilityTool]);
 
-  useEffect(() => {
-    let active = true;
-
-    const loadVersions = async () => {
-      if (!selectedTemplate) {
-        setTemplateVersions([]);
-        setSelectedVersion(null);
-        return;
-      }
-
-      setTemplateVersions([]);
-      try {
-        const versions = await getTemplateVersions(
-          selectedTemplate.name,
-          templateStatus
-        );
-        if (!active) return;
-        setTemplateVersions(versions);
-      } catch {
-        if (!active) return;
-        // Release metadata can be unavailable even when the pinned schema loaded.
-        setTemplateVersions([]);
-      }
-    };
-
-    loadVersions();
-
-    return () => {
-      active = false;
-    };
-  }, [selectedTemplate, templateStatus]);
-
   // Build tool component props
   const toolProps: ToolComponentProps = useMemo(
     () => ({
       templateName: selectedTemplate?.name ?? '',
-      templateStatus: templateStatus as 'published' | 'deprecated' | 'local',
+      templateStatus,
       templateVersion: selectedVersion,
       form,
       schema,
@@ -565,30 +526,13 @@ function App() {
               </div>
             </div>
 
-            {templateVersions.length > 0 && (
-              <div className="form-field">
-                <label htmlFor="template-version">Template version</label>
-                <select
-                  id="template-version"
-                  value={selectedVersion ?? ''}
-                  onChange={(e) => setSelectedVersion(e.target.value || null)}
-                >
-                  <option value="">
-                    Latest
-                    {templateSource?.latestVersion
-                      ? ` (${templateSource.latestVersion})`
-                      : ''}
-                  </option>
-                  {templateVersions.map((version) => (
-                    <option key={version.version} value={version.version}>
-                      {version.version}
-                      {version.latest ? ' — latest' : ''}
-                      {version.sample_only ? ' — sample only' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <VersionPicker
+              versions={selection.versions}
+              selected={selectedVersion}
+              latest={templateSource?.latestVersion}
+              onChange={selection.selectVersion}
+              onRetry={selection.retryVersions}
+            />
 
             {templateSource && (
               <dl className="template-source">

@@ -168,16 +168,34 @@ export async function getTemplateInfo(
  */
 export async function getTemplateVersions(
   templateName: string,
-  status?: 'published' | 'deprecated'
+  status?: 'published' | 'deprecated',
+  signal?: AbortSignal
 ): Promise<TemplateVersionInfo[]> {
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   const query = params.toString();
-  return apiFetch<TemplateVersionInfo[]>(
+  const versions = await apiFetch<TemplateVersionInfo[]>(
     `/api/templates/${encodeURIComponent(templateName)}/versions${
       query ? `?${query}` : ''
-    }`
+    }`,
+    { signal }
   );
+  // The optional picker must never replace a loaded form with a render error.
+  // Empty values select Latest and duplicate values make a release ambiguous.
+  if (
+    !Array.isArray(versions) ||
+    versions.some(
+      (item) =>
+        typeof item?.version !== 'string' ||
+        !item.version.trim() ||
+        (item.latest != null && typeof item.latest !== 'boolean') ||
+        (item.sample_only != null && typeof item.sample_only !== 'boolean')
+    ) ||
+    new Set(versions.map((item) => item.version)).size !== versions.length
+  ) {
+    throw new Error('Invalid template version list');
+  }
+  return versions;
 }
 
 /**

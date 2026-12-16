@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.resetModules();
 });
@@ -20,3 +21,32 @@ it.each([
     );
   }
 );
+
+const release = { version: '2.0.4', path: 'published/Handover Documentation/2/0/4', sha: null };
+
+it.each([
+  { name: 'an object', data: { versions: [release] } },
+  { name: 'a null entry', data: [null] },
+  { name: 'a missing identifier', data: [{ ...release, version: null }] },
+  { name: 'a blank identifier', data: [{ ...release, version: ' ' }] },
+  { name: 'duplicate identifiers', data: [release, release] },
+  { name: 'a non-boolean latest flag', data: [{ ...release, latest: 'false' }] },
+  { name: 'a non-boolean sample flag', data: [{ ...release, sample_only: {} }] },
+])('rejects a version list containing $name', async ({ data }) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(data)));
+  const { getTemplateVersions } = await import('./api');
+  await expect(getTemplateVersions('Handover Documentation')).rejects.toThrow(
+    'Invalid template version list'
+  );
+});
+
+it('keeps legacy version fragments and accepts an empty list', async () => {
+  const versions = [{ ...release, version: '2/0/3', latest: null, sample_only: false }, release];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValueOnce(Response.json(versions)).mockResolvedValueOnce(Response.json([]))
+  );
+  const { getTemplateVersions } = await import('./api');
+  await expect(getTemplateVersions('Handover Documentation')).resolves.toEqual(versions);
+  await expect(getTemplateVersions('Handover Documentation')).resolves.toEqual([]);
+});
