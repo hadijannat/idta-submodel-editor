@@ -494,7 +494,7 @@ test('keeps the IDTA 02034 comparison on its own product in a mixed batch', asyn
   await expect(motor.locator('.materialIds')).toHaveCount(0);
 });
 
-test('preserves a saved product across older and unknown guide sets, then retries', async ({
+test('preserves a saved product across incompatible guide sets and a changed plan, then retries', async ({
   page,
 }) => {
   await page.goto('/studio');
@@ -512,24 +512,23 @@ test('preserves a saved product across older and unknown guide sets, then retrie
     const response = await route.fetch({ url: url.href });
     const data = await response.json();
     if (responseKind === 'partial') delete data['02029-1@1.0.2'];
+    if (responseKind === 'changed') data['02029-1@1.0.2'].planSha256 = '0'.repeat(64);
     if (responseKind === 'unknown') data['09999'] = { ...data['02034'], number: '09999' };
     await route.fulfill({ response, json: data });
   });
   await page.reload();
   const mismatch = page.getByText(/needs matching editor services/);
   await expect(mismatch).toBeVisible();
-  responseKind = 'unknown';
-  await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v6')),
-    button(page, 'Retry').click(),
-  ]);
-  await expect(mismatch).toBeVisible();
-  responseKind = 'partial';
-  await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v6')),
-    button(page, 'Retry').click(),
-  ]);
-  await expect(mismatch).toBeVisible();
+  for (const kind of ['unknown', 'partial', 'changed']) {
+    responseKind = kind;
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/studio/templates?guides=v6')),
+      button(page, 'Retry').click(),
+    ]);
+    await expect(mismatch).toBeVisible();
+    await expect(page).toHaveURL(product);
+    await expect(page.getByLabel('Postal code', { exact: true })).toHaveCount(0);
+  }
   responseKind = 'current';
   await button(page, 'Retry').click();
   await expect(page).toHaveURL(product);

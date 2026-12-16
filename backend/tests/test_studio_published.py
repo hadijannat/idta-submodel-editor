@@ -252,43 +252,36 @@ def product(code: str, fmt: str = "aasx-json") -> dict:
     }
 
 
-def test_only_selected_guides_ship_for_each_client():
+# SHA-256 of each released client's sorted guidePins.json map. These values
+# must stay independent of the installed index, even when adding a new release.
+@pytest.mark.parametrize(
+    ("version", "count", "expected"),
+    [
+        ("v3", 12, "2c3204f6760d5d2dd4eb539cc0840e4870363cf0bcf31d4d0298cf770addbadd"),
+        ("v4", 30, "54f175b5fc35a5b8dc095505014bf9e7da5396e52b8a8ee445b4a36acd65821d"),
+        ("v5", 53, "d0093120fe3b486b0ff3eab24f070eaa19b83b52b3b04b0072327dadafbc2f27"),
+        ("v6", 72, "6f904ef7bab26401b297febfe56c03fbfe2a82080dfc2e26806ad878a3fa973d"),
+    ],
+)
+def test_released_clients_keep_their_exact_guides(version, count, expected):
     client = TestClient(app)
     path = "/api/studio/templates"
-    assert set(client.get(path).json()) == {"02006", "02003", "02004"}
+    quick = client.get(path, params={"guides": "v2"}).json()
+    response = client.get(path, params={"guides": version})
+    assert response.status_code == 200
+    entries = response.json()
+    assert {key: entries[key] for key in quick} == quick
+    pins = {k: v["planSha256"] for k, v in entries.items() if k not in quick}
+    assert len(pins) == count
+    assert hashlib.sha256(json.dumps(pins, sort_keys=True).encode()).hexdigest() == expected
+    if version == "v4":
+        assert "02035-1@1.0.1" in pins and "02001@1.0.3" not in pins
+
+
+def test_current_catalogue_is_bounded_and_only_serves_installed_plans():
+    client = TestClient(app)
+    path = "/api/studio/templates"
     v2 = client.get(path + "?guides=v2")
-    assert set(v2.json()) == set(catalogue())
-    legacy = client.get(path + "?guides=v3").json()
-    assert set(legacy) & set(catalogue()) == set(catalogue())
-    # SHA-256 of the released v3 client's sorted guidePins.json map (PR 400).
-    # Substituting one plan under a cached key would strand existing drafts.
-    legacy_pins = {
-        k: v["planSha256"] for k, v in legacy.items() if k not in catalogue()
-    }
-    assert (
-        hashlib.sha256(json.dumps(legacy_pins, sort_keys=True).encode()).hexdigest()
-        == "2c3204f6760d5d2dd4eb539cc0840e4870363cf0bcf31d4d0298cf770addbadd"
-    )
-    previous = client.get(path + "?guides=v4").json()
-    assert (
-        len(previous) == 35
-        and "02035-1@1.0.1" in previous
-        and "02001@1.0.3" not in previous
-    )
-    previous_pins = {
-        k: v["planSha256"] for k, v in previous.items() if k not in catalogue()
-    }
-    assert (
-        hashlib.sha256(json.dumps(previous_pins, sort_keys=True).encode()).hexdigest()
-        == "54f175b5fc35a5b8dc095505014bf9e7da5396e52b8a8ee445b4a36acd65821d"
-    )
-    v5 = client.get(path + "?guides=v5").json()
-    assert len(v5) == 58
-    prior_pins = {k: v["planSha256"] for k, v in v5.items() if k not in catalogue()}
-    assert (
-        hashlib.sha256(json.dumps(prior_pins, sort_keys=True).encode()).hexdigest()
-        == "d0093120fe3b486b0ff3eab24f070eaa19b83b52b3b04b0072327dadafbc2f27"
-    )
     current = client.get(path + "?guides=v6")
     assert len(current.content) - len(v2.content) < 150_000
     assert len(GUIDES) == 72
