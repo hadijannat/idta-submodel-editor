@@ -98,3 +98,28 @@ Each review cycle must produce:
 2. Small, theme-focused PRs.
 3. Tests for each fix/enhancement.
 4. Updated docs for behavior or contract changes.
+
+## Supplier Studio compatibility baseline
+
+A supplier may have a saved draft in an older browser tab when a service is
+updated. Verify the following boundaries before changing the guide registry,
+editing a draft or preparing a delivery.
+
+| Boundary | Required behaviour | Regression coverage |
+| --- | --- | --- |
+| Guide negotiation | An unversioned client receives the original three quick starts. v2 has five. v3, v4, v5 and v6 add 12, 30, 53 and 72 on-demand guides respectively to the five. Preserve the plan hashes for each released client. | `backend/tests/test_studio.py`, `backend/tests/test_studio_published.py` |
+| Saved work | An incompatible response blocks editing. Retrying against a compatible service reopens the same product and retains its saved values. | `catalogue.spec.ts` |
+| Editing | Undo and redo retain the intended row, pending file and media type. A late save, deletion or import must respect the active draft and revision. | `published-inline.spec.ts`, `studio.spec.ts` |
+| Delivery | Check the exact downloaded bytes, reopen the package and report reader or buyer requirements separately. | `backend/tests/test_studio.py`, `studio.spec.ts` |
+
+Run browser scenarios from `frontend` with both services running. The files
+above live in `e2e/suites/suite-11-supplier-studio/`. For a service upgrade,
+exercise the retry scenario in Chromium, Firefox and WebKit.
+
+```sh
+npx playwright test e2e/suites/suite-11-supplier-studio/catalogue.spec.ts --grep 'preserves a saved product' --retries=0
+```
+
+Record a new contract alongside existing versions when introducing new guides.
+Derive each expected hash from the released client's sorted plan map. Keep
+that expectation independent of the current service index.

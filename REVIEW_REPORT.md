@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier Studio client compatibility baseline · 2026-12-16
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | The v6 contract test compared keys with the current installation. A changed plan under an existing key could pass that check. | `backend/tests/test_studio_published.py` verifies the released v3–v6 client digests and complete quick starts. The retry scenario in `catalogue.spec.ts` changes one digest without changing the guide count, then checks the saved product after recovery. |
+
 ### Supplier Studio release search · 2026-12-15
 
 | Priority | Finding | Resolution and evidence |
