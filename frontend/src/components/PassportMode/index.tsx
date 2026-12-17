@@ -115,12 +115,17 @@ export function PassportView({ schema, formData, children }: PassportViewProps) 
       startTransition(() => {
         setMode(newMode);
       });
-      // Hide skeleton after a short delay
-      setTimeout(() => setShowSkeleton(false), 150);
     } else {
+      if (newMode === 'editor') setShowSkeleton(false);
       setMode(newMode);
     }
   };
+
+  useEffect(() => {
+    if (mode !== 'passport' || !showSkeleton) return;
+    const timer = setTimeout(() => setShowSkeleton(false), 150);
+    return () => clearTimeout(timer);
+  }, [mode, showSkeleton]);
 
   // Persist preference
   useEffect(() => {
