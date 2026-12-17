@@ -15,11 +15,14 @@ import { formats } from './language';
 import { useText } from './locale';
 import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
-import type { BatchReport, Draft, Format, Issue, Mutate, Report, Target } from './types';
+import { buyerFeedback } from './buyerRequest';
+import BuyerSummary, { BatchChecklist } from './BuyerSummary';
+import type { Catalogue, BatchReport, Draft, Format, Issue, Mutate, Report, Target } from './types';
 
 type VerifyCatalogue = (products: Draft[]) => Promise<void>;
 
 interface Props {
+  catalogue?: Catalogue;
   verifyCatalogue: VerifyCatalogue;
   draft: Draft;
   drafts: Draft[];
@@ -77,6 +80,7 @@ function Problems({ items, fix }: { items: Issue[]; fix?: (issue: Issue) => void
 }
 
 export default function Review({
+  catalogue,
   draft,
   drafts,
   verifyCatalogue,
@@ -127,7 +131,7 @@ export default function Review({
           setChecked({ draft, drafts, run, report: result, at: new Date().toISOString() });
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(buyerFeedback(e, t));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -136,7 +140,7 @@ export default function Review({
       active = false;
       ctrl.abort();
     };
-  }, [draft, drafts, run, verifyCatalogue]);
+  }, [draft, drafts, run, verifyCatalogue, t]);
   const errors = report?.issues.filter((p) => p.severity === 'error') ?? [];
   const warnings = report?.issues.filter((p) => p.severity === 'warning') ?? [];
   const name = filename(draft.label) + '.' + fmt.split('-')[0];
@@ -164,7 +168,7 @@ export default function Review({
       const targetName = bundle ? filename(draft.label) + '-delivery.zip' : name;
       if (!(await currentReview()) || signal.aborted) return;
       const content = bundle
-        ? await buyerArchive(draft, drafts, report.sha256, signal)
+        ? await buyerArchive(draft, drafts, report.sha256, signal, report.buyerSha256)
         : bytes(report.data);
       if (bundle && !(await currentReview())) return;
       if (signal.aborted) return;
@@ -333,6 +337,15 @@ export default function Review({
                   )
             }
           />
+          {draft.buyer?.schemaVersion === 2 && report.requirements && (
+            <BuyerSummary
+              buyer={draft.buyer}
+              catalogue={catalogue}
+              results={report.requirements}
+              digest={report.buyerSha256}
+              fix={saving ? undefined : fix}
+            />
+          )}
           {errors.length > 0 && <Problems items={errors} fix={fix} />}
           <dl className="facts reviewFacts">
             <div>
@@ -626,7 +639,7 @@ export function BatchDialog({
         setResults(report);
       }
     } catch (e) {
-      if (!signal.signal.aborted) setError((e as Error).message);
+      if (!signal.signal.aborted) setError(buyerFeedback(e, t));
     } finally {
       setBusy(false);
     }
@@ -808,6 +821,13 @@ export function BatchDialog({
                     {t('Older IEC 61360 references', 'Ältere IEC-61360-Verweise')} ·{' '}
                     {item.report.legacyIec61360}
                   </small>
+                )}
+                {item.report.buyer?.schemaVersion === 2 && (
+                  <BatchChecklist
+                    buyer={item.report.buyer}
+                    results={item.report.requirements}
+                    digest={item.report.buyerSha256}
+                  />
                 )}
                 <MaterialIdentifiers rows={item.report.materialIdDifferences} />
                 {item.report.issues.length > 0 && <Problems items={item.report.issues} />}

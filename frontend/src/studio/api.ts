@@ -5,7 +5,11 @@ import { API_BASE_URL } from '../services/api';
 import {
   guideCodes,
   type BatchReport,
+  type Buyer,
+  type BuyerRequest,
   type Catalogue,
+  type Opened,
+  type RestoredDraft,
   type Draft,
   type FilePart,
   type Plan,
@@ -13,6 +17,7 @@ import {
   type Report,
 } from './types';
 import { identities } from './model';
+import { assertSupported, assertEvaluation, BuyerProblem } from './buyerRequest';
 import { companionKey, pea } from './releaseSearch';
 import type { Library } from './libraryIndex';
 
@@ -183,8 +188,22 @@ export async function upload<T>(
     throw new Error('Choose a non-empty file under ' + (max < 1 ? '64 KiB.' : max + ' MiB.'));
   const body = new FormData();
   body.set('file', file);
-  const query = separator ? '&separator=' + separator : '';
-  return request<T>('/open?purpose=' + purpose + query, { method: 'POST', body, signal });
+  const transfer = ['request', 'draft', 'delivery'].includes(purpose);
+  const query = transfer ? '&buyerSchema=2' : separator ? '&separator=' + separator : '';
+  const opened = await request<T>('/open?purpose=' + purpose + query, {
+    method: 'POST',
+    body,
+    signal,
+  });
+  if (transfer)
+    assertSupported(
+      purpose === 'request'
+        ? (opened as Buyer)
+        : purpose === 'delivery'
+          ? (opened as Opened).delivery?.buyer
+          : (opened as RestoredDraft).buyer
+    );
+  return opened;
 }
 
 export async function exampleFile(name: string) {
@@ -221,6 +240,16 @@ function collisions(selected: Draft[], all: Draft[]) {
   return [...matches];
 }
 
+async function checkRequest(buyer: BuyerRequest, report: Report) {
+  assertEvaluation(buyer, report);
+  const bytes = new TextEncoder().encode(JSON.stringify(report.buyer));
+  if ((await hash(bytes)) !== report.buyerSha256)
+    throw new BuyerProblem(
+      'The buyer request digest differs from the checked request. Run the checks again.',
+      'Die Prüfsumme der Kundenanfrage weicht von der geprüften Anfrage ab. Erneut prüfen.'
+    );
+}
+
 export async function check(d: Draft, others: Draft[], signal?: AbortSignal): Promise<Report> {
   const report = await request<Report>('/review', {
     method: 'POST',
@@ -231,6 +260,7 @@ export async function check(d: Draft, others: Draft[], signal?: AbortSignal): Pr
     }),
     signal,
   });
+  if (d.buyer?.schemaVersion === 2) await checkRequest(d.buyer, report);
   if (report.ready && (!report.data || (await hash(bytes(report.data))) !== report.sha256)) {
     throw new Error('The downloaded bytes differ from the checked file. Run the checks again.');
   }
@@ -241,8 +271,11 @@ export async function buyerArchive(
   d: Draft,
   drafts: Draft[],
   expectedSha256: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  expectedBuyerSha256?: string
 ) {
+  if (d.buyer?.schemaVersion === 2 && !expectedBuyerSha256)
+    throw new Error('Review this buyer request before creating a ZIP.');
   const archive = await request<{ sha256: string; fileSha256: string; data: string }>(
     '/review?kind=delivery',
     {
@@ -252,6 +285,7 @@ export async function buyerArchive(
         ...payload(d),
         otherIds: collisions([d], drafts),
         expectedSha256,
+        expectedBuyerSha256,
       }),
       signal,
     }
@@ -300,6 +334,27 @@ export async function checkBatch(selected: Draft[], all: Draft[], signal?: Abort
     body: batchBody(selected, all),
     signal,
   });
+  if (
+    selected.some((d) => d.buyer?.schemaVersion === 2) &&
+    (!Array.isArray(result.products) ||
+      result.products.length !== selected.length ||
+      result.count !== result.products.filter((r) => r?.file).length)
+  )
+    throw new BuyerProblem(
+      'The catalogue review does not match the selected rows.',
+      'Die Katalogprüfung stimmt nicht mit der Zeilenauswahl überein.'
+    );
+  for (const [i, draft] of selected.entries()) {
+    if (draft.buyer?.schemaVersion !== 2) continue;
+    const row = result.products?.[i];
+    if (!row || row.index !== i + 1 || !row.report || row.report.ready !== !!row.file)
+      throw new BuyerProblem(
+        'The catalogue review does not match the selected rows.',
+        'Die Katalogprüfung stimmt nicht mit der Zeilenauswahl überein.'
+      );
+    // Invalid inputs and unavailable plans can be withheld before evaluation.
+    if (row.report.ready || row.report.buyer) await checkRequest(draft.buyer, row.report);
+  }
   if ((await hash(bytes(result.data))) !== result.sha256)
     throw new Error('The catalogue download changed in transit.');
   return result;

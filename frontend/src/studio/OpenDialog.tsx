@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { filename, getPlan, rejectedSourceGuide, saveJson, standalone, upload } from './api';
+import { buyerFeedback } from './buyerRequest';
+import BuyerSummary from './BuyerSummary';
 import { restoreDraft } from './backup';
 import { CompareReceipt, InputReport } from './InputReport';
 import { titles } from './language';
@@ -88,7 +90,7 @@ export function OpenDialog({
       const match = await rejectedSourceGuide(e, file, catalogue, signal).catch(() => undefined);
       if (signal.aborted) return;
       setAlternative(match);
-      setError((e as Error).message);
+      setError(buyerFeedback(e, t));
     } finally {
       pendingRequest.current = null;
       if (!signal.aborted) setLoading(false);
@@ -238,6 +240,9 @@ export function OpenDialog({
             </p>
             <small className="mono digest">SHA-256 · {candidate.restoredFrom.sha256}</small>
           </div>
+          {candidate.buyer?.schemaVersion === 2 && (
+            <BuyerSummary buyer={candidate.buyer} catalogue={catalogue} />
+          )}
           <Feedback
             kind="hint"
             message={t(
@@ -281,6 +286,9 @@ export function OpenDialog({
                     'Kunden-ZIP stimmt überein. Datei passt zu checks.json und wurde erneut geprüft. Identität des Absenders ungeprüft.'
                   )}
                 />
+                {delivery.buyer?.schemaVersion === 2 && (
+                  <BuyerSummary buyer={delivery.buyer} catalogue={catalogue} />
+                )}
                 {delivery.buyer && !overwrite && (
                   <label className="check">
                     <input

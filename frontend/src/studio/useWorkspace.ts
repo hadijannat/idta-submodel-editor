@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCatalogue, persistenceStatus } from './api';
+import { assertSupported, BuyerProblem } from './buyerRequest';
 import {
   assertCurrent,
   createWriteQueue,
@@ -68,6 +69,18 @@ export function useWorkspace(active: string, setError: (message: string) => void
     void Promise.all([getCatalogue(signal), restoreWorkspace()])
       .then(([templates, restored]) => {
         if (signal.aborted) return;
+        // Unknown pins in saved work must block editing. A v2 request
+        // always includes its guide and field requirements.
+        try {
+          for (const draft of restored.drafts) assertSupported(draft.buyer);
+          for (const buyer of restored.prefs.buyers) assertSupported(buyer);
+        } catch (problem) {
+          if (problem instanceof BuyerProblem && restored.prefs.locale === 'de') {
+            setStartup(problem.german);
+            return;
+          }
+          throw problem;
+        }
         const state = restored.warning ? 'error' : 'saved';
         storageFailed.current = !!restored.warning;
         setFailed(restored.warning);

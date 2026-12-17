@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
+import { plateLanguages } from './buyerRequest';
 import { guideTree } from './guideTree';
 import { fieldLocation, indexIssues, missingTemplate } from './issueTarget';
 import { indexIdentities, quickIssues } from './productChecks';
@@ -134,6 +135,7 @@ export default function Editor(props: Props) {
     new Set([
       'en',
       ...(d.buyer?.languages ?? []),
+      ...plateLanguages(d.buyer, 'TypeNameOfProduct'),
       ...langValues(lookup(np, 'TypeNameOfProduct')).map((item) => {
         const [language, ...suffix] = item.language.split('-');
         return [
@@ -195,10 +197,23 @@ export default function Editor(props: Props) {
   function input(
     key: string,
     opts: { language?: string; placeholder?: string; hint?: string; alias?: string } = {}
-  ) {
+  ): React.ReactElement {
     const el = lookup(np, key) ?? lookup(pin(catalogue, '02006'), key)!;
     const language = opts.language ?? 'en';
-    const fieldKey = key === 'TypeNameOfProduct' ? key + '.' + language : key;
+    if (!opts.language && el.modelType === 'MultiLanguageProperty') {
+      const requested = plateLanguages(d.buyer, key);
+      const extra = requested.filter((code) => code !== 'en');
+      if (extra.length)
+        return (
+          <div key={key} className="stack gap-md">
+            {input(key, { ...opts, language: 'en' })}
+            {extra.map((code) =>
+              input(key, { language: code, alias: label(key, locale) + ' · ' + code.toUpperCase() })
+            )}
+          </div>
+        );
+    }
+    const fieldKey = key === 'TypeNameOfProduct' || language !== 'en' ? key + '.' + language : key;
     const error = issues.first.get(fieldKey);
     return (
       <ValueInput
@@ -856,7 +871,7 @@ export default function Editor(props: Props) {
               const errors = issues.groups.get(item.group) ?? [];
               const skip =
                 item.group === 'inspect' ||
-                (item.group === 'buyer' && !d.buyer) ||
+                (item.group === 'buyer' && (!d.buyer || d.buyer.schemaVersion === 2)) ||
                 (item.group === 'template' && (!np || otherArrays.length > 1));
               const result = errors.length
                 ? errors.length + t(' to fix', ' offen')
@@ -864,7 +879,9 @@ export default function Editor(props: Props) {
                   ? d.files.length + t(' included', ' enthalten')
                   : skip
                     ? item.group === 'buyer'
-                      ? t('Choose', 'Wählen')
+                      ? d.buyer
+                        ? t('Run check', 'Prüfen')
+                        : t('Choose', 'Wählen')
                       : item.group === 'template'
                         ? t('Run check', 'Prüfen')
                         : t('Inspect', 'Ansehen')
@@ -878,7 +895,7 @@ export default function Editor(props: Props) {
                   onClick={
                     errors.length
                       ? issueAction(errors[0].key)
-                      : item.group === 'template' && skip
+                      : (item.group === 'template' || (item.group === 'buyer' && !!d.buyer)) && skip
                         ? dialogTrigger(onReview)
                         : item.action
                   }

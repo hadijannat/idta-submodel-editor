@@ -187,6 +187,19 @@ export function quickIssues(
         });
       }
     }
+    if (d.buyer.schemaVersion === 2) {
+      const accounted = new Set<string | undefined>([...codes, ...items.map((item) => item.key)]);
+      for (const { guide, version } of d.buyer.guides) {
+        if (!accounted.has(guide)) {
+          accounted.add(guide);
+          items.push({
+            key: guide,
+            group: 'buyer',
+            message: 'Add ' + (catalogue[guide]?.title ?? guide) + ' v' + version + '.',
+          });
+        }
+      }
+    }
   }
   // A product being edited can be newer than its entry in the saved catalogue.
   const local = indexIdentities([d]);

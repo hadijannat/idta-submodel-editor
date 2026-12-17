@@ -66,6 +66,21 @@ For a real order, start with **Respond to a request** from an empty
 workspace, load the buyer’s own JSON file and select **Choose product**.
 Use the customer’s terminology and translations.
 
+### Fulfil a versioned field checklist
+
+Use the [pump procurement request](pump-v2.request.json) with **Pump P-402** to try field-level checks. Schema v2 describes the file format. Version **2.1** identifies this particular order.
+
+1. Choose **Use 52062** on the pump, then **Buyer requirements** → **Load JSON**. Check the buyer, order version, guide release, package terms and field list before applying it.
+2. Select **Review package** → **Unmet only**. The German name is required and the French manufacturer name is recommended. Choose **Go to field** for `TypeNameOfProduct` and enter `Kreiselpumpe` in **Product name · DE**.
+3. Review again. The package is ready with a warning. A recommendation can remain open. The attached logo and the HTTPS link must still pass their own checks. Select **Go to field** on the French recommendation to add it if available.
+4. Save the **Buyer ZIP**. Keep the buyer request and product hashes with the order. Reopening the ZIP checks both files against the included receipt. For an independent decision, apply the request you originally issued and run a fresh review.
+
+![The reviewed pump meets four of five rules. The optional French name remains open.](buyer-checklist.png)
+
+Each guide is required, including a guide with no added field rules. With **Every occurrence**, each relevant row in each matching submodel needs a value. With **At least one per submodel**, one matching row in each submodel suffices. **Add guide** selects the requested release when available. Resolve an incompatible existing template before trying to add a substitute. Guide checks and package rules still apply if a field is only recommended.
+
+Use a new request version when instructions change. A saved name and version cannot be overwritten with different rules. **Save request** downloads a portable copy. A v2 request is read-only in the supplier checklist. Send a correction back to the buyer before changing the agreed terms. When the request requires BaSyx read-back for AAS 3.0, use AASX with JSON. BaSyx Python 2.1 cannot read the AAS 3.0 XML namespace.
+
 ## Find the right IDTA release
 
 [Browse the published releases](../reference/studio-guides.md) for a direct link to each specification, its source files and the results for that version.
@@ -321,6 +336,7 @@ Browser drafts, history, mappings and preferences use IndexedDB in the current o
 | Model | 6 MiB including encoded inline data. The Blob picker accepts up to 1 MiB per file. Studio measures the entire model in compact UTF-8 before saving changes. An edit that would exceed the limit leaves the draft unchanged. Reduce inline content before backing up a larger existing draft. Some elements are inspection-only. |
 | New file or data source | 8 MiB each. Supported attachments include PNG, JPEG, restricted SVG and PDF, plus iCalendar and AutomationML in their respective guides. Studio enforces [Pillow’s PNG text limits](https://pillow.readthedocs.io/en/stable/handbook/image-file-formats.html#png) on compressed text and profiles even if another renderer permits truncated images. |
 | Spreadsheet | 100 data rows, 60 columns, 250,000 characters, one worksheet. Up to 36 MiB of base64-encoded attachments per import. A shared file counts once here. |
+| Buyer request | 64 KiB of UTF-8 JSON. A v2 request can name up to 77 guides and 256 field rules. |
 | Text PDF | 40 pages |
 | Batch | Up to 100 products. Split selections larger than 36 MiB including encoded attachments, or 20 MiB of combined product downloads. A shared file counts once per selected product. |
 
@@ -341,6 +357,8 @@ A buyer requiring all unchanged definitions blocks delivery in these cases. Requ
 ## Reproduce the catalogue
 
 Deploy the updated backend before or alongside the web build. The current client requests five quick starts and a lightweight release index with `GET /api/studio/templates?guides=v6`. It loads one plan with `GET /api/studio/guides/{number}@{version}` and verifies the SHA-256 against its bundled pins before editing. When reopening a product, Studio fetches up to four missing plans at once and checks each digest before allowing edits. The companion 02001 template uses `02001@1.0.3~pea`. The `guides=v5` endpoint returns 58 guides, `guides=v4` returns 35 guides, `guides=v3` returns 17 guides and `guides=v2` returns the five quick starts. Earlier clients calling `GET /api/studio/templates` still receive their original three guides, as does an explicit `guides=v1` request. These versions identify Studio's guide sets, independent of the IDTA release numbers. If the set is missing a guide or contains unexpected ones, the current client offers **Retry** before opening a draft.
+
+Deploy the backend that supports `buyerSchema=2` first. The web client checks the buyer release pins before opening saved or imported v2 instructions. Release mismatch or an unknown instruction leaves saved work untouched. Retain the original requests and draft backups. Closing older tabs allows the browser to upgrade the workspace database to version 4. The upgrade keeps all products, attachment bytes, settings and mappings. A v1-only client cannot open this database. For rollback, keep the newer client available for backup and restore, and avoid sending v2 work to an older service. Never clear browser storage as a downgrade step.
 
 The release manifest lives in `backend/app/services/studio/resources/guide-releases.json`.
 Each version adds keys to the previous version. Each pin covers the source

@@ -316,7 +316,7 @@ export default function Studio() {
         );
     } else {
       setPendingBuyer(profile);
-      open('new');
+      open('new', profile?.schemaVersion === 2 ? profile.guides[0].guide : undefined);
     }
   }
   function fix(item: Issue) {
@@ -581,6 +581,7 @@ export default function Studio() {
         )}
         {dialog === 'buyer' && (
           <BuyerDialog
+            catalogue={catalogue}
             active={draft?.buyer ?? null}
             profiles={prefs.buyers}
             close={close}
@@ -659,6 +660,7 @@ export default function Studio() {
         )}
         {draft && dialog === 'review' && (
           <Review
+            catalogue={catalogue}
             draft={draft}
             drafts={drafts}
             verifyCatalogue={verifyCatalogue}

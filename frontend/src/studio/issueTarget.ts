@@ -1,5 +1,6 @@
+import { plateLanguages } from './buyerRequest';
 import { fieldId, fieldIndices, fieldTarget } from './guided';
-import { codeOf, fields, keyFor, lookup, nameplate, resolve } from './model';
+import { codeOf, fields, keyFor, lookup, nameplate, resolve, textOf } from './model';
 import type { Catalogue, Code, Draft, Guide, Issue, Screen, Submodel } from './types';
 
 interface Location {
@@ -69,6 +70,7 @@ export function indexIssues(issues: LocalIssue[]) {
 }
 
 export function missingTemplate(catalogue: Catalogue, path: string) {
+  if (Object.prototype.hasOwnProperty.call(catalogue, path)) return path as Code;
   const match = Object.values(catalogue).find((template) => template.number === path);
   return match && keyFor(match);
 }
@@ -162,6 +164,13 @@ export function reviewTarget(
       return { screen: 'fields', index, key: fieldId(index, indices) };
     }
     const screen = destination(name);
+    if (group === 'buyer' && (screen === 'maker' || screen === 'product' || screen === 'files')) {
+      const missingLanguage = plateLanguages(draft.buyer, name).find(
+        (lang) => !textOf(field, lang).trim()
+      );
+      if (missingLanguage && (name === 'TypeNameOfProduct' || missingLanguage !== 'en'))
+        return { screen, index, key: name + '.' + missingLanguage };
+    }
     if (screen === 'maker' || screen === 'product' || screen === 'files')
       return { screen, index, key: name };
     if (group === 'files') return { screen: 'files', index, key: name };

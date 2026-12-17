@@ -1,0 +1,71 @@
+{
+  "name": "Pump procurement",
+  "version": "2.1",
+  "template": "any",
+  "target": "3.1",
+  "format": "aasx-json",
+  "languages": [],
+  "require": [
+    "reader",
+    "embedded"
+  ],
+  "schemaVersion": 2,
+  "guides": [
+    {
+      "guide": "02006",
+      "version": "4.0",
+      "releaseHash": "24b42340b56e6cd98967ef10549eaff7c3eb68d38dc6ddf7426954aa0749a222",
+      "rules": [
+        {
+          "field": "TypeNameOfProduct",
+          "severity": "required",
+          "scope": "every",
+          "note": "Include the German name used on the data sheet.",
+          "operator": "languages",
+          "values": [
+            "en",
+            "de"
+          ]
+        },
+        {
+          "field": "UniqueProductIdentifier",
+          "severity": "required",
+          "scope": "every",
+          "note": "",
+          "operator": "https",
+          "values": []
+        },
+        {
+          "field": "SerialNumber",
+          "severity": "required",
+          "scope": "every",
+          "note": "",
+          "operator": "present",
+          "values": []
+        },
+        {
+          "field": "CompanyLogo",
+          "severity": "required",
+          "scope": "every",
+          "note": "",
+          "operator": "mediaTypes",
+          "values": [
+            "image/svg+xml",
+            "image/png"
+          ]
+        },
+        {
+          "field": "ManufacturerName",
+          "severity": "recommended",
+          "scope": "every",
+          "note": "Add the French trading name when available.",
+          "operator": "languages",
+          "values": [
+            "en",
+            "fr"
+          ]
+        }
+      ]
+    }
+  ]
+}

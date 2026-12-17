@@ -21,8 +21,7 @@ export type Rule =
   | 'materials'
   | 'manufacturing'
   | 'reader';
-export interface Buyer {
-  schemaVersion: 1;
+export interface PackageTerms {
   name: string;
   version: string;
   template: '02006-4.0' | 'any';
@@ -30,6 +29,50 @@ export interface Buyer {
   format: Format;
   languages: string[];
   require: Rule[];
+}
+
+export interface BasicBuyer extends PackageTerms {
+  schemaVersion: 1;
+}
+export type Operator =
+  | 'present'
+  | 'https'
+  | 'equals'
+  | 'oneOf'
+  | 'between'
+  | 'mediaTypes'
+  | 'languages';
+export interface FieldRule {
+  field: string;
+  operator: Operator;
+  values: string[];
+  severity: 'required' | 'recommended';
+  scope: 'every' | 'any';
+  note: string;
+}
+export interface GuideTerms {
+  guide: Code;
+  version: string;
+  releaseHash: string;
+  rules: FieldRule[];
+}
+export interface BuyerRequest extends PackageTerms {
+  schemaVersion: 2;
+  guides: GuideTerms[];
+}
+export type Buyer = BasicBuyer | BuyerRequest;
+export interface RuleResult {
+  field: string;
+  passed: boolean;
+  checked: number;
+  satisfied: number;
+  missing: number;
+  path: string;
+}
+export interface GuideResult {
+  guide: Code;
+  matches: number;
+  rules: RuleResult[];
 }
 
 export interface LangString {
@@ -266,6 +309,8 @@ export interface Report {
   target: Target;
   buyer: Buyer | null;
   engine: string;
+  buyerSha256?: string;
+  requirements?: GuideResult[];
   issues: Issue[];
   legacyIec61360?: number;
   materialIdDifferences?: MaterialIdDifference[];
