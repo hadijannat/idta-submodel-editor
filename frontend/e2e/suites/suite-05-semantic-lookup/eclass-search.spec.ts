@@ -1,96 +1,64 @@
-/**
- * ECLASS Semantic Search Tests
- *
- * Tests for ECLASS dictionary lookup functionality.
- * Automatically falls back to mock responses when real service is unavailable.
- */
-
 import { test, expect } from '@playwright/test';
-import { createMockableAPIClient, MockableAPIClient } from '../../helpers/mock-api-client';
+import { APIClient } from '../../helpers/api-client';
 
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+const provider = 'eclass_offline';
 
-test.describe('ECLASS Semantic Search', () => {
-  let api: MockableAPIClient;
-
-  test.beforeEach(async ({ request }) => {
-    api = await createMockableAPIClient(request, API_BASE_URL);
+// Exercise the real offline API and the entries in eclass_sample.json.
+// These cases do not require a licensed ECLASS web service or test its contents.
+test.describe('ECLASS offline sample search', () => {
+  let api: APIClient;
+  test.beforeEach(({ request }) => {
+    api = new APIClient(request, API_BASE_URL);
   });
 
   test('can search ECLASS dictionary', async () => {
-    const response = await api.searchSemantic('temperature sensor', {
-      provider: 'eclass',
-      limit: 10,
-    });
-
-    expect(response).toBeDefined();
-    expect(response.results).toBeDefined();
-    expect(Array.isArray(response.results)).toBe(true);
+    const response = await api.searchSemantic('torque', { provider });
+    expect(response.query).toBe('torque');
+    expect(response.total).toBeGreaterThan(0);
+    expect(response.results).toContainEqual(
+      expect.objectContaining({ canonicalId: '0173-1#02-AAO677#002', preferredName: 'Torque' })
+    );
   });
 
   test('search results include IRDI', async () => {
-    const response = await api.searchSemantic('manufacturer', {
-      provider: 'eclass',
-      limit: 5,
-    });
-
-    // Skip if no ECLASS index available (returns empty results)
-    if (response.results.length === 0) {
-      test.skip();
-      return;
-    }
-
-    expect(response.results[0].irdi).toBeDefined();
-    // ECLASS IRDI format: 0173-1#XX-XXXXXX#XXX
-    expect(response.results[0].irdi).toMatch(/0173-1#/);
+    const response = await api.searchSemantic('manufacturer', { provider, limit: 5 });
+    expect(response.results).toContainEqual(
+      expect.objectContaining({
+        kind: 'property',
+        canonicalId: '0173-1#02-AAB113#004',
+        preferredName: 'Manufacturer name',
+      })
+    );
   });
 
   test('search results include preferred name', async () => {
-    const response = await api.searchSemantic('serial number', {
-      provider: 'eclass',
-      limit: 5,
-    });
-
-    // Skip if no ECLASS index available (returns empty results)
-    if (response.results.length === 0) {
-      test.skip();
-      return;
-    }
-
-    expect(response.results[0].preferredName).toBeDefined();
-    expect(response.results[0].preferredName.length).toBeGreaterThan(0);
+    const response = await api.searchSemantic('nominal voltage', { provider, limit: 5 });
+    expect(response.results).toContainEqual(
+      expect.objectContaining({
+        canonicalId: '0173-1#02-BAA122#005',
+        preferredName: 'Rated voltage',
+        unitHint: 'V',
+      })
+    );
   });
 
   test('search results indicate source', async () => {
-    const response = await api.searchSemantic('product', {
-      provider: 'eclass',
-      limit: 5,
-    });
-
-    // Skip if no ECLASS index available (returns empty results)
-    if (response.results.length === 0) {
-      test.skip();
-      return;
-    }
-
-    expect(response.results[0].source).toBe('eclass');
+    const response = await api.searchSemantic('voltage', { provider, limit: 5 });
+    expect(response.results.length).toBeGreaterThan(0);
+    for (const result of response.results) expect(result.provider).toBe(provider);
   });
 
   test('empty search returns empty results', async () => {
-    const response = await api.searchSemantic('xyznonexistentterm123', {
-      provider: 'eclass',
-      limit: 5,
-    });
-
-    expect(response.results).toHaveLength(0);
+    const query = 'xyznonexistentterm123';
+    const response = await api.searchSemantic(query, { provider, limit: 5 });
+    expect(response).toEqual({ query, total: 0, results: [] });
   });
 
   test('limit parameter is respected', async () => {
-    const response = await api.searchSemantic('sensor', {
-      provider: 'eclass',
-      limit: 3,
-    });
-
-    expect(response.results.length).toBeLessThanOrEqual(3);
+    // Both the torque and manufacturer definitions contain "of".
+    const response = await api.searchSemantic('of', { provider, limit: 1 });
+    expect(response.total).toBeGreaterThan(1);
+    expect(response.results).toHaveLength(1);
   });
 });

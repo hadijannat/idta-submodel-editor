@@ -11,9 +11,10 @@
  */
 
 import type { APIRequestContext } from '@playwright/test';
+import type { SemanticSearchResponse } from '../../src/types/semantic';
 import {
   APIClient,
-  type SemanticSearchResponse,
+  type SemanticSearchOptions,
   type MagicImportJob,
   type DataspaceConnection,
   type PolicyTemplate,
@@ -98,7 +99,7 @@ export class MockableAPIClient extends APIClient {
 
   override async searchSemantic(
     query: string,
-    options?: { provider?: 'eclass' | 'iec_cdd'; limit?: number }
+    options?: SemanticSearchOptions
   ): Promise<SemanticSearchResponse> {
     if (this.useMockSemantic) {
       return getMockSemanticSearchResponse(query, options);

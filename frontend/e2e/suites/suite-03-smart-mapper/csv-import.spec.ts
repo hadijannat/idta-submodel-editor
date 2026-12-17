@@ -1,290 +1,206 @@
-/**
- * CSV Import Tests
- *
- * Tests for Smart Mapper CSV import functionality including
- * file upload, column profiling, and auto-mapping.
- */
-
-import { test, expect } from '@playwright/test';
-import { TemplateSelectorPage } from '../../pages/template-selector.page';
-import { FormEditorPage } from '../../pages/form-editor.page';
+import { test, expect, type Page } from '@playwright/test';
+import type { DatasetProfile, MapperSuggestedMapping } from '../../../src/types/mapper';
 import { APIClient } from '../../helpers/api-client';
-import { loadCsvBuffer, loadCsvFixture } from '../../helpers/fixtures-loader';
+import { loadCsvBuffer } from '../../helpers/fixtures-loader';
+import { openNameplateV4 } from '../../helpers/template-editor';
+import { NAMEPLATE_V4 } from '../../helpers/test-data-factory';
 
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
-const TEST_TEMPLATE = 'Digital Nameplate';
+const nameplate = { name: 'Digital Nameplate', ...NAMEPLATE_V4 };
+const csv = 'nameplate-complete.csv';
+const malformed = 'nameplate-malformed.csv';
+
+function profile(api: APIClient, file = csv) {
+  return api.uploadMapperFile(loadCsvBuffer(file), file);
+}
+
+function source(dataset: DatasetProfile) {
+  return {
+    template_name: nameplate.name,
+    ...NAMEPLATE_V4,
+    profile_id: dataset.profile_id,
+  };
+}
+
+async function suggest(api: APIClient, dataset: DatasetProfile) {
+  // Exercise header and field matching without contacting external dictionaries.
+  return api.getMapperSuggestions({ ...source(dataset), use_semantics: false });
+}
+
+function mapColumn(mapping: MapperSuggestedMapping) {
+  return {
+    source: { column_name: mapping.source_column, column_index: mapping.source_index },
+    target: {
+      id_short_path: mapping.target_path,
+      element_type: mapping.target_type,
+      value_type: mapping.target_value_type,
+      language: mapping.target_type === 'MultiLanguageProperty' ? 'en' : null,
+    },
+  };
+}
+
+async function profileInEditor(page: Page) {
+  await openNameplateV4(page);
+  await page
+    .getByRole('button', { name: /smart.*mapper/i })
+    .first()
+    .click();
+  const panel = page.locator('.smart-mapper');
+  await expect(panel).toBeVisible();
+  const input = panel.locator('input#smart-mapper-file');
+  await expect(input).toBeVisible();
+  await input.setInputFiles({ name: csv, mimeType: 'text/csv', buffer: loadCsvBuffer(csv) });
+  const button = panel.getByRole('button', { name: /profile file/i }).first();
+  await expect(button).toBeEnabled({ timeout: 5000 });
+  await button.click();
+  await expect(panel.locator('.smart-mapper-layout')).toBeVisible({ timeout: 15000 });
+  return panel;
+}
 
 test.describe('CSV Import', () => {
+  let api: APIClient;
+
+  test.beforeEach(({ request }) => {
+    api = new APIClient(request, API_BASE_URL);
+  });
+
   test.describe('API-Based CSV Import', () => {
-    let api: APIClient;
-
-    test.beforeEach(async ({ request }) => {
-      api = new APIClient(request, API_BASE_URL);
-    });
-
     test('can upload CSV file and get column profile', async () => {
-      const csvBuffer = loadCsvBuffer('nameplate-complete.csv');
-
-      let result: Awaited<ReturnType<typeof api.uploadMapperFile>> | null = null;
-      try {
-        result = await api.uploadMapperFile(csvBuffer, 'nameplate-complete.csv');
-      } catch {
-        // API not available
-      }
-
-      // Skip if Smart Mapper API not available or returned empty response
-      if (!result || !result.session_id) {
-        test.skip();
-        return;
-      }
-
-      expect(result.session_id).toBeDefined();
-      expect(result.profile).toBeDefined();
-      expect(result.profile.columns).toBeDefined();
-      expect(result.profile.columns.length).toBeGreaterThan(0);
+      const result = await profile(api);
+      expect(result.profile_id).toMatch(/\S/);
+      expect(result.file).toMatchObject({ name: csv, size: loadCsvBuffer(csv).length });
+      expect(result.columns).toHaveLength(14);
+      expect(result.sample_rows).toHaveLength(5);
+      expect(result.sample_rows[0][3]).toBe('SN-2024-001');
     });
 
     test('column profile includes data types', async () => {
-      const csvBuffer = loadCsvBuffer('nameplate-complete.csv');
-
-      let result: Awaited<ReturnType<typeof api.uploadMapperFile>> | null = null;
-      try {
-        result = await api.uploadMapperFile(csvBuffer, 'nameplate-complete.csv');
-      } catch {
-        // API not available
-      }
-
-      // Skip if Smart Mapper API not available
-      if (!result || !result.profile?.columns) {
-        test.skip();
-        return;
-      }
-
-      for (const column of result.profile.columns) {
-        expect(column.name).toBeDefined();
-        expect(column.data_type).toBeDefined();
-        expect(column.sample_values).toBeDefined();
+      const { columns } = await profile(api);
+      expect(columns).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name_original: 'SerialNumber', inferred_type: 'string' }),
+          expect.objectContaining({ name_original: 'YearOfConstruction', inferred_type: 'number' }),
+          expect.objectContaining({ name_original: 'DateOfManufacture', inferred_type: 'date' }),
+        ])
+      );
+      for (const column of columns) {
+        expect(column.name_original).toMatch(/\S/);
+        expect(column.inferred_type).toMatch(/\S/);
+        expect(column.examples.length).toBeGreaterThan(0);
       }
     });
 
     test('auto-suggest generates mappings', async () => {
-      const csvBuffer = loadCsvBuffer('nameplate-complete.csv');
-
-      let uploadResult: Awaited<ReturnType<typeof api.uploadMapperFile>> | null = null;
-      try {
-        uploadResult = await api.uploadMapperFile(csvBuffer, 'nameplate-complete.csv');
-      } catch {
-        // API not available
-      }
-
-      // Skip if Smart Mapper API not available
-      if (!uploadResult || !uploadResult.session_id) {
-        test.skip();
-        return;
-      }
-
-      const suggestions = await api.getMapperSuggestions(
-        uploadResult.session_id,
-        TEST_TEMPLATE
+      const { suggestions, target_fields } = await suggest(api, await profile(api));
+      expect(suggestions).toContainEqual(
+        expect.objectContaining({
+          source_column: 'SerialNumber',
+          target_path: 'SerialNumber',
+          target_type: 'Property',
+        })
       );
-
-      expect(Array.isArray(suggestions)).toBe(true);
-      // Should suggest some mappings based on column names
-      expect(suggestions.length).toBeGreaterThan(0);
+      expect(target_fields).toContainEqual(
+        expect.objectContaining({ id_short_path: 'UniqueProductIdentifier' })
+      );
     });
 
     test('mappings include source and target paths', async () => {
-      const csvBuffer = loadCsvBuffer('nameplate-complete.csv');
-
-      let uploadResult: Awaited<ReturnType<typeof api.uploadMapperFile>> | null = null;
-      try {
-        uploadResult = await api.uploadMapperFile(csvBuffer, 'nameplate-complete.csv');
-      } catch {
-        // API not available
-      }
-
-      // Skip if Smart Mapper API not available
-      if (!uploadResult || !uploadResult.session_id) {
-        test.skip();
-        return;
-      }
-
-      const suggestions = await api.getMapperSuggestions(
-        uploadResult.session_id,
-        TEST_TEMPLATE
+      const dataset = await profile(api);
+      const { suggestions, target_fields } = await suggest(api, dataset);
+      expect(suggestions).toContainEqual(
+        expect.objectContaining({
+          source_column: 'ManufacturerName',
+          target_path: 'ManufacturerName',
+          target_type: 'MultiLanguageProperty',
+        })
       );
-
-      if (suggestions.length > 0) {
-        expect(suggestions[0].source_column).toBeDefined();
-        expect(suggestions[0].target_path).toBeDefined();
+      for (const mapping of suggestions) {
+        expect(dataset.columns[mapping.source_index].name_original).toBe(mapping.source_column);
+        expect(target_fields).toContainEqual(
+          expect.objectContaining({
+            id_short_path: mapping.target_path,
+            element_type: mapping.target_type,
+          })
+        );
+        expect(mapping.confidence).toBeGreaterThanOrEqual(0);
+        expect(mapping.confidence).toBeLessThanOrEqual(1);
       }
     });
 
     test('apply mappings returns form data', async () => {
-      const csvBuffer = loadCsvBuffer('nameplate-complete.csv');
-
-      let uploadResult: Awaited<ReturnType<typeof api.uploadMapperFile>> | null = null;
-      try {
-        uploadResult = await api.uploadMapperFile(csvBuffer, 'nameplate-complete.csv');
-      } catch {
-        // API not available
-      }
-
-      // Skip if Smart Mapper API not available
-      if (!uploadResult || !uploadResult.session_id) {
-        test.skip();
-        return;
-      }
-
-      const suggestions = await api.getMapperSuggestions(
-        uploadResult.session_id,
-        TEST_TEMPLATE
-      );
-
-      if (suggestions.length > 0) {
-        const formData = await api.applyMapperMappings(
-          uploadResult.session_id,
-          suggestions
-        );
-
-        expect(formData).toBeDefined();
-        expect(typeof formData).toBe('object');
-      }
+      const dataset = await profile(api);
+      const { suggestions } = await suggest(api, dataset);
+      const result = await api.applyMapperMappings({
+        ...source(dataset),
+        output_format: 'form',
+        row_index: 0,
+        recipe: {
+          name: 'Nameplate CSV example',
+          schema_version: '1.0.0',
+          template: nameplate,
+          source_profile: { format: 'csv', header_row: dataset.header_row },
+          mode: { type: 'single', group_by: [] },
+          mappings: suggestions.map(mapColumn),
+        },
+      });
+      expect(result.diagnostics.filter((entry) => entry.severity === 'error')).toEqual([]);
+      expect(result.form_data).toMatchObject({
+        elements: {
+          ManufacturerName: { value: { en: 'Acme Industrial Inc.' } },
+          SerialNumber: { value: 'SN-2024-001' },
+          DateOfManufacture: { value: '2024-01-15' },
+        },
+      });
     });
   });
 
   test.describe('UI-Based CSV Import', () => {
     test('can upload CSV via UI', async ({ page }) => {
-      const templateSelector = new TemplateSelectorPage(page);
-      const formEditor = new FormEditorPage(page);
-
-      await templateSelector.goto();
-      await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-      await formEditor.waitForFormReady();
-
-      // Find Smart Mapper step (more specific selector)
-      const mapperStep = page.getByRole('button', { name: /smart.*mapper/i }).first();
-
-      const isMapperVisible = await mapperStep.isVisible().catch(() => false);
-      if (!isMapperVisible) {
-        test.skip();
-        return;
-      }
-
-      await mapperStep.click();
-
-      const mapperPanel = page.locator('.smart-mapper');
-      await expect(mapperPanel).toBeVisible();
-
-      // Upload CSV
-      const fileInput = mapperPanel.locator('input#smart-mapper-file');
-      const csvFixture = loadCsvFixture('nameplate-complete.csv');
-
-      if (!(await fileInput.isVisible())) {
-        test.skip();
-        return;
-      }
-
-      await fileInput.setInputFiles({
-        name: 'nameplate-complete.csv',
-        mimeType: 'text/csv',
-        buffer: Buffer.from(csvFixture.content),
-      });
-
-      const profileButton = mapperPanel.getByRole('button', { name: /profile file/i }).first();
-      await expect(profileButton).toBeEnabled({ timeout: 5000 });
-      await profileButton.click();
-
-      // Should show Smart Mapper column mapping UI after profiling
-      const mapperLayout = mapperPanel.locator('.smart-mapper-layout');
-      await expect(mapperLayout).toBeVisible({ timeout: 15000 });
-      await expect(mapperPanel.locator('.smart-mapper-column').first()).toBeVisible({
-        timeout: 15000,
-      });
+      const panel = await profileInEditor(page);
+      await expect(panel.locator('.smart-mapper-column').first()).toBeVisible({ timeout: 15000 });
+      await expect(panel.locator('.smart-mapper-meta').first()).toContainText(csv);
     });
 
     test('shows column preview after upload', async ({ page }) => {
-      const templateSelector = new TemplateSelectorPage(page);
-      const formEditor = new FormEditorPage(page);
-
-      await templateSelector.goto();
-      await templateSelector.searchAndSelectTemplate(TEST_TEMPLATE);
-      await formEditor.waitForFormReady();
-
-      const mapperStep = page.getByRole('button', { name: /smart.*mapper/i }).first();
-      const isMapperVisible = await mapperStep.isVisible().catch(() => false);
-
-      if (!isMapperVisible) {
-        test.skip();
-        return;
-      }
-
-      await mapperStep.click();
-
-      const mapperPanel = page.locator('.smart-mapper');
-      await expect(mapperPanel).toBeVisible();
-
-      const fileInput = mapperPanel.locator('input#smart-mapper-file');
-      const csvFixture = loadCsvFixture('nameplate-complete.csv');
-
-      await fileInput.setInputFiles({
-        name: 'nameplate-complete.csv',
-        mimeType: 'text/csv',
-        buffer: Buffer.from(csvFixture.content),
-      });
-
-      const profileButton = mapperPanel.getByRole('button', { name: /profile file/i }).first();
-      await expect(profileButton).toBeEnabled({ timeout: 5000 });
-      await profileButton.click();
-
-      // Should show profiled column preview data
-      const sourceColumns = mapperPanel.locator('.smart-mapper-column-title strong');
-      await expect(sourceColumns.first()).toBeVisible({ timeout: 15000 });
-
-      const sourceColumnCount = await sourceColumns.count();
-      expect(sourceColumnCount).toBeGreaterThan(0);
-
-      const profileMeta = mapperPanel.locator('.smart-mapper-meta').first();
-      await expect(profileMeta).toBeVisible();
-      await expect(profileMeta).toContainText(/columns/i);
+      const panel = await profileInEditor(page);
+      const columns = panel.locator('.smart-mapper-column-title strong');
+      await expect(columns.first()).toBeVisible({ timeout: 15000 });
+      await expect(columns).toHaveCount(14);
+      await expect(columns.nth(3)).toHaveText('SerialNumber');
+      const meta = panel.locator('.smart-mapper-meta').first();
+      await expect(meta).toBeVisible();
+      await expect(meta).toContainText(/14 columns/i);
     });
   });
 
   test.describe('Malformed CSV Handling', () => {
-    test('handles malformed CSV gracefully', async ({ request }) => {
-      const api = new APIClient(request, API_BASE_URL);
-      const csvBuffer = loadCsvBuffer('nameplate-malformed.csv');
-
-      try {
-        const result = await api.uploadMapperFile(csvBuffer, 'nameplate-malformed.csv');
-
-        // Should still parse, even with malformed data
-        expect(result.session_id).toBeDefined();
-      } catch (error) {
-        // Or should return a meaningful error
-        expect(error).toBeDefined();
-      }
+    test('handles malformed CSV gracefully', async () => {
+      const dataset = await profile(api, malformed);
+      expect(dataset.profile_id).toMatch(/\S/);
+      expect(dataset.sample_rows).toHaveLength(5);
+      expect(dataset.sample_rows[0][3]).toBe('invalid-date');
+      expect(dataset.columns[3]).toMatchObject({
+        name_original: 'DateOfManufacture',
+        inferred_type: 'mixed',
+      });
+      expect(dataset.sample_rows[4][1]).toBe('Quoted "Company" Name');
     });
 
-    test('missing values are handled', async ({ request }) => {
-      const api = new APIClient(request, API_BASE_URL);
-      const csvBuffer = loadCsvBuffer('nameplate-malformed.csv');
-
-      let result: Awaited<ReturnType<typeof api.uploadMapperFile>> | null = null;
-      try {
-        result = await api.uploadMapperFile(csvBuffer, 'nameplate-malformed.csv');
-      } catch {
-        // API not available
-      }
-
-      // Skip if Smart Mapper API not available
-      if (!result || !result.session_id) {
-        test.skip();
-        return;
-      }
-
-      // Profile should still be generated
-      expect(result.profile).toBeDefined();
+    test('missing values are handled', async () => {
+      const dataset = await profile(api, malformed);
+      expect(dataset.sample_rows[1]).toEqual([
+        null,
+        'Missing URI Corp',
+        'SN-BAD-002',
+        '2024-01-15',
+      ]);
+      expect(dataset.sample_rows[3]).toEqual([
+        'https://example.com/partial',
+        null,
+        'SN-BAD-003',
+        null,
+      ]);
+      expect(dataset.columns.map(({ null_rate }) => null_rate)).toEqual([0.2, 0.2, 0, 0.2]);
     });
   });
 });
