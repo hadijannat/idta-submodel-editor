@@ -281,7 +281,7 @@ For files in an imported package, Studio checks recognized PNG, JPEG, SVG and PD
 
 On 17 December 2026 we reopened all 146 archived AASX packages from the receiver exercise below. All 73 JSON and 73 XML packages passed a buyer request requiring independent read-back with BaSyx Python 2.1.0. We checked the models, identifiers and attachments, then reopened the buyer ZIPs. Every product kept its original SHA-256. [Compare each result with the earlier run](../reference/studio-reader-2026-12-17.csv).
 
-The 22 earlier differences came from 108 entities across 11 guides. When an entity had no specific asset IDs, the BaSyx JSON writer added an empty list. The [AAS 3.1 JSON schema](https://github.com/admin-shell-io/aas-specs-metamodel/blob/v3.1.2/schemas/json/aas.json#L540-L546) requires at least one entry if the field is present. Studio omits that one empty field when encoding the BaSyx entity for comparison. It leaves the supplier file untouched.
+The 22 affected packages had 108 differences across 54 distinct entity paths in 11 guides, each checked in JSON and XML. When an entity had no specific asset IDs, the BaSyx JSON writer added an empty list. The [AAS 3.1 JSON schema](https://github.com/admin-shell-io/aas-specs-metamodel/blob/v3.1.2/schemas/json/aas.json#L540-L546) requires at least one entry if the field is present. Studio omits that one empty field when encoding the BaSyx entity for comparison. It leaves the supplier file untouched.
 
 A supplied empty list still fails the model check. Missing or changed identifiers, changed attachments and other differences still block a delivery that requires the reader. These local checks do not measure an external server’s behavior.
 

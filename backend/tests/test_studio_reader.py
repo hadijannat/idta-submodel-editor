@@ -1,0 +1,93 @@
+"""Strict BaSyx read-back must preserve populated IDs and unrelated collections."""
+
+from copy import deepcopy
+
+import pytest
+from basyx.aas import model
+from basyx.aas.adapter.json import AASToJsonEncoder
+
+from app.services.studio import delivery
+from app.services.studio.models import nodes
+
+from .test_studio_published import product
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("invalid", [[], None])
+def test_invalid_specific_asset_ids_do_not_reach_independent_reader(fmt, invalid):
+    payload = product("02004@2.0.4", fmt)
+    entity = next(
+        row
+        for _, row in nodes(payload["environment"])
+        if row.get("modelType") == "Entity"
+    )
+    entity["specificAssetIds"] = invalid
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    assert report["reader"]["status"] == "not-tested"
+    assert any(
+        i["group"] == "model" and i["severity"] == "error" for i in report["issues"]
+    )
+    assert "specificAssetIds" in entity and entity["specificAssetIds"] == invalid
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("damage", ["missing", "empty", "changed"])
+def test_populated_entity_ids_must_survive_independent_read(fmt, damage, monkeypatch):
+    payload = product("02011@1.1.4", fmt)
+    payload["buyer"]["require"] = ["reader"]
+    entity = next(
+        row
+        for _, row in nodes(payload["environment"])
+        if row.get("entityType") == "SelfManagedEntity"
+    )
+    entity.pop("globalAssetId")
+    entity["specificAssetIds"] = [{"name": "PlantTag", "value": "BR-42"}]
+    original = deepcopy(payload["environment"])
+    accepted, data = delivery.review(payload, set())
+    assert accepted["ready"] and accepted["reader"]["modelMatches"] and data
+    assert delivery.inspect(data, "aasx")["environment"] == original
+
+    encode = AASToJsonEncoder.default
+
+    def corrupt_readback(encoder, obj):
+        value = encode(encoder, obj)
+        if isinstance(obj, model.Entity) and obj.specific_asset_id:
+            if damage == "missing":
+                del value["specificAssetIds"]
+            elif damage == "empty":
+                value["specificAssetIds"] = []
+            else:
+                value["specificAssetIds"] = [{"name": "PlantTag", "value": "BR-43"}]
+        return value
+
+    monkeypatch.setattr(AASToJsonEncoder, "default", corrupt_readback)
+    blocked, data = delivery.review(payload, set())
+    assert blocked["roundtrip"] and not blocked["ready"] and data is None
+    assert blocked["reader"]["status"] == "different"
+    assert "specificAssetIds" in blocked["reader"]["firstDifference"]
+    assert any(
+        i["group"] == "buyer" and i["severity"] == "error" for i in blocked["issues"]
+    )
+    assert payload["environment"] == original
+
+
+@pytest.mark.parametrize(
+    ("target", "field"),
+    [(model.Entity, "extensions"), (model.AssetInformation, "specificAssetIds")],
+)
+def test_reader_does_not_ignore_other_empty_collections(monkeypatch, target, field):
+    payload = product("02004@2.0.4")
+    payload["buyer"]["require"] = ["reader"]
+    encode = AASToJsonEncoder.default
+
+    def add_unexpected_list(encoder, obj):
+        value = encode(encoder, obj)
+        if isinstance(obj, target):
+            value[field] = []
+        return value
+
+    monkeypatch.setattr(AASToJsonEncoder, "default", add_unexpected_list)
+    blocked, data = delivery.review(payload, set())
+    assert blocked["roundtrip"] and not blocked["ready"] and data is None
+    assert blocked["reader"]["firstDifference"].endswith("." + field)
