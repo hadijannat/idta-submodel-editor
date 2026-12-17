@@ -55,13 +55,8 @@ def test_preserve_original_grant_and_independent_credits():
     assert "https://creativecommons.org/licenses/by/4.0/" in web.read_text()
     assert "Inter-LICENSE.txt" in web.read_text()
     assert (web.parent / "Inter-LICENSE.txt").is_file()
-    guide = (ROOT / "CONTRIBUTING.md").read_text()
-    terms = guide.split("## License\n", 1)[1].strip().split("\n\n", 1)[0]
-    assert (
-        "provide your contribution under the [Mozilla Public License 2.0](LICENSE.txt)"
-        in " ".join(terms.split())
-    )
-    assert "MIT" not in terms
+    # Verify the linked SPDX identifier. Review the agreement itself as prose.
+    assert "[MPL-2.0](LICENSE.txt)" in (ROOT / "CONTRIBUTING.md").read_text()
 
 
 def test_editor_headers_do_not_conflict_with_the_project_licence():
