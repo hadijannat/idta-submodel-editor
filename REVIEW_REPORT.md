@@ -19,6 +19,12 @@ Use this file to record prioritized review findings and remediation status for e
 | Lint | The version in #362 still resolves an affected [minimatch](https://github.com/advisories/GHSA-c859-jr93-m5j4). | Align ESLint 10.17.0 and TypeScript ESLint 8.76.0 with minimatch 11.0.15 and [semver](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) 6.3.2 and 7.8.6. |
 | Tests | The version in #376 still resolves an affected [mocker](https://github.com/advisories/GHSA-qxg6-89mg-rqv8). | Update Vitest, its mocker and coverage adapter together to 4.1.12. |
 
+### Review workflow security · 2026-12-17
+
+**P1 · Action versions.** [The CodeQL advisory](https://github.com/github/codeql-action/security/advisories/GHSA-r4rr-x8p7-qv2x) covers the previous pins and the three single-step proposals. The workflow supplies neither affected credential input. All three steps now use the same verified 4.39.7 commit. Applying each proposal separately failed the existing consistency test.
+
+**P1 · Untrusted content.** The on-demand action now uses [Claude Code Action 1.0.298](https://github.com/anthropics/claude-code-action/security/advisories/GHSA-3p87-cmgv-85j2). The new test in `.github/scripts/test_claude_workflow_pins.py` checks the explicit fork and untrusted-content controls. It failed before the change. The trigger, permissions and single invocation remain unchanged.
+
 ### Buyer product links · 2026-12-17
 
 **P2 · Inconsistent feedback.** The product list and editor accepted a space or invalid port in a required product link and flagged uppercase HTTPS. The old checks failed 29 cases in `frontend/src/studio/productIndex.test.ts`. Both views now share 36 examples in `frontend/tests/contracts/product-links.json` with delivery and incoming inspection in `backend/tests/test_studio_product_links.py`. The browser test follows a saved correction through package review. Server validation is unchanged.
