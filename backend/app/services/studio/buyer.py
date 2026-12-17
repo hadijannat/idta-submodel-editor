@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator
-from typing import Any, Literal
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import ValidationError
 
 from .attachments import package_path, web_address
 from .models import (
@@ -19,6 +18,7 @@ from .models import (
     source_for,
 )
 from .package import Part
+from .requirements import Buyer
 from .safety import ARTWORK, StudioError, media_type
 
 NAMEPLATE_FIELDS = {
@@ -27,42 +27,6 @@ NAMEPLATE_FIELDS = {
     "logo": "CompanyLogo",
     "marking": "Markings",
 }
-
-
-class Buyer(BaseModel):
-    """Portable, explicit buyer requirements. The template and metamodel are separate."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    schemaVersion: Literal[1]
-    name: str = Field(min_length=1, max_length=80)
-    version: str = Field(min_length=1, max_length=30)
-    template: Literal["02006-4.0", "any"]
-    target: Literal["3.1", "3.0"]
-    format: Literal["aasx-json", "aasx-xml", "json", "xml"]
-    languages: list[str] = Field(max_length=12)
-    require: list[
-        Literal[
-            "serial",
-            "link",
-            "logo",
-            "marking",
-            "embedded",
-            "definitions",
-            "technical",
-            "handover",
-            "materials",
-            "manufacturing",
-            "reader",
-        ]
-    ] = Field(max_length=11)
-
-    @field_validator("languages")
-    @classmethod
-    def check_languages(cls, values: list[str]) -> list[str]:
-        if any(not re.fullmatch(r"[a-z]{2,3}(-[A-Z]{2})?", s) for s in values):
-            raise ValueError("Use simple language codes such as en or de.")
-        return values
 
 
 def read_buyer(profile: Any) -> Buyer | None:

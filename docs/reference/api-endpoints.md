@@ -40,6 +40,57 @@ To inspect the catalogue, summary and plan separately, run these commands in a s
 
 The `guides` value selects a client contract. The bundled snapshot returns 3 entries for `v1` (also the default), 5 for `v2`, 17 for `v3`, 35 for `v4`, 58 for `v5` and 77 for `v6`. A server that predates a requested contract may reject the version. Upgrade the backend before the UI and keep their installed resources together.
 
+### Author a buyer request
+
+Buyer schema v2 defines a versioned set of requirements. The guide contract above determines which templates the service can resolve. Each request carries the exact selection so an upgrade cannot silently redirect a rule to another release.
+
+| Route | Contract |
+| --- | --- |
+| `GET /api/studio/requirements/schema` | Read the JSON Schema for a v2 request. It describes the file structure, allowed operators and operand counts. |
+| `GET /api/studio/requirements/fields/{code}` | Use a code from `templates?guides=v6`. The response contains `guide`, `version`, `releaseHash`, `sourceSha256` and the ordered `fields` array. Works for quick starts and published plans. |
+| `POST /api/studio/requirements/validate` | Send a complete request as `application/json`. The service validates its structure, guide identities and field rules. A successful response contains the checked request. The service stores nothing. |
+
+To try a bilingual requirement on Digital Nameplate, run this example with Python 3 and a local server.
+
+```python
+import json
+from urllib.request import Request, urlopen
+
+api = "http://localhost:8000/api/studio/requirements"
+with urlopen(api + "/fields/02006", timeout=10) as response:
+    fields = json.load(response)
+guide = {key: fields[key] for key in ("guide", "version", "releaseHash")}
+guide["rules"] = [{
+    "field": "ManufacturerName", "operator": "languages", "values": ["de", "en"],
+    "severity": "required", "scope": "every", "note": "Provide both translations."
+}]
+profile = {
+    "schemaVersion": 2, "name": "Valve procurement", "version": "1.0",
+    "template": "any", "target": "3.1", "format": "aasx-json",
+    "languages": [], "require": ["reader"], "guides": [guide]
+}
+request = Request(api + "/validate", json.dumps(profile).encode(),
+                  {"Content-Type": "application/json"})
+with urlopen(request, timeout=10) as response:
+    assert json.load(response) == profile
+```
+
+Copy the exact `field` string from the catalogue. It identifies the entire position, including anonymous rows such as `Markings[].MarkingFile` and named alternatives such as `AutomationMLAttributeAndInterfaceList[onOff].onOff`. The service treats the string as an opaque key. `releaseHash` covers the source and its guide identity, including the plan digest when applicable. It identifies the guide and provides no proof of buyer identity.
+
+A field exposes its operators, source labels, semantic ID, AAS type, optional value type, unit, choices, bounds and repetition metadata. A missing minimum means the source does not declare one. A missing maximum gives no fixed upper bound. An empty operator list excludes a position from authoring. In 02021 the published text choices conflict with the numeric type of `MovingPart`.
+
+| Operator | Required `values` |
+| --- | --- |
+| `present`, `https` | An empty array. Require populated content or an HTTPS address respectively. |
+| `equals`, `oneOf` | One exact string or a set of exact choices. Preserve leading zeros, case and significant spaces. |
+| `between` | Two numeric strings in ascending order, inclusive and in the field's own unit. |
+| `languages` | Up to 12 language tags such as `en` or `de-DE`. Each translation needs text. |
+| `mediaTypes` | Exact lowercase types such as `image/png`. File and attachment checks still apply. |
+
+Each selected guide is required. A rule applies to every occurrence (`every`) or at least one (`any`). Use `required` for blocking conditions and `recommended` for advice. Keep the buyer's note within 280 characters. The top-level `languages`, `template` and `require` retain the v1 package and Digital Nameplate conventions. A request can select up to 77 distinct guides and 256 field rules, one per field per guide, within 64 KiB of UTF-8 JSON. Use AASX for the independent reader or embedded files.
+
+A request check alone does not test a product. In this authoring release the product and transfer routes still accept v1 requests only. Keep the original file when working with an older client. The authoring endpoints return 404 for an unknown catalogue key, 413 for an oversized body, 415 for another media type, 422 for invalid requirements and 503 for damaged guide resources.
+
 ### Open a file
 
 Send one `multipart/form-data` field named `file` to `POST /api/studio/open`. Choose the `purpose` query parameter explicitly when opening a source or a transfer package.
