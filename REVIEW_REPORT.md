@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Buyer Requirements Designer · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The choice of field depends on the exact guide, its paths, types and allowed values. | `backend/scripts/build_studio_guides.py` pins each complete field response. `frontend/src/studio/api.ts` rejects changed bytes and checks the returned terms. `designer.test.ts` and `buyer-designer.spec.ts` cover changed responses, late loads and unavailable positions. |
+| P1 | A second tab could issue different terms under a saved revision. Closing an unsaved order could discard edits. | `BuyerDesigner.tsx` checks saved versions before issuing a download. `storage.ts` checks again during writes. `buyer-designer.spec.ts` covers two tabs, discarded edits, cancellation and fresh supplier fulfillment. `desktop/macos/Studio.swift` includes the draft in its quit guard. |
+| P2 | Large catalogues could mount thousands of repeated issues. | `Review.tsx` renders four findings per row initially. `buyer-designer.spec.ts` opens and closes the full list and checks its last entry. |
+
 ### Supplier checklists for v2 requests · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |

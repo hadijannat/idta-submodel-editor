@@ -83,6 +83,15 @@ export async function recover(): Promise<[Draft[], Preferences]> {
   return [products.sort((a, b) => b.updated - a.updated), prefs ?? defaults];
 }
 
+// A second tab may have reserved this revision while the designer was open.
+// Fetch only the settings object. Products and their attachments can be large.
+export async function savedBuyers() {
+  const db = await open();
+  const tx = db.transaction(settings, 'readonly');
+  const current = await read<Preferences | undefined>(tx.objectStore(settings).get('current'));
+  return current?.buyers ?? [];
+}
+
 export async function assertCurrent(products: Draft[]) {
   const db = await open();
   const unique = new Set(products.map((d) => d.id));

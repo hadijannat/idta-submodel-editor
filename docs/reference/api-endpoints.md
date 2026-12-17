@@ -42,6 +42,8 @@ The `guides` value selects a client contract. The bundled snapshot returns 3 ent
 
 ### Author a buyer request
 
+[Design requirements](../features/supplier-studio.md#design-buyer-requirements) uses these endpoints without a JSON editor. The Studio client verifies the SHA-256 of each field response before offering its choices. Regenerate the client contract with the guide compiler when changing the catalogue. Keep the matching client and API together. A proxy that rewrites the response JSON can invalidate the digest.
+
 Buyer schema v2 defines a versioned set of requirements. The guide contract above determines which templates the service can resolve. Each request carries the exact selection so an upgrade cannot silently redirect a rule to another release.
 
 | Route | Contract |

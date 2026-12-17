@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-08786B.svg)](LICENSE.txt)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18374723.svg)](https://doi.org/10.5281/zenodo.18374723)
 
-**Turn a supplier spreadsheet into an Asset Administration Shell (AAS) your buyer can check.** Map the product data, resolve missing fields and reopen the same AASX the buyer receives.
+**Define the requirements. Prepare the product. Check the delivery.** Supplier Studio connects a buyer’s versioned requirements to the Asset Administration Shell (AAS) that travels with a product. Work in English or German, locally or on your own server.
 
 [Run locally](#run-locally) · [Try a buyer handoff](#try-a-buyer-handoff) · [Search IDTA templates](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases) · [API](docs/reference/api-endpoints.md#supplier-studio) · [macOS](desktop/macos/README.md) · [Documentation](https://hadijannat.github.io/idta-submodel-editor/)
 
@@ -14,6 +14,7 @@
 
 | I have | Start with | What to check |
 | --- | --- | --- |
+| A purchase specification | [Design requirements](docs/features/supplier-studio.md#design-buyer-requirements) | Choose exact IDTA releases, mark fields as required or recommended and issue a versioned request. |
 | A buyer’s requirements | [Respond to a request](docs/features/supplier-studio.md#try-a-bilingual-buyer-request) | Confirm the AAS version, file format, required values and languages. |
 | A CSV or Excel product list | [Import a catalogue](docs/features/supplier-studio.md#check-a-product-catalogue) | Preview the rows and resolve duplicate identifiers before delivery. |
 | An AASX, JSON, XML or buyer ZIP | [Check a file](docs/features/supplier-studio.md#check-an-incoming-file) | Inspect the contents, compare the receipt and decide whether to create a draft. |
@@ -33,6 +34,10 @@ Open [Supplier Studio](http://localhost:8080/studio) for a product or [the class
 
 > [!IMPORTANT]
 > The development stack publishes ports 8080 and 8000 and disables OIDC. Keep those ports private. For shared use, require HTTPS and authenticated access to the UI and API, including `/api/studio/*`. The Keycloak profile alone leaves the backend setting unchanged. Read [deployment settings](docs/reference/configuration.md) before exposing any service.
+
+### Design a request
+
+In **Design requirements**, choose **Digital Nameplate v4.0**, search for `TypeNameOfProduct` and ask for text in `en` and `de`. Add delivery conditions and check the request. Give the downloaded JSON to your supplier and keep a copy with the purchase order. [Follow the worked example](docs/features/supplier-studio.md#design-buyer-requirements) or [try the ready-made request](docs/features/pump-v2.request.json).
 
 ### Try a buyer handoff
 

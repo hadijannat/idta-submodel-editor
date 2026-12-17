@@ -3,7 +3,15 @@ import { Language, useText } from './locale';
 import { formats, label, requirementLabels, titles } from './language';
 import { operators, ruleCount } from './buyerRequest';
 import { DelayedDetails, Icon } from './ui';
-import type { BuyerRequest, Catalogue, FieldRule, GuideResult, Issue, RuleResult } from './types';
+import type {
+  BuyerRequest,
+  Catalogue,
+  Code,
+  FieldRule,
+  GuideResult,
+  Issue,
+  RuleResult,
+} from './types';
 import './buyer.css';
 
 type Props = {
@@ -11,10 +19,21 @@ type Props = {
   catalogue?: Catalogue;
   results?: GuideResult[];
   fix?: (issue: Issue) => void;
+  edit?: (code: Code, field: string) => void;
   digest?: string;
 };
 
-function Line({ rule, result, fix }: { rule: FieldRule; result?: RuleResult; fix?: Props['fix'] }) {
+function Line({
+  rule,
+  result,
+  fix,
+  edit,
+}: {
+  rule: FieldRule;
+  result?: RuleResult;
+  fix?: Props['fix'];
+  edit?: () => void;
+}) {
   const t = useText();
   const locale = useContext(Language);
   const field = rule.field.split('.').pop()!;
@@ -43,6 +62,12 @@ function Line({ rule, result, fix }: { rule: FieldRule; result?: RuleResult; fix
         </small>
         {rule.note && <p className="termNote">{rule.note}</p>}
       </div>
+      {edit && (
+        <button className="textButton small" onClick={edit}>
+          <Icon name="edit" size={14} />
+          {t('Edit rule', 'Regel bearbeiten')}
+        </button>
+      )}
       {result && (
         <div className="termOutcome">
           <strong className={result.passed ? 'met' : blocking ? 'unmet' : 'advice'}>
@@ -80,7 +105,7 @@ function Line({ rule, result, fix }: { rule: FieldRule; result?: RuleResult; fix
   );
 }
 
-export default function BuyerSummary({ buyer, catalogue, results, fix, digest }: Props) {
+export default function BuyerSummary({ buyer, catalogue, results, fix, digest, edit }: Props) {
   const t = useText();
   const locale = useContext(Language);
   const [openOnly, setOpenOnly] = useState(false);
@@ -219,7 +244,15 @@ export default function BuyerSummary({ buyer, catalogue, results, fix, digest }:
                   {group.rules.map((r, j) => {
                     const outcome = summary?.rules[j];
                     if (hidePasses && outcome?.passed) return null;
-                    return <Line key={r.field} rule={r} result={outcome} fix={fix} />;
+                    return (
+                      <Line
+                        key={r.field}
+                        rule={r}
+                        result={outcome}
+                        fix={fix}
+                        edit={edit ? () => edit(group.guide, r.field) : undefined}
+                      />
+                    );
                   })}
                 </ul>
               )}

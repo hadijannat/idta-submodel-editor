@@ -8,6 +8,7 @@ Use the table to find the code behind each step. Browser paths start in
 
 | When a user needs to… | Start here | Preserve this behaviour |
 | --- | --- | --- |
+| Design a buyer request | `BuyerDesigner.tsx`, `designer.ts`, `requirement_fields.py`, `requirements.py` | Verify each loaded field catalogue against the compiled client digest. Compare the checked terms with the draft before downloading it. |
 | Find the requested patch or variant | `releaseSearch.ts`, `quickStarts.ts`, `CreateDialog.tsx` | Search results help the user choose. Opening a release still checks its exact identity and source digest. |
 | Load the matching form | `releases.py`, `published.py`, `models.py` | Resolve the requested catalogue version. Keep older client snapshots available. A missing source must stop the load before another release can be used. |
 | Find products that need attention | `productIndex.ts`, `productChecks.ts` | Check identifiers across the entire workspace, including drafts hidden by a filter. A ready draft still needs a package review. |

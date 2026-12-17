@@ -10,6 +10,7 @@ Use HTTPS when hosting the browser workspace outside localhost or a loopback add
 
 | What you have | Where to start | What happens next |
 | --- | --- | --- |
+| A purchase specification | **Design requirements** | Select releases, define rules and download a request for the supplier. |
 | An AASX, JSON, XML or buyer ZIP | **Check a file** | Inspect the contents before creating or replacing a draft. |
 | A CSV or Excel export | **Import a catalogue** | Map the columns and preview each row before saving. |
 | A request from a customer | **Respond to a request** | Load the request or choose delivery rules. |
@@ -37,7 +38,24 @@ Example products and test marks are fictional. Start from **New product** for re
 
 ![Package review with model, buyer, file and independent reader results](supplier-studio-review.png)
 
-### Try a bilingual buyer request
+## Design buyer requirements
+
+Choose **Design requirements** on **Products**. You can start with a blank order, choose a saved request under **Start from**, or use **Import JSON**. Importing a v1 request creates a separate v2 copy with the original package conditions. The schema version describes the file format. Your revision identifies an agreement with a supplier.
+
+1. **Guides**. Enter a name such as `P-402 · Process pumps` and revision `1.0`. Search for `02006` and choose **Digital Nameplate v4.0**. Each selected guide requires a matching submodel, even if you add no field rules.
+2. **Field rules**. Search for `TypeNameOfProduct`. Confirm the full path, choose **Add rule** and set **Condition** to **Text in each language**. Enter `en`, choose **Add language** and enter `de`. Keep **Required** and **Every occurrence**. Add a supplier note if the source of the name matters.
+3. **Delivery**. Select AAS 3.1 and AASX with JSON. Choose **Independent BaSyx read-back** if your receiver needs it. File attachments require AASX.
+4. **Review and share**. Check the guide version, field rules, delivery conditions and fingerprint. Choose **Save locally** to retain the revision in this browser. Choose **Download request** to share the JSON file. Keep your original with the order. The supplier can now [fulfil the checklist](#fulfil-a-versioned-field-checklist). Use **Start product** to try the request yourself.
+
+![Buyer Requirements Designer with a rule for the English and German product name on a digital nameplate](buyer-designer.png)
+
+**Changing an agreement**. Choose **New revision** after review, or change the revision on an imported copy. Compare the old and new terms before sharing. A saved name and revision cannot be reused for different rules. Download alone does not save to the local catalogue. Studio remembers downloads while the Designer is open. Retain the file to compare revisions across devices or sessions.
+
+**Choosing a condition**. Search by label, full path, unit or concept ID. Studio offers only conditions supported by that position. Check a value is present, match one exact value, select from a list, set an inclusive range, require translations, allow specific media types or require an HTTPS link. Link checks do not visit the address. Preserve leading zeros and spaces when an exact code matters. A recommendation may remain open. It cannot remove a required template field.
+
+**Coverage**. The [bundled snapshot](../reference/studio-guides.md) offers 77 choices across 75 published release lines. Of 8,095 field positions, 8,094 support rules. In `02021@1.0.3`, `TransformationMechanism.RackDrive.MovingPart` has conflicting published types. Studio shows the position and disables rule creation. Requests can have up to 256 field rules and must fit within 64 KiB. Checking the order verifies its structure and known guide constraints. Review a real product separately to determine whether it satisfies the order.
+
+## Try a bilingual buyer request
 
 A pump buyer needs the product name in English and German. The attached
 logo and test marking must travel with the product. The receiver asks for
