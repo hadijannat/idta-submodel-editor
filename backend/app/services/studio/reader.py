@@ -15,6 +15,23 @@ from .package import Part
 from .safety import digest, read_json, safe_path
 
 
+class _ReaderEncoder(basyx_json.AASToJsonEncoder):
+    """Render an empty BaSyx Entity ID collection as an absent optional field."""
+
+    def default(self, obj: object) -> object:
+        result = super().default(obj)
+        # BaSyx 2.1 initializes this collection even for an absent attribute.
+        # AAS JSON requires at least one entry when specificAssetIds is present.
+        if (
+            isinstance(obj, model.Entity)
+            and not obj.specific_asset_id
+            and isinstance(result, dict)
+            and result.get("specificAssetIds") == []
+        ):
+            del result["specificAssetIds"]
+        return result
+
+
 def comparison_view(value: Any, field_name: str = "") -> Any:
     """Compare two SDK views without rewriting either model or its exported bytes.
 
@@ -104,11 +121,10 @@ def reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
             "BaSyx returned a different qualifier value. It can omit an explicit false. "
             "Check the recipient's reader. The original model was kept."
         )
-    if diff and diff.endswith(".specificAssetIds"):
+    if diff and ".specificAssetIds" in diff:
         return (
-            "BaSyx returned different entity asset identifiers. It can add an empty "
-            "specificAssetIds array when the original has none. "
-            "Check the recipient's reader. The original model was kept."
+            "BaSyx returned different specificAssetIds. Check the asset identifiers "
+            "with the recipient. The original model was kept."
         )
     if diff and diff.endswith(".value"):
         row = next(
@@ -166,7 +182,7 @@ def independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
             for name in files
         }
         rendered = io.StringIO()
-        basyx_json.write_aas_json_file(rendered, store)
+        basyx_json.write_aas_json_file(rendered, store, encoder=_ReaderEncoder)
         independent = read_json(rendered.getvalue().encode())
         first_change = source_difference(obj, independent)
         model_match = first_change is None

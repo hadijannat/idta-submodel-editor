@@ -354,18 +354,6 @@ def test_mismatched_installed_guide_is_rejected(monkeypatch, tmp_path):
 @pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
 def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fmt):
     payload = product(code, fmt)
-    if code == "02004@2.0.4":
-        # The optional co-managed entity makes BaSyx 2.1 emit an invalid
-        # empty array. A strict handoff must still fail with that field.
-        with_entity, data = delivery.review(payload, set())
-        assert not with_entity["ready"] and data is None
-        assert with_entity["reader"]["status"] == "different"
-        assert with_entity["reader"]["firstDifference"].endswith(".specificAssetIds")
-        assert any("specificAssetIds" in i["message"] for i in with_entity["issues"])
-        sm = payload["environment"]["submodels"][0]
-        sm["submodelElements"] = [
-            s for s in sm["submodelElements"] if s["idShort"] != "Entities"
-        ]
     if published.summaries()[code].get("omittedDefinitions"):
         blocked, data = delivery.review(payload, set())
         assert not blocked["ready"] and data is None
@@ -374,32 +362,16 @@ def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fm
             for i in blocked["issues"]
         )
         payload["buyer"]["require"] = ["reader"]
-    entity_delta = code in {
-        "02010@1.0.3",
-        "02011@1.0.3",
-        "02011@1.1.4",
-        "02021@1.0.3",
-        "02037-1@1.0",
-        "02048@1.0.1",
-        "02050@1.0.1",
-        "02062@1.0",
-        "02063@1.0.3",
-        "02078-2@1.0",
-    }
-    if entity_delta:
-        strict, data = delivery.review(payload, set())
-        assert not strict["ready"] and data is None
-        assert strict["reader"]["status"] == "different"
-        assert strict["reader"]["firstDifference"].endswith(".specificAssetIds")
-        assert any(
-            "specificAssetIds" in i["message"] and i["severity"] == "error"
-            for i in strict["issues"]
-        )
-        # A separate, non-strict request still requires exact source round-trip.
-        payload["buyer"]["require"] = []
+    original = deepcopy(payload["environment"])
+    assert "reader" in payload["buyer"]["require"]
     result, data = delivery.review(payload, set())
     assert result["ready"] and result["roundtrip"] and data, result["issues"][:4]
-    assert result["reader"]["status"] == ("different" if entity_delta else "passed")
+    assert payload["environment"] == original
+    assert result["reader"]["status"] == "passed"
+    assert result["reader"]["modelMatches"]
+    assert result["reader"]["identifiersMatch"]
+    assert result["reader"]["attachmentsMatch"]
+    assert result["reader"]["firstDifference"] is None
     meta = published.summaries()[code]
     assert result["templates"] == [meta["number"]]
     assert result["templateSources"] == [
@@ -415,6 +387,78 @@ def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fm
     reopened = handoff.open_delivery(base64.b64decode(package["data"]))
     assert reopened["environment"] == payload["environment"]
     assert reopened["source"]["sha256"] == hashlib.sha256(data).hexdigest()
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("invalid", [[], None])
+def test_invalid_specific_asset_ids_do_not_reach_independent_reader(fmt, invalid):
+    payload = product("02004@2.0.4", fmt)
+    entity = next(
+        row for _, row in nodes(payload["environment"]) if row.get("modelType") == "Entity"
+    )
+    entity["specificAssetIds"] = invalid
+    report, data = delivery.review(payload, set())
+    assert not report["ready"] and data is None
+    assert report["reader"]["status"] == "not-tested"
+    assert any(
+        i["group"] == "model" and i["severity"] == "error" for i in report["issues"]
+    )
+    assert "specificAssetIds" in entity and entity["specificAssetIds"] == invalid
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("damage", ["lost", "changed"])
+def test_populated_entity_ids_must_survive_independent_read(fmt, damage, monkeypatch):
+    payload = product("02011@1.1.4", fmt)
+    payload["buyer"]["require"] = ["reader"]
+    entity = next(
+        row
+        for _, row in nodes(payload["environment"])
+        if row.get("entityType") == "SelfManagedEntity"
+    )
+    entity.pop("globalAssetId")
+    entity["specificAssetIds"] = [{"name": "PlantTag", "value": "BR-42"}]
+    original = deepcopy(payload["environment"])
+    accepted, data = delivery.review(payload, set())
+    assert accepted["ready"] and accepted["reader"]["modelMatches"] and data
+    assert delivery.inspect(data, "aasx")["environment"] == original
+
+    encode = reader.basyx_json.AASToJsonEncoder.default
+
+    def corrupt_readback(encoder, obj):
+        value = encode(encoder, obj)
+        if isinstance(obj, reader.model.Entity) and obj.specific_asset_id:
+            value["specificAssetIds"] = (
+                [] if damage == "lost" else [{"name": "PlantTag", "value": "BR-43"}]
+            )
+        return value
+
+    monkeypatch.setattr(reader.basyx_json.AASToJsonEncoder, "default", corrupt_readback)
+    blocked, data = delivery.review(payload, set())
+    assert blocked["roundtrip"] and not blocked["ready"] and data is None
+    assert blocked["reader"]["status"] == "different"
+    assert "specificAssetIds" in blocked["reader"]["firstDifference"]
+    assert any(
+        i["group"] == "buyer" and i["severity"] == "error" for i in blocked["issues"]
+    )
+    assert payload["environment"] == original
+
+
+def test_reader_does_not_ignore_other_empty_collections(monkeypatch):
+    payload = product("02004@2.0.4")
+    payload["buyer"]["require"] = ["reader"]
+    encode = reader.basyx_json.AASToJsonEncoder.default
+
+    def add_unexpected_list(encoder, obj):
+        value = encode(encoder, obj)
+        if isinstance(obj, reader.model.Entity):
+            value["extensions"] = []
+        return value
+
+    monkeypatch.setattr(reader.basyx_json.AASToJsonEncoder, "default", add_unexpected_list)
+    blocked, data = delivery.review(payload, set())
+    assert blocked["roundtrip"] and not blocked["ready"] and data is None
+    assert blocked["reader"]["firstDifference"].endswith(".extensions")
 
 
 def test_a_required_value_must_be_in_its_declared_scope():

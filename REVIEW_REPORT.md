@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Independent entity read-back · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | BaSyx Python wrote an absent entity identifier list as an empty array in 22 archived products. | Use an entity-specific encoder in `backend/app/services/studio/reader.py`. Preserve the source and strict comparison. [All 146 archived products passed](docs/reference/studio-reader-2026-12-17.csv) with unchanged bytes. Tests reject invalid lists and changes to real IDs or other fields. |
+
 ### Reproducible conformance fixtures · 2026-12-16
 
 | Priority | Finding | Resolution and evidence |
