@@ -281,7 +281,12 @@ export async function upload<P extends keyof UploadResults>(
   return result;
 }
 
-export async function inspectDelivery(original: File, file: File, signal: AbortSignal) {
+export async function inspectDelivery(
+  original: File,
+  file: File,
+  signal: AbortSignal,
+  catalogue: Catalogue
+) {
   const zip = /\.zip$/i.test(file.name);
   if (!original.size || original.size > 65536 || !/\.json$/i.test(original.name))
     throw new BuyerProblem(
@@ -302,7 +307,7 @@ export async function inspectDelivery(original: File, file: File, signal: AbortS
   body.set('original', original);
   const report = await request<Inspection>('/inspect', { method: 'POST', body, signal });
   signal.throwIfAborted();
-  await verifyInspection(report, original, file, signal);
+  await verifyInspection(report, original, file, signal, catalogue);
   return report;
 }
 

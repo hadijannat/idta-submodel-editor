@@ -288,7 +288,7 @@ For a ZIP, Studio verifies the product digest and compares the enclosed request 
 
 Open **File hashes and identifiers** to see exactly which files were checked. A saved revision is serialized for this check, so its byte hash can differ from a hand-formatted JSON file. The request fingerprint records the validated terms. Replacing either file clears the result.
 
-The service evaluates the received product directly. It runs the independent reader on the original AASX after required checks pass. A report is unsigned. Confirm the sender, the physical goods and any contractual acceptance through your normal process. To edit the product, [open a file separately](#check-an-incoming-file).
+The service evaluates the received product directly. It runs the independent reader on the original AASX after required checks pass. The independent check filters the BaSyx adapter’s diagnostic messages, which can include supplier identifiers. Limit access and retention for service and proxy logs. A report is unsigned. Confirm the sender, the physical goods and any contractual acceptance through your normal process. To edit the product, [open a file separately](#check-an-incoming-file).
 
 ## Check an incoming file
 

@@ -1,9 +1,10 @@
 // @vitest-environment node
-import { hash } from './integrity';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { payloadDigest, profile, reviewed } from '../../tests/buyerFixtures';
+import { quickStarts } from '../../tests/studioFixtures';
 import { inspectDelivery } from './api';
 import { BuyerProblem } from './buyerRequest';
+import { hash } from './integrity';
 import { verifyInspection } from './receipt';
 import type { Buyer, Inspection } from './types';
 
@@ -62,8 +63,17 @@ function sample(): Inspection {
     ],
   };
 }
+const catalogue = {
+  ...quickStarts,
+  '02006': {
+    ...quickStarts['02006'],
+    version: '4.0',
+    sha256: 'c'.repeat(64),
+    semanticId: 'urn:nameplate',
+  },
+};
 const check = (r: Inspection, file = product, order = original(r.buyer)) =>
-  verifyInspection(r, order, file, new AbortController().signal);
+  verifyInspection(r, order, file, new AbortController().signal, catalogue);
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -126,6 +136,51 @@ describe('independent incoming report', () => {
       },
     ],
     [
+      'unidentified template',
+      (r) => {
+        r.templates = [null];
+        r.templateSources = [];
+      },
+    ],
+    [
+      'missing source',
+      (r) => {
+        r.templateSources = [];
+      },
+    ],
+    [
+      'duplicate source',
+      (r) => {
+        r.templateSources.push(r.templateSources[0]);
+      },
+    ],
+    [
+      'changed release',
+      (r) => {
+        r.templateSources[0].version = '3.0';
+      },
+    ],
+    [
+      'changed source hash',
+      (r) => {
+        r.templateSources[0].sha256 = 'd'.repeat(64);
+      },
+    ],
+    [
+      'changed reference',
+      (r) => {
+        r.templateSources[0].semanticId = 'urn:unknown';
+      },
+    ],
+    [
+      'unfamiliar group',
+      (r) => {
+        Object.assign(r, {
+          issues: [{ severity: 'warning', group: 'constructor', path: '', message: 'Advice' }],
+        });
+      },
+    ],
+    [
       'missing result',
       (r) => {
         r.requirements = [];
@@ -141,7 +196,7 @@ describe('independent incoming report', () => {
       'extra guide match',
       (r) => {
         r.requirements![0].matches = 3;
-        r.requirements![0].rules = [];
+        Object.assign(r.requirements![0].rules[0], { checked: 3, satisfied: 3 });
       },
     ],
     [
@@ -201,7 +256,9 @@ describe('independent incoming report', () => {
     [
       'unfamiliar severity',
       (r) => {
-        Object.assign(r, { issues: [{ severity: 'note' }] });
+        Object.assign(r, {
+          issues: [{ severity: 'note', group: 'buyer', path: '', message: 'Check again' }],
+        });
       },
     ],
   ];
@@ -209,6 +266,44 @@ describe('independent incoming report', () => {
     const r = sample();
     change(r);
     await expect(check(r)).rejects.toThrow(BuyerProblem);
+  });
+
+  it('accounts for every instance of the same requested guide on a pass', async () => {
+    const r = sample();
+    r.templates.push('02006');
+    r.ids.push('other');
+    r.templateSources.push({ ...r.templateSources[0], submodel: 1 });
+    r.reader.identifiables = 3;
+    await expect(check(r)).rejects.toThrow(BuyerProblem);
+    r.requirements![0].matches = 2;
+    Object.assign(r.requirements![0].rules[0], { checked: 2, satisfied: 2 });
+    await check(r);
+    // A recognized candidate can fail its full reference check on a blocked product.
+    r.passed = false;
+    r.issues = [{ group: 'template', severity: 'error', path: '', message: 'Wrong reference.' }];
+    r.reader = { status: 'not-tested' };
+    r.requirements![0].matches = 1;
+    await check(r);
+  });
+
+  it('does not start a digest when a product read completes after cancellation', async () => {
+    const controller = new AbortController();
+    const product = new File(['{}'], 'pump.aasx');
+    const read = product.arrayBuffer.bind(product);
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    vi.spyOn(product, 'arrayBuffer').mockImplementation(async () => {
+      digest.mockClear();
+      controller.abort();
+      return read();
+    });
+    try {
+      await expect(
+        verifyInspection(sample(), original(profile()), product, controller.signal, catalogue)
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      expect(digest).not.toHaveBeenCalled();
+    } finally {
+      digest.mockRestore();
+    }
   });
 
   it('accepts a warning only when the independent reader is optional and its finding is visible', async () => {
@@ -258,10 +353,12 @@ describe('independent incoming report', () => {
       new File(['{}'], 'order.txt'),
       new File(['x'.repeat(65537)], 'order.json'),
     ]) {
-      await expect(inspectDelivery(request, product, signal)).rejects.toThrow(BuyerProblem);
+      await expect(inspectDelivery(request, product, signal, catalogue)).rejects.toThrow(
+        BuyerProblem
+      );
     }
     await expect(
-      inspectDelivery(original(profile()), new File(['x'], 'bad.exe'), signal)
+      inspectDelivery(original(profile()), new File(['x'], 'bad.exe'), signal, catalogue)
     ).rejects.toThrow(BuyerProblem);
     expect(send).not.toHaveBeenCalled();
   });
@@ -273,7 +370,7 @@ describe('independent incoming report', () => {
       return Response.json(sample());
     });
     await expect(
-      inspectDelivery(original(profile()), product, controller.signal)
+      inspectDelivery(original(profile()), product, controller.signal, catalogue)
     ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

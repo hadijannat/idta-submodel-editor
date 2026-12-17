@@ -69,7 +69,8 @@ def inspect_receipt(data: bytes, fmt: str, original: bytes) -> dict:
         scope=SCOPE,
         original=_identity(original),
         input={"kind": "zip" if delivery else "product", **submitted},
-        **(_identity(raw) if delivery else submitted),
+        size=len(raw),
+        sha256=delivery.product_sha256 if delivery else submitted["sha256"],
         targetBasis="xml-namespace"
         if product.format.endswith("xml")
         else "delivery-report"

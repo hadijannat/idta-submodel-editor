@@ -118,6 +118,7 @@ def deliver(payload: dict, peers: set[str]) -> dict:
 class Delivery:
     file: str
     product: bytes
+    product_sha256: str
     format: str
     target: str
     buyer: Buyer | None
@@ -159,13 +160,14 @@ def unwrap_delivery(data: bytes) -> Delivery:
     extension = fmt.split("-")[0]
     filename = "product." + extension
     product = parts.get("/" + filename)
+    product_sha256 = digest(product) if product else ""
     if (
         receipt.get("file") != filename
         or not product
         or type(report.get("size")) is not int
         or len(product) != report.get("size")
         or len(product) > MAX_TOTAL
-        or digest(product) != report.get("sha256")
+        or product_sha256 != report.get("sha256")
     ):
         raise StudioError(
             "File size or SHA-256 differs from the included delivery report. Keep the original ZIP and check with the sender."
@@ -191,7 +193,7 @@ def unwrap_delivery(data: bytes) -> Delivery:
             raise StudioError("The request does not match the delivery report.")
     if parts.keys() != expected:
         raise StudioError("The buyer ZIP contains missing or unexpected entries.")
-    return Delivery(filename, product, fmt, target, buyer)
+    return Delivery(filename, product, product_sha256, fmt, target, buyer)
 
 
 def open_delivery(data: bytes) -> dict:

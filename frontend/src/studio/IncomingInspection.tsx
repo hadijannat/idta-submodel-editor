@@ -59,7 +59,7 @@ export default function IncomingInspection({ catalogue, profiles, close }: Props
     setReport(undefined);
     setBusy(true);
     try {
-      const result = await inspectDelivery(original, product, controller.signal);
+      const result = await inspectDelivery(original, product, controller.signal, catalogue);
       if (!controller.signal.aborted) setReport(result);
     } catch (e) {
       if (!controller.signal.aborted) setError(buyerFeedback(e, t));

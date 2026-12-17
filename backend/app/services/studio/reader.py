@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
+from contextvars import ContextVar
 from importlib.metadata import version
 from typing import Any
 
@@ -13,6 +15,20 @@ from basyx.aas.adapter import aasx, json as basyx_json
 from .models import compact, nodes
 from .package import Part
 from .safety import digest, read_json, safe_path
+
+
+# The BaSyx adapters log paths, identifiers and content before returning.
+# Keep diagnostics out of service logs for this call only. Changing a logger's
+# level or redirecting stderr would also affect unrelated concurrent requests.
+_checking_product = ContextVar("studio_checking_product", default=False)
+
+
+def _outside_product_check(record: logging.LogRecord) -> bool:
+    return not _checking_product.get()
+
+
+for _adapter in ("aasx", "json.json_deserialization", "xml.xml_deserialization"):
+    logging.getLogger("basyx.aas.adapter." + _adapter).addFilter(_outside_product_check)
 
 
 class _ReaderEncoder(basyx_json.AASToJsonEncoder):
@@ -153,6 +169,7 @@ def reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
 
 def independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
     info = {"engine": "BaSyx Python"}
+    token = _checking_product.set(True)
     try:
         info["engine"] += " " + version("basyx-python-sdk")
         store: model.DictIdentifiableStore[model.Identifiable] = (
@@ -200,3 +217,5 @@ def independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
     except Exception as exc:
         # A second reader is evidence, never a fallback for the normative model check.
         return {**info, "status": "unreadable", "reason": type(exc).__name__}
+    finally:
+        _checking_product.reset(token)

@@ -17,6 +17,9 @@ Use this file to record prioritized review findings and remediation status for e
 | P1 | Parsing a fresh export could hide a broken received package. | `product_checks.py` sends the original AASX to the independent reader. The test changes ZIP layout, records the reader input and forbids export. |
 | P1 | An oversized original could spool before its file limit was checked. | `routers/studio.py` bounds request, header and file bytes while reading. The streaming test rejects the first oversized chunk. |
 | P2 | A late response or incomplete field results could display an unrelated decision. | `receipt.test.ts` checks both hashes, terms, reader and outcomes. `buyer-inspection.spec.ts` tests cancellation, replacement, saved revisions and visible results on a narrow screen. |
+| P1 | A client could accept an asserted rule match without the requested template in the returned inventory. | `receipt.ts` checks the release, semantic ID, source hash and number of occurrences against the loaded catalogue. `receipt.test.ts` exercises missing, changed and repeated sources. |
+| P2 | BaSyx diagnostics could record supplier paths. | `reader.py` filters adapter logs during the independent read. `test_studio_reader.py` checks redaction on failure and preservation of unrelated logs. |
+| P3 | ZIP inspection repeated a digest and late cancellation could still start hashing in the browser. | Reuse the locally calculated product digest and check cancellation after file reads. Both cases have regression tests. |
 
 ### Buyer Requirements Designer · 2026-12-17
 

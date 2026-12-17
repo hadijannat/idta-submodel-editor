@@ -1,7 +1,7 @@
 import { assertOutcomes, assertSupported, BuyerProblem, sameRequest } from './buyerRequest';
 import { hash } from './integrity';
 import { formats } from './language';
-import type { Buyer, Inspection } from './types';
+import type { Buyer, Catalogue, Guide, Inspection } from './types';
 
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
 const digest = (v: string) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
@@ -102,6 +102,34 @@ function checkProduct(r: Inspection) {
     reject();
 }
 
+// A guide number alone cannot distinguish a patch or companion template.
+// Each reported source must describe a distinct recognized submodel.
+function checkMatches(receipt: Inspection, catalogue: Catalogue) {
+  const { templates, templateSources, requirements, passed } = receipt;
+  const key = (source: Pick<Guide, 'number' | 'version' | 'sha256' | 'semanticId'>) =>
+    JSON.stringify([source.number, source.version, source.sha256, source.semanticId]);
+  const counts = new Map<string, number>();
+  const seen = new Set<number>();
+  for (const source of templateSources) {
+    const pos = source.submodel;
+    if (pos === undefined || seen.has(pos)) reject();
+    seen.add(pos);
+    const id = key(source);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  if (seen.size !== templates.filter((v) => v !== null).length) reject();
+  if (!requirements) return;
+
+  // A candidate with the wrong full semantic reference may have been
+  // excluded from the count. The service blocks those deliveries.
+  for (const result of requirements) {
+    const guide = catalogue[result.guide];
+    if (!guide) reject();
+    const available = counts.get(key(guide)) ?? 0;
+    if (result.matches > available || (passed && result.matches !== available)) reject();
+  }
+}
+
 function checkDecision(receipt: Inspection, kind: 'product' | 'zip') {
   const { buyer, enclosed, format, target, passed, issues, requirements } = receipt;
   const match =
@@ -131,7 +159,7 @@ function checkDecision(receipt: Inspection, kind: 'product' | 'zip') {
         ['error', 'warning'].includes(i.severity) &&
         typeof i.message === 'string' &&
         typeof i.path === 'string' &&
-        typeof i.group === 'string'
+        ['identity', 'files', 'buyer', 'model', 'template', 'reader', 'input'].includes(i.group)
     ) ||
     typeof passed !== 'boolean' ||
     passed === issues.some((i) => i.severity === 'error')
@@ -165,7 +193,8 @@ export async function verifyInspection(
   r: Inspection,
   original: File,
   file: File,
-  signal: AbortSignal
+  signal: AbortSignal,
+  catalogue: Catalogue
 ) {
   const suffix = file.name.split('.').pop()!.toLowerCase();
   const kind = suffix === 'zip' ? 'zip' : 'product';
@@ -220,7 +249,10 @@ export async function verifyInspection(
   )
     reject();
   checkDecision(r, kind);
+  checkMatches(r, catalogue);
   signal.throwIfAborted();
-  if ((await hash(new Uint8Array(await file.arrayBuffer()))) !== r.input.sha256) reject();
+  const uploaded = new Uint8Array(await file.arrayBuffer());
+  signal.throwIfAborted();
+  if ((await hash(uploaded)) !== r.input.sha256) reject();
   signal.throwIfAborted();
 }
