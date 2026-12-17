@@ -128,6 +128,47 @@ test('keeps undo local to each visit and saves the new branch after redo', async
   await expect(redo).toBeDisabled();
 });
 
+test('keeps product link feedback consistent from editing to delivery', async ({ page }) => {
+  const visits: string[] = [];
+  await page.route('https://site.test/**', (route) => {
+    visits.push(route.request().url());
+    return route.abort();
+  });
+  await openSample(page);
+  await button(page, 'Use 52062').click();
+  await section(page, 'Product').click();
+  const link = page.locator('#studio-UniqueProductIdentifier');
+  const message = page.locator('#studio-UniqueProductIdentifier-error');
+  await link.fill('https://site.test:bad');
+  await expect(link).toHaveAttribute('aria-invalid', 'true');
+  await expect(message).toHaveText('Enter an HTTPS product link.');
+  await saved(page);
+  await button(page, 'Supplier Studio home').click();
+  const pump = page.locator('.productOpen').filter({ hasText: 'Pump P-402' });
+  await expect(pump).toContainText('1 to fix');
+  await pump.click();
+  await section(page, 'Product').click();
+  await expect(link).toHaveValue('https://site.test:bad');
+  await link.fill('https://site.test/a b');
+  await expect(link).toHaveAttribute('aria-invalid', 'true');
+  await expect(message).toHaveText('Enter an HTTPS product link.');
+  const valid = 'HTTPS://site.test/a%20b';
+  await link.fill(valid);
+  await expect(link).toHaveAttribute('aria-invalid', 'false');
+  await expect(message).toHaveCount(0);
+  await saved(page);
+  await button(page, 'Supplier Studio home').click();
+  await expect(pump).toContainText('Ready to check');
+  await pump.click();
+  const result = await checkPackage(page);
+  expect(result.report.ready).toBe(true);
+  const identifier = elements(result.environment).find(
+    (el) => el.idShort === 'UniqueProductIdentifier'
+  );
+  expect(identifier?.value).toBe(valid);
+  expect(visits).toEqual([]);
+});
+
 test('directs a collision and a buyer-specific language requirement to the right fields', async ({
   page,
 }) => {

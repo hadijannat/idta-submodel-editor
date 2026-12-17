@@ -19,6 +19,10 @@ Use this file to record prioritized review findings and remediation status for e
 | Lint | The version in #362 still resolves an affected [minimatch](https://github.com/advisories/GHSA-c859-jr93-m5j4). | Align ESLint 10.17.0 and TypeScript ESLint 8.76.0 with minimatch 11.0.15 and [semver](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) 6.3.2 and 7.8.6. |
 | Tests | The version in #376 still resolves an affected [mocker](https://github.com/advisories/GHSA-qxg6-89mg-rqv8). | Update Vitest, its mocker and coverage adapter together to 4.1.12. |
 
+### Buyer product links · 2026-12-17
+
+**P2 · Inconsistent feedback.** The product list and editor accepted a space or invalid port in a required product link and flagged uppercase HTTPS. The old checks failed 29 cases in `frontend/src/studio/productIndex.test.ts`. Both views now share 36 examples in `frontend/tests/contracts/product-links.json` with delivery and incoming inspection in `backend/tests/test_studio_product_links.py`. The browser test follows a saved correction through package review. Server validation is unchanged.
+
 ### Checked-in AASX and JSON examples · 2026-12-17
 
 **P2 · Fixture drift.** The committed Nameplate AASX differed from its JSON companion. The Carbon Footprint package still used an earlier XML sample. The refresh now includes both filled instances, their stable references and the published AI Dataset template. The new check in `backend/tests/fixtures/test_generate_fixtures.py` fails on both old pairs and passes on the refreshed files. Two local regenerations gave identical digests for all seven files.

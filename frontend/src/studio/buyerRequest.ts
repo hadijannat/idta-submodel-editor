@@ -203,3 +203,24 @@ export function plateLanguages(buyer: Buyer | null, field: string) {
   const rules = buyer.guides.find((g) => g.guide === '02006')?.rules;
   return rules?.find((r) => r.field === field && r.operator === 'languages')?.values ?? [];
 }
+
+// Limit instant feedback to the single product identifier in the pinned nameplate.
+// The server evaluates the complete request against all matching submodels.
+export function requiresProductLink(buyer: Buyer) {
+  if (buyer.require.includes('link')) return true;
+  return (
+    buyer.schemaVersion === 2 &&
+    buyer.guides.some(
+      (group) =>
+        group.guide === '02006' &&
+        group.version === clientRelease.quickStarts['02006'].version &&
+        matchesRelease(group) &&
+        group.rules.some(
+          (rule) =>
+            rule.field === 'UniqueProductIdentifier' &&
+            rule.operator === 'https' &&
+            rule.severity === 'required'
+        )
+    )
+  );
+}

@@ -2,21 +2,7 @@ import { useId, useState } from 'react';
 import { useText } from './locale';
 import { validProjectMedia } from './plant';
 import { Feedback } from './ui';
-
-// Check the authority as written before URL parsing can turn e.g. http:///file
-// into a different address. Keep the supplier's exact string and never fetch it.
-function isWebAddress(value: string) {
-  const authority = /^https?:\/\/([^/?#]+)/i.exec(value)?.[1];
-  if (!authority || authority.includes('@') || authority.endsWith(':') || /[\s\\\x7f]/.test(value))
-    return false;
-  for (const char of value) if (char.charCodeAt(0) < 32) return false;
-  try {
-    const url = new URL(value);
-    return !!url.hostname && url.port !== '0';
-  } catch {
-    return false;
-  }
-}
+import { isWebAddress } from './webAddress';
 
 export function ExternalLink({
   initialUrl,
