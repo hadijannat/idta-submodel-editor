@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Browser coverage for import, lookup and footprint calculations · 2026-12-17
+
+**P1 · Skipped API checks.** Fourteen Chromium cases skipped when old mapper, semantic search and footprint calls returned unexpected results. The three suites now use the current typed requests and real local services. They check the first CSV row through to its form values, identifiers in the offline dictionary, and a 52.5 kg CO₂e total computed from three activities. [Run all 22 cases](docs/reference/review-playbook.md#mapper-dictionary-and-carbon-footprint-checks) with zero retries. Local negative controls produced three failures as expected for a missing route, empty lookup and rejected calculation.
+
+**P2 · Test fixtures.** The optional semantic mock now uses the offline manufacturer identifier and preserves the total before limiting results. Dedicated unit tests distinguish forced mocks from service errors. The Dataspace policy fixture tests now fail on malformed fixtures or incorrect constraints. Those checks use synthetic policies.
+
 ### Licensing for future versions · 2026-12-17
 
 **P1 · Distribution terms.** The project owner selected MPL 2.0 for the project's own code. `LICENSE.txt`, first-party headers, contributor terms, manifests and the current citation now agree. `LICENSES/MIT.txt` preserves the previous notice. Earlier releases, the IDTA reference materials and dependencies keep their respective terms.

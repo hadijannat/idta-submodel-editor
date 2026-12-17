@@ -2,7 +2,7 @@
  * Policy Builder Tests
  *
  * Tests for ODRL policy creation and management.
- * Automatically falls back to mock responses when real service is unavailable.
+ * Uses a forced Dataspace mock and checks local ODRL fixtures.
  */
 
 import { test, expect } from '@playwright/test';
@@ -87,28 +87,33 @@ test.describe('Policy Builder', () => {
   });
 
   test.describe('Policy Fixtures', () => {
-    test('unrestricted fixture matches expected structure', async () => {
-      try {
-        const fixture = loadPolicyFixture('unrestricted-access');
-
-        expect(fixture.config.access_level).toBe('public');
-        expect(fixture.expectedOdrl).toBeDefined();
-      } catch {
-        // Fixture may not exist
-        test.skip();
-      }
+    test('unrestricted fixture matches expected structure', () => {
+      const fixture = loadPolicyFixture('unrestricted-access');
+      expect(fixture.config.access_level).toBe('public');
+      expect(fixture.expectedOdrl).toMatchObject({
+        '@type': 'Set',
+        permission: [{ action: 'use', constraint: [] }],
+      });
     });
 
-    test('BPN-restricted fixture includes allowed BPNs', async () => {
-      try {
-        const fixture = loadPolicyFixture('bpn-restricted');
-
-        expect(fixture.config.access_level).toBe('restricted');
-        expect(fixture.config.allowed_bpns).toBeDefined();
-        expect(fixture.config.allowed_bpns.length).toBeGreaterThan(0);
-      } catch {
-        test.skip();
-      }
+    test('BPN-restricted fixture includes allowed BPNs', () => {
+      const fixture = loadPolicyFixture('bpn-restricted');
+      const allowed = [createTestBPN(1), createTestBPN(2)];
+      expect(fixture.config).toEqual({ access_level: 'restricted', allowed_bpns: allowed });
+      expect(fixture.expectedOdrl).toMatchObject({
+        permission: [
+          {
+            action: 'use',
+            constraint: [
+              {
+                leftOperand: 'cx-policy:BusinessPartnerNumber',
+                operator: 'isAnyOf',
+                rightOperand: allowed,
+              },
+            ],
+          },
+        ],
+      });
     });
   });
 });
