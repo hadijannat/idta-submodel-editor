@@ -233,7 +233,9 @@ export async function verifyInspection(
     if (!r.enclosed) reject();
     assertSupported(r.enclosed);
   }
+  signal.throwIfAborted();
   const raw = new Uint8Array(await original.arrayBuffer());
+  signal.throwIfAborted();
   let selected: Buyer;
   try {
     selected = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
@@ -241,13 +243,11 @@ export async function verifyInspection(
     reject();
   }
   assertSupported(selected);
-  if (
-    !selected ||
-    !sameRequest(r.buyer, selected) ||
-    (await hash(raw)) !== r.original.sha256 ||
-    (await hash(new TextEncoder().encode(JSON.stringify(r.buyer)))) !== r.buyerSha256
-  )
-    reject();
+  if (!selected || !sameRequest(r.buyer, selected)) reject();
+  if ((await hash(raw)) !== r.original.sha256) reject();
+  signal.throwIfAborted();
+  if ((await hash(new TextEncoder().encode(JSON.stringify(r.buyer)))) !== r.buyerSha256) reject();
+  signal.throwIfAborted();
   checkDecision(r, kind);
   checkMatches(r, catalogue);
   signal.throwIfAborted();

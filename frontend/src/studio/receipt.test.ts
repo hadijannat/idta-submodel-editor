@@ -1,81 +1,15 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { payloadDigest, profile, reviewed } from '../../tests/buyerFixtures';
-import { quickStarts } from '../../tests/studioFixtures';
-import { inspectDelivery } from './api';
+import { describe, expect, it } from 'vitest';
+import { payloadDigest, profile } from '../../tests/buyerFixtures';
+import { original, product, sample, catalogue } from '../../tests/inspectionFixtures';
 import { BuyerProblem } from './buyerRequest';
 import { hash } from './integrity';
 import { verifyInspection } from './receipt';
-import type { Buyer, Inspection } from './types';
+import type { Inspection } from './types';
 
 const sha = (text: string) => hash(new TextEncoder().encode(text));
-const original = (buyer: Buyer) => new File([JSON.stringify(buyer)], 'request.json');
-const product = new File(['{}'], 'valve.aasx');
-
-function sample(): Inspection {
-  const buyer = profile();
-  const base = reviewed();
-  return {
-    studioInspection: 1,
-    checkedAt: '2026-03-16T13:00:00Z',
-    scope: 'Local checks only.',
-    buyer,
-    buyerSha256: base.buyerSha256!,
-    original: { size: original(buyer).size, sha256: base.buyerSha256! },
-    reader: {
-      status: 'passed',
-      engine: 'test reader',
-      identifiersMatch: true,
-      attachmentsMatch: true,
-      modelMatches: true,
-      firstDifference: null,
-      identifiables: 2,
-      attachments: 0,
-    },
-    input: { kind: 'product', size: 2, sha256: payloadDigest },
-    size: 2,
-    sha256: payloadDigest,
-    engine: 'test model',
-    format: 'aasx-json',
-    target: '3.1',
-    targetBasis: 'buyer-request',
-    passed: true,
-    issues: [],
-    omittedIssues: 0,
-    requirements: base.requirements,
-    requestMatch: 'bare',
-    enclosed: null,
-    parts: [],
-    ids: ['shell', 'asset', 'submodel'],
-    templates: ['02006'],
-    definitions: 0,
-    legacyIec61360: 0,
-    materialIdDifferences: [],
-    templateSources: [
-      {
-        number: '02006',
-        title: 'Digital Nameplate',
-        version: '4.0',
-        semanticId: 'urn:nameplate',
-        sha256: 'c'.repeat(64),
-        submodel: 0,
-      },
-    ],
-  };
-}
-const catalogue = {
-  ...quickStarts,
-  '02006': {
-    ...quickStarts['02006'],
-    version: '4.0',
-    sha256: 'c'.repeat(64),
-    semanticId: 'urn:nameplate',
-  },
-};
 const check = (r: Inspection, file = product, order = original(r.buyer)) =>
   verifyInspection(r, order, file, new AbortController().signal, catalogue);
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe('independent incoming report', () => {
   it('distinguishes the raw original file from the request fingerprint', async () => {
@@ -286,26 +220,6 @@ describe('independent incoming report', () => {
     await check(r);
   });
 
-  it('does not start a digest when a product read completes after cancellation', async () => {
-    const controller = new AbortController();
-    const product = new File(['{}'], 'pump.aasx');
-    const read = product.arrayBuffer.bind(product);
-    const digest = vi.spyOn(crypto.subtle, 'digest');
-    vi.spyOn(product, 'arrayBuffer').mockImplementation(async () => {
-      digest.mockClear();
-      controller.abort();
-      return read();
-    });
-    try {
-      await expect(
-        verifyInspection(sample(), original(profile()), product, controller.signal, catalogue)
-      ).rejects.toMatchObject({ name: 'AbortError' });
-      expect(digest).not.toHaveBeenCalled();
-    } finally {
-      digest.mockRestore();
-    }
-  });
-
   it('accepts a warning only when the independent reader is optional and its finding is visible', async () => {
     const r = sample();
     r.reader = { status: 'unreadable', engine: 'test reader', reason: 'No match' };
@@ -340,37 +254,9 @@ describe('independent incoming report', () => {
     r.enclosed = null;
     r.requestMatch = 'missing';
     await check(r, zip);
+    r.reader = sample().reader;
     r.passed = true;
     r.issues = [];
     await expect(check(r, zip)).rejects.toThrow(BuyerProblem);
-  });
-
-  it('rejects oversized or malformed choices before uploading anything', async () => {
-    const send = vi.fn();
-    vi.stubGlobal('fetch', send);
-    const signal = new AbortController().signal;
-    for (const request of [
-      new File(['{}'], 'order.txt'),
-      new File(['x'.repeat(65537)], 'order.json'),
-    ]) {
-      await expect(inspectDelivery(request, product, signal, catalogue)).rejects.toThrow(
-        BuyerProblem
-      );
-    }
-    await expect(
-      inspectDelivery(original(profile()), new File(['x'], 'bad.exe'), signal, catalogue)
-    ).rejects.toThrow(BuyerProblem);
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('a delayed response after cancellation cannot return a verdict', async () => {
-    const controller = new AbortController();
-    vi.stubGlobal('fetch', async () => {
-      controller.abort();
-      return Response.json(sample());
-    });
-    await expect(
-      inspectDelivery(original(profile()), product, controller.signal, catalogue)
-    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

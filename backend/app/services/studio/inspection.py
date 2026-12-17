@@ -110,8 +110,9 @@ def inspect_receipt(data: bytes, fmt: str, original: bytes) -> dict:
     issues.extend(verify_model(obj, product.target))
     issues.extend(evaluate_product(report, obj, parts, buyer, set()))
     # Decide from all findings. Bound only the detail returned to the browser.
+    # Keep buyer advice visible even if model warnings alone fill the list.
     report["issues"] = sorted(
-        issues, key=lambda problem: problem["severity"] != "error"
+        issues, key=lambda i: (i["severity"] != "error", i["group"] != "buyer")
     )[:150]
     if not any(i["severity"] == "error" for i in issues):
         report["passed"] = read_back(report, raw, obj, parts, buyer)

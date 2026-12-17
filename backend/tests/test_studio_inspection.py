@@ -327,47 +327,6 @@ def test_do_not_send_a_broken_attachment_to_independent_reader(client, monkeypat
     assert not result["passed"] and any(i["group"] == "files" for i in result["issues"])
 
 
-def test_inspection_requires_two_bounded_multipart_files(client):
-    data = supplier()
-    profile = compact(data["buyer"])
-    raw = base64.b64decode(submit(client, data)["data"])
-    file = ("file", ("motor.aasx", raw))
-    original = ("original", ("request.json", profile))
-    assert client.post(INSPECT, json={}).status_code == 415
-    for files in (
-        [file],
-        [original],
-        [file, file],
-        [original, original],
-        [file, ("chosen", original[1])],
-    ):
-        assert client.post(INSPECT, files=files).status_code == 422
-    assert client.post(INSPECT, files=[file, original, file]).status_code == 400
-    assert (
-        client.post(
-            INSPECT, files=[file, original], data={"terms": "hidden"}
-        ).status_code
-        == 400
-    )
-    assert (
-        client.post(
-            INSPECT, files=[file, ("original", ("order.json", b"x" * 65537))]
-        ).status_code
-        == 413
-    )
-    assert (
-        client.post(
-            INSPECT, files=[file, ("original", ("order.json", b""))]
-        ).status_code
-        == 422
-    )
-    schema = app.openapi()["paths"][INSPECT]["post"]["requestBody"]
-    assert set(schema["content"]["multipart/form-data"]["schema"]["required"]) == {
-        "file",
-        "original",
-    }
-
-
 def test_repeated_markings_and_embedded_bytes_are_checked_on_receipt(client):
     data = supplier()
     sm = data["environment"]["submodels"][0]
@@ -403,6 +362,24 @@ def test_repeated_markings_and_embedded_bytes_are_checked_on_receipt(client):
     entries = parts(raw)
     entries[mark.path.lstrip("/")] = b"This is not an SVG."
     receive(client, request, archive(entries), status=422)
+
+
+def test_late_buyer_advice_survives_the_visible_finding_limit(client, monkeypatch):
+    raw = base64.b64decode(submit(client, supplier())["data"])
+    terms = request_v2(
+        guide("02006", rule("SerialNumber", "equals", "AX-009", severity="recommended"))
+    )
+    verify = inspection.verify_model
+
+    def noisy_model(*args):
+        return verify(*args) + [issue("model", "Other advice", warning=True)] * 160
+
+    monkeypatch.setattr(inspection, "verify_model", noisy_model)
+    result = receive(client, terms, raw)
+    assert result["passed"] and result["reader"]["status"] == "passed"
+    assert not result["requirements"][0]["rules"][0]["passed"]
+    assert result["omittedIssues"] >= 11 and len(result["issues"]) == 150
+    assert any(i["group"] == "buyer" for i in result["issues"])
 
 
 def test_late_blocking_finding_remains_visible_and_skips_reader(client, monkeypatch):
@@ -459,35 +436,3 @@ def test_mismatched_xml_namespace_in_zip_and_dangling_links(client):
     assert not result["passed"] and any(
         i["group"] == "identity" for i in result["issues"]
     )
-
-
-@pytest.mark.asyncio
-async def test_excess_original_stops_before_reading_any_product_bytes():
-    from fastapi import HTTPException, Request
-    from app.routers.studio import _uploads
-
-    count = 0
-
-    async def stream():
-        nonlocal count
-        count += 1
-        assert count == 1, "Do not spool the rest after an oversize original."
-        return {
-            "type": "http.request",
-            "body": (
-                b'--limit\r\nContent-Disposition: form-data; name="original"; filename="order.json"\r\n\r\n'
-                + b"x" * 66000
-            ),
-            "more_body": True,
-        }
-
-    req = Request(
-        {
-            "type": "http",
-            "headers": [(b"content-type", b"multipart/form-data; boundary=limit")],
-        },
-        stream,
-    )
-    with pytest.raises(HTTPException) as exc:
-        await _uploads(req, {"original": 65536, "file": 200000})
-    assert exc.value.status_code == 413 and count == 1

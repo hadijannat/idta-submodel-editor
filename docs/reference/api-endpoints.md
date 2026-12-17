@@ -137,7 +137,7 @@ A successful HTTP request returns `studioInspection: 1` with a separate Boolean 
 | `requestMatch`, `enclosed` | `matched`, `different`, `missing` or `bare`. Missing or changed terms in a ZIP block the delivery. A bare product has no envelope. |
 | `format`, `target`, `targetBasis` | Actual encoding and AAS version. The version comes from `xml-namespace`, `delivery-report` or `buyer-request`. |
 | `sha256`, `size`, `parts` | Received product bytes and attachment metadata. An enclosed product has a separate digest from the ZIP. |
-| `requirements`, `issues`, `omittedIssues`, `reader` | Ordered v2 guide and rule outcomes, prioritized findings, omitted count and independent AASX read-back. Errors precede warnings. At most 150 detailed findings plus a reader result are returned. |
+| `requirements`, `issues`, `omittedIssues`, `reader` | Ordered v2 guide and rule outcomes, prioritized findings, omitted count and independent AASX read-back. Errors precede warnings, with buyer findings first within each severity. At most 150 detailed findings plus a reader result are returned. |
 
 The service checks the product against the buyer's original terms. It uses no sender verdict as proof and never re-exports the product. A successful response is unsigned. See [the inspection workflow](../features/supplier-studio.md#inspect-a-delivery-against-your-order) for scope and retention.
 
