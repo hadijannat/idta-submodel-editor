@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { attachment, bytes, download, size } from './api';
+import { attachment } from './api';
+import { bytes, size } from './fileData';
+import { download } from './downloads';
 import { useText } from './locale';
 import { partPath, textOf } from './model';
 import { ExternalLink } from './ExternalLink';

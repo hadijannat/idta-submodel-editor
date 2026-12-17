@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { filename, inspectDelivery, saveJson, size } from './api';
+import { filename, size } from './fileData';
+import { inspectDelivery } from './api';
+import { saveJson } from './downloads';
 import { buyerFeedback } from './buyerRequest';
 import { useText } from './locale';
 import { Control, Feedback, FilePicker, Icon, Modal } from './ui';

@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getCatalogue, persistenceStatus } from './api';
+import { getCatalogue } from './api';
+import { persistenceStatus } from './desktop';
 import {
   assertCurrent,
   createWriteQueue,
@@ -12,7 +13,8 @@ import {
 import { useWorkspace } from './useWorkspace';
 import { draft, quickStarts as catalogue } from '../../tests/studioFixtures';
 
-vi.mock('./api', () => ({ getCatalogue: vi.fn(), persistenceStatus: vi.fn() }));
+vi.mock('./api', () => ({ getCatalogue: vi.fn() }));
+vi.mock('./desktop', () => ({ persistenceStatus: vi.fn() }));
 vi.mock('./storage', async (original) => {
   const storage = await original<typeof import('./storage')>();
   return {

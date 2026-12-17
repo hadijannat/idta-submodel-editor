@@ -1,6 +1,8 @@
 import { buyerContract as limits, buyerLanguage } from './buyerContract';
 import { useState } from 'react';
-import { download, filename, saveJson, upload } from './api';
+import { download, saveJson } from './downloads';
+import { filename } from './fileData';
+import { upload } from './api';
 import { buyerFeedback, sameRequest } from './buyerRequest';
 import BuyerSummary from './BuyerSummary';
 import PackageControls from './PackageControls';

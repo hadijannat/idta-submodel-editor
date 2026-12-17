@@ -1,6 +1,8 @@
 import BuyerSummary from './BuyerSummary';
 import { useContext, useMemo, useRef, useState } from 'react';
-import { attachment, download, exampleFile, saveJson, upload, type Separator } from './api';
+import { attachment, upload, type Separator } from './api';
+import { download, saveJson } from './downloads';
+import { exampleFile } from './http';
 import { columns, guess, proposeUpdate, toDrafts } from './catalogue';
 import { indexIdentities, quickIssues } from './productChecks';
 import { label } from './language';

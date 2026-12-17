@@ -3,17 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review, { BatchDialog } from './Review';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { Language } from './locale';
-import { check, checkBatch, download, printReport, saveJson } from './api';
+import { check, checkBatch } from './api';
+import { download, saveJson } from './downloads';
+import { printReport } from './desktop';
 import type { Draft, Report } from './types';
 
 vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   check: vi.fn(),
   checkBatch: vi.fn(),
-  download: vi.fn(),
-  printReport: vi.fn(),
-  saveJson: vi.fn(),
 }));
+vi.mock('./downloads', () => ({ download: vi.fn(), saveJson: vi.fn() }));
+vi.mock('./desktop', () => ({ printReport: vi.fn() }));
 
 const draft: Draft = {
   id: 'local',

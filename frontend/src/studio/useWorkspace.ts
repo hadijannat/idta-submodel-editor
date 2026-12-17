@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getCatalogue, persistenceStatus } from './api';
+import { getCatalogue } from './api';
+import { persistenceStatus } from './desktop';
 import { assertSupported, BuyerProblem } from './buyerRequest';
 import {
   assertCurrent,

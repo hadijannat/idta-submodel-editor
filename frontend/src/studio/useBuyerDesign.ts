@@ -1,14 +1,9 @@
 import { requestSize } from './buyerContract';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  confirmsFileSave,
-  download,
-  filename,
-  size,
-  upload,
-  validateBuyer,
-  designPending,
-} from './api';
+import { confirmsFileSave, designPending } from './desktop';
+import { download } from './downloads';
+import { filename, size } from './fileData';
+import { upload, validateBuyer } from './api';
 import { buyerFeedback, sameRequest } from './buyerRequest';
 import {
   measureRequest,

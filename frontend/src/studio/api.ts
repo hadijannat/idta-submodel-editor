@@ -2,7 +2,8 @@ import { buyerContract, requestBytes, requestSize } from './buyerContract';
 import clientRelease from './clientRelease.json';
 import guidePins from './guidePins.json';
 import embeddedSources from './embeddedSources.json';
-import { API_BASE_URL } from '../services/api';
+import { RejectedFile, request } from './http';
+import { bytes } from './fileData';
 import {
   guideCodes,
   type BatchReport,
@@ -35,60 +36,6 @@ import {
 import { companionKey, pea } from './releaseSearch';
 import type { Project } from './plant';
 import type { Library } from './libraryIndex';
-
-export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
-const api = (standalone ? '' : API_BASE_URL) + '/api/studio';
-
-class RejectedFile extends Error {}
-
-async function request<T>(path: string, init?: RequestInit, sha256?: string): Promise<T> {
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  if (init?.signal?.aborted) cancel();
-  init?.signal?.addEventListener('abort', cancel, { once: true });
-  const timer = setTimeout(
-    () => controller.abort(new DOMException('Request timed out', 'TimeoutError')),
-    90000
-  );
-  try {
-    const response = await fetch(api + path, {
-      ...init,
-      credentials: standalone ? 'same-origin' : 'omit',
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const message =
-        error.message ||
-        error.detail ||
-        'The editor could not complete this request. Try a smaller file.';
-      if (response.status === 422 && path === '/open?purpose=open') throw new RejectedFile(message);
-      throw new Error(message);
-    }
-    if (sha256) {
-      const raw = new Uint8Array(await response.arrayBuffer());
-      if ((await hash(raw)) !== sha256) throw new Error('The downloaded guide has changed.');
-      return JSON.parse(new TextDecoder().decode(raw));
-    }
-    return await response.json();
-  } catch (error) {
-    if (controller.signal.reason?.name === 'TimeoutError')
-      throw Object.assign(
-        new Error('Request timed out. Try fewer products or check the connection.'),
-        { cause: error }
-      );
-    if (controller.signal.aborted || !(error instanceof TypeError)) throw error;
-    throw Object.assign(
-      new Error(
-        'The editor service is unavailable. Check your connection and try again. Your draft is unchanged.'
-      ),
-      { cause: error }
-    );
-  } finally {
-    clearTimeout(timer);
-    init?.signal?.removeEventListener('abort', cancel);
-  }
-}
 
 function bilingual(text: unknown) {
   return (
@@ -316,12 +263,6 @@ export async function inspectDelivery(
   return report;
 }
 
-export async function exampleFile(name: string) {
-  const r = await fetch('/studio-assets/' + name);
-  if (!r.ok) throw new Error('Could not load the example file.');
-  return new File([await r.blob()], name);
-}
-
 export const attachment = (file: File) => upload(file, 'attachment');
 
 function payload(d: Draft) {
@@ -470,13 +411,6 @@ export async function checkBatch(selected: Draft[], all: Draft[], signal?: Abort
   return result;
 }
 
-export function bytes(data: string): Uint8Array<ArrayBuffer> {
-  const decoded = atob(data);
-  const buffer = new Uint8Array(decoded.length);
-  for (let i = 0; i < decoded.length; i++) buffer[i] = decoded.charCodeAt(i);
-  return buffer;
-}
-
 // Reject unrelated sizes before reading. Only the digest is compared, entirely on-device.
 export async function matchSources<T extends { bytes: number; sha256: string }>(
   file: Blob,
@@ -512,77 +446,4 @@ export async function rejectedSourceGuide(
     entry.planSha256 === guidePins[pin.key as keyof typeof guidePins]
   )
     return entry;
-}
-
-export function filename(label: string) {
-  return (
-    label
-      .replace(/[^A-Za-z0-9._-]+/g, '-')
-      .replace(/^[.-]+|[.-]+$/g, '')
-      .slice(0, 100) || 'product'
-  );
-}
-
-interface NativeShell {
-  webkit?: {
-    messageHandlers?: {
-      saveFile?: { postMessage: (body: { name: string; data: string }) => Promise<boolean> };
-      persistence?: { postMessage: (body: string) => void };
-      printReport?: { postMessage: (body: string) => void };
-    };
-  };
-}
-const native = standalone ? (window as Window & NativeShell).webkit?.messageHandlers : undefined;
-// Only the desktop bridge confirms a successful file write. A browser can
-// still cancel the download after the anchor's click handler returns.
-export const confirmsFileSave = !!native?.saveFile;
-
-export function designPending(dirty: boolean) {
-  native?.persistence?.postMessage(dirty ? 'buyer-edit' : 'buyer-clean');
-}
-export function persistenceStatus(state: 'saved' | 'saving' | 'error') {
-  native?.persistence?.postMessage(state);
-}
-export function printReport() {
-  if (native?.printReport) native.printReport.postMessage('report');
-  else window.print();
-}
-
-export async function download(
-  name: string,
-  content: BlobPart,
-  type = 'application/octet-stream'
-): Promise<boolean> {
-  if (native?.saveFile) {
-    const reader = new FileReader();
-    const data = await new Promise<string>((resolve, reject) => {
-      reader.onload = () => resolve(String(reader.result).split(',')[1]);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(new Blob([content], { type }));
-    });
-    try {
-      return await native.saveFile.postMessage({ name, data });
-    } catch {
-      return false;
-    }
-  }
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = name;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
-  return true;
-}
-export const saveJson = (name: string, data: unknown) =>
-  download(name, JSON.stringify(data, null, 2), 'application/json');
-
-export function size(bytes: number) {
-  return bytes < 1024
-    ? bytes + ' B'
-    : bytes < 1048576
-      ? (bytes / 1024).toFixed(1) + ' KB'
-      : (bytes / 1048576).toFixed(1) + ' MB';
 }
