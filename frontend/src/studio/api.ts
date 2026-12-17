@@ -10,6 +10,8 @@ import {
   type Catalogue,
   type Opened,
   type RestoredDraft,
+  type Sheet,
+  type TextSource,
   type Draft,
   type FilePart,
   type Plan,
@@ -19,6 +21,7 @@ import {
 import { identities } from './model';
 import { assertSupported, assertEvaluation, BuyerProblem } from './buyerRequest';
 import { companionKey, pea } from './releaseSearch';
+import type { Project } from './plant';
 import type { Library } from './libraryIndex';
 
 export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
@@ -168,12 +171,28 @@ export const getTemplateLibrary = (signal: AbortSignal) =>
 
 export type Separator = 'comma' | 'semicolon' | 'tab';
 
-export async function upload<T>(
+type UploadResults = {
+  source: Sheet | TextSource;
+  request: Buyer;
+  attachment: FilePart;
+  open: Opened;
+  draft: RestoredDraft;
+  delivery: Opened;
+  plant: Project;
+};
+
+export function upload<P extends keyof UploadResults>(
   file: File,
-  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery' | 'plant',
+  purpose: P,
   separator?: Separator,
   signal?: AbortSignal
-): Promise<T> {
+): Promise<UploadResults[P]>;
+export async function upload(
+  file: File,
+  purpose: keyof UploadResults,
+  separator?: Separator,
+  signal?: AbortSignal
+): Promise<UploadResults[keyof UploadResults]> {
   const max =
     purpose === 'delivery'
       ? 22
@@ -190,20 +209,24 @@ export async function upload<T>(
   body.set('file', file);
   const transfer = ['request', 'draft', 'delivery'].includes(purpose);
   const query = transfer ? '&buyerSchema=2' : separator ? '&separator=' + separator : '';
-  const opened = await request<T>('/open?purpose=' + purpose + query, {
-    method: 'POST',
-    body,
-    signal,
-  });
-  if (transfer)
-    assertSupported(
-      purpose === 'request'
-        ? (opened as Buyer)
-        : purpose === 'delivery'
-          ? (opened as Opened).delivery?.buyer
-          : (opened as RestoredDraft).buyer
-    );
-  return opened;
+  const path = '/open?purpose=' + purpose + query;
+  const init = { method: 'POST', body, signal };
+  if (purpose === 'request') {
+    const buyer = await request<Buyer>(path, init);
+    assertSupported(buyer);
+    return buyer;
+  }
+  if (purpose === 'draft') {
+    const draft = await request<RestoredDraft>(path, init);
+    assertSupported(draft.buyer);
+    return draft;
+  }
+  if (purpose === 'delivery') {
+    const opened = await request<Opened>(path, init);
+    assertSupported(opened.delivery?.buyer);
+    return opened;
+  }
+  return request<Sheet | TextSource | FilePart | Opened | Project>(path, init);
 }
 
 export async function exampleFile(name: string) {
@@ -212,7 +235,7 @@ export async function exampleFile(name: string) {
   return new File([await r.blob()], name);
 }
 
-export const attachment = (file: File) => upload<FilePart>(file, 'attachment');
+export const attachment = (file: File) => upload(file, 'attachment');
 
 function payload(d: Draft) {
   return {

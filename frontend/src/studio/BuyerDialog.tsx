@@ -39,7 +39,7 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
     if (loading) return;
     setLoading(true);
     try {
-      choose(await upload<Buyer>(file, 'request'), true);
+      choose(await upload(file, 'request'), true);
     } catch (e) {
       setRejected(true);
       setError(t('', 'Anfrage konnte nicht geladen werden. ') + buyerFeedback(e, t));

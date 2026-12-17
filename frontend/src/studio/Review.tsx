@@ -14,7 +14,7 @@ import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats } from './language';
 import { useText } from './locale';
 import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
-import { Control, Feedback, Icon, Loading, Modal } from './ui';
+import { Control, DelayedDetails, Feedback, Icon, Loading, Modal } from './ui';
 import { buyerFeedback } from './buyerRequest';
 import BuyerSummary, { BatchChecklist } from './BuyerSummary';
 import type { Catalogue, BatchReport, Draft, Format, Issue, Mutate, Report, Target } from './types';
@@ -76,6 +76,22 @@ function Problems({ items, fix }: { items: Issue[]; fix?: (issue: Issue) => void
         </div>
       ))}
     </div>
+  );
+}
+
+function BatchProblems({ items }: { items: Issue[] }) {
+  const t = useText();
+  const shown = 4;
+  const more = items.length - shown;
+  return (
+    <>
+      <Problems items={items.slice(0, shown)} />
+      {more > 0 && (
+        <DelayedDetails title={t('More findings', 'Weitere Befunde') + ' (' + more + ')'}>
+          <Problems items={items.slice(shown)} />
+        </DelayedDetails>
+      )}
+    </>
   );
 }
 
@@ -830,7 +846,7 @@ export function BatchDialog({
                   />
                 )}
                 <MaterialIdentifiers rows={item.report.materialIdDifferences} />
-                {item.report.issues.length > 0 && <Problems items={item.report.issues} />}
+                {item.report.issues.length > 0 && <BatchProblems items={item.report.issues} />}
               </div>
             ))}
           </div>

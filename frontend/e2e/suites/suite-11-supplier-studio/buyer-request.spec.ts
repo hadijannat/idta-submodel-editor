@@ -182,12 +182,41 @@ test('preserves the version 3 attachment store and refuses old clients access to
     const make = indexedDB.open('idta-supplier-studio', 3);
     await new Promise<void>((resolve, reject) => {
       make.onupgradeneeded = () => {
-        make.result
-          .createObjectStore('drafts', { keyPath: 'id' })
-          .createIndex('revision', ['id', 'rev']);
+        const items = make.result.createObjectStore('drafts', { keyPath: 'id' });
+        items.createIndex('revision', ['id', 'rev']);
+        items.put({
+          id: 'motor',
+          rev: 3,
+          label: 'Motor 48',
+          updated: 1,
+          buyer: null,
+          format: 'aasx-json',
+          target: '3.1',
+          environment: {},
+          files: [
+            {
+              path: '/aasx/files/sample.bin',
+              size: 1,
+              media: 'application/octet-stream',
+              role: 'file',
+              sha256: 'legacy',
+            },
+          ],
+          citations: [],
+          history: [],
+        });
         make.result
           .createObjectStore('preferences')
-          .put({ locale: 'de', buyers: [], mappings: [] }, 'current');
+          .put(
+            {
+              locale: 'de',
+              buyers: [],
+              mappings: [
+                { name: 'Motoren', columns: ['Hersteller'], mapping: { ManufacturerName: 0 } },
+              ],
+            },
+            'current'
+          );
         make.result
           .createObjectStore('attachments', { keyPath: 'sha256' })
           .put({ sha256: 'legacy', data: 'AA==' });
@@ -201,6 +230,7 @@ test('preserves the version 3 attachment store and refuses old clients access to
   });
   await page.goto('/studio');
   await expect(page.getByRole('heading', { name: 'Produkte' })).toBeVisible();
+  await expect(page.getByText('Motor 48', { exact: true }).first()).toBeVisible();
   const state = await page.evaluate(async () => {
     const read = <T>(q: IDBRequest<T>) =>
       new Promise<T>((resolve, reject) => {
@@ -209,19 +239,35 @@ test('preserves the version 3 attachment store and refuses old clients access to
       });
     const db = await read(indexedDB.open('idta-supplier-studio'));
     try {
+      const motor = await read(db.transaction('drafts').objectStore('drafts').get('motor'));
+      const prefs = await read(
+        db.transaction('preferences').objectStore('preferences').get('current')
+      );
       const file = await read(
-        db.transaction('attachments').objectStore('attachments').get('legacy')
+        db.transaction('attachments').objectStore('attachments').get(motor.files[0].sha256)
       );
       const legacy = await read(indexedDB.open('idta-supplier-studio', 3)).then(
         () => 'opened',
         (e) => e.name
       );
-      return { data: file.data, version: db.version, legacy };
+      return {
+        data: file.data,
+        version: db.version,
+        legacy,
+        rev: motor.rev,
+        mappings: prefs.mappings,
+      };
     } finally {
       db.close();
     }
   });
-  expect(state).toEqual({ data: 'AA==', version: 4, legacy: 'VersionError' });
+  expect(state).toEqual({
+    data: 'AA==',
+    version: 4,
+    legacy: 'VersionError',
+    rev: 3,
+    mappings: [{ name: 'Motoren', columns: ['Hersteller'], mapping: { ManufacturerName: 0 } }],
+  });
 });
 
 test('a rejected request cannot leave a previous selection ready to apply', async ({ page }) => {

@@ -2,7 +2,7 @@ import { useContext, useState } from 'react';
 import { Language, useText } from './locale';
 import { formats, label, requirementLabels, titles } from './language';
 import { operators, ruleCount } from './buyerRequest';
-import { Icon } from './ui';
+import { DelayedDetails, Icon } from './ui';
 import type { BuyerRequest, Catalogue, FieldRule, GuideResult, Issue, RuleResult } from './types';
 import './buyer.css';
 
@@ -240,11 +240,9 @@ export default function BuyerSummary({ buyer, catalogue, results, fix, digest }:
 // only while a supplier is reading that row.
 export function BatchChecklist(props: Props) {
   const t = useText();
-  const [open, setOpen] = useState(false);
   return (
-    <details className="changes" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{t('Request checklist', 'Prüfliste der Anfrage')}</summary>
-      {open && <BuyerSummary {...props} />}
-    </details>
+    <DelayedDetails title={t('Request checklist', 'Prüfliste der Anfrage')}>
+      <BuyerSummary {...props} />
+    </DelayedDetails>
   );
 }

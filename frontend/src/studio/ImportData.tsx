@@ -110,9 +110,9 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
         throw new Error(
           t('Choose a CSV or XLSX spreadsheet.', 'CSV- oder XLSX-Tabelle auswählen.')
         );
-      const data = await upload<Sheet>(file, 'source', separator);
+      const data = await upload(file, 'source', separator);
       if (generation !== latest.current) return;
-      if (!Array.isArray(data.columns) || !Array.isArray(data.rows))
+      if (!('columns' in data) || !Array.isArray(data.columns) || !Array.isArray(data.rows))
         throw new Error('Choose a CSV or XLSX spreadsheet.');
       setExamplesOnly(example);
       const saved = prefs.mappings.find(
@@ -678,8 +678,9 @@ export function Datasheet({
     try {
       if (!/\.pdf$/i.test(file.name))
         throw new Error(t('Choose a text PDF.', 'Text-PDF auswählen.'));
-      const result = await upload<TextSource>(file, 'source');
-      if (!Array.isArray(result.pages)) throw new Error('Choose a text PDF.');
+      const result = await upload(file, 'source');
+      if (!('pages' in result) || !Array.isArray(result.pages))
+        throw new Error('Choose a text PDF.');
       setSource(result);
       setFileName(file.name);
       setPage(0);

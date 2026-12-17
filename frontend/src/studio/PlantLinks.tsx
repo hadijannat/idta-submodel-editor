@@ -31,7 +31,7 @@ export default function PlantLinks({
     setLoading(true);
     setError('');
     try {
-      const result = await upload<Project>(
+      const result = await upload(
         new File([bytes(file.data)], 'project.aml'),
         'plant',
         undefined,
