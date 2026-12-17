@@ -141,6 +141,10 @@
   min-width: 0;
   width: 100%;
 }
+/* WebKit can include the full option label in a narrow dialog's scroll area. */
+.designer .field > select {
+  overflow: hidden;
+}
 .designer .field > small,
 .designValues small,
 .designStats small {
