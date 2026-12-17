@@ -10,10 +10,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function blockedRows(init: RequestInit) {
+  const { rows } = JSON.parse(String(init.body)) as { rows?: { label: string }[] };
+  return {
+    count: 0,
+    products: rows?.map(({ label }, i) => ({
+      index: i + 1,
+      label,
+      report: { ready: false, issues: [] },
+    })),
+  };
+}
+
 describe('bounded catalogue checks', () => {
   it('rejects repeated attachment bytes before serializing a row and permits a smaller retry', async () => {
-    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async (_url, init) =>
       Response.json({
+        ...blockedRows(init),
         data: '',
         sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
       })
@@ -48,8 +61,8 @@ describe('bounded catalogue checks', () => {
   });
   it('checks a large catalogue without disclosing unrelated IDs or losing collisions', async () => {
     const sha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
-      Response.json({ data: '', sha256, fileSha256: sha256 })
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async (_url, init) =>
+      Response.json({ ...blockedRows(init), data: '', sha256, fileSha256: sha256 })
     );
     vi.stubGlobal('fetch', fetch);
     const all = Array.from({ length: 1768 }, (_, i) => {

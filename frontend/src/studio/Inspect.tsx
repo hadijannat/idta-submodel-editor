@@ -15,7 +15,7 @@ import {
   shellOf,
   snapshot,
 } from './model';
-import { ChangeList } from './Review';
+import { ChangeList } from './ChangeList';
 import { Control, Feedback, Icon, Modal } from './ui';
 import type { Catalogue, Draft, Mutate } from './types';
 

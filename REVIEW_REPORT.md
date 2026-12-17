@@ -9,6 +9,16 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Catalogue review attribution · 2026-12-17
+
+**P2 · Supplier Studio.** Batch rows without a v2 buyer could be accepted
+with an inconsistent index, label or source row. A changed selection could
+also leave an earlier result visible. The client now checks row attribution
+for every product and resets the batch when the selection, product order or
+revision changes. The single-product view, batch dialog and shared change
+list have independent modules. Regression cases cover out-of-order results,
+stale operations, a spreadsheet exception and mixed buyer assignments.
+
 ### Cancellation and file saves · 2026-12-17
 
 **P2 · Supplier Studio.** In a transport simulation, a request cancelled

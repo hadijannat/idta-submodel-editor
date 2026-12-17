@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import Review, { BatchDialog } from './Review';
+import Review from './Review';
+import { BatchDialog } from './BatchDialog';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { Language } from './locale';
 import { check, checkBatch } from './api';
@@ -153,6 +154,67 @@ describe('review actions', () => {
         );
     }
   );
+
+  it('discards a batch when the selected products change during a catalogue check', async () => {
+    const other = { ...draft, id: 'second', label: 'Motor' };
+    const products = [draft, other];
+    const verifyCatalogue = vi.fn(async () => {});
+    const open = vi.fn();
+    const dialog = (id: string) => (
+      <BatchDialog
+        drafts={products}
+        visibleIds={new Set([id])}
+        verifyCatalogue={verifyCatalogue}
+        close={vi.fn()}
+        open={open}
+      />
+    );
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    verifyCatalogue.mockImplementationOnce(() => pending);
+    const view = render(dialog(draft.id));
+    fireEvent.click(await button('Run checks'));
+    view.rerender(dialog(other.id));
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(checkBatch).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Download ZIP' })).toBeNull();
+    expect(screen.getByText('Motor')).toBeInTheDocument();
+    expect(screen.queryByText('Pump')).toBeNull();
+    expect(await button('Run checks')).toBeEnabled();
+  });
+
+  it('keeps a failed row attached to its checked product when the filter changes', async () => {
+    const second = { ...draft, id: 'second', label: 'Motor' };
+    const products = [draft, second];
+    const open = vi.fn();
+    const verifyCatalogue = vi.fn(async () => {});
+    vi.mocked(checkBatch).mockResolvedValueOnce({
+      count: 1,
+      sha256: 'catalogue digest',
+      data: 'e30=',
+      products: [
+        { index: 1, label: draft.label, report, file: 'pump.json' },
+        { index: 2, label: second.label, report: { ...report, ready: false } },
+      ],
+    });
+    const dialog = (rows: Draft[]) => (
+      <BatchDialog drafts={rows} verifyCatalogue={verifyCatalogue} close={vi.fn()} open={open} />
+    );
+    const view = render(dialog(products));
+    fireEvent.click(await button('Run checks'));
+    fireEvent.click(await button('All (2)'));
+    fireEvent.click(await button('Open product'));
+    expect(open).toHaveBeenLastCalledWith(second);
+    view.rerender(dialog([second, draft]));
+    expect(screen.queryByRole('button', { name: 'Open product' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download ZIP' })).toBeNull();
+    expect(await button('Run checks')).toBeEnabled();
+  });
 
   it('limits batch choices to matching products but verifies the full workspace before delivery', async () => {
     const hidden = { ...draft, id: 'hidden', label: 'Other product' };

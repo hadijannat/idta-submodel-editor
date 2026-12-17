@@ -378,6 +378,19 @@ function batchBody(selected: Draft[], all: Draft[]) {
   return parts.join('');
 }
 
+function matchesBatchRow(row: BatchReport['products'][number], draft: Draft, index: number) {
+  // delivery.batch uses one-based positions and at most 120 Unicode code points.
+  const label = draft.label || 'Product ' + index;
+  return (
+    row?.index === index &&
+    row.label === (label.length <= 120 ? label : Array.from(label).slice(0, 120).join('')) &&
+    (row.sourceRow ?? undefined) === draft.sourceRow?.row &&
+    Array.isArray(row.report?.issues) &&
+    (row.file === undefined || (typeof row.file === 'string' && row.file.length > 0)) &&
+    row.report.ready === !!row.file
+  );
+}
+
 export async function checkBatch(selected: Draft[], all: Draft[], signal?: AbortSignal) {
   const result = await request<BatchReport>('/review?kind=batch', {
     method: 'POST',
@@ -386,10 +399,10 @@ export async function checkBatch(selected: Draft[], all: Draft[], signal?: Abort
     signal,
   });
   if (
-    selected.some((d) => d.buyer?.schemaVersion === 2) &&
-    (!Array.isArray(result.products) ||
-      result.products.length !== selected.length ||
-      result.count !== result.products.filter((r) => r?.file).length)
+    !Array.isArray(result?.products) ||
+    result.products.length !== selected.length ||
+    result.count !== result.products.filter((row) => row?.file).length ||
+    !selected.every((draft, i) => matchesBatchRow(result.products[i], draft, i + 1))
   )
     throw new BuyerProblem(
       'The catalogue review does not match the selected rows.',
@@ -397,12 +410,7 @@ export async function checkBatch(selected: Draft[], all: Draft[], signal?: Abort
     );
   for (const [i, draft] of selected.entries()) {
     if (draft.buyer?.schemaVersion !== 2) continue;
-    const row = result.products?.[i];
-    if (!row || row.index !== i + 1 || !row.report || row.report.ready !== !!row.file)
-      throw new BuyerProblem(
-        'The catalogue review does not match the selected rows.',
-        'Die Katalogprüfung stimmt nicht mit der Zeilenauswahl überein.'
-      );
+    const row = result.products[i];
     // Invalid inputs and unavailable plans can be withheld before evaluation.
     if (row.report.ready || row.report.buyer) await checkRequest(draft.buyer, row.report);
   }
