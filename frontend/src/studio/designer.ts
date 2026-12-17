@@ -150,7 +150,17 @@ export function packageProblem(buyer: BuyerRequest, t: Text) {
   return '';
 }
 
-export function designProblem(buyer: BuyerRequest, originals: Buyer[], t: Text) {
+export const measureRequest = (buyer: BuyerRequest) => ({
+  bytes: byteLength(buyer),
+  rules: ruleCount(buyer),
+});
+
+export function designProblem(
+  buyer: BuyerRequest,
+  originals: Buyer[],
+  t: Text,
+  measure = measureRequest(buyer)
+) {
   if (
     ![buyer.name, buyer.version].every((s) => s.trim() && s.trim() === s) ||
     Array.from(buyer.name).length > 80 ||
@@ -173,9 +183,9 @@ export function designProblem(buyer: BuyerRequest, originals: Buyer[], t: Text) 
     );
   const problem = packageProblem(buyer, t);
   if (problem) return problem;
-  if (ruleCount(buyer) > ruleLimit)
+  if (measure.rules > ruleLimit)
     return t('Use at most 256 field rules.', 'Höchstens 256 Feldregeln verwenden.');
-  if (byteLength(buyer) > byteLimit)
+  if (measure.bytes > byteLimit)
     return t(
       'This request exceeds 64 KiB. Shorten notes or split the request.',
       'Diese Anfrage überschreitet 64 KiB. Hinweise kürzen oder Anfrage aufteilen.'
@@ -260,8 +270,10 @@ export function termChanges(source: Buyer, revised: Buyer, t: Text): TermChange[
   const a = groups(source),
     b = groups(revised);
   const keys = (entries: Map<Code, GuideTerms>) => Array.from(entries.keys());
-  if (a.size === b.size && keys(a).every((k) => b.has(k)))
-    change(t('Guide order', 'Reihenfolge der Vorlagen'), join(keys(a)), join(keys(b)));
+  // Membership is reported below. Also show relative moves among retained entries.
+  const shared = <K extends string>(x: Map<K, unknown>, y: Map<K, unknown>) =>
+    join([...x.keys()].filter((key) => y.has(key)));
+  change(t('Guide order', 'Reihenfolge der Vorlagen'), shared(a, b), shared(b, a));
   for (const key of new Set([...keys(a), ...keys(b)])) {
     const left = a.get(key),
       right = b.get(key);
@@ -271,12 +283,11 @@ export function termChanges(source: Buyer, revised: Buyer, t: Text): TermChange[
     const rules = (g?: GuideTerms) => new Map((g?.rules ?? []).map((r) => [r.field, r]));
     const oldRules = rules(left),
       newRules = rules(right);
-    if (oldRules.size === newRules.size && [...oldRules.keys()].every((k) => newRules.has(k)))
-      change(
-        key + ' · ' + t('Rule order', 'Regelreihenfolge'),
-        join([...oldRules.keys()]),
-        join([...newRules.keys()])
-      );
+    change(
+      key + ' · ' + t('Rule order', 'Regelreihenfolge'),
+      shared(oldRules, newRules),
+      shared(newRules, oldRules)
+    );
     for (const field of new Set([...oldRules.keys(), ...newRules.keys()])) {
       const old = oldRules.get(field),
         next = newRules.get(field);

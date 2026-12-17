@@ -139,6 +139,25 @@ describe('buyer authoring', () => {
       '02006 · Order.SerialNumber',
     ]);
   });
+  it('shows moves among retained guides and rules even when membership also changes', () => {
+    const [plate] = source.guides;
+    const second = { ...plate, guide: '02003' as const };
+    const removed = { ...plate, guide: '02007@1.0.3' as const };
+    const sibling = { ...field, field: 'Order.SerialNumber' };
+    const added = { ...field, field: 'Customer.SerialNumber' };
+    const before = { ...source, guides: [{ ...plate, rules: [field, sibling] }, removed, second] };
+    const after = { ...source, guides: [second, { ...plate, rules: [sibling, added, field] }] };
+    expect(termChanges(before, after, english)).toEqual([
+      { label: 'Guide order', before: '02006 · 02003', after: '02003 · 02006' },
+      {
+        label: '02006 · Rule order',
+        before: 'SerialNumber · Order.SerialNumber',
+        after: 'Order.SerialNumber · SerialNumber',
+      },
+      { label: '02006 · Customer.SerialNumber', before: undefined, after: expect.any(String) },
+      { label: 'Guide · 02007@1.0.3', before: expect.any(String), after: undefined },
+    ]);
+  });
   it('counts Unicode characters without shortening a value or its supplier note', () => {
     expect(ruleProblem({ ...field, note: '🔩'.repeat(280) }, english)).toBe('');
     expect(ruleProblem({ ...field, note: '🔩'.repeat(281) }, german)).toContain('280');

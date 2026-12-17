@@ -77,7 +77,6 @@ export default function Studio() {
     status,
     failed,
     verifyCatalogue,
-    currentBuyers,
     prefs,
     settings,
   } = useWorkspace(active, setError);
@@ -592,7 +591,6 @@ export default function Studio() {
             profiles={prefs.buyers}
             close={close}
             save={saveBuyer}
-            currentBuyers={currentBuyers}
             start={(profile) => {
               setPendingBuyer(profile);
               open('new', profile.guides[0].guide);

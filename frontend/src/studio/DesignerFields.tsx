@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
 import { getBuyerFields } from './api';
-import { buyerFeedback, ruleCount } from './buyerRequest';
+import { buyerFeedback } from './buyerRequest';
 import { fieldIndex, fieldTitle, releaseName, replaceRule } from './designer';
 import { Language, useText } from './locale';
 import { titles } from './language';
@@ -12,6 +12,7 @@ import type { BuyerRequest, BuyerField, Catalogue, Code, GuideTerms } from './ty
 
 interface Props {
   buyer: BuyerRequest;
+  count: number;
   catalogue: Catalogue;
   group: GuideTerms;
   choose: (code: Code) => void;
@@ -24,8 +25,11 @@ function FieldBrowser({
   group,
   change,
   fields,
+  count,
   initialField,
-}: Pick<Props, 'buyer' | 'group' | 'change' | 'initialField'> & { fields: BuyerField[] }) {
+}: Pick<Props, 'buyer' | 'group' | 'change' | 'initialField' | 'count'> & {
+  fields: BuyerField[];
+}) {
   const locale = useContext(Language);
   const t = useText();
   const limit = 24;
@@ -37,15 +41,16 @@ function FieldBrowser({
   );
   const rules = useMemo(() => new Map(group.rules.map((r) => [r.field, r])), [group.rules]);
   const index = useMemo(() => fields.map((row) => ({ row, text: fieldIndex(row) })), [fields]);
+  const filterRules = requested ? rules : undefined;
   const hits = useMemo(() => {
     const filtered = index.filter(
-      ({ row, text }) => (!requested || rules.has(row.field)) && matches(text, query)
+      ({ row, text }) => (!filterRules || filterRules.has(row.field)) && matches(text, query)
     );
     // A copied path can also occur as the suffix of a nested field.
     const exact = filtered.findIndex(({ row }) => row.field === query.trim());
     if (exact > 0) filtered.unshift(...filtered.splice(exact, 1));
     return filtered;
-  }, [index, requested, rules, query]);
+  }, [index, filterRules, query]);
   const active = Math.min(page, Math.max(0, Math.ceil(hits.length / limit) - 1));
   const visible = hits.slice(active * limit, (active + 1) * limit);
   const field = (visible.find((f) => f.row.field === current) ?? visible[0])?.row;
@@ -131,7 +136,7 @@ function FieldBrowser({
         <DesignerRule
           field={field}
           key={field.field}
-          count={ruleCount(buyer)}
+          count={count}
           rule={rules.get(field.field)}
           set={(rule) => change(replaceRule(buyer, group.guide, field.field, rule))}
         />
@@ -145,8 +150,24 @@ function FieldBrowser({
   );
 }
 
-function LoadFields(props: Props) {
-  const { group, catalogue } = props;
+// Keep two verified selections while switching guides in this step. Leaving
+// the step or replacing the catalogue discards the cache and its field data.
+function fieldReader(catalogue: Catalogue) {
+  const recent = new Map<Code, BuyerField[]>();
+  return async (code: Code, signal: AbortSignal) => {
+    const cached = recent.get(code);
+    if (cached) return cached;
+    const { fields } = await getBuyerFields(code, catalogue, signal);
+    if (!signal.aborted) {
+      if (recent.size === 2) recent.delete([...recent.keys()][0]);
+      recent.set(code, fields);
+    }
+    return fields;
+  };
+}
+
+function LoadFields(props: Props & { read: ReturnType<typeof fieldReader> }) {
+  const { group, read } = props;
   const t = useText();
   const [fields, setFields] = useState<BuyerField[]>();
   const [error, setError] = useState('');
@@ -154,15 +175,15 @@ function LoadFields(props: Props) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void getBuyerFields(group.guide, catalogue, signal)
+    void read(group.guide, signal)
       .then((data) => {
-        if (!signal.aborted) setFields(data.fields);
+        if (!signal.aborted) setFields(data);
       })
       .catch((problem) => {
         if (!signal.aborted) setError(buyerFeedback(problem, t));
       });
     return () => controller.abort();
-  }, [group.guide, catalogue, t, attempt]);
+  }, [group.guide, read, t, attempt]);
   if (error)
     return (
       <div className="designNotice">
@@ -185,6 +206,7 @@ function LoadFields(props: Props) {
 
 export default function DesignerFields(props: Props) {
   const { buyer, group, choose, catalogue } = props;
+  const read = useMemo(() => fieldReader(catalogue), [catalogue]);
   const locale = useContext(Language);
   const t = useText();
   return (
@@ -200,7 +222,7 @@ export default function DesignerFields(props: Props) {
           ))}
         </select>
       </label>
-      <LoadFields key={group.guide} {...props} />
+      <LoadFields read={read} key={group.guide} {...props} />
     </section>
   );
 }

@@ -501,6 +501,10 @@ interface NativeShell {
   };
 }
 const native = standalone ? (window as Window & NativeShell).webkit?.messageHandlers : undefined;
+// Only the desktop bridge confirms a successful file write. A browser can
+// still cancel the download after the anchor's click handler returns.
+export const confirmsFileSave = !!native?.saveFile;
+
 export function designPending(dirty: boolean) {
   native?.persistence?.postMessage(dirty ? 'buyer-edit' : 'buyer-clean');
 }

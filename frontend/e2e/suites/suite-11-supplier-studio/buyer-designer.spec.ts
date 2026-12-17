@@ -235,6 +235,11 @@ test('keeps the previous service result out of a different guide and refuses a c
   await page.unroute(target);
   await button(page, 'Retry').click();
   await expect(field(page)).toBeVisible();
+  await page.route('**/requirements/fields/*', (route) => route.abort());
+  await combo(page, 'Selected guide').selectOption('02003');
+  await expect(pathOf(page)).toHaveText(path);
+  await combo(page, 'Selected guide').selectOption('02006');
+  await expect(field(page)).toBeVisible();
   await add(page, 'SerialNumber');
   await page.route(
     '**/requirements/validate',
@@ -348,6 +353,7 @@ test('supports the German keyboard workflow, exact guide searches and phone layo
   expect(file.guides[0].guide).toBe('02001@1.0.3~pea');
   await width(page);
   await page.keyboard.press('Escape');
+  await button(page, 'Änderungen verwerfen').click();
   await expect(open).toBeFocused();
 });
 
@@ -419,6 +425,114 @@ test('links oversized notes to the field and retains a downloaded revision until
   await page.getByLabel('Revision', { exact: true }).fill('1.1');
   await step(page, 'Review and share').click();
   expect(JSON.parse((await download(page, 'Download request')).toString()).version).toBe('1.1');
+});
+
+test('a blocked browser download never clears the buyer’s only unsaved copy', async ({ page }) => {
+  await page.goto('/studio');
+  await begin(page);
+  await step(page, 'Review and share').click();
+  await page.evaluate(() => {
+    HTMLAnchorElement.prototype.click = function () {
+      document.body.dataset.suppressed = this.download;
+    };
+  });
+  await button(page, 'Download request').click();
+  await expect(page.locator('body')).toHaveAttribute('data-suppressed', /request\.json$/);
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Keep editing')).toBeVisible();
+  await button(page, 'Keep editing').click();
+  const unloadProtected = () =>
+    page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await unloadProtected()).toBe(true);
+  await expect(dialog(page)).toContainText('North plant pumps');
+  await button(page, 'Save locally').click();
+  await expect(button(page, 'Saved locally')).toBeDisabled();
+  expect(await unloadProtected()).toBe(false);
+  await button(page, 'Close').click();
+  await expect(dialog(page)).toHaveCount(0);
+});
+
+test('recovers a private draft when the local revision check is unavailable', async ({
+  page,
+  browser,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'indexedDB', {
+      get() {
+        throw new Error('Storage disabled');
+      },
+    })
+  );
+  await page.goto('/studio');
+  await begin(page);
+  await step(page, 'Review and share').click();
+  const issued: string[] = [];
+  page.on('download', (file) => issued.push(file.suggestedFilename()));
+  await button(page, 'Download request').click();
+  await expect(dialog(page)).toContainText('Cannot check saved revisions');
+  const bytes = await download(page, 'Save recovery copy');
+  expect(issued).toEqual([expect.stringMatching(/\.request-draft$/)]);
+  expect(() => JSON.parse(bytes.toString())).toThrow();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Keep editing')).toBeVisible();
+  const fresh = await browser.newPage();
+  try {
+    await fresh.goto(new URL('/studio', page.url()).href);
+    await button(fresh, 'Design requirements').click();
+    await fileInput(fresh).setInputFiles({
+      name: 'pump.request-draft',
+      mimeType: 'application/octet-stream',
+      buffer: bytes,
+    });
+    await expect(fresh.getByLabel('Request name', { exact: true })).toHaveValue(
+      'North plant pumps'
+    );
+    await expect(dialog(fresh)).toContainText('Unsaved');
+    await step(fresh, 'Review and share').click();
+    const request = await download(fresh, 'Download request');
+    expect(JSON.parse(request.toString())).toMatchObject({
+      name: 'North plant pumps',
+      version: '1.0',
+    });
+    expect(bytes.subarray(-request.length)).toEqual(request);
+  } finally {
+    await fresh.close();
+  }
+});
+
+test('reads the latest revision after a failed write in a stale tab', async ({ page, context }) => {
+  const other = await context.newPage();
+  try {
+    await Promise.all([page.goto('/studio'), other.goto('/studio')]);
+    await begin(page);
+    await button(other, 'Design requirements').waitFor();
+    await other.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        const request = put.apply(this, args);
+        if (this.name === 'preferences') {
+          IDBObjectStore.prototype.put = put;
+          request.addEventListener('success', () => this.transaction.abort(), { once: true });
+        }
+        return request;
+      };
+    });
+    await begin(other);
+    await button(other, 'Field rules').click();
+    await add(other, 'SerialNumber');
+    await step(other, 'Review and share').click();
+    await button(other, 'Save locally').click();
+    await expect(dialog(other)).toContainText('Could not save this buyer request');
+    await step(page, 'Review and share').click();
+    await button(page, 'Save locally').click();
+    await expect(button(page, 'Saved locally')).toBeDisabled();
+    await button(other, 'Check again').click();
+    await button(other, 'Download request').click();
+    await expect(dialog(other).getByRole('alert')).toContainText('different terms');
+    await expect(button(other, 'Download request')).toHaveCount(0);
+  } finally {
+    await other.close();
+  }
 });
 
 test('mounts extra catalogue findings only while expanded', async ({ page }) => {

@@ -7,7 +7,6 @@ import {
   defaults,
   mergePreferences,
   recover,
-  savedBuyers,
   RevisionConflict,
   PreferenceConflict,
   UpgradeBlocked,
@@ -220,7 +219,6 @@ export function useWorkspace(active: string, setError: (message: string) => void
     status,
     failed,
     verifyCatalogue,
-    currentBuyers: async () => (storageFailed.current ? prefs.buyers : savedBuyers()),
     prefs,
     settings,
   };

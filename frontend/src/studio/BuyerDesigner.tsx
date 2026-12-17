@@ -1,262 +1,64 @@
-import { useEffect, useRef, useState } from 'react';
-import { download, filename, size, upload, validateBuyer, designPending } from './api';
-import { buyerFeedback, ruleCount, sameRequest } from './buyerRequest';
-import {
-  byteLength,
-  copyTerms,
-  designProblem,
-  emptyRequest,
-  firstRuleProblem,
-  nextRevision,
-  packageProblem,
-} from './designer';
-import { useText } from './locale';
-import { examples } from './model';
+import { nextRevision, packageProblem } from './designer';
+import { useBuyerDesign, type DesignerProps } from './useBuyerDesign';
 import { Feedback, FilePicker, Icon, Modal } from './ui';
 import BuyerSummary from './BuyerSummary';
 import PackageControls from './PackageControls';
 import DesignerGuides from './DesignerGuides';
 import DesignerFields from './DesignerFields';
 import TermChanges from './TermChanges';
-import type { Buyer, BuyerRequest, Catalogue, Code } from './types';
 import './designer.css';
 
-type Props = {
-  catalogue: Catalogue;
-  profiles: Buyer[];
-  currentBuyers: () => Promise<Buyer[]>;
-  close: () => void;
-  save: (buyer: BuyerRequest) => Promise<void>;
-  start: (buyer: BuyerRequest) => void;
-};
-
-type Step = 'guides' | 'fields' | 'delivery' | 'review';
-type Checked = Awaited<ReturnType<typeof validateBuyer>>;
-type Task = 'import' | 'validate' | 'save' | 'download';
-type Selection = { code: Code; field?: string };
-
-export default function BuyerDesigner({
-  catalogue,
-  profiles,
-  currentBuyers,
-  save,
-  close,
-  start,
-}: Props) {
-  const t = useText();
-  const [buyer, setBuyer] = useState(emptyRequest);
-  const [view, setView] = useState<Step>('guides');
-  const [selection, select] = useState<Selection>();
-  const [base, setBase] = useState<Buyer>();
-  const [downloads, remember] = useState<Buyer[]>([]);
-
-  const [source, sourceIndex] = useState('');
-  const [langs, setLangs] = useState('');
-  const [checked, verify] = useState<Checked>();
-  const [error, setError] = useState('');
-  const [feedback, notify] = useState('');
-  const [rejected, reject] = useState(false);
-  const [busy, working] = useState<Task>();
-  const [dirty, mark] = useState(false);
-  const [pending, confirm] = useState<() => void>();
-  const job = useRef<AbortController | null>(null);
-  const stepHeading = useRef<HTMLHeadingElement>(null);
-  const options = [...examples, ...profiles];
-  const originals = [...options, ...downloads, ...(base ? [base] : [])];
-  const group = buyer.guides.find((g) => g.guide === selection?.code) ?? buyer.guides[0];
-  const labels: Record<Step, string> = {
-    guides: t('Guides', 'Vorlagen'),
-    fields: t('Field rules', 'Feldregeln'),
-    delivery: t('Delivery', 'Lieferung'),
-    review: t('Review and share', 'Prüfen und teilen'),
-  };
-  const problem = designProblem(buyer, originals, t);
-  const counts = ruleCount(buyer);
-  const isStored = profiles.some(
-    (p) => p.name === buyer.name && p.version === buyer.version && sameRequest(p, buyer)
-  );
-  const issued = checked && sameRequest(checked.buyer, buyer);
-  const sizeText = size(byteLength(buyer)) + ' / 64 KiB';
-  useEffect(
-    () => () => {
-      job.current?.abort();
-    },
-    []
-  );
-  useEffect(() => {
-    if (!dirty) return;
-    designPending(true);
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = true;
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => {
-      window.removeEventListener('beforeunload', warn);
-      designPending(false);
-    };
-  }, [dirty]);
-
-  function clear() {
-    verify(undefined);
-    setError('');
-    notify('');
-  }
-  function change(patch: Partial<BuyerRequest>) {
-    clear();
-    setBuyer((old) => ({ ...old, ...patch }));
-    mark(true);
-  }
-  function guard(action: () => void) {
-    if (dirty) confirm(() => action);
-    else action();
-  }
-  function cancelRead() {
-    if (!job.current || busy === 'save' || busy === 'download') return;
-    if (busy === 'import') reject(true);
-    job.current.abort();
-    job.current = null;
-    working(undefined);
-  }
-  function leave() {
-    if (busy === 'save' || busy === 'download') return;
-    guard(() => {
-      cancelRead();
-      close();
-    });
-  }
-  function move(step: Step) {
-    setView(step);
-    setError('');
-    notify('');
-    if (stepHeading.current) {
-      stepHeading.current.focus({ preventScroll: true });
-      stepHeading.current.closest('dialog')?.scrollTo(0, 0);
-    }
-  }
-  function edit(code: Code, field?: string) {
-    select({ code, field });
-    move('fields');
-  }
-  function openCopy(original: Buyer | undefined, index: string) {
-    const value = original ? copyTerms(original, catalogue) : emptyRequest();
-    const converted = original?.schemaVersion === 1;
-    if (converted) value.version = nextRevision(original, originals);
-    sourceIndex(index);
-    setBase(original);
-
-    setBuyer(value);
-    setLangs(value.languages.join(', '));
-    select(undefined);
-    mark(!!converted);
-    reject(false);
-    clear();
-    move('guides');
-  }
-  function revision() {
-    const original = checked?.buyer ?? buyer;
-    const index = options.findIndex((p) => sameRequest(p, original));
-    sourceIndex(index < 0 ? 'current' : String(index));
-    setBase(original);
-
-    change({ version: nextRevision(original, originals) });
-    move('guides');
-  }
-  async function run(task: Task, action: (signal: AbortSignal) => Promise<void>) {
-    if (job.current) return;
-    const controller = new AbortController();
-    job.current = controller;
-    working(task);
-    setError('');
-    notify('');
-    try {
-      await action(controller.signal);
-    } catch (e) {
-      if (controller.signal.aborted) return;
-      if (task === 'import') reject(true);
-      if (task === 'save' || task === 'download') verify(undefined);
-      setError(buyerFeedback(e, t));
-    } finally {
-      if (job.current === controller) {
-        job.current = null;
-        if (!controller.signal.aborted) working(undefined);
-      }
-    }
-  }
-  function load(file: File) {
-    guard(
-      () =>
-        void run('import', async (signal) => {
-          const original = await upload(file, 'request', undefined, signal);
-          if (!signal.aborted) openCopy(original, 'file');
-        })
-    );
-  }
-  function review() {
-    move('review');
-    if (problem || rejected || checked) return;
-    void run('validate', async (signal) => {
-      const result = await validateBuyer(buyer, signal);
-      if (!signal.aborted) verify(result);
-    });
-  }
-  function persist(action: 'download' | 'save' | 'start') {
-    if (!checked || !issued || problem || rejected) return;
-    void run(action === 'download' ? 'download' : 'save', async (signal) => {
-      const value = checked.buyer;
-      if (action === 'download') {
-        // Download need not create a persistent record. Still honour any
-        // revision another tab committed since this workspace loaded.
-        if (!isStored) {
-          const conflict = designProblem(value, await currentBuyers(), t);
-          if (conflict) throw new Error(conflict);
-          if (signal.aborted) return;
-        }
-        const ok = await download(
-          filename(value.name + '-' + value.version) + '.request.json',
-          checked.data,
-          'application/json'
-        );
-        if (!signal.aborted && ok) {
-          if (
-            !isStored &&
-            !downloads.some((p) => p.name === value.name && p.version === value.version)
-          )
-            remember((issued) => [...issued, value]);
-          mark(false);
-          notify(
-            t(
-              'Request download prepared. Keep this copy to inspect the delivery.',
-              'Anfrage zum Download bereit. Diese Kopie für die Wareneingangsprüfung aufbewahren.'
-            )
-          );
-        }
-        return;
-      }
-      if (!isStored) await save(value);
-      if (signal.aborted) return;
-
-      mark(false);
-      if (action === 'start') start(value);
-      else
-        notify(
-          t(
-            'Saved on this device. The original revision stays available.',
-            'Auf diesem Gerät gespeichert. Die ursprüngliche Version bleibt verfügbar.'
-          )
-        );
-    });
-  }
-  const route = Object.keys(labels) as Step[];
-  const next = route[route.indexOf(view) + 1];
-  const previous = route[route.indexOf(view) - 1];
-  const validationIssue = error.match(/^([^,]+), rule (\d+)\./);
-  const localIssue = view === 'review' && problem ? firstRuleProblem(buyer, t) : undefined;
-  const invalid =
-    localIssue?.group ??
-    (validationIssue && buyer.guides.find((g) => g.guide === validationIssue[1]));
-  const badField =
-    localIssue?.field ?? (invalid && invalid.rules[Number(validationIssue?.[2]) - 1]?.field);
+export default function BuyerDesigner(props: DesignerProps) {
+  const {
+    t,
+    catalogue,
+    leave,
+    pending,
+    confirm,
+    busy,
+    route,
+    group,
+    rejected,
+    view,
+    review,
+    move,
+    labels,
+    stepHeading,
+    buyer,
+    change,
+    source,
+    guard,
+    openCopy,
+    options,
+    load,
+    base,
+    originals,
+    reject,
+    setError,
+    edit,
+    select,
+    selection,
+    langs,
+    setLangs,
+    checked,
+    issued,
+    problem,
+    invalid,
+    badField,
+    cancelRead,
+    error,
+    feedback,
+    counts,
+    sizeText,
+    isStored,
+    dirty,
+    previous,
+    next,
+    revision,
+    persist,
+    recovery,
+    recover,
+  } = useBuyerDesign(props);
   return (
     <Modal
       title={t('Buyer Requirements Designer', 'Anforderungen gestalten')}
@@ -362,7 +164,7 @@ export default function BuyerDesigner({
                   </select>
                 </label>
                 <FilePicker
-                  accept=".json,application/json"
+                  accept=".json,.request-draft,application/json"
                   label={t('Import JSON', 'JSON importieren')}
                   onFiles={(files) => load(files[0])}
                 />
@@ -409,6 +211,7 @@ export default function BuyerDesigner({
           )}
           {view === 'fields' && group && (
             <DesignerFields
+              count={counts}
               buyer={buyer}
               group={group}
               catalogue={catalogue}
@@ -494,6 +297,11 @@ export default function BuyerDesigner({
           </div>
         )}
         <Feedback message={error} />
+        {recovery && issued && !problem && view === 'review' && (
+          <button type="button" className="button light" disabled={!!busy} onClick={recover}>
+            {t('Save recovery copy', 'Sicherungskopie speichern')}
+          </button>
+        )}
         <Feedback message={feedback} kind="ok" />
         <div className="designFoot">
           <div className="designStats">
