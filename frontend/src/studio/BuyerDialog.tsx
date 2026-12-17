@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { download, filename, saveJson, upload } from './api';
 import { buyerFeedback, sameRequest } from './buyerRequest';
 import BuyerSummary from './BuyerSummary';
-import { formats, requirementLabels } from './language';
+import PackageControls from './PackageControls';
 import { examples } from './model';
 import { Feedback, FilePicker, Icon, Modal } from './ui';
 import { useText } from './locale';
-import type { Buyer, Catalogue, Format, PackageTerms, Rule, Target } from './types';
+import type { Buyer, Catalogue, PackageTerms } from './types';
 
 interface Props {
   catalogue: Catalogue;
@@ -39,7 +39,7 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
     if (loading) return;
     setLoading(true);
     try {
-      choose(await upload<Buyer>(file, 'request'), true);
+      choose(await upload(file, 'request'), true);
     } catch (e) {
       setRejected(true);
       setError(t('', 'Anfrage konnte nicht geladen werden. ') + buyerFeedback(e, t));
@@ -245,68 +245,15 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
                 />
               </label>
             </div>
-            <div className="cols2">
-              <label className="field">
-                <span>{t('AAS model', 'AAS-Modell')}</span>
-                <select
-                  value={buyer.target}
-                  onChange={(e) => patch({ target: e.target.value as Target })}
-                >
-                  <option>3.1</option>
-                  <option>3.0</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>{t('File format', 'Dateiformat')}</span>
-                <select
-                  value={buyer.format}
-                  onChange={(e) => patch({ format: e.target.value as Format })}
-                >
-                  {Object.entries(formats).map(([v, n]) => (
-                    <option key={v} value={v}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <label className="field">
-              <span>{t('Product name languages', 'Sprachen für Produktnamen')}</span>
-              <input
-                placeholder="en, de"
-                value={langs}
-                onChange={(e) => {
-                  setLangs(e.target.value);
-                  setError('');
-                }}
-              />
-            </label>
-            <div className="checksGrid">
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={buyer.template === '02006-4.0'}
-                  onChange={(e) => patch({ template: e.target.checked ? '02006-4.0' : 'any' })}
-                />
-                {t('Digital Nameplate 4.0', 'Digitales Typenschild 4.0')}
-              </label>
-              {(Object.keys(requirementLabels) as Rule[]).map((r) => (
-                <label key={r} className="check">
-                  <input
-                    type="checkbox"
-                    checked={buyer.require.includes(r)}
-                    onChange={(e) =>
-                      patch({
-                        require: e.target.checked
-                          ? [...buyer.require, r]
-                          : buyer.require.filter((o) => o !== r),
-                      })
-                    }
-                  />
-                  {t(...requirementLabels[r])}
-                </label>
-              ))}
-            </div>
+            <PackageControls
+              buyer={buyer}
+              patch={patch}
+              langs={langs}
+              setLangs={(value) => {
+                setLangs(value);
+                setError('');
+              }}
+            />
           </fieldset>
         </>
       )}

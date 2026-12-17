@@ -24,6 +24,7 @@ open "$app"
 
 ## Use and verify
 
+- In **Design requirements**, change an order, try to close the Designer and cancel. Quitting with an unsaved request should warn you. Check the request, save it locally and download a copy through the native file chooser.
 - Follow the [product walkthrough](../../docs/features/supplier-studio.md). Test **Open example** → **Use 52062** → **Review package** → **Buyer ZIP**. Reopen the ZIP through **Open file** and check the reported file digest.
 - The app starts a companion process on `127.0.0.1:49174` for its private window. If that port is in use, close the other instance and try again. A new session credential is generated on each launch. The companion serves the packaged assets and Studio endpoints only.
 - Drafts use the app's local WebKit storage. Use **History** → **Back up draft** for important work. The separate browser editor uses its own storage.

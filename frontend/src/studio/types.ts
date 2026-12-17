@@ -42,6 +42,40 @@ export type Operator =
   | 'between'
   | 'mediaTypes'
   | 'languages';
+// A compact read-only projection of an exact installed guide. Field paths
+// are opaque identifiers. Only the server interprets bindings in an AAS.
+export interface BuyerField {
+  field: string;
+  idShort: string | null;
+  labels: Record<string, string>;
+  modelType: string;
+  valueType: string | null;
+  semanticId: string;
+  unit: string | null;
+  minimum: number | null;
+  maximum: number | null;
+  repeated: boolean;
+  choices: string[];
+  bounds: [number, number] | null;
+  operators: Operator[];
+  unavailableReason: 'conflictingType' | null;
+  alternatives: { group: string; branch: string; repeated: boolean }[];
+  mediaTypes: string[];
+  nonNegative: boolean;
+  canIdentifier: boolean;
+  durationPrecision: boolean;
+  requiredNames: string[];
+  discriminator: string | null;
+}
+
+export interface FieldCatalogue {
+  guide: Code;
+  version: string;
+  releaseHash: string;
+  sourceSha256: string;
+  fields: BuyerField[];
+}
+
 export interface FieldRule {
   field: string;
   operator: Operator;

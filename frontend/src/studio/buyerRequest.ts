@@ -132,6 +132,18 @@ export function assertEvaluation(buyer: BuyerRequest, report: Report) {
       'The review is for a different buyer request. Reopen the request and check again.',
       'Die Prüfung gehört zu einer anderen Kundenanfrage. Anfrage erneut öffnen und prüfen.'
     );
+  if (
+    typeof report.ready !== 'boolean' ||
+    !Array.isArray(report.issues) ||
+    (report.ready &&
+      (report.roundtrip !== true ||
+        !report.issues.every((issue) => issue?.severity === 'warning') ||
+        (buyer.require.includes('reader') && report.reader?.status !== 'passed')))
+  )
+    throw new BuyerProblem(
+      'The service returned an inconsistent delivery decision. Run the checks again.',
+      'Die Lieferentscheidung ist widersprüchlich. Erneut prüfen.'
+    );
   // An unreadable model cannot have been evaluated. Never accept a ready
   // response with absent, reordered or incomplete guide and field outcomes.
   if (!report.ready && !report.templates && !requirements) return;

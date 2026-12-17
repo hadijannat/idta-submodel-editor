@@ -190,10 +190,15 @@ def _fields(
 
 
 def field_catalogue(code: str, entry: dict) -> FieldCatalogue:
+    return fields_for_root(code, entry, guide_root(code, entry))
+
+
+def fields_for_root(code: str, entry: dict, root: dict) -> FieldCatalogue:
+    """Compile the same projection from an installed plan or a freshly built one."""
     return FieldCatalogue(
         guide=code,
         version=entry["version"],
         releaseHash=releases.pins(releases.CURRENT)[code],
         sourceSha256=entry["sha256"],
-        fields=list(_fields(guide_root(code, entry))),
+        fields=list(_fields(root)),
     )

@@ -13,6 +13,7 @@ final class StudioApp: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigati
   private var quitting = false
   private var ready = false
   private var persistence = "saved"
+  private var editingRequest = false
   private var discardConfirmed = false
   private var window: NSWindow!
   private var web: WKWebView!
@@ -225,10 +226,12 @@ final class StudioApp: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigati
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
   ) {
     guard trusted(message) else { return }
-    if message.name == "persistence", let status = message.body as? String,
-      ["saved", "saving", "error"].contains(status)
-    {
-      persistence = status
+    if message.name == "persistence", let status = message.body as? String {
+      switch status {
+      case "buyer-edit", "buyer-clean": editingRequest = status == "buyer-edit"
+      case "saved", "saving", "error": persistence = status
+      default: break
+      }
       return
     }
     guard message.name == "printReport" else { return }
@@ -265,7 +268,7 @@ final class StudioApp: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigati
     }
   }
   private func readyToQuit() -> Bool {
-    guard !discardConfirmed, !quitting, persistence != "saved" else { return true }
+    guard !discardConfirmed, !quitting, editingRequest || persistence != "saved" else { return true }
     let alert = NSAlert()
     alert.alertStyle = .warning
     alert.messageText =
@@ -274,6 +277,15 @@ final class StudioApp: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigati
       persistence == "saving"
       ? "Wait for the current edit to finish saving before quitting."
       : "Choose Keep working and use History → Back up draft to save a private copy of your work."
+    if editingRequest {
+      let reminder = "Save the buyer request locally or download it before quitting."
+      if persistence == "saved" {
+        alert.messageText = "Your buyer request has unsaved changes"
+        alert.informativeText = reminder
+      } else {
+        alert.informativeText += " " + reminder
+      }
+    }
     alert.addButton(withTitle: "Keep working")
     alert.addButton(withTitle: "Quit anyway")
     discardConfirmed = alert.runModal() == .alertSecondButtonReturn

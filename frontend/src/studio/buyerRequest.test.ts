@@ -190,6 +190,23 @@ describe('request and report agreement', () => {
     Object.assign(r.requirements![0].rules[0], change);
     expect(() => assertEvaluation(profile(), r)).toThrow('complete');
   });
+  it.each([
+    { ready: 'true' },
+    { ready: undefined },
+    { issues: null },
+    { issues: [{ severity: 'error' }] },
+    { roundtrip: false },
+    { reader: { status: 'unreadable' } },
+    { reader: undefined },
+  ])('refuses inconsistent service decisions %o', (change) => {
+    const buyer = profile();
+    buyer.require = [...buyer.require, 'reader'];
+    const report = reviewed();
+    report.buyer = buyer;
+    Object.assign(report, change);
+    expect(() => assertEvaluation(buyer, report)).toThrow('inconsistent');
+  });
+
   it('binds the checked buyer digest to a ZIP and refuses a substituted response', async () => {
     const item = { ...draft('1'), buyer: profile() },
       report = reviewed();
@@ -214,6 +231,37 @@ describe('request and report agreement', () => {
     );
     await expect(check(item, [item])).rejects.toThrow('different');
   });
+  it('checks the request on every row even when all row numbers and digests are valid', async () => {
+    const other = { ...profile(), name: 'Second buyer' };
+    const products = [
+      { ...draft('1'), buyer: profile() },
+      { ...draft('2'), buyer: other },
+    ];
+    const second = {
+      ...reviewed(),
+      buyer: other,
+      buyerSha256: '0133855ff8bc055f6ac40b6f86d75010a3d9771855f29979d4cc4c32999cba9a',
+    };
+    const reply = (reports: Report[]) =>
+      Response.json({
+        products: reports.map((report, i) => ({ index: i + 1, file: String(i) + '.aasx', report })),
+        count: 2,
+        data: 'e30=',
+        sha256: payloadDigest,
+      });
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(reply([reviewed(), second]))
+        .mockResolvedValueOnce(reply([reviewed(), reviewed()]))
+        .mockResolvedValueOnce(reply([second, reviewed()]))
+    );
+    expect((await checkBatch(products, products)).count).toBe(2);
+    await expect(checkBatch(products, products)).rejects.toThrow('different');
+    await expect(checkBatch(products, products)).rejects.toThrow('different');
+  });
+
   it('checks individual batch assignments before releasing an archive', async () => {
     const item = { ...draft('1'), buyer: profile() },
       report = reviewed();

@@ -275,3 +275,14 @@ export function Loading({ label }: { label: string }) {
     </div>
   );
 }
+
+// Large batch reviews only need the row a user has chosen to inspect.
+export function DelayedDetails({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="changes" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{title}</summary>
+      {open && children}
+    </details>
+  );
+}

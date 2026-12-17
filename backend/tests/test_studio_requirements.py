@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import json
 from urllib.parse import quote
 
 import pytest
@@ -15,7 +16,8 @@ from app.services.studio.models import compact
 from app.services.studio.requirement_fields import installed
 from app.services.studio.buyer_schema import MAX_REQUEST
 from app.services.studio.requirements import validate_requirements
-from app.services.studio.safety import StudioError
+from app.services.studio.safety import StudioError, digest
+from scripts.build_studio_guides import CLIENT_PINS
 
 from .studio_buyer import guide, request_v2, rule
 
@@ -32,11 +34,16 @@ def client():
 def test_all_released_positions_have_stable_keys_and_explicit_operators(client):
     entries = installed()
     assert len(entries) == 77
+    pinned = json.loads(CLIENT_PINS.with_name("clientRelease.json").read_text())[
+        "buyerFields"
+    ]
+    assert pinned.keys() == entries.keys()
     selected, unavailable = [], []
     total = 0
     for code, entry in entries.items():
         page = client.get(f"{URL}/fields/{quote(code, safe='')}")
         assert page.status_code == 200
+        assert digest(page.content) == pinned[code]
         data = page.json()
         assert data["guide"] == code
         assert data["version"] == entry["version"]

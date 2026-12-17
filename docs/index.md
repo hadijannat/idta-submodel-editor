@@ -5,6 +5,7 @@ Prepare an Asset Administration Shell (AAS) for a buyer, starting with the files
 
 ## Choose a task
 
+- [**Design a buyer request**](features/supplier-studio.md#design-buyer-requirements) Choose exact releases, set field rules and compare revisions before sharing.
 - [**Prepare a delivery**](features/supplier-studio.md#try-a-bilingual-buyer-request) Load a buyer request, correct a missing translation and reopen the ZIP.
 - [**Check incoming data**](features/supplier-studio.md#check-an-incoming-file) Inspect a package and separate the recipient’s files from private records.
 - [**Process a catalogue**](features/supplier-studio.md#check-a-product-catalogue) Map a spreadsheet, preview updates and check a group of products.

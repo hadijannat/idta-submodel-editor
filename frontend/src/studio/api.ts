@@ -8,8 +8,12 @@ import {
   type Buyer,
   type BuyerRequest,
   type Catalogue,
+  type Code,
+  type FieldCatalogue,
   type Opened,
   type RestoredDraft,
+  type Sheet,
+  type TextSource,
   type Draft,
   type FilePart,
   type Plan,
@@ -17,8 +21,15 @@ import {
   type Report,
 } from './types';
 import { identities } from './model';
-import { assertSupported, assertEvaluation, BuyerProblem } from './buyerRequest';
+import {
+  assertSupported,
+  assertEvaluation,
+  BuyerProblem,
+  matchesRelease,
+  sameRequest,
+} from './buyerRequest';
 import { companionKey, pea } from './releaseSearch';
+import type { Project } from './plant';
 import type { Library } from './libraryIndex';
 
 export const standalone = import.meta.env.VITE_STUDIO_STANDALONE === '1';
@@ -163,17 +174,76 @@ export async function getPlan(entry: PublishedGuide, signal: AbortSignal) {
   return plan;
 }
 
+export async function getBuyerFields(guide: Code, catalogue: Catalogue, signal: AbortSignal) {
+  const pins: Record<string, string> = clientRelease.buyerFields;
+  const entry = catalogue[guide];
+  const pin = pins[guide];
+  if (!entry || !pin)
+    throw new BuyerProblem('Choose an installed guide.', 'Eine installierte Vorlage wählen.');
+  const result = await request<FieldCatalogue>(
+    '/requirements/fields/' + encodeURIComponent(guide),
+    { signal },
+    pin
+  );
+  if (
+    result.guide !== guide ||
+    !matchesRelease(result) ||
+    result.version !== entry.version ||
+    result.sourceSha256 !== entry.sha256 ||
+    !result.fields.length
+  )
+    throw new BuyerProblem(
+      'The field catalogue differs from the selected guide. Update and try again.',
+      'Der Feldkatalog weicht von der gewählten Vorlage ab. Aktualisieren und erneut versuchen.'
+    );
+  return result;
+}
+
+export async function validateBuyer(buyer: BuyerRequest, signal: AbortSignal) {
+  assertSupported(buyer);
+  const body = JSON.stringify(buyer);
+  if (new TextEncoder().encode(body).length > 65536)
+    throw new BuyerProblem(
+      'Keep the request within 64 KiB.',
+      'Die Anfrage darf höchstens 64 KiB groß sein.'
+    );
+  const result = await request<BuyerRequest>('/requirements/validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    signal,
+  });
+  assertSupported(result);
+  if (!sameRequest(buyer, result))
+    throw new BuyerProblem(
+      'The service returned different terms. No request was issued.',
+      'Der Dienst hat andere Vorgaben geliefert. Es wurde keine Anfrage erstellt.'
+    );
+  const data = JSON.stringify(result);
+  return { buyer: result, data, digest: await hash(new TextEncoder().encode(data)) };
+}
+
 export const getTemplateLibrary = (signal: AbortSignal) =>
   request<Library>('/catalogue', { signal });
 
 export type Separator = 'comma' | 'semicolon' | 'tab';
 
-export async function upload<T>(
+type UploadResults = {
+  source: Sheet | TextSource;
+  request: Buyer;
+  attachment: FilePart;
+  open: Opened;
+  draft: RestoredDraft;
+  delivery: Opened;
+  plant: Project;
+};
+
+export async function upload<P extends keyof UploadResults>(
   file: File,
-  purpose: 'source' | 'request' | 'attachment' | 'open' | 'draft' | 'delivery' | 'plant',
+  purpose: P,
   separator?: Separator,
   signal?: AbortSignal
-): Promise<T> {
+): Promise<UploadResults[P]> {
   const max =
     purpose === 'delivery'
       ? 22
@@ -190,20 +260,22 @@ export async function upload<T>(
   body.set('file', file);
   const transfer = ['request', 'draft', 'delivery'].includes(purpose);
   const query = transfer ? '&buyerSchema=2' : separator ? '&separator=' + separator : '';
-  const opened = await request<T>('/open?purpose=' + purpose + query, {
-    method: 'POST',
-    body,
-    signal,
-  });
-  if (transfer)
-    assertSupported(
-      purpose === 'request'
-        ? (opened as Buyer)
-        : purpose === 'delivery'
-          ? (opened as Opened).delivery?.buyer
-          : (opened as RestoredDraft).buyer
-    );
-  return opened;
+  const path = '/open?purpose=' + purpose + query;
+  const init = { method: 'POST', body, signal };
+  const result = await request<UploadResults[P]>(path, init);
+  // A purpose fixes both the server projection and the caller's return type.
+  if (transfer) {
+    if (purpose === 'request' && 'schemaVersion' in result) assertSupported(result);
+    else if (purpose === 'draft' && 'buyer' in result) assertSupported(result.buyer);
+    else if (purpose === 'delivery' && 'delivery' in result && result.delivery)
+      assertSupported(result.delivery?.buyer);
+    else
+      throw new BuyerProblem(
+        'The service did not return the requested file.',
+        'Der Dienst hat die angeforderte Datei nicht geliefert.'
+      );
+  }
+  return result;
 }
 
 export async function exampleFile(name: string) {
@@ -212,7 +284,7 @@ export async function exampleFile(name: string) {
   return new File([await r.blob()], name);
 }
 
-export const attachment = (file: File) => upload<FilePart>(file, 'attachment');
+export const attachment = (file: File) => upload(file, 'attachment');
 
 function payload(d: Draft) {
   return {
@@ -429,6 +501,13 @@ interface NativeShell {
   };
 }
 const native = standalone ? (window as Window & NativeShell).webkit?.messageHandlers : undefined;
+// Only the desktop bridge confirms a successful file write. A browser can
+// still cancel the download after the anchor's click handler returns.
+export const confirmsFileSave = !!native?.saveFile;
+
+export function designPending(dirty: boolean) {
+  native?.persistence?.postMessage(dirty ? 'buyer-edit' : 'buyer-clean');
+}
 export function persistenceStatus(state: 'saved' | 'saving' | 'error') {
   native?.persistence?.postMessage(state);
 }
