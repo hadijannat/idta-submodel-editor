@@ -1,5 +1,5 @@
 # Build stage
-FROM maven:3-eclipse-temurin-26 AS builder
+FROM maven:3-eclipse-temurin-27 AS builder
 
 WORKDIR /build
 
@@ -13,7 +13,7 @@ RUN mvn dependency:go-offline -B
 COPY src ./src
 
 # Build the application.
-# Java 25 requires explicit full annotation processing for Lombok-generated methods.
+# Explicitly run the Lombok annotation processor on the builder JDK.
 RUN mvn package -DskipTests -B -Dmaven.compiler.proc=full
 
 # Runtime stage

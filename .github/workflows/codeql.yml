@@ -41,7 +41,7 @@ jobs:
       # runner's default JDK cannot compile it. Use the JDK the CI build uses.
       - name: Set up Java
         if: matrix.language == 'java'
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
