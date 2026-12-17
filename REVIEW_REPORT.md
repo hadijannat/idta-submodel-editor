@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Checked-in AASX and JSON examples · 2026-12-17
+
+**P2 · Fixture drift.** The committed Nameplate AASX differed from its JSON companion. The Carbon Footprint package still used an earlier XML sample. The refresh now includes both filled instances, their stable references and the published AI Dataset template. The new check in `backend/tests/fixtures/test_generate_fixtures.py` fails on both old pairs and passes on the refreshed files. Two local regenerations gave identical digests for all seven files.
+
+**P3 · Source data.** The Carbon Footprint package includes the same 29 IEC 61360 reference warnings as its JSON companion. The PNG matches the source in IDTA 02023 1.0.3. All seven files and both fresh export formats pass the existing conformance checks.
+
 ### Browser coverage for import, lookup and footprint calculations · 2026-12-17
 
 **P1 · Skipped API checks.** Fourteen Chromium cases skipped when old mapper, semantic search and footprint calls returned unexpected results. The three suites now use the current typed requests and real local services. They check the first CSV row through to its form values, identifiers in the offline dictionary, and a 52.5 kg CO₂e total computed from three activities. [Run all 22 cases](docs/reference/review-playbook.md#mapper-dictionary-and-carbon-footprint-checks) with zero retries. Local negative controls produced three failures as expected for a missing route, empty lookup and rejected calculation.
