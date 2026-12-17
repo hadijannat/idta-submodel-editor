@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Buyer request evaluation and transfer · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | A product digest alone cannot distinguish two requests for identical product bytes. An old client could also miss a v2 constraint. | Bind delivery and the exact ZIP request bytes to the checked request hash in `backend/app/services/studio/handoff.py`. Require explicit v2 support on opening. `test_studio_buyer_transfer.py` covers changed rules, whitespace edits, older clients and a forged verdict in all supported transfer paths. |
+| P1 | A missing repeated field, a second submodel or a fixed manufacturing key could give a buyer the wrong answer. | Evaluate selected branches with the existing guide bindings in `backend/app/services/studio/requirement_checks.py`. `test_studio_evaluation.py` checks missing rows, typed values, exact integers, semantic paths and independent per-submodel outcomes. |
+| P2 | Repeating a large request for every product repeated guide binding work. | Keep an eight-entry cache of validated requests inside each batch in `delivery.py`. Tests exercise different pins and severities, independent results and recovery on the next batch. |
+
 ### Passport transition cleanup · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |

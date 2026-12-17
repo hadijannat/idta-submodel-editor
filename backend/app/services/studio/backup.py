@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .buyer import Buyer
+from .buyer import read_buyer
 from .models import compact, parse_model
 from .package import decode_files
 from .safety import StudioError, digest, read_json
@@ -64,7 +64,7 @@ class Backup(Record):
     label: str = Field(max_length=4000)
     environment: dict
     files: list[dict] = Field(max_length=128)
-    buyer: Buyer | None
+    buyer: dict | None
     format: Literal["aasx-json", "aasx-xml", "json", "xml"]
     target: Literal["3.1", "3.0"]
     example: bool = False
@@ -81,6 +81,8 @@ def restore(data: bytes) -> dict:
         draft = Backup.model_validate(read_json(data))
     except ValidationError as exc:
         raise StudioError("Choose a complete Supplier Studio v1 draft backup.") from exc
+
+    buyer = read_buyer(draft.buyer)
 
     # Decode structure only. Incomplete values and a pending 3.0 conversion are
     # expected here. Delivery must run the full checks for the chosen target.
@@ -109,7 +111,7 @@ def restore(data: bytes) -> dict:
     metadata = draft.model_dump(
         exclude={"studioDraft", "files", "environment"}, exclude_none=True
     )
-    metadata.setdefault("buyer", None)
+    metadata["buyer"] = buyer.model_dump() if buyer else None
     return {
         **metadata,
         "environment": obj,
