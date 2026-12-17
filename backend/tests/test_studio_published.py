@@ -354,18 +354,6 @@ def test_mismatched_installed_guide_is_rejected(monkeypatch, tmp_path):
 @pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
 def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fmt):
     payload = product(code, fmt)
-    if code == "02004@2.0.4":
-        # The optional co-managed entity makes BaSyx 2.1 emit an invalid
-        # empty array. A strict handoff must still fail with that field.
-        with_entity, data = delivery.review(payload, set())
-        assert not with_entity["ready"] and data is None
-        assert with_entity["reader"]["status"] == "different"
-        assert with_entity["reader"]["firstDifference"].endswith(".specificAssetIds")
-        assert any("specificAssetIds" in i["message"] for i in with_entity["issues"])
-        sm = payload["environment"]["submodels"][0]
-        sm["submodelElements"] = [
-            s for s in sm["submodelElements"] if s["idShort"] != "Entities"
-        ]
     if published.summaries()[code].get("omittedDefinitions"):
         blocked, data = delivery.review(payload, set())
         assert not blocked["ready"] and data is None
@@ -374,32 +362,16 @@ def test_full_example_reopens_with_exact_receipt_and_independent_reader(code, fm
             for i in blocked["issues"]
         )
         payload["buyer"]["require"] = ["reader"]
-    entity_delta = code in {
-        "02010@1.0.3",
-        "02011@1.0.3",
-        "02011@1.1.4",
-        "02021@1.0.3",
-        "02037-1@1.0",
-        "02048@1.0.1",
-        "02050@1.0.1",
-        "02062@1.0",
-        "02063@1.0.3",
-        "02078-2@1.0",
-    }
-    if entity_delta:
-        strict, data = delivery.review(payload, set())
-        assert not strict["ready"] and data is None
-        assert strict["reader"]["status"] == "different"
-        assert strict["reader"]["firstDifference"].endswith(".specificAssetIds")
-        assert any(
-            "specificAssetIds" in i["message"] and i["severity"] == "error"
-            for i in strict["issues"]
-        )
-        # A separate, non-strict request still requires exact source round-trip.
-        payload["buyer"]["require"] = []
+    original = deepcopy(payload["environment"])
+    assert "reader" in payload["buyer"]["require"]
     result, data = delivery.review(payload, set())
     assert result["ready"] and result["roundtrip"] and data, result["issues"][:4]
-    assert result["reader"]["status"] == ("different" if entity_delta else "passed")
+    assert payload["environment"] == original
+    assert result["reader"]["status"] == "passed"
+    assert result["reader"]["modelMatches"]
+    assert result["reader"]["identifiersMatch"]
+    assert result["reader"]["attachmentsMatch"]
+    assert result["reader"]["firstDifference"] is None
     meta = published.summaries()[code]
     assert result["templates"] == [meta["number"]]
     assert result["templateSources"] == [

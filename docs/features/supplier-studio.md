@@ -277,6 +277,14 @@ For files in an imported package, Studio checks recognized PNG, JPEG, SVG and PD
 - A 3.1 review lists older IEC 61360 data specification references separately. **Review references** shows the affected concept descriptions and the proposed identifier. **Update references** changes only recognized references in the draft and is unavailable if the buyer requires the originals. **Technical details** → **Definitions** → **Restore original references** reverses the change for otherwise identical pinned definitions. Custom definitions remain untouched by restoration. [IDTA 01003-a v3.1.1](https://industrialdigitaltwin.io/aas-specifications/IDTA-01003-a/v3.1.1/specification.html) lists the current ID and four deprecated aliases.
 - A successful review covers the file and rules shown. It does not establish a successful customer import, global identifier uniqueness, legal compliance, the accuracy of source data or certification.
 
+### What the independent reader checks
+
+On 17 December 2026 we reopened all 146 archived AASX packages from the receiver exercise below. All 73 JSON and 73 XML packages passed a buyer request requiring independent read-back with BaSyx Python 2.1.0. We checked the models, identifiers and attachments, then reopened the buyer ZIPs. Every product kept its original SHA-256. [Compare each result with the earlier run](../reference/studio-reader-2026-12-17.csv).
+
+The 22 affected packages had 108 differences across 54 distinct entity paths in 11 guides, each checked in JSON and XML. When an entity had no specific asset IDs, the BaSyx JSON writer added an empty list. The [AAS 3.1 JSON schema](https://github.com/admin-shell-io/aas-specs-metamodel/blob/v3.1.2/schemas/json/aas.json#L540-L546) requires at least one entry if the field is present. Studio omits that one empty field when encoding the BaSyx entity for comparison. It leaves the supplier file untouched.
+
+A supplied empty list still fails the model check. Missing or changed identifiers, changed attachments and other differences still block a delivery that requires the reader. These local checks do not measure an external server’s behavior.
+
 ### What two receiving systems returned
 
 On 15 December 2026 we tested 73 synthetic products against two receiving systems on Linux ARM64. The pump (`P402`) combined the quick starts for 02006 v4.0, 02003 v2.0.4, 02004 v2.0.3, 02034 v1.0.1 and 02066 v1.0.1. Each other product used one of the 72 on-demand guides. We exported each as AASX with JSON and with XML, checked all 146 file digests, reopened their buyer ZIPs and verified both serializations with `aas-core3.1`. The separate BaSyx Python 2.1.0 reader matched 124 packages and reported a difference in 22.
@@ -329,8 +337,6 @@ Start with **02035-1**. Choose **Add submodel** and add the remaining six parts 
 Two definitions in part 4 differ from those in parts 1 and 2. Inspect the manufacturer identifier and document identifier before accepting either difference. Part 5 has an invalid StateOfCharge definition. Part 6 has an invalid MaterialComposition definition. These two definitions are excluded from new instances while the semantic references remain intact. Part 6 comes from the embedded XML in the exact published AASX. Studio does not follow external links in that source. The original package still fails the independent inspection check. If you choose **Open file** with that exact 1.0.2 AASX, Studio shows the import error and offers **Start blank guide**. This option checks the local file size and SHA-256 against the pinned source. It creates a separate product using the verified bundled plan. It never imports the rejected archive or carries over IDs, files or relationships. A changed file cannot use this shortcut.
 
 A buyer requiring all unchanged definitions blocks delivery in these cases. Request a compatible source or agree on the definitions before exchanging the package. Review of the model and archive does not establish compliance with battery legislation or validate a reported footprint.
-
-For Handover Documentation 2.0.4, BaSyx Python 2.1.0 may add an empty `specificAssetIds` array to an optional co-managed entity. Studio keeps the source structure and shows the reader difference. A buyer requiring independent reader agreement blocks that package.
 
 ## Reproduce the catalogue
 
