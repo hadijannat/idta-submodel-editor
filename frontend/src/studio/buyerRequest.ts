@@ -3,6 +3,31 @@ import { requirementLabels, formats } from './language';
 import { comparable } from './model';
 import type { Buyer, BuyerRequest, FieldRule, GuideTerms, Operator, Report } from './types';
 
+export class BuyerProblem extends Error {
+  readonly german: string;
+  constructor(message: string, german: string) {
+    super(message);
+    this.german = german;
+  }
+}
+
+export function buyerFeedback(problem: unknown, t: (en: string, de: string) => string) {
+  if (problem instanceof BuyerProblem) return t(problem.message, problem.german);
+  const message = problem instanceof Error ? problem.message : String(problem);
+  const guide =
+    /^Guide (\d+) does not match an installed release\. Check its version and hash\.$/.exec(
+      message
+    );
+  return guide
+    ? t(
+        message,
+        'Vorlage ' +
+          guide[1] +
+          ' passt zu keiner installierten Version. Version und Prüfsumme prüfen.'
+      )
+    : message;
+}
+
 export const operators: Record<Operator, [string, string]> = {
   present: ['Has a value', 'Wert vorhanden'],
   equals: ['Equals', 'Ist gleich'],
@@ -86,8 +111,9 @@ export function assertSupported(buyer: Buyer | null | undefined) {
         g.rules.every(knownRule)
     )
   ) {
-    throw new Error(
-      'This buyer request needs a matching version of Supplier Studio. Update and reopen the original file.'
+    throw new BuyerProblem(
+      'This buyer request needs a matching version of Supplier Studio. Update and reopen the original file.',
+      'Für diese Anfrage ist eine passende Version von Supplier Studio erforderlich. Aktualisieren und die Originaldatei erneut öffnen.'
     );
   }
 }
@@ -102,8 +128,9 @@ export function assertEvaluation(buyer: BuyerRequest, report: Report) {
     buyer.target !== report.target ||
     buyer.format !== report.format
   )
-    throw new Error(
-      'The review is for a different buyer request. Reopen the request and check again.'
+    throw new BuyerProblem(
+      'The review is for a different buyer request. Reopen the request and check again.',
+      'Die Prüfung gehört zu einer anderen Kundenanfrage. Anfrage erneut öffnen und prüfen.'
     );
   // An unreadable model cannot have been evaluated. Never accept a ready
   // response with absent, reordered or incomplete guide and field outcomes.
@@ -140,8 +167,9 @@ export function assertEvaluation(buyer: BuyerRequest, report: Report) {
       );
     })
   )
-    throw new Error(
-      'The service did not return a complete buyer review. Update the service and check again.'
+    throw new BuyerProblem(
+      'The service did not return a complete buyer review. Update the service and check again.',
+      'Der Dienst hat die Kundenanforderungen nicht vollständig geprüft. Dienst aktualisieren und erneut prüfen.'
     );
 }
 

@@ -17,7 +17,7 @@ import {
   type Report,
 } from './types';
 import { identities } from './model';
-import { assertSupported, assertEvaluation } from './buyerRequest';
+import { assertSupported, assertEvaluation, BuyerProblem } from './buyerRequest';
 import { companionKey, pea } from './releaseSearch';
 import type { Library } from './libraryIndex';
 
@@ -244,8 +244,9 @@ async function checkRequest(buyer: BuyerRequest, report: Report) {
   assertEvaluation(buyer, report);
   const bytes = new TextEncoder().encode(JSON.stringify(report.buyer));
   if ((await hash(bytes)) !== report.buyerSha256)
-    throw new Error(
-      'The buyer request digest differs from the checked request. Run the checks again.'
+    throw new BuyerProblem(
+      'The buyer request digest differs from the checked request. Run the checks again.',
+      'Die Prüfsumme der Kundenanfrage weicht von der geprüften Anfrage ab. Erneut prüfen.'
     );
 }
 
@@ -339,12 +340,18 @@ export async function checkBatch(selected: Draft[], all: Draft[], signal?: Abort
       result.products.length !== selected.length ||
       result.count !== result.products.filter((r) => r?.file).length)
   )
-    throw new Error('The catalogue review does not match the selected rows.');
+    throw new BuyerProblem(
+      'The catalogue review does not match the selected rows.',
+      'Die Katalogprüfung stimmt nicht mit der Zeilenauswahl überein.'
+    );
   for (const [i, draft] of selected.entries()) {
     if (draft.buyer?.schemaVersion !== 2) continue;
     const row = result.products?.[i];
     if (!row || row.index !== i + 1 || !row.report || row.report.ready !== !!row.file)
-      throw new Error('The catalogue review does not match the selected rows.');
+      throw new BuyerProblem(
+        'The catalogue review does not match the selected rows.',
+        'Die Katalogprüfung stimmt nicht mit der Zeilenauswahl überein.'
+      );
     // Invalid inputs and unavailable plans can be withheld before evaluation.
     if (row.report.ready || row.report.buyer) await checkRequest(draft.buyer, row.report);
   }

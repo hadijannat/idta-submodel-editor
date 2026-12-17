@@ -62,12 +62,12 @@ describe('workspace storage lifecycle', () => {
     };
     vi.mocked(recover)
       .mockResolvedValueOnce([[stored], defaults])
-      .mockResolvedValueOnce([[], { ...defaults, buyers: [stored.buyer] }]);
+      .mockResolvedValueOnce([[], { ...defaults, locale: 'de', buyers: [stored.buyer] }]);
     const { result } = renderHook(() => useWorkspace('pump', report));
     await waitFor(() => expect(result.current.startup).toContain('matching version'));
     expect(result.current.draft).toBeUndefined();
     act(() => result.current.retry());
-    await waitFor(() => expect(result.current.startup).toContain('matching version'));
+    await waitFor(() => expect(result.current.startup).toContain('passende Version'));
     expect(result.current.catalogue).toBeUndefined();
     expect(write).not.toHaveBeenCalled();
     act(() => result.current.retry());

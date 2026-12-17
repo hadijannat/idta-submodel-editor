@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { download, filename, saveJson, upload } from './api';
-import { sameRequest } from './buyerRequest';
+import { buyerFeedback, sameRequest } from './buyerRequest';
 import BuyerSummary from './BuyerSummary';
 import { formats, requirementLabels } from './language';
 import { examples } from './model';
@@ -26,10 +26,13 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   function choose(b: Buyer | null, newRequest = false) {
-    setRejected(false);
+    resume();
     setBuyer(b);
     setLangs((b?.languages || []).join(', '));
     setCustom(newRequest);
+  }
+  function resume() {
+    setRejected(false);
     setError('');
   }
   async function load(file: File) {
@@ -39,7 +42,7 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
       choose(await upload<Buyer>(file, 'request'), true);
     } catch (e) {
       setRejected(true);
-      setError((e as Error).message);
+      setError(t('', 'Anfrage konnte nicht geladen werden. ') + buyerFeedback(e, t));
     } finally {
       setLoading(false);
     }
@@ -309,7 +312,7 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
       )}
       <Feedback message={error} />
       {rejected && (
-        <button className="button light" disabled={loading} onClick={() => choose(buyer, custom)}>
+        <button className="button light" disabled={loading} onClick={resume}>
           {t('Keep previous selection', 'Bisherige Auswahl behalten')}
         </button>
       )}

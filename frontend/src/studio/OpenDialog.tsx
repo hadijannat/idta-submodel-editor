@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { filename, getPlan, rejectedSourceGuide, saveJson, standalone, upload } from './api';
+import { buyerFeedback } from './buyerRequest';
 import BuyerSummary from './BuyerSummary';
 import { restoreDraft } from './backup';
 import { CompareReceipt, InputReport } from './InputReport';
@@ -89,7 +90,7 @@ export function OpenDialog({
       const match = await rejectedSourceGuide(e, file, catalogue, signal).catch(() => undefined);
       if (signal.aborted) return;
       setAlternative(match);
-      setError((e as Error).message);
+      setError(buyerFeedback(e, t));
     } finally {
       pendingRequest.current = null;
       if (!signal.aborted) setLoading(false);

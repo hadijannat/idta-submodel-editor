@@ -16,6 +16,8 @@ Use this file to record prioritized review findings and remediation status for e
 | P1 | The legacy client could present only part of a field-level order or apply the previous selection after a failed upload. | Check guide pins and supported rules in `frontend/src/studio/buyerRequest.ts`. Preserve the existing IndexedDB stores during the v4 upgrade in `storage.ts`. `buyer-request.spec.ts` covers rejection and recovery, existing bytes, older clients and a separate recipient. |
 | P1 | A product digest alone cannot identify an order. | In `api.ts`, check the buyer copy, its digest and field outcomes before delivery. Send both digests back on ZIP creation. `buyerRequest.test.ts` rejects omitted or inconsistent rules and incorrect batch assignments. |
 | P2 | A short-form nameplate could lack an input for the requested language. Duplicate versions could hide changed rules. | `Editor.tsx` and `issueTarget.ts` open the missing language or guide. `BuyerDialog.tsx` checks the complete request before using an existing version. The documented bilingual example and a multi-guide case exercise these paths in the browser. |
+| P2 | After a rejected file, keeping a customized request could reset unsaved languages. | `BuyerDialog.tsx` now clears only the rejection. A Chromium regression first reproduced the lost languages. It also checks the downloaded copy. A second test preserves v2 bytes after a German error. |
+| P3 | Repeated guide scans added work during batch previews. | `productChecks.ts` tracks present and already reported positions in a set. An overlap test checks order and duplicate suppression. A 100-product local probe retained all 256 outcomes per product. |
 
 ### Buyer request evaluation and transfer · 2026-12-17
 

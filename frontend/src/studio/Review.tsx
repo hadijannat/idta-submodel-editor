@@ -15,6 +15,7 @@ import { formats } from './language';
 import { useText } from './locale';
 import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
+import { buyerFeedback } from './buyerRequest';
 import BuyerSummary, { BatchChecklist } from './BuyerSummary';
 import type { Catalogue, BatchReport, Draft, Format, Issue, Mutate, Report, Target } from './types';
 
@@ -130,7 +131,7 @@ export default function Review({
           setChecked({ draft, drafts, run, report: result, at: new Date().toISOString() });
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) setError(buyerFeedback(e, t));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -139,7 +140,7 @@ export default function Review({
       active = false;
       ctrl.abort();
     };
-  }, [draft, drafts, run, verifyCatalogue]);
+  }, [draft, drafts, run, verifyCatalogue, t]);
   const errors = report?.issues.filter((p) => p.severity === 'error') ?? [];
   const warnings = report?.issues.filter((p) => p.severity === 'warning') ?? [];
   const name = filename(draft.label) + '.' + fmt.split('-')[0];
@@ -638,7 +639,7 @@ export function BatchDialog({
         setResults(report);
       }
     } catch (e) {
-      if (!signal.signal.aborted) setError((e as Error).message);
+      if (!signal.signal.aborted) setError(buyerFeedback(e, t));
     } finally {
       setBusy(false);
     }

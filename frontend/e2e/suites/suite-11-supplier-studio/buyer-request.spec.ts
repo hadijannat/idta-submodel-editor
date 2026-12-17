@@ -153,6 +153,20 @@ test('keeps German request details usable at phone width, including long supplie
   await load(page, sample);
   await expect(dialog(page)).toContainText('Pflichtregeln');
   await expect(dialog(page)).toContainText(sample.guides[0].rules[0].note);
+  const original = await download(page, 'Anfrage herunterladen');
+  const stale = structuredClone(sample);
+  stale.guides[0].releaseHash = '0'.repeat(64);
+  await dialog(page)
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'rejected.request.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(stale)),
+    });
+  await expect(dialog(page).getByRole('alert')).toContainText('Version und Prüfsumme prüfen');
+  await expect(button(page, 'Anfrage herunterladen')).toBeDisabled();
+  await button(page, 'Bisherige Auswahl behalten').click();
+  expect((await download(page, 'Anfrage herunterladen')).equals(original)).toBe(true);
   expect(await dialog(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
     1
   );
@@ -226,4 +240,30 @@ test('a rejected request cannot leave a previous selection ready to apply', asyn
   await expect(button(page, 'Save request')).toBeDisabled();
   await load(page, await pump());
   await expect(button(page, 'Choose product')).toBeEnabled();
+});
+
+test('keeps unsaved legacy edits when a supplier declines a rejected replacement', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  await page.getByRole('button', { name: /^Respond to a request/ }).click();
+  await button(page, 'Customize').click();
+  const languages = page.getByLabel('Product name languages', { exact: true });
+  await languages.fill('en, de-DE, fr');
+  await dialog(page)
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'rejected.request.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{}'),
+    });
+  const keep = button(page, 'Keep previous selection');
+  await expect(keep).toBeVisible();
+  await expect(button(page, 'Save request')).toBeDisabled();
+  await keep.click();
+  await expect(keep).toHaveCount(0);
+  await expect(languages).toHaveValue('en, de-DE, fr');
+  const request = JSON.parse((await download(page, 'Save request')).toString());
+  expect(request.languages).toEqual(['en', 'de-DE', 'fr']);
+  expect(request.schemaVersion).toBe(1);
 });

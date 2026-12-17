@@ -188,8 +188,10 @@ export function quickIssues(
       }
     }
     if (d.buyer.schemaVersion === 2) {
+      const accounted = new Set<string | undefined>([...codes, ...items.map((item) => item.key)]);
       for (const { guide, version } of d.buyer.guides) {
-        if (!codes.includes(guide) && !items.some((item) => item.key === guide)) {
+        if (!accounted.has(guide)) {
+          accounted.add(guide);
           items.push({
             key: guide,
             group: 'buyer',

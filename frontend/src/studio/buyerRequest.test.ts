@@ -1,8 +1,15 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { draft } from '../../tests/studioFixtures';
+import { draft, quickStarts } from '../../tests/studioFixtures';
+import { quickIssues, indexIdentities } from './productChecks';
 import { buyerArchive, check, checkBatch } from './api';
-import { assertEvaluation, assertSupported, plateLanguages, sameRequest } from './buyerRequest';
+import {
+  buyerFeedback,
+  assertEvaluation,
+  assertSupported,
+  plateLanguages,
+  sameRequest,
+} from './buyerRequest';
 import { mergePreferences, defaults, PreferenceConflict } from './storage';
 import clientRelease from './clientRelease.json';
 import { examples } from './model';
@@ -115,6 +122,40 @@ describe('buyer version identity', () => {
 });
 
 describe('request and report agreement', () => {
+  it('points to each missing guide once when package terms overlap field rules', () => {
+    const item = draft('unit');
+    const order = profile();
+    order.require = [...order.require, 'technical'];
+    for (const guide of ['02034', '02003', '02066'] as const) {
+      order.guides.push({
+        guide,
+        version: clientRelease.quickStarts[guide].version,
+        releaseHash: clientRelease.buyerReleases[guide],
+        rules: [],
+      });
+    }
+    item.buyer = order;
+    const issues = quickIssues(item, indexIdentities([item]), quickStarts);
+    expect(issues.filter((issue) => issue.group === 'buyer').map((issue) => issue.key)).toEqual([
+      '02006',
+      '02003',
+      '02034',
+      '02066',
+    ]);
+  });
+  it('explains a missing review in German and preserves unfamiliar service messages', () => {
+    const de = (_: string, message: string) => message;
+    const message = () => {
+      try {
+        assertEvaluation(profile(), { ...reviewed(), requirements: undefined });
+      } catch (problem) {
+        return buyerFeedback(problem, de);
+      }
+    };
+    expect(message()).toContain('nicht vollständig geprüft');
+    expect(buyerFeedback(new Error('Gateway unavailable'), de)).toBe('Gateway unavailable');
+  });
+
   it('admits explicitly untested models and advisory misses, never a partial success', () => {
     const p = profile(),
       r = reviewed();
