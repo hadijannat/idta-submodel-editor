@@ -5,8 +5,12 @@ import { examples, lookup, nameplate, setText, shellOf } from './model';
 import type { Catalogue } from './types';
 
 export async function makeExamples(catalogue: Catalogue) {
-  const [csv, parts] = await Promise.all([exampleFile('example-catalogue.csv'), exampleParts()]);
-  const sheet = await readSheet(csv);
+  const [[csv, sheet], parts] = await Promise.all([
+    exampleFile('example-catalogue.csv').then(
+      async (file) => [file, await readSheet(file)] as const
+    ),
+    exampleParts(),
+  ]);
   const drafts = toDrafts(catalogue, sheet, guess(sheet.columns), parts, csv.name, examples[0]);
   for (const d of drafts) {
     d.example = true;

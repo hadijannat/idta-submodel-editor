@@ -26,7 +26,7 @@ interface Props {
 export default function ImportData({ catalogue, drafts, prefs, close, apply }: Props) {
   const t = useText();
   const [sheet, setSheet] = useState<Sheet>();
-  const { busy, error, setError, read } = useImportRead();
+  const { busy, error, setError, read, cancel } = useImportRead();
   const [csv, setCsv] = useState<File>();
   const [separatorChoice, setSeparatorChoice] = useState<Separator>();
   const [committing, setCommitting] = useState(false);
@@ -87,7 +87,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
   function load(input?: File, separator?: Separator) {
     if (!separator) setFiles([]);
     setCsv(input && /\.csv$/i.test(input.name) ? input : undefined);
-    setSeparatorChoice(separator);
+    if (!separator) setSeparatorChoice(undefined);
     void read(
       async (signal) => {
         const file = input ?? (await exampleFile('example-catalogue.csv', signal));
@@ -103,6 +103,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
         );
         setExamplesOnly(!input);
         setSheet(data);
+        setSeparatorChoice(separator);
         setMapping(saved?.mapping ?? guess(data.columns));
         setSourceName(file.name);
         setMapName(saved?.name ?? file.name.replace(/\.[^.]+$/, '').slice(0, 100));
@@ -265,6 +266,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               className="textButton"
               disabled={busy}
               onClick={() => {
+                cancel();
                 setSheet(undefined);
                 setCsv(undefined);
                 setFiles([]);
@@ -449,7 +451,14 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
         </>
       )}
       {committing && <Loading label={t('Saving drafts…', 'Entwürfe speichern…')} />}
-      {busy && <Loading label={t('Reading files…', 'Dateien lesen…')} />}
+      {busy && (
+        <div className="row wrap spread">
+          <Loading label={t('Reading files…', 'Dateien lesen…')} />
+          <button type="button" className="button light" onClick={cancel}>
+            {t('Cancel read', 'Einlesen abbrechen')}
+          </button>
+        </div>
+      )}
       <Feedback message={error} />
     </Modal>
   );

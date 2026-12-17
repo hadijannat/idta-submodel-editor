@@ -14,6 +14,12 @@ export function useImportRead() {
     []
   );
 
+  function cancel() {
+    active.current?.abort();
+    active.current = null;
+    setBusy(false);
+  }
+
   async function read(action: (signal: AbortSignal) => Promise<void>, onError?: () => void) {
     active.current?.abort();
     const controller = new AbortController();
@@ -36,5 +42,5 @@ export function useImportRead() {
       }
     }
   }
-  return { busy, error, setError, read };
+  return { busy, error, setError, read, cancel };
 }

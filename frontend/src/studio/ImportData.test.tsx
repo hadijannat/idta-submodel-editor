@@ -72,6 +72,60 @@ describe('Supplier Studio file imports', () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  it.each(['separator', 'attachment', 'mapping'])(
+    'can cancel a pending %s read before changing sheets',
+    async (operation) => {
+      const { send, finish } = pending();
+      send.mockResolvedValueOnce(Response.json(sheet));
+      importer();
+      choose('Choose spreadsheet', new File(['data'], 'pump.csv'));
+      await screen.findByText('pump.csv');
+      let finishMapping!: (value: string) => void;
+      if (operation === 'mapping') {
+        const file = new File(['{}'], 'map.json');
+        const text = vi.fn(
+          () =>
+            new Promise<string>((resolve) => {
+              finishMapping = resolve;
+            })
+        );
+        Object.defineProperty(file, 'text', { value: text });
+        choose('Load mapping', file);
+        await waitFor(() => expect(text).toHaveBeenCalledOnce());
+      } else {
+        if (operation === 'separator') fireEvent.click(screen.getByText('Semicolon'));
+        else choose('Add files', new File(['a'], 'first.pdf'));
+        await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+      }
+      const clear = screen.getByRole('button', { name: 'Change sheet' });
+      expect(clear).toBeDisabled();
+      fireEvent.click(clear);
+      expect(screen.getByText('pump.csv')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel read' }));
+      expect(clear).toBeEnabled();
+      expect(screen.getByText('pump.csv')).toBeInTheDocument();
+      expect(screen.getByText('Semicolon')).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(clear);
+      expect(screen.getByText('Choose spreadsheet')).toBeInTheDocument();
+      expect(screen.queryByText('Reading files…')).toBeNull();
+      if (operation !== 'mapping') expect(send.mock.calls[1][1].signal?.aborted).toBe(true);
+      send.mockResolvedValueOnce(Response.json({ ...sheet, columns: ['New product'] }));
+      choose('Choose spreadsheet', new File(['new'], 'new.csv'));
+      await screen.findByText('new.csv');
+      await act(async () => {
+        if (operation === 'mapping') finishMapping('{');
+        else
+          finish(
+            Response.json(operation === 'separator' ? sheet : { path: '/first.pdf', data: 'YQ==' })
+          );
+      });
+      expect(screen.getByText('new.csv')).toBeInTheDocument();
+      expect(screen.queryByText('pump.csv')).toBeNull();
+      expect(screen.queryByText(/first\.pdf/)).toBeNull();
+      expect(screen.queryByText(/does not match the sheet/)).toBeNull();
+    }
+  );
+
   it('stops a group of attachments when the dialog unmounts', async () => {
     const { send, finish } = pending();
     send.mockResolvedValueOnce(Response.json(sheet));
@@ -89,7 +143,7 @@ describe('Supplier Studio file imports', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it('aborts a pending PDF and never applies its text on close', async () => {
+  it('aborts a pending PDF on close before reading the late response body', async () => {
     const { send, finish } = pending();
     const mutate = vi.fn();
     const view = render(
@@ -98,11 +152,12 @@ describe('Supplier Studio file imports', () => {
     choose('Choose PDF', new File(['pdf'], 'guide.pdf'));
     await waitFor(() => expect(send).toHaveBeenCalledOnce());
     view.unmount();
+    const late = Response.json({ pages: [{ page: 1, text: 'Serial: ABC' }] });
     await act(async () => {
-      finish(Response.json({ pages: [{ page: 1, text: 'Serial: ABC' }] }));
+      finish(late);
     });
     expect(send.mock.calls[0][1].signal?.aborted).toBe(true);
-    expect(mutate).not.toHaveBeenCalled();
+    expect(late.bodyUsed).toBe(false);
   });
 
   it('clears evidence on page change and keeps a refused confirmation available', async () => {

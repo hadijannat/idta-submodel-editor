@@ -16,7 +16,10 @@ not stop active spreadsheet, PDF or attachment requests. The import reader
 now cancels obsolete operations and keeps the separate save transaction
 intact. Regression tests exercise replacement, unmount and a refused PDF
 value. Mapping bounds, attachment budgets and invalid row shapes are tested
-independently. The existing preview and draft conflict checks remain in place.
+independently. Users can cancel a pending
+separator, attachment or mapping read and keep their sheet. Changing the
+sheet stays disabled until the operation completes or is cancelled. Tests
+check late responses and the existing draft conflict safeguards.
 
 ### Catalogue review attribution · 2026-12-17
 
