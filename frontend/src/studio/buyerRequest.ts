@@ -1,3 +1,4 @@
+import { buyerContract as limits } from './buyerContract';
 import clientRelease from './clientRelease.json';
 import { requirementLabels, formats } from './language';
 import { comparable } from './model';
@@ -102,6 +103,7 @@ export function assertSupported(buyer: Buyer | null | undefined) {
       ? 'guides' in buyer
       : !Array.isArray(buyer.guides) ||
         !buyer.guides.length ||
+        buyer.guides.length > limits.maxGuides ||
         !buyer.guides.every(
           (g) =>
             matchesRelease(g) &&
@@ -111,8 +113,10 @@ export function assertSupported(buyer: Buyer | null | undefined) {
                 : clientRelease.quickStarts[g.guide as keyof typeof clientRelease.quickStarts]
                     ?.version) &&
             Array.isArray(g.rules) &&
+            g.rules.length <= limits.maxRules &&
             g.rules.every(knownRule)
-        ))
+        ) ||
+        ruleCount(buyer) > limits.maxRules)
   ) {
     throw new BuyerProblem(
       'This buyer request needs a matching version of Supplier Studio. Update and reopen the original file.',

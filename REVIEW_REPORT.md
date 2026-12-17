@@ -9,6 +9,17 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Buyer request boundaries · 2026-12-17
+
+**P2 · Supplier Studio.** The Designer repeated the request size, language
+and operand rules used by the server. An oversized selection or invalid
+language tag could reach service validation before the user saw a problem.
+The bundled release manifest now carries those bounds from the existing
+versioned server schemas. Shared TypeScript and Python cases exercise all
+seven operators and language forms. The API tests cover 77 release pins,
+256 rules across two real guides and the exact 65,536-byte UTF-8 limit.
+The backend remains authoritative for catalogue and field semantics.
+
 ### Frontend Node.js compatibility · 2026-12-17
 
 **P2 · Development setup.** The Node.js range in `frontend/package.json`

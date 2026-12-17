@@ -1,3 +1,4 @@
+import { requestSize } from './buyerContract';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   confirmsFileSave,
@@ -75,7 +76,7 @@ export function useBuyerDesign({ catalogue, profiles, save, close, start }: Desi
     (p) => p.name === buyer.name && p.version === buyer.version && sameRequest(p, buyer)
   );
   const issued = checked && sameRequest(checked.buyer, buyer);
-  const sizeText = size(measure.bytes) + ' / 64 KiB';
+  const sizeText = size(measure.bytes) + ' / ' + requestSize;
   useEffect(
     () => () => {
       job.current?.abort();

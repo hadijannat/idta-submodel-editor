@@ -1,3 +1,4 @@
+import { buyerContract as limits, buyerLanguage } from './buyerContract';
 import { useState } from 'react';
 import { download, filename, saveJson, upload } from './api';
 import { buyerFeedback, sameRequest } from './buyerRequest';
@@ -73,11 +74,11 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
     const value = { ...buyer, name: buyer.name.trim(), version: buyer.version.trim(), languages };
     if (
       !value.name ||
-      Array.from(value.name).length > 80 ||
+      Array.from(value.name).length > limits.maxName ||
       !value.version ||
-      Array.from(value.version).length > 30 ||
-      languages.length > 12 ||
-      languages.some((s) => !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(s))
+      Array.from(value.version).length > limits.maxVersion ||
+      languages.length > limits.maxLanguages ||
+      languages.some((s) => !buyerLanguage.test(s))
     ) {
       setError(
         t(
@@ -215,7 +216,7 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
                   const suffix = ' ' + t('copy', 'Kopie');
                   const name =
                     Array.from(buyer.name)
-                      .slice(0, 80 - suffix.length)
+                      .slice(0, limits.maxName - suffix.length)
                       .join('')
                       .trimEnd() + suffix;
                   choose({ ...buyer, name }, true);
@@ -231,7 +232,7 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
               <label className="field flex">
                 <span>{t('Buyer name', 'Kundenname')}</span>
                 <input
-                  maxLength={80}
+                  maxLength={limits.maxName}
                   value={buyer.name}
                   onChange={(e) => patch({ name: e.target.value })}
                 />
@@ -239,7 +240,7 @@ export default function BuyerDialog({ catalogue, active, profiles, close, apply,
               <label className="field short">
                 <span>{t('Version', 'Version')}</span>
                 <input
-                  maxLength={30}
+                  maxLength={limits.maxVersion}
                   value={buyer.version}
                   onChange={(e) => patch({ version: e.target.value })}
                 />

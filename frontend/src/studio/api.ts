@@ -1,3 +1,4 @@
+import { buyerContract, requestBytes, requestSize } from './buyerContract';
 import clientRelease from './clientRelease.json';
 import guidePins from './guidePins.json';
 import embeddedSources from './embeddedSources.json';
@@ -205,10 +206,10 @@ export async function getBuyerFields(guide: Code, catalogue: Catalogue, signal: 
 export async function validateBuyer(buyer: BuyerRequest, signal: AbortSignal) {
   assertSupported(buyer);
   const body = JSON.stringify(buyer);
-  if (new TextEncoder().encode(body).length > 65536)
+  if (requestBytes(body) > buyerContract.requestBytes)
     throw new BuyerProblem(
-      'Keep the request within 64 KiB.',
-      'Die Anfrage darf höchstens 64 KiB groß sein.'
+      `Keep the request within ${requestSize}.`,
+      `Die Anfrage darf höchstens ${requestSize} groß sein.`
     );
   const result = await request<BuyerRequest>('/requirements/validate', {
     method: 'POST',
@@ -247,22 +248,22 @@ export async function upload<P extends keyof UploadResults>(
   separator?: Separator,
   signal?: AbortSignal
 ): Promise<UploadResults[P]> {
-  const max =
-    purpose === 'delivery'
-      ? 22
-      : purpose === 'draft'
-        ? 35
-        : purpose === 'open'
-          ? 20
-          : purpose === 'request'
-            ? 1 / 16
-            : 8;
-  if (!file.size || file.size > max * 1024 * 1024)
-    throw new Error('Choose a non-empty file under ' + (max < 1 ? '64 KiB.' : max + ' MiB.'));
+  const maxMiB =
+    purpose === 'delivery' ? 22 : purpose === 'draft' ? 35 : purpose === 'open' ? 20 : 8;
+  const isRequest = purpose === 'request';
+  const maxBytes = isRequest ? buyerContract.requestBytes : maxMiB * 1024 * 1024;
+  if (!file.size || file.size > maxBytes) {
+    const limit = isRequest ? requestSize : maxMiB + ' MiB';
+    throw new Error('Choose a non-empty file up to ' + limit + '.');
+  }
   const body = new FormData();
   body.set('file', file);
   const transfer = ['request', 'draft', 'delivery'].includes(purpose);
-  const query = transfer ? '&buyerSchema=2' : separator ? '&separator=' + separator : '';
+  const query = transfer
+    ? '&buyerSchema=' + buyerContract.schemaVersion
+    : separator
+      ? '&separator=' + separator
+      : '';
   const path = '/open?purpose=' + purpose + query;
   const init = { method: 'POST', body, signal };
   const result = await request<UploadResults[P]>(path, init);
@@ -288,10 +289,14 @@ export async function inspectDelivery(
   catalogue: Catalogue
 ) {
   const zip = /\.zip$/i.test(file.name);
-  if (!original.size || original.size > 65536 || !/\.json$/i.test(original.name))
+  if (
+    !original.size ||
+    original.size > buyerContract.requestBytes ||
+    !/\.json$/i.test(original.name)
+  )
     throw new BuyerProblem(
-      'Choose an original JSON request up to 64 KiB.',
-      'Eine JSON-Originalanfrage bis 64 KiB wählen.'
+      `Choose an original JSON request up to ${requestSize}.`,
+      `Eine JSON-Originalanfrage bis ${requestSize} wählen.`
     );
   if (
     !file.size ||

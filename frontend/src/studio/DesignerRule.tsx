@@ -1,7 +1,8 @@
+import { buyerContract as limits } from './buyerContract';
 import { useContext } from 'react';
 import { Language, useText } from './locale';
 import { operators } from './buyerRequest';
-import { changeOperator, fieldTitle, ruleLimit, ruleProblem } from './designer';
+import { changeOperator, fieldTitle, ruleProblem } from './designer';
 import { Control, Icon } from './ui';
 import type { BuyerField, FieldRule, Operator } from './types';
 
@@ -38,7 +39,7 @@ function ValueControls({
       </p>
     );
   const list = operator === 'oneOf' || operator === 'languages' || operator === 'mediaTypes';
-  const limit = operator === 'languages' ? 12 : 128;
+  const limit = limits.operators[operator].max;
   const choices =
     operator === 'mediaTypes' ? field.mediaTypes : operator === 'between' ? [] : field.choices;
   const title =
@@ -219,7 +220,7 @@ export default function DesignerRule({ field, rule, count, set }: Props) {
           </p>
           <button
             className="button teal"
-            disabled={count >= ruleLimit}
+            disabled={count >= limits.maxRules}
             onClick={() =>
               set({
                 field: field.field,
@@ -232,8 +233,11 @@ export default function DesignerRule({ field, rule, count, set }: Props) {
             }
           >
             <Icon name="plus" />
-            {count >= ruleLimit
-              ? t('256-rule limit reached', 'Grenze von 256 Regeln erreicht')
+            {count >= limits.maxRules
+              ? t(
+                  `${limits.maxRules}-rule limit reached`,
+                  `Grenze von ${limits.maxRules} Regeln erreicht`
+                )
               : t('Add rule', 'Regel hinzufügen')}
           </button>
         </>
@@ -305,7 +309,9 @@ export default function DesignerRule({ field, rule, count, set }: Props) {
               value={rule.note}
               onChange={(e) => set({ ...rule, note: e.target.value })}
             />
-            <small>{Array.from(rule.note).length}/280</small>
+            <small>
+              {Array.from(rule.note).length}/{limits.maxNote}
+            </small>
           </label>
           {problem && (
             <p className="designHint" role="status">
