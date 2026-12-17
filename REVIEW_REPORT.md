@@ -19,6 +19,12 @@ Use this file to record prioritized review findings and remediation status for e
 | Lint | The version in #362 still resolves an affected [minimatch](https://github.com/advisories/GHSA-c859-jr93-m5j4). | Align ESLint 10.17.0 and TypeScript ESLint 8.76.0 with minimatch 11.0.15 and [semver](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) 6.3.2 and 7.8.6. |
 | Tests | The version in #376 still resolves an affected [mocker](https://github.com/advisories/GHSA-qxg6-89mg-rqv8). | Update Vitest, its mocker and coverage adapter together to 4.1.12. |
 
+### PLC4X bridge API documentation · 2026-12-17
+
+**P2 · Generated API coverage.** The previous context test could pass even if the bridge failed to publish its connection and read operations. `PlcBridgeApplicationTests.java` now requests `/api-docs` and verifies the required connection string, read operation and disconnect route. Changing the route in a local test copy produced the expected 404 failure. With Spring Boot 4.1.4 and springdoc 3.2.1 the generated OpenAPI document matched the previous document across all 16 operations. The reader tests use a simulated PLC.
+
+**P2 · Build dependency.** [Spring’s Maven plugin advisory](https://spring.io/security/cve-2026-59408/) covers the originally proposed 4.1.2 release. The bridge does not use the affected start goal. The updated parent brings in the corrected plugin. It also lets the bridge compile with the proposed Temurin 27 builder. The runtime remains Temurin 25. CI and CodeQL use the same setup-java release and continue to test with JDK 17.
+
 ### Review workflow security · 2026-12-17
 
 **P1 · Action versions.** [The CodeQL advisory](https://github.com/github/codeql-action/security/advisories/GHSA-r4rr-x8p7-qv2x) covers the previous pins and the three single-step proposals. The workflow supplies neither affected credential input. All three steps now use the same verified 4.39.7 commit. Applying each proposal separately failed the existing consistency test.
