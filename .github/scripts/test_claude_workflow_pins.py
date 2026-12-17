@@ -138,6 +138,14 @@ class ClaudeWorkflowPinTests(unittest.TestCase):
             {"prompt", "assignee_trigger", "label_trigger", "trigger_phrase"} & inputs
         )
 
+    def test_claude_limits_access_to_untrusted_content(self) -> None:
+        workflow = _load_yaml_mapping(CLAUDE_WORKFLOW.read_text(), str(CLAUDE_WORKFLOW))
+        step = next(s for s in _iter_workflow_steps(workflow) if _claude_action_sha(s))
+        inputs = step["with"]
+        self.assertEqual(inputs.get("allow_fork_prs"), "false")
+        self.assertEqual(inputs.get("restrict_untrusted_prs"), "true")
+        self.assertFalse({"allowed_bots", "allowed_non_write_users"} & inputs.keys())
+
     def test_job_checks_the_message_and_its_author(self) -> None:
         workflow = _load_yaml_mapping(CLAUDE_WORKFLOW.read_text(), str(CLAUDE_WORKFLOW))
         script = Path(__file__).with_name("test_claude_guard.mjs")

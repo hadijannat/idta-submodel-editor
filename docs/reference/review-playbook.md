@@ -25,6 +25,19 @@ No fix ships without a test.
 
 Repository admins must enforce branch protection/rulesets on `main` (or an explicitly designated default branch) and any release branches, with required status checks and required pull requests. This playbook assumes those controls are active.
 
+## Review workflow updates
+
+Keep the CodeQL initialization, automatic build and analysis steps on the same full commit. Verify the commit against the upstream release and check the security advisories before updating it. Test all three analysis languages.
+
+Claude runs on an explicit request from a trusted contributor. Keep fork requests disabled and the restrictions on untrusted pull requests enabled. Run the workflow tests without invoking Claude.
+
+```bash
+npm ci --prefix .github/scripts --ignore-scripts --no-audit --no-fund
+VERIFY_CLAUDE_ACTION_INPUTS=1 python -m unittest discover -s .github/scripts -p 'test_*.py'
+```
+
+The input check downloads the pinned action metadata. It needs no model credentials.
+
 ## Baseline Verification
 
 Run before review coding begins. Execute commands from repo root.
