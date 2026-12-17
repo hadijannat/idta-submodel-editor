@@ -9,6 +9,17 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Frontend Node.js compatibility · 2026-12-17
+
+**P2 · Development setup.** The Node.js range in `frontend/package.json`
+included Node.js 23 even though strict installation of the locked tools
+failed on 23.11.1. The manifest, lockfile root and README now agree on
+20.19+ within 20.x, 22.13+ within 22.x, and 24+. No package version changed.
+The regression in `frontend/tests/node-support.test.mjs` checks the range
+against every declared Node.js requirement in the lockfile and exercises
+the release boundaries. Both the range check and the 23.11.1 case failed
+before the correction and passed afterwards.
+
 ### Redis transport compatibility · 2026-12-17
 
 **P2 · Background jobs.** Installing Celery and redis-py separately in
