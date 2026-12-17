@@ -9,6 +9,16 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Frontend development dependencies · 2026-12-17
+
+**P2 · Lint and test tools.** A clean install of `frontend/package-lock.json` reported 13 moderate findings, including transitive dependents. The updated lockfile reports zero. The production package records, supported Node versions and Vite 8.1.7 line are unchanged.
+
+| Area | Finding | Change |
+| --- | --- | --- |
+| File operations | [HumanFS copy handling](https://github.com/advisories/GHSA-p498-v437-472g) | Carry the three HumanFS records from #375, including `@humanfs/node` 0.16.8. |
+| Lint | The version in #362 still resolves an affected [minimatch](https://github.com/advisories/GHSA-c859-jr93-m5j4). | Align ESLint 10.17.0 and TypeScript ESLint 8.76.0 with minimatch 11.0.15 and [semver](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) 6.3.2 and 7.8.6. |
+| Tests | The version in #376 still resolves an affected [mocker](https://github.com/advisories/GHSA-qxg6-89mg-rqv8). | Update Vitest, its mocker and coverage adapter together to 4.1.12. |
+
 ### Checked-in AASX and JSON examples · 2026-12-17
 
 **P2 · Fixture drift.** The committed Nameplate AASX differed from its JSON companion. The Carbon Footprint package still used an earlier XML sample. The refresh now includes both filled instances, their stable references and the published AI Dataset template. The new check in `backend/tests/fixtures/test_generate_fixtures.py` fails on both old pairs and passes on the refreshed files. Two local regenerations gave identical digests for all seven files.
@@ -31,13 +41,13 @@ Use this file to record prioritized review findings and remediation status for e
 
 The existing `npm audit --audit-level=high` check on `frontend/package-lock.json` identified two critical and four high-severity dependencies. Each update has its own commit. Only Zod and Vite need new minimum versions in `frontend/package.json`. The pull request records the results from a clean install, the same audit gate and full default Chromium regression suite.
 
-| Priority | Finding | Patch under review |
+| Priority | Finding | Patch merged in #429 |
 | --- | --- | --- |
-| P1 | Critical advisory in cross-spawn | 7.1.2 · #395 |
-| P1 | High advisory in brace-expansion | 5.0.12 · #389 |
-| P1 | High advisory in source-map-js | 1.2.2 · #380 |
-| P1 | High advisories in undici | 7.30.1 · #383 |
-| P1 | High advisory in Zod | 4.6.7 · #388 |
+| P1 | Critical advisory in cross-spawn | 7.1.2 · #429 covered #395 |
+| P1 | High advisory in brace-expansion | 5.0.12 · #429 covered #389 |
+| P1 | High advisory in source-map-js | 1.2.2 · #429 covered #380 |
+| P1 | High advisories in undici | 7.30.1 · #429 covered #383 |
+| P1 | High advisory in Zod | 4.6.7 · #429 covered #388 |
 | P1 | Critical advisory in the Vite development server | 8.1.7 on the existing minor line. The 8.3.5 proposal in #381 still fails [the updated advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7). |
 
 ### Incoming inspection · 2026-12-17
