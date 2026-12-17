@@ -22,8 +22,13 @@ open "$app"
 
 `build.sh` takes an absolute, dedicated output directory. It replaces the intermediate web and service builds under that directory. The optional second argument `--reuse-validator` requires an existing service build in the same directory. Rebuild the service after any change to the Python code, dependencies or template resources.
 
+## Distribute a build
+
+Keep the app with its matching source archive and include instructions for recipients. See the [distribution guide](../../docs/reference/licensing.md) for a release checklist. The **Supplier Studio → Acknowledgements** menu contains the MPL, the earlier MIT grant and credits for bundled materials. Builds use the isolated dependencies in `requirements-build.txt`.
+
 ## Use and verify
 
+- In **Design requirements**, change an order, try to close the Designer and cancel. Quitting with an unsaved request should warn you. Check the request, save it locally and download a copy through the native file chooser.
 - Follow the [product walkthrough](../../docs/features/supplier-studio.md). Test **Open example** → **Use 52062** → **Review package** → **Buyer ZIP**. Reopen the ZIP through **Open file** and check the reported file digest.
 - The app starts a companion process on `127.0.0.1:49174` for its private window. If that port is in use, close the other instance and try again. A new session credential is generated on each launch. The companion serves the packaged assets and Studio endpoints only.
 - Drafts use the app's local WebKit storage. Use **History** → **Back up draft** for important work. The separate browser editor uses its own storage.

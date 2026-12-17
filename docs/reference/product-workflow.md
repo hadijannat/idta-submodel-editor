@@ -8,14 +8,16 @@ Use the table to find the code behind each step. Browser paths start in
 
 | When a user needs to… | Start here | Preserve this behaviour |
 | --- | --- | --- |
+| Design a buyer request | `BuyerDesigner.tsx`, `designer.ts`, `requirement_fields.py`, `requirements.py` | Verify each loaded field catalogue against the compiled client digest. Compare the checked terms with the draft before downloading it. |
 | Find the requested patch or variant | `releaseSearch.ts`, `quickStarts.ts`, `CreateDialog.tsx` | Search results help the user choose. Opening a release still checks its exact identity and source digest. |
 | Load the matching form | `releases.py`, `published.py`, `models.py` | Resolve the requested catalogue version. Keep older client snapshots available. A missing source must stop the load before another release can be used. |
 | Find products that need attention | `productIndex.ts`, `productChecks.ts` | Check identifiers across the entire workspace, including drafts hidden by a filter. A ready draft still needs a package review. |
 | Correct a field and undo the change | `issueTarget.ts`, `Editor.tsx`, `draftHistory.ts`, `modelSize.ts` | Preserve the occurrence and language of the field. Undo the value and its supporting evidence together. |
 | Save or reopen a draft | `useWorkspace.ts`, `storage.ts` | Check the stored revision before replacing a draft. Keep unsaved work available for recovery if the write fails. |
-| Review the product | `delivery.py`, `models.py`, `buyer.py`, `attachments.py` | Match each submodel occurrence once per review. Check buyer rules and file references against the intended occurrence. |
+| Review the product | `delivery.py`, `product_checks.py`, `models.py`, `buyer.py`, `attachments.py` | Match each submodel occurrence once per review. Check buyer rules and file references against the intended occurrence. |
 | Check the bytes for delivery | `reader.py`, `handoff.py` | Reopen the export. Report differences in the model or attachments. A buyer can require a successful independent read. |
 | Inspect an incoming ZIP | `OpenDialog.tsx`, `Inspect.tsx`, `handoff.py` | Compare the product with the receipt. Applying the enclosed request requires an explicit choice. Keep the sender’s private notes out of the ZIP. |
+| Inspect a delivery against the original order | `IncomingInspection.tsx`, `receipt.ts`, `inspection.py`, `product_checks.py` | [Inspect the received bytes](../features/supplier-studio.md#inspect-a-delivery-against-your-order) independently of the sender’s decision. Verify both input hashes and clear stale results on replacement. |
 
 Once a draft is open, a supplier can search products, edit fields and use
 undo or redo while offline. [Test a loaded draft](review-playbook.md#local-product-checks)

@@ -1,5 +1,5 @@
 # Copyright (c) 2024-2025 Hadi Jannatabadi <h.jannatabadi@iat.rwth-aachen.de>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MPL-2.0
 """
 FastAPI application entry point.
 
@@ -129,6 +129,7 @@ def create_application() -> FastAPI:
             "Supports any IDTA template without code modifications."
         ),
         version="1.0.0",
+        license_info={"name": "Mozilla Public License 2.0", "identifier": "MPL-2.0"},
         docs_url="/api/docs" if settings.env != "production" else None,
         redoc_url="/api/redoc" if settings.env != "production" else None,
         openapi_url="/api/openapi.json" if settings.env != "production" else None,

@@ -3,10 +3,10 @@
 [![CI](https://github.com/hadijannat/idta-submodel-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/hadijannat/idta-submodel-editor/actions/workflows/ci.yml)
 [![Docs](https://github.com/hadijannat/idta-submodel-editor/actions/workflows/docs.yml/badge.svg)](https://github.com/hadijannat/idta-submodel-editor/actions/workflows/docs.yml)
 [![Release](https://img.shields.io/github/v/release/hadijannat/idta-submodel-editor)](https://github.com/hadijannat/idta-submodel-editor/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-08786B.svg)](LICENSE.txt)
+[![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-08786B.svg)](LICENSE.txt)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18374723.svg)](https://doi.org/10.5281/zenodo.18374723)
 
-**Turn a supplier spreadsheet into an Asset Administration Shell (AAS) your buyer can check.** Map the product data, resolve missing fields and reopen the same AASX the buyer receives.
+**Define the requirements. Prepare the product. Check the delivery.** Supplier Studio connects a buyer’s versioned requirements to the Asset Administration Shell (AAS) that travels with a product. Work in English or German, locally or on your own server.
 
 [Run locally](#run-locally) · [Try a buyer handoff](#try-a-buyer-handoff) · [Search IDTA templates](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases) · [API](docs/reference/api-endpoints.md#supplier-studio) · [macOS](desktop/macos/README.md) · [Documentation](https://hadijannat.github.io/idta-submodel-editor/)
 
@@ -14,7 +14,9 @@
 
 | I have | Start with | What to check |
 | --- | --- | --- |
+| A purchase specification | [Design requirements](docs/features/supplier-studio.md#design-buyer-requirements) | Choose exact IDTA releases, mark fields as required or recommended and issue a versioned request. |
 | A buyer’s requirements | [Respond to a request](docs/features/supplier-studio.md#try-a-bilingual-buyer-request) | Confirm the AAS version, file format, required values and languages. |
+| A delivery and my original order | [Inspect delivery](docs/features/supplier-studio.md#inspect-a-delivery-against-your-order) | Recheck the received file against the original terms, examine differences and save an inspection report. |
 | A CSV or Excel product list | [Import a catalogue](docs/features/supplier-studio.md#check-a-product-catalogue) | Preview the rows and resolve duplicate identifiers before delivery. |
 | An AASX, JSON, XML or buyer ZIP | [Check a file](docs/features/supplier-studio.md#check-an-incoming-file) | Inspect the contents, compare the receipt and decide whether to create a draft. |
 | One template to fill | [Edit one template](#edit-one-template) | Confirm the patch on the form and export a product instance. |
@@ -34,11 +36,17 @@ Open [Supplier Studio](http://localhost:8080/studio) for a product or [the class
 > [!IMPORTANT]
 > The development stack publishes ports 8080 and 8000 and disables OIDC. Keep those ports private. For shared use, require HTTPS and authenticated access to the UI and API, including `/api/studio/*`. The Keycloak profile alone leaves the backend setting unchanged. Read [deployment settings](docs/reference/configuration.md) before exposing any service.
 
+### Design a request
+
+In **Design requirements**, choose **Digital Nameplate v4.0**, search for `TypeNameOfProduct` and ask for text in `en` and `de`. Add delivery conditions and check the request. Give the downloaded JSON to your supplier and keep a copy with the purchase order. [Follow the worked example](docs/features/supplier-studio.md#design-buyer-requirements) or [try the ready-made request](docs/features/pump-v2.request.json).
+
 ### Try a buyer handoff
 
 1. In Supplier Studio, select **Open example**. Pump P-402 needs a postal code. Compare **View source row** with the [example spreadsheet](frontend/public/studio-assets/example-catalogue.csv) and choose **Use 52062**.
 2. Select **Review package**. Check the buyer rules, both attachments and the independent reader result. Choose **Buyer ZIP** to package the product with the checks and the example request.
 3. In a fresh browser profile, choose **Check a file** and open the ZIP. Inspect the result, decide whether to apply the enclosed request and choose **Open as new draft**. Review the product again.
+
+**Receiving a supplier’s ZIP?** Choose **Inspect delivery**, select the original JSON you issued, then select the ZIP. Studio checks the received bytes, compares enclosed terms and reports each unmet requirement. [Try the full example](docs/features/supplier-studio.md#fulfil-a-versioned-field-checklist) with a required German name and an optional French name.
 
 **Try a change in requirements.** Load the [sample buyer request](docs/features/pump-buyer.request.json) on P-402. The buyer needs a German product name as well as an English one. [Follow the correction through to the recipient](docs/features/supplier-studio.md#try-a-bilingual-buyer-request).
 
@@ -190,4 +198,8 @@ See [Contributing](CONTRIBUTING.md) and the [review playbook](docs/reference/rev
 
 ## License and citation
 
-[MIT](LICENSE.txt) · Hadi Jannatabadi, *IDTA Submodel Editor*. Use [CITATION.cff](CITATION.cff) for attribution or cite the [archived release](https://doi.org/10.5281/zenodo.18374723). Included template resources have [separate source and licensing notes](backend/app/services/studio/resources/NOTICE.md).
+The editor’s own code is available under the [Mozilla Public License 2.0](LICENSE.txt). You can use it in a factory or integrate it into a commercial product. When you distribute a build, give recipients access to the covered source, including your changes, under MPL 2.0. Separate integration files without covered code can keep their own terms. Check dependency terms separately, particularly for PDF processing in the full backend.
+
+[Distribution guide](docs/reference/licensing.md) · [Earlier MIT notice](LICENSES/MIT.txt) · [IDTA materials and attribution](backend/app/services/studio/resources/NOTICE.md)
+
+**Cite the version you used.** See [CITATION.cff](CITATION.cff) for Hadi Jannatabadi, *IDTA Submodel Editor*. Include the release or commit in your citation. The [archived release](https://doi.org/10.5281/zenodo.18374723) retains its original terms.

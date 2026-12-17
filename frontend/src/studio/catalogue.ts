@@ -220,9 +220,10 @@ export async function makeExamples(catalogue: Catalogue) {
     ['example-catalogue.csv', 'company-logo.svg', 'test-marking.svg'].map(exampleFile)
   );
   const [sheet, parts] = await Promise.all([
-    upload<Sheet>(csv, 'source'),
+    upload(csv, 'source'),
     Promise.all([attachment(logo), attachment(mark)]),
   ]);
+  if (!('columns' in sheet)) throw new Error('The example catalogue is not a spreadsheet.');
   const drafts = toDrafts(catalogue, sheet, guess(sheet.columns), parts, csv.name, examples[0]);
   for (const d of drafts) {
     d.example = true;

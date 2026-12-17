@@ -16,6 +16,8 @@ interface Props extends ProductListProps {
   onExample: () => void;
   onOpen: () => void;
   onBuyer: () => void;
+  onDesign: () => void;
+  onInspect: () => void;
 }
 
 export default function Home({
@@ -28,6 +30,8 @@ export default function Home({
   onOpen,
   onImport,
   onBuyer,
+  onDesign,
+  onInspect,
   onBatch,
   onDelete,
 }: Props) {
@@ -44,6 +48,14 @@ export default function Home({
           </h1>
         </div>
         <div className="row gap-sm wrap">
+          <button className="button light designLaunch" onClick={dialogTrigger(onDesign)}>
+            <Icon name="list" />
+            {t('Design requirements', 'Anforderungen gestalten')}
+          </button>
+          <button className="button light inspectLaunch" onClick={dialogTrigger(onInspect)}>
+            <Icon name="shield" />
+            {t('Inspect delivery', 'Lieferung prüfen')}
+          </button>
           <button className="button light browseIdta" onClick={dialogTrigger(onBrowse)}>
             <Icon name="layers" />
             {t('IDTA catalogue', 'IDTA-Katalog')}
@@ -190,6 +202,16 @@ export default function Home({
                 'Entwürfe bleiben im Browser. Der Editor-Dienst verarbeitet die Dateien.'
               )}
         </span>
+        {!standalone && (
+          <a
+            className="textButton"
+            href="/studio-assets/project-notice.txt"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t('Licence and source', 'Lizenz und Quellcode')}
+          </a>
+        )}
         {drafts.length > 0 && (
           <div className="row wrap gap-md">
             <button className="textButton" onClick={dialogTrigger(onBuyer)}>

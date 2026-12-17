@@ -91,4 +91,6 @@ Be respectful and constructive in all interactions.
 
 ## License
 
-By contributing, you agree your contributions are licensed under the MIT License.
+By contributing to the project’s own code, you agree to license your contribution under the Mozilla Public License 2.0 ([MPL-2.0](LICENSE.txt)). Confirm you have the right to contribute it. Keep existing copyright and attribution notices. For new source files, use a short `SPDX-License-Identifier: MPL-2.0` comment where the format permits.
+
+When adding a third-party file, record its source, licence and any changes. Preserve its own terms. See the [distribution guide](docs/reference/licensing.md) for the earlier MIT grant, bundled data and dependency notices.

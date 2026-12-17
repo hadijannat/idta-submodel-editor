@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 import { useCallback, useEffect, useState } from 'react';
 import { getTemplateVersions } from '../services/api';
 import type { TemplateInfo, TemplateVersionInfo } from '../types/ui-schema';

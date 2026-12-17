@@ -9,7 +9,7 @@
  * 2. API-level: Returns mock data directly from API client methods (for API tests)
  *
  * Usage:
- *   import { mockSemanticSearch, createMockAPIClient } from './mock-services';
+ *   import { mockSemanticSearch } from './mock-services';
  *
  *   // For UI tests
  *   test.beforeEach(async ({ page }) => {
@@ -20,8 +20,9 @@
  */
 
 import type { Page, APIRequestContext } from '@playwright/test';
+import type { SemanticEntry, SemanticSearchResponse } from '../../src/types/semantic';
 import type {
-  SemanticSearchResponse,
+  SemanticSearchOptions,
   MagicImportJob,
   DataspaceConnection,
   PolicyTemplate,
@@ -100,99 +101,57 @@ export async function isDataspaceServiceAvailable(
 // Semantic Search Mocks
 // ============================================================================
 
-/**
- * Mock data for ECLASS semantic search.
- */
-const MOCK_ECLASS_RESULTS = {
+// Synthetic records for optional mock-only tests. The default lookup suite
+// exercises the backend's eclass_sample.json directly without these helpers.
+const temperatureSensor = mockProperty(
+  '0173-1#02-AAH123#001',
+  'Temperature sensor',
+  'A device that measures temperature'
+);
+const MOCK_ECLASS_RESULTS: Record<string, SemanticEntry[]> = {
   'temperature sensor': [
-    {
-      irdi: '0173-1#02-AAH123#001',
-      preferredName: 'Temperature sensor',
-      definition: 'A device that measures temperature',
-      source: 'eclass',
-      score: 0.95,
-    },
-    {
-      irdi: '0173-1#02-AAH124#001',
-      preferredName: 'Temperature transmitter',
-      definition: 'A device that transmits temperature readings',
-      source: 'eclass',
-      score: 0.85,
-    },
+    temperatureSensor,
+    mockProperty(
+      '0173-1#02-AAH124#001',
+      'Temperature transmitter',
+      'A device that transmits temperature readings'
+    ),
   ],
   manufacturer: [
-    {
-      irdi: '0173-1#02-AAO677#002',
-      preferredName: 'Manufacturer name',
-      definition: 'Legally valid designation of the natural or judicial body',
-      source: 'eclass',
-      score: 0.98,
-    },
+    mockProperty('0173-1#02-AAB113#004', 'Manufacturer name', 'Name of the manufacturer.'),
   ],
   'serial number': [
-    {
-      irdi: '0173-1#02-AAM556#002',
-      preferredName: 'Serial number',
-      definition: 'Unique combination of numbers and letters used to identify the device',
-      source: 'eclass',
-      score: 0.97,
-    },
+    mockProperty(
+      '0173-1#02-AAM556#002',
+      'Serial number',
+      'Unique combination of numbers and letters used to identify the device'
+    ),
   ],
   product: [
-    {
-      irdi: '0173-1#02-AAY813#001',
-      preferredName: 'Product designation',
-      definition: 'Short description of the product',
-      source: 'eclass',
-      score: 0.92,
-    },
-    {
-      irdi: '0173-1#02-AAO736#002',
-      preferredName: 'Product type',
-      definition: 'Designation of the product type',
-      source: 'eclass',
-      score: 0.88,
-    },
+    mockProperty('0173-1#02-AAY813#001', 'Product designation', 'Short description of the product'),
+    mockProperty('0173-1#02-AAO736#002', 'Product type', 'Designation of the product type'),
   ],
   sensor: [
-    {
-      irdi: '0173-1#02-AAH123#001',
-      preferredName: 'Temperature sensor',
-      definition: 'A device that measures temperature',
-      source: 'eclass',
-      score: 0.90,
-    },
-    {
-      irdi: '0173-1#02-AAI456#001',
-      preferredName: 'Pressure sensor',
-      definition: 'A device that measures pressure',
-      source: 'eclass',
-      score: 0.88,
-    },
-    {
-      irdi: '0173-1#02-AAJ789#001',
-      preferredName: 'Position sensor',
-      definition: 'A device that detects position',
-      source: 'eclass',
-      score: 0.85,
-    },
+    temperatureSensor,
+    mockProperty('0173-1#02-AAI456#001', 'Pressure sensor', 'A device that measures pressure'),
+    mockProperty('0173-1#02-AAJ789#001', 'Position sensor', 'A device that detects position'),
   ],
 };
 
-/**
- * Get mock semantic search results based on query.
- */
-function getMockSemanticResults(query: string, limit: number) {
+function mockProperty(
+  canonicalId: string,
+  preferredName: string,
+  definition: string
+): SemanticEntry {
+  return { canonicalId, preferredName, definition, kind: 'property', provider: 'eclass_offline' };
+}
+
+function getMockSemanticResults(query: string) {
   const lowerQuery = query.toLowerCase();
-
-  // Check for exact or partial matches
+  if (Object.hasOwn(MOCK_ECLASS_RESULTS, lowerQuery)) return MOCK_ECLASS_RESULTS[lowerQuery];
   for (const [key, results] of Object.entries(MOCK_ECLASS_RESULTS)) {
-    if (lowerQuery.includes(key) || key.includes(lowerQuery)) {
-      return results.slice(0, limit);
-    }
+    if (lowerQuery.includes(key) || key.includes(lowerQuery)) return results;
   }
-
-  // No matches found
   return [];
 }
 
@@ -202,21 +161,19 @@ function getMockSemanticResults(query: string, limit: number) {
 export async function mockSemanticSearch(page: Page): Promise<void> {
   await page.route('**/api/semantic/search**', async (route) => {
     const url = new URL(route.request().url());
-    const query = url.searchParams.get('q') || url.searchParams.get('query') || '';
-    const limit = parseInt(url.searchParams.get('limit') || '10', 10);
+    const query = url.searchParams.get('q') ?? '';
+    const limit = Number(url.searchParams.get('limit') ?? 20);
+    if (query.length < 2 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+      await route.fulfill({ status: 422, json: { detail: 'Invalid semantic search parameters' } });
+      return;
+    }
 
-    const results = getMockSemanticResults(query, limit);
-
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        results,
-        query,
-        total: results.length,
-        provider: 'eclass',
-      }),
-    });
+    const provider = url.searchParams.get('provider');
+    const data =
+      provider && provider !== 'eclass_offline'
+        ? { results: [], query, total: 0 }
+        : getMockSemanticSearchResponse(query, { limit });
+    await route.fulfill({ json: data });
   });
 
   await page.route('**/api/semantic/health', async (route) => {
@@ -600,20 +557,13 @@ export async function mockDataspace(page: Page): Promise<void> {
  */
 export function getMockSemanticSearchResponse(
   query: string,
-  options?: { limit?: number }
+  options?: SemanticSearchOptions
 ): SemanticSearchResponse {
-  const limit = options?.limit ?? 10;
-  const results = getMockSemanticResults(query, limit);
-
+  const matches = options?.provider === 'iec_cdd_offline' ? [] : getMockSemanticResults(query);
   return {
-    results: results.map((r) => ({
-      irdi: r.irdi,
-      preferredName: r.preferredName,
-      definition: r.definition,
-      source: r.source as 'eclass' | 'iec_cdd',
-    })),
+    results: matches.slice(0, options?.limit ?? 20).map((entry) => ({ ...entry })),
     query,
-    total: results.length,
+    total: matches.length,
   };
 }
 

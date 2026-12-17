@@ -14,6 +14,7 @@ import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats } from './language';
 import { useText } from './locale';
 import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
+import { Problems, Findings } from './Problems';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import { buyerFeedback } from './buyerRequest';
 import BuyerSummary, { BatchChecklist } from './BuyerSummary';
@@ -45,40 +46,6 @@ function Heading({ ready, title, sub }: { ready: boolean; title: string; sub: st
     </div>
   );
 }
-function Problems({ items, fix }: { items: Issue[]; fix?: (issue: Issue) => void }) {
-  const t = useText();
-  const groups: Record<string, string> = {
-    identity: t('Product identity', 'Produktidentität'),
-    files: t('Files', 'Dateien'),
-    buyer: t('Buyer', 'Kunde'),
-    model: t('AAS model', 'AAS-Modell'),
-    template: t('Template', 'Vorlage'),
-    reader: t('Independent reader', 'Unabhängiger Leser'),
-    input: t('Source row', 'Quellzeile'),
-  };
-  return (
-    <div className="problems">
-      {items.map((issue, i) => (
-        <div className="problemRow" key={i}>
-          <span className={'badge ' + (issue.severity === 'error' ? 'amber' : 'neutral')}>
-            {groups[issue.group] || issue.group}
-          </span>
-          <div className="flex">
-            <strong>{issue.message}</strong>
-            {issue.path && <small className="mono">{issue.path}</small>}
-          </div>
-          {fix && issue.severity === 'error' && issue.path && issue.path !== 'format' && (
-            <button className="textButton" onClick={() => fix(issue)}>
-              {t('Fix', 'Ändern')}
-              <Icon name="arrow" size={15} />
-            </button>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export default function Review({
   catalogue,
   draft,
@@ -830,7 +797,7 @@ export function BatchDialog({
                   />
                 )}
                 <MaterialIdentifiers rows={item.report.materialIdDifferences} />
-                {item.report.issues.length > 0 && <Problems items={item.report.issues} />}
+                {item.report.issues.length > 0 && <Findings items={item.report.issues} />}
               </div>
             ))}
           </div>

@@ -90,6 +90,24 @@ mkdocs build --strict
   - `E2E_PROFILE=dataspace npm --prefix frontend run test:e2e`
   - `E2E_PROFILE=plc npm --prefix frontend run test:e2e`
 
+### Mapper, dictionary and carbon footprint checks
+
+Run the following command from `frontend` against the local test services.
+Use the published Digital Nameplate v4.0 and Carbon Footprint v1.0.3 templates.
+Use the bundled ECLASS sample with the offline provider enabled. A private
+index can contain different records, so use a separate test backend with
+`ECLASS_INDEX_PATH` pointing to `backend/app/services/semantic/data/eclass_sample.json`
+as an absolute path if your usual server has a custom index.
+
+```sh
+npx playwright test e2e/suites/suite-03-smart-mapper e2e/suites/suite-05-semantic-lookup e2e/suites/suite-07-pcf-calculator --project=chromium --retries=0
+```
+
+All 22 cases should run. An unavailable route, an unexpected empty lookup,
+or a rejected calculation must fail the run. The calculator examples use
+synthetic inputs and the bundled factors. The tests make no claim about
+a licensed ECLASS service or a supplier's actual emissions.
+
 ## Delivery Requirements
 
 Each review cycle must produce:

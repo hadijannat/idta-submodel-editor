@@ -10,7 +10,7 @@ import { useText } from './locale';
 import { codeOf, createDraft, diff, identities, importDraft, shellOf, snapshot } from './model';
 import { ChangeList } from './Review';
 import { Drop, Feedback, FilePicker, Icon, Loading, Modal } from './ui';
-import type { Catalogue, Delivery, Draft, Opened, Guide, PublishedGuide } from './types';
+import type { Catalogue, Delivery, Draft, Guide, PublishedGuide } from './types';
 
 export function OpenDialog({
   catalogue,
@@ -69,7 +69,7 @@ export function OpenDialog({
         if (!signal.aborted) setCandidate(restored);
         return;
       }
-      const data = await upload<Opened>(
+      const data = await upload(
         file,
         /\.zip$/i.test(file.name) ? 'delivery' : 'open',
         undefined,

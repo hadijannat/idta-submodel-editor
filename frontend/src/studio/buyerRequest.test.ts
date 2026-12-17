@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { profile, reviewed, payloadDigest } from '../../tests/buyerFixtures';
 import { draft, quickStarts } from '../../tests/studioFixtures';
 import { quickIssues, indexIdentities } from './productChecks';
 import { buyerArchive, check, checkBatch } from './api';
@@ -13,68 +14,7 @@ import {
 import { mergePreferences, defaults, PreferenceConflict } from './storage';
 import clientRelease from './clientRelease.json';
 import { examples } from './model';
-import type { BuyerRequest, Report } from './types';
-
-function profile(): BuyerRequest {
-  return {
-    ...examples[0],
-    schemaVersion: 2,
-    guides: [
-      {
-        guide: '02006',
-        version: '4.0',
-        releaseHash: clientRelease.buyerReleases['02006'],
-        rules: [
-          {
-            field: 'TypeNameOfProduct',
-            operator: 'languages',
-            scope: 'every',
-            severity: 'required',
-            values: ['en', 'de-DE'],
-            note: 'Use the OEM name.',
-          },
-        ],
-      },
-    ],
-  };
-}
-// Independent SHA-256 values for the exact JSON fixtures.
-const payloadDigest = '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a';
-const buyerDigest = '626d02cf5e464dc0476ef2842d6c2216885f3e784c7bcb448a7145297af75029';
-function reviewed(): Report {
-  const buyer = profile();
-  return {
-    ready: true,
-    format: buyer.format,
-    target: buyer.target,
-    buyer,
-    engine: 'test',
-    parts: [],
-    reader: { status: 'passed' },
-    issues: [],
-    roundtrip: true,
-    buyerSha256: buyerDigest,
-    templates: ['02006'],
-    requirements: [
-      {
-        guide: '02006',
-        matches: 1,
-        rules: [
-          {
-            field: 'TypeNameOfProduct',
-            passed: true,
-            checked: 1,
-            satisfied: 1,
-            missing: 0,
-            path: '',
-          },
-        ],
-      },
-    ],
-    data: 'e30=',
-    sha256: payloadDigest,
-  };
-}
+import type { Report } from './types';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -190,6 +130,23 @@ describe('request and report agreement', () => {
     Object.assign(r.requirements![0].rules[0], change);
     expect(() => assertEvaluation(profile(), r)).toThrow('complete');
   });
+  it.each([
+    { ready: 'true' },
+    { ready: undefined },
+    { issues: null },
+    { issues: [{ severity: 'error' }] },
+    { roundtrip: false },
+    { reader: { status: 'unreadable' } },
+    { reader: undefined },
+  ])('refuses inconsistent service decisions %o', (change) => {
+    const buyer = profile();
+    buyer.require = [...buyer.require, 'reader'];
+    const report = reviewed();
+    report.buyer = buyer;
+    Object.assign(report, change);
+    expect(() => assertEvaluation(buyer, report)).toThrow('inconsistent');
+  });
+
   it('binds the checked buyer digest to a ZIP and refuses a substituted response', async () => {
     const item = { ...draft('1'), buyer: profile() },
       report = reviewed();
@@ -214,6 +171,37 @@ describe('request and report agreement', () => {
     );
     await expect(check(item, [item])).rejects.toThrow('different');
   });
+  it('checks the request on every row even when all row numbers and digests are valid', async () => {
+    const other = { ...profile(), name: 'Second buyer' };
+    const products = [
+      { ...draft('1'), buyer: profile() },
+      { ...draft('2'), buyer: other },
+    ];
+    const second = {
+      ...reviewed(),
+      buyer: other,
+      buyerSha256: '0133855ff8bc055f6ac40b6f86d75010a3d9771855f29979d4cc4c32999cba9a',
+    };
+    const reply = (reports: Report[]) =>
+      Response.json({
+        products: reports.map((report, i) => ({ index: i + 1, file: String(i) + '.aasx', report })),
+        count: 2,
+        data: 'e30=',
+        sha256: payloadDigest,
+      });
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(reply([reviewed(), second]))
+        .mockResolvedValueOnce(reply([reviewed(), reviewed()]))
+        .mockResolvedValueOnce(reply([second, reviewed()]))
+    );
+    expect((await checkBatch(products, products)).count).toBe(2);
+    await expect(checkBatch(products, products)).rejects.toThrow('different');
+    await expect(checkBatch(products, products)).rejects.toThrow('different');
+  });
+
   it('checks individual batch assignments before releasing an archive', async () => {
     const item = { ...draft('1'), buyer: profile() },
       report = reviewed();

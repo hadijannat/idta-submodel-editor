@@ -1,0 +1,585 @@
+.modal.wide:has(.designer) {
+  width: min(1090px, calc(100% - 36px));
+  max-height: min(94dvh, 1120px);
+  scroll-padding: 110px 0 96px;
+}
+.modal:has(.designer) .dialogBody {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.modal:has(.designer) .dialogHead {
+  border-bottom: 0;
+}
+.designLaunch .icon {
+  color: var(--teal);
+}
+.designer,
+.designer > fieldset,
+.designPane,
+.designSelections,
+.designValues,
+.designNotice,
+.termChanges dl,
+.termChanges dd {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+}
+.designer,
+.termChanges {
+  overflow-wrap: anywhere;
+}
+.designer :is(h3, p, fieldset),
+.termChanges :is(dl, dt, dd) {
+  margin: 0;
+}
+.designer > fieldset {
+  border: 0;
+  padding: 0;
+  gap: 18px;
+}
+.designStepTitle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.designSteps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  background: var(--canvas);
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid var(--divider);
+}
+.designSteps button,
+.designHeading,
+.designSearch,
+.designGlyph,
+.designOption,
+.designFacts,
+.designSelection,
+.designSelection button span,
+.designPages,
+.designFoot,
+.designBase,
+.designProgress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.designSteps button {
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 625;
+  padding: 10px 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--body);
+  border-radius: 8px;
+}
+.designSteps button span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 22px;
+  width: 22px;
+  font-size: 12px;
+  border-radius: 100%;
+  border: 1px solid var(--field);
+}
+.designSteps button:not(:disabled):hover {
+  background: #e2eeed;
+}
+.designSteps button[aria-current='step'] {
+  background: white;
+  color: var(--teal-dark);
+  border-color: var(--line);
+  box-shadow: 0 2px 6px #1a43390b;
+}
+.designSteps button[aria-current='step'] span {
+  color: white;
+  background: var(--teal);
+  border-color: var(--teal);
+}
+.designIdentity,
+.designColumns,
+.designPair,
+.designValue {
+  display: grid;
+  min-width: 0;
+  align-items: start;
+  gap: 16px;
+}
+.designIdentity {
+  grid-template-columns: minmax(0, 1.3fr) minmax(88px, 0.46fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+.designIdentity > .button {
+  min-height: 43px;
+}
+.designColumns {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 22px;
+}
+.designColumns.fieldWorkbench {
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+}
+.designPair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.designer .field,
+.designer .field > :is(input, textarea, select) {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+/* WebKit can include the full option label in a narrow dialog's scroll area. */
+.designer .field > select {
+  overflow: hidden;
+}
+.designer .field > small,
+.designValues small,
+.designStats small {
+  font-size: 12px;
+  color: var(--body);
+}
+.designPane {
+  gap: 12px;
+}
+.designPane h3 {
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+}
+.designHeading,
+.designBase {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--body);
+}
+.designHeading .check {
+  font-size: 12px;
+  font-weight: 550;
+  min-height: 26px;
+}
+.designSearch {
+  position: relative;
+}
+.designSearch > .icon {
+  position: absolute;
+  left: 13px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.designer .designSearch input {
+  width: 100%;
+  padding-left: 40px;
+}
+.designResults,
+.designSelections {
+  max-height: clamp(240px, 36vh, 425px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.designResults {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--paper);
+}
+.designOption {
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  gap: 12px;
+  background: var(--paper);
+  color: var(--navy);
+  border: none;
+  overflow-wrap: anywhere;
+}
+.designOption > span:not(.badge, .designGlyph) {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.designOption strong,
+.designSelection strong {
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-weight: 640;
+}
+.designOption small,
+.designSelection small,
+.designPath {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.designOption small.mono {
+  font-size: 11.5px;
+}
+.designOption > .icon {
+  color: var(--teal);
+  flex: none;
+}
+.designOption + .designOption {
+  border-top: 1px solid var(--divider);
+}
+.designOption:hover,
+.designOption[aria-pressed='true'] {
+  background: var(--tint);
+}
+.designOption[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--teal);
+}
+.designOption:focus-visible {
+  outline-offset: -3px;
+}
+.designGlyph {
+  justify-content: center;
+  flex: none;
+  width: 33px;
+  height: 33px;
+  color: #476378;
+  background: var(--canvas);
+  border: 1px solid var(--divider);
+  border-radius: 9px;
+}
+.designOption[aria-pressed='true'] .designGlyph {
+  color: white;
+  background: var(--teal);
+}
+.designPages {
+  justify-content: center;
+  gap: 4px;
+}
+.designPages select {
+  font-size: 12px;
+  padding-block: 6px;
+  max-width: 145px;
+  height: 34px;
+}
+.designHint,
+.designExplanation p,
+.designEmpty span,
+.designConcept {
+  font-size: 13px;
+  color: var(--body);
+  line-height: 1.55;
+}
+.designResults > .designHint {
+  padding: 24px;
+}
+.selectedGuides,
+.designExplanation,
+.designRule,
+.designEmpty {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.selectedGuides,
+.designEmpty {
+  background: var(--canvas);
+}
+.designEmpty {
+  padding-block: 34px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  text-align: center;
+  border-style: dashed;
+  color: var(--teal);
+  min-height: 190px;
+}
+.selectedGuides .designEmpty {
+  background: var(--paper);
+}
+.designSelections {
+  gap: 9px;
+}
+.designSelection {
+  align-items: flex-start;
+  background: white;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 5px;
+  gap: 4px;
+}
+.designSelection > button:first-child {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  border: none;
+  background: transparent;
+  padding: 8px 10px;
+  display: grid;
+  gap: 5px;
+  color: var(--ink);
+  text-align: left;
+}
+.designSelection button span {
+  color: var(--teal);
+  font-size: 12px;
+  font-weight: 650;
+  gap: 5px;
+}
+.designSelection > button:first-child:hover span {
+  text-decoration: underline;
+}
+.designFieldList {
+  max-height: clamp(280px, 49vh, 540px);
+}
+.designRule {
+  box-shadow: var(--shadow);
+  border-top: 3px solid var(--teal);
+  gap: 14px;
+}
+.designRule > div:first-child .designHeading {
+  flex-wrap: nowrap;
+}
+.designRule .designHeading h3 {
+  color: var(--navy);
+}
+.designPath {
+  display: block;
+  margin-top: 3px;
+  white-space: pre-wrap;
+}
+.designFacts {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.designFacts span {
+  background: var(--canvas);
+  border: 1px solid var(--divider);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 575;
+  color: var(--body);
+}
+.designConcept small {
+  display: block;
+  padding-block: 6px;
+}
+.designRule .designConcept summary {
+  display: list-item;
+  list-style: disclosure-closed inside;
+  cursor: pointer;
+  font-weight: 560;
+}
+.designRule .designConcept[open] summary {
+  list-style-type: disclosure-open;
+}
+.designValues {
+  gap: 8px;
+}
+.designValue {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: end;
+}
+.designValue > .button {
+  margin-bottom: 3px;
+}
+.designNotice {
+  color: var(--amber);
+  background: #fff7e6;
+  border: 1px solid #f4d899;
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 13px;
+  gap: 8px;
+}
+.designExplanation {
+  background: #f1f8f7;
+}
+.designExplanation > .icon {
+  color: var(--teal);
+}
+.designer .feedback {
+  margin: 0;
+}
+.designFoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  flex-wrap: wrap;
+  padding: 16px 0;
+  border-top: 1px solid var(--divider);
+  background: white;
+}
+.designStats {
+  flex: 1 1 152px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.designFoot .button {
+  font-size: 13px;
+  padding-inline: 14px;
+}
+.designProgress {
+  font-size: 13px;
+  color: var(--teal);
+  font-weight: 550;
+}
+.termChanges {
+  font-size: 13px;
+  color: var(--body);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 15px;
+}
+.termChanges summary {
+  cursor: pointer;
+  color: var(--navy);
+  font-weight: 640;
+}
+.termChanges dl,
+.termChanges p {
+  margin-top: 14px;
+}
+.termChanges dl {
+  gap: 10px;
+  max-height: 290px;
+  overflow: auto;
+}
+.termChanges dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.4fr);
+  gap: 12px;
+  border-top: 1px solid var(--divider);
+  padding-top: 10px;
+}
+.termChanges dt {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.termChanges dd {
+  gap: 5px;
+  white-space: pre-wrap;
+}
+.termChanges dd span {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+  line-height: 1.5;
+}
+.termChanges dd b {
+  min-width: 54px;
+  font-size: 12px;
+}
+.termBefore {
+  color: #824811;
+}
+.termAfter {
+  color: var(--teal-dark);
+}
+@media (max-width: 850px) {
+  .designFoot {
+    position: static;
+  }
+  .designFoot .button {
+    flex: auto;
+  }
+  .designIdentity {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 0.5fr);
+  }
+  .designIdentity > .button {
+    padding-inline: 7px;
+  }
+  .designSteps button {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .designRule,
+  .selectedGuides,
+  .designExplanation {
+    padding: 13px;
+  }
+}
+@media (max-width: 700px) {
+  .modal.wide:has(.designer) {
+    width: calc(100% - 16px);
+    max-height: 96dvh;
+  }
+  .modal:has(.designer) .dialogBody,
+  .modal:has(.designer) .dialogHead {
+    padding-inline: 15px;
+  }
+  .modal:has(.designer) .dialogHead {
+    padding-block: 14px;
+  }
+  .modal:has(.designer) .dialogHead h2 {
+    font-size: 18px;
+  }
+  .designColumns,
+  .designColumns.fieldWorkbench,
+  .termChanges dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .designSteps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .designSteps button {
+    justify-content: flex-start;
+    padding: 7px;
+    gap: 6px;
+    text-align: left;
+  }
+  .designFieldList,
+  .designResults,
+  .designSelections {
+    max-height: 241px;
+  }
+  .designOption {
+    padding: 10px;
+    gap: 8px;
+  }
+  .designGlyph {
+    display: none;
+  }
+  .designSteps button span {
+    width: 19px;
+    height: 19px;
+    font-size: 11px;
+  }
+  .designFoot {
+    gap: 8px;
+  }
+  .designStats {
+    flex-basis: 100%;
+  }
+  .designIdentity {
+    gap: 9px;
+  }
+  .designPair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 400px) {
+  .designIdentity {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-height: 650px) {
+  .designFoot {
+    position: static;
+  }
+}

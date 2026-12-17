@@ -10,6 +10,8 @@ Use HTTPS when hosting the browser workspace outside localhost or a loopback add
 
 | What you have | Where to start | What happens next |
 | --- | --- | --- |
+| A purchase specification | **Design requirements** | Select releases, define rules and download a request for the supplier. |
+| My original order and a delivery | **Inspect delivery** | Compare the delivered product with my version of the requirements. |
 | An AASX, JSON, XML or buyer ZIP | **Check a file** | Inspect the contents before creating or replacing a draft. |
 | A CSV or Excel export | **Import a catalogue** | Map the columns and preview each row before saving. |
 | A request from a customer | **Respond to a request** | Load the request or choose delivery rules. |
@@ -37,7 +39,26 @@ Example products and test marks are fictional. Start from **New product** for re
 
 ![Package review with model, buyer, file and independent reader results](supplier-studio-review.png)
 
-### Try a bilingual buyer request
+## Design buyer requirements
+
+Choose **Design requirements** on **Products**. You can start with a blank order, choose a saved request under **Start from**, or use **Import JSON**. Importing a v1 request creates a separate v2 copy with the original package conditions. The schema version describes the file format. Your revision identifies an agreement with a supplier.
+
+1. **Guides**. Enter a name such as `P-402 · Process pumps` and revision `1.0`. Search for `02006` and choose **Digital Nameplate v4.0**. Each selected guide requires a matching submodel, even if you add no field rules.
+2. **Field rules**. Search for `TypeNameOfProduct`. Confirm the full path, choose **Add rule** and set **Condition** to **Text in each language**. Enter `en`, choose **Add language** and enter `de`. Keep **Required** and **Every occurrence**. Add a supplier note if the source of the name matters.
+3. **Delivery**. Select AAS 3.1 and AASX with JSON. Choose **Independent BaSyx read-back** if your receiver needs it. File attachments require AASX.
+4. **Review and share**. Check the guide version, field rules, delivery conditions and fingerprint. Choose **Save locally** to retain the revision in this browser. Choose **Download request** to share the JSON file. Keep your original with the order. The supplier can now [fulfil the checklist](#fulfil-a-versioned-field-checklist). Use **Start product** to try the request yourself.
+
+![Buyer Requirements Designer with a rule for the English and German product name on a digital nameplate](buyer-designer.png)
+
+**Changing an agreement**. Choose **New revision** after review, or change the revision on an imported copy. Compare the old and new terms before sharing. A saved name and revision cannot be reused for different rules. Download alone does not save to the local catalogue. Studio remembers downloads while the Designer is open. Retain the file to compare revisions across devices or sessions.
+
+**Protecting your work**. A browser cannot confirm that a download reached disk. Check the file before closing. Studio keeps the unsaved warning until you save locally or explicitly discard. The macOS app also clears the warning after a successful file write. If the local revision check is unavailable, choose **Save recovery copy**. Keep the private `.request-draft` file and reopen it in the Designer with **Import JSON** after storage is restored. Review the terms and download a checked request before sending it to the supplier.
+
+**Choosing a condition**. Search by label, full path, unit or concept ID. Studio offers only conditions supported by that position. Check a value is present, match one exact value, select from a list, set an inclusive range, require translations, allow specific media types or require an HTTPS link. Link checks do not visit the address. Preserve leading zeros and spaces when an exact code matters. A recommendation may remain open. It cannot remove a required template field.
+
+**Coverage**. The [bundled snapshot](../reference/studio-guides.md) offers 77 choices across 75 published release lines. Of 8,095 field positions, 8,094 support rules. In `02021@1.0.3`, `TransformationMechanism.RackDrive.MovingPart` has conflicting published types. Studio shows the position and disables rule creation. Requests can have up to 256 field rules and must fit within 64 KiB. Checking the order verifies its structure and known guide constraints. Review a real product separately to determine whether it satisfies the order.
+
+## Try a bilingual buyer request
 
 A pump buyer needs the product name in English and German. The attached
 logo and test marking must travel with the product. The receiver asks for
@@ -250,6 +271,25 @@ A buyer request that finishes saving after you leave its dialog remains availabl
 
 **Check catalogue** checks up to 100 selected products. Its ZIP contains the successful files and a `manifest.json` entry for every selected row. Inspect **Exceptions** to open the corresponding products. A batch ZIP is a catalogue export. To open one of its products, extract its AASX, JSON or XML first.
 
+## Inspect a delivery against your order
+
+In the purchasing or quality team, keep the exact request that went out with your order. When a delivery arrives, you can check it without opening a draft or changing your product list.
+
+1. Choose **Inspect delivery** on the Products screen. Under **Your original request**, choose the JSON you kept or select a **Saved revision**. Use a copy that you control, independent of the supplier.
+2. Select the received AASX, XML, JSON or single-product **Buyer ZIP**. For a practice run, use the [pump procurement request](pump-v2.request.json) and the ZIP from [the five-rule checklist](#fulfil-a-versioned-field-checklist).
+3. Choose **Inspect files**. Compare the version, format, submodels and independent reader result. The practice run should show **Passed with advice** when the optional French name is missing.
+4. Choose **Save inspection** to download a JSON report. Keep it with the original request and received file. The report includes both sets of terms when present, identifiers, findings and hashes. Treat it as procurement data.
+
+![Incoming inspection of an example pump with five submodels and three attached files. All five rules in this example are met.](incoming-inspection.png)
+
+The screenshot uses a separate five-guide example. In the checklist, **Required** failures block delivery. **Recommended** failures appear as advice. A rule for every occurrence must hold across all matching submodels. A rule for at least one must hold at least once in each matching submodel.
+
+For a ZIP, Studio verifies the product digest and compares the enclosed request with your original. A missing or changed request blocks the ZIP even when the name and revision match. Expand **Differences from the original** to see what changed. A bare product has no enclosed order to compare. Studio still checks it against your request. For XML the namespace supplies the version. For JSON Studio uses the ZIP declaration when available and your request otherwise.
+
+Open **File hashes and identifiers** to see exactly which files were checked. A saved revision is serialized for this check, so its byte hash can differ from a hand-formatted JSON file. The request fingerprint records the validated terms. Replacing either file clears the result.
+
+The service evaluates the received product directly. It runs the independent reader on the original AASX after required checks pass. The independent check filters the BaSyx adapter’s diagnostic messages, which can include supplier identifiers. Limit access and retention for service and proxy logs. A report is unsigned. Confirm the sender, the physical goods and any contractual acceptance through your normal process. To edit the product, [open a file separately](#check-an-incoming-file).
+
 ## Check an incoming file
 
 1. In a new workspace, choose **Check a file**. If you already have products,
@@ -272,6 +312,7 @@ See [what the checks cover](#how-to-read-the-checks) and [what to share](#what-t
 
 | File | Contents | Intended recipient |
 | --- | --- | --- |
+| Inspection JSON | Selected terms, enclosed terms if available, findings, identifiers and hashes | Purchasing or incoming quality team |
 | AASX | The checked model and included package files | AAS consumers |
 | JSON or XML | The checked model without embedded files | Consumers that request standalone data |
 | Buyer ZIP | One checked product, `checks.json`, a text summary and the buyer request if used | Buyer or importer |

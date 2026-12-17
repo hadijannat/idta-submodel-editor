@@ -9,6 +9,55 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Browser coverage for import, lookup and footprint calculations · 2026-12-17
+
+**P1 · Skipped API checks.** Fourteen Chromium cases skipped when old mapper, semantic search and footprint calls returned unexpected results. The three suites now use the current typed requests and real local services. They check the first CSV row through to its form values, identifiers in the offline dictionary, and a 52.5 kg CO₂e total computed from three activities. [Run all 22 cases](docs/reference/review-playbook.md#mapper-dictionary-and-carbon-footprint-checks) with zero retries. Local negative controls produced three failures as expected for a missing route, empty lookup and rejected calculation.
+
+**P2 · Test fixtures.** The optional semantic mock now uses the offline manufacturer identifier and preserves the total before limiting results. Dedicated unit tests distinguish forced mocks from service errors. The Dataspace policy fixture tests now fail on malformed fixtures or incorrect constraints. Those checks use synthetic policies.
+
+### Licensing for future versions · 2026-12-17
+
+**P1 · Distribution terms.** The project owner selected MPL 2.0 for the project's own code. `LICENSE.txt`, first-party headers, contributor terms, manifests and the current citation now agree. `LICENSES/MIT.txt` preserves the previous notice. Earlier releases, the IDTA reference materials and dependencies keep their respective terms.
+
+**P2 · Recipient information.** The browser, macOS acknowledgements, backend and bridge carry source and licence notices. The [distribution checklist](docs/reference/licensing.md) covers exact revision tracking and independent dependency terms. `backend/tests/test_project_licensing.py` checks metadata and earlier notice integrity. The pull request records packaging and browser checks.
+
+### Frontend dependency advisories · 2026-12-17
+
+The existing `npm audit --audit-level=high` check on `frontend/package-lock.json` identified two critical and four high-severity dependencies. Each update has its own commit. Only Zod and Vite need new minimum versions in `frontend/package.json`. The pull request records the results from a clean install, the same audit gate and full default Chromium regression suite.
+
+| Priority | Finding | Patch under review |
+| --- | --- | --- |
+| P1 | Critical advisory in cross-spawn | 7.1.2 · #395 |
+| P1 | High advisory in brace-expansion | 5.0.12 · #389 |
+| P1 | High advisory in source-map-js | 1.2.2 · #380 |
+| P1 | High advisories in undici | 7.30.1 · #383 |
+| P1 | High advisory in Zod | 4.6.7 · #388 |
+| P1 | Critical advisory in the Vite development server | 8.1.7 on the existing minor line. The 8.3.5 proposal in #381 still fails [the updated advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7). |
+
+### Incoming inspection · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The enclosed order might differ from the buyer’s original under the same name and revision. | `inspection.py` compares full terms and checks the received product under the original. `test_studio_inspection.py` changes the order, verdict, product and packaging independently. |
+| P1 | Parsing a fresh export could hide a broken received package. | `product_checks.py` sends the original AASX to the independent reader. The test changes ZIP layout, records the reader input and forbids export. |
+| P1 | An oversized original could spool before its file limit was checked. | `routers/studio.py` bounds request, header and file bytes while reading. The streaming test rejects the first oversized chunk. |
+| P2 | A late response or incomplete field results could display an unrelated decision. | `receipt.test.ts` checks both hashes, terms, reader and outcomes. `buyer-inspection.spec.ts` tests cancellation, replacement, saved revisions and visible results on a narrow screen. |
+| P1 | A client could accept an asserted rule match without the requested template in the returned inventory. | `receipt.ts` checks the release, semantic ID, source hash and number of occurrences against the loaded catalogue. `receipt.test.ts` exercises missing, changed and repeated sources. |
+| P2 | BaSyx diagnostics could record supplier paths. | `reader.py` filters adapter logs during the independent read. `test_studio_reader.py` checks redaction on failure and preservation of unrelated logs. |
+| P3 | ZIP inspection repeated a digest and late cancellation could still start hashing in the browser. | Reuse the locally calculated product digest and check cancellation after file reads. Both cases have regression tests. |
+| P2 | After 150 model warnings a passing report could hide unmet buyer advice and be rejected in the browser. | `inspection.py` ranks errors first and buyer findings within each severity. The regression test retains a real recommendation after 160 model warnings. |
+| P3 | Invalid draft headers could trigger attachment decoding. | `package.py` validates headers before decoding. Transport tests prevent decoding on four invalid headers. |
+
+### Buyer Requirements Designer · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The choice of field depends on the exact guide, its paths, types and allowed values. | `backend/scripts/build_studio_guides.py` pins each complete field response. `frontend/src/studio/api.ts` rejects changed bytes and checks the returned terms. `designer.test.ts` and `buyer-designer.spec.ts` cover changed responses, late loads and unavailable positions. |
+| P1 | A second tab could issue different terms under a saved revision. Closing an unsaved order could discard edits. | `useBuyerDesign.ts` reads current revisions even after a failed write. A failed read allows only a private recovery copy. A browser download keeps the unsaved warning. `storage.ts` checks again during writes. `buyer-designer.spec.ts` covers two tabs, discarded edits, cancellation and fresh supplier fulfillment. `desktop/macos/Studio.swift` includes the draft in its quit guard. |
+| P2 | Adding or deleting a term could hide reordered guides or rules. | `designer.ts` compares the order of retained terms. `designer.test.ts` covers simultaneous changes in membership and order. |
+| P3 | Repeated guide switches and rule edits repeated work. | `DesignerFields.tsx` keeps up to two verified guides during the step. The browser test switches back offline and rejects a late or altered response. `useBuyerDesign.ts` shares size and rule counts across the view. |
+| P2 | Large catalogues could mount thousands of repeated issues. | `Review.tsx` renders four findings per row initially. `buyer-designer.spec.ts` opens and closes the full list and checks its last entry. |
+
 ### Supplier checklists for v2 requests · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |

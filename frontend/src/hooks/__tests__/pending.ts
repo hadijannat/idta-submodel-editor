@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 // The Promise constructor installs both callbacks synchronously.
 export function pending<T>() {
   let resolve!: (value: T) => void;

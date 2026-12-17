@@ -85,11 +85,12 @@ const labels: Record<string, [string, string]> = {
   PlannedRuntimePerItem: ['Planned runtime per item', 'Geplante Laufzeit pro Stück'],
   SpecificDescriptions: ['Specific descriptions', 'Spezifische Beschreibungen'],
 };
+export function knownLabel(id: string, lang: Locale) {
+  return labels[id]?.[lang === 'de' ? 1 : 0];
+}
+
 export function label(id: string, lang: Locale) {
-  return (
-    labels[id]?.[lang === 'de' ? 1 : 0] ??
-    id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/__\d+__$/, '')
-  );
+  return knownLabel(id, lang) ?? id.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/__\d+__$/, '');
 }
 
 export function countryName(code: string, lang: Locale) {

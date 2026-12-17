@@ -1,0 +1,45 @@
+IDTA Submodel Editor and Supplier Studio
+Copyright (c) 2024-2026 Hadi Jannatabadi and contributors
+
+The project's own source code in this version is subject to the Mozilla Public
+License, v. 2.0 (MPL-2.0). Get the licence at https://mozilla.org/MPL/2.0/.
+
+Source code
+-----------
+https://github.com/hadijannat/idta-submodel-editor
+For a distributed build, use the source archive or exact revision supplied
+with it. Distributors must make the corresponding covered source available
+to recipients and tell them where to get it. Keep the original notices.
+See docs/reference/licensing.md in the repository for packaging instructions.
+
+The service source is included in app/ alongside celery_app.py.
+See services/studio/resources/NOTICE.md for IDTA sources and attribution.
+Dependencies retain their own terms. In particular, review the licence of
+PyMuPDF with your distributor before deploying the full PDF service.
+
+Historical MIT notice
+---------------------
+This notice applies to material previously made available under the MIT
+licence. It does not extend that grant to later MPL-only changes.
+
+MIT License
+
+Copyright (c) 2024-2025 Hadi Jannatabadi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,242 +1,144 @@
-/**
- * CO2e Calculation Tests
- *
- * Tests for PCF (Product Carbon Footprint) calculator functionality.
- */
-
 import { test, expect } from '@playwright/test';
+import type { PCFActivity } from '../../../src/types/pcf';
 import { APIClient } from '../../helpers/api-client';
-import { createCarbonFootprintFormData } from '../../helpers/test-data-factory';
+import { CARBON_FOOTPRINT, createProductCarbonFootprint } from '../../helpers/test-data-factory';
 
 const API_BASE_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+
+// Synthetic inputs give the test an independent expected total. The first
+// activity deliberately supplies an incorrect result that must be recalculated.
+const activities: PCFActivity[] = [
+  {
+    id: 'furnace',
+    name: 'Furnace fuel',
+    category: 'scope1',
+    quantity: 3,
+    unit: 'L',
+    factor_value: 2.5,
+    factor_unit: 'kg CO2e/L',
+    co2e_kg: 300,
+  },
+  {
+    id: 'power',
+    name: 'Power',
+    category: 'scope2',
+    quantity: 20,
+    unit: 'kWh',
+    factor_value: 0.25,
+    factor_unit: 'kg CO2e/kWh',
+  },
+  {
+    id: 'steel',
+    name: 'Steel',
+    category: 'scope3',
+    quantity: 0.02,
+    unit: 't',
+    factor_value: 2,
+    factor_unit: 'kg CO2e/kg',
+  },
+];
+
+async function carbonSchema(api: APIClient) {
+  const schema = await api.getTemplateSchema('Carbon Footprint', CARBON_FOOTPRINT);
+  expect(schema).toMatchObject({
+    idShort: 'CarbonFootprint',
+    template: { name: 'Carbon Footprint', ...CARBON_FOOTPRINT },
+  });
+  return schema;
+}
 
 test.describe('CO2e Calculation', () => {
   let api: APIClient;
 
-  test.beforeEach(async ({ request }) => {
+  test.beforeEach(({ request }) => {
     api = new APIClient(request, API_BASE_URL);
   });
 
   test.describe('Emission Factor Search', () => {
     test('can search emission factors', async () => {
-      let results: Awaited<ReturnType<typeof api.searchEmissionFactors>> | null = null;
-      try {
-        results = await api.searchEmissionFactors('electricity');
-      } catch {
-        // API not available
-      }
-
-      // Skip if PCF API not available or returns unexpected format
-      if (!results || !Array.isArray(results)) {
-        test.skip();
-        return;
-      }
-
-      expect(Array.isArray(results)).toBe(true);
+      const results = await api.searchEmissionFactors('electricity');
+      expect(results).toContainEqual(
+        expect.objectContaining({
+          id: 'ef-electricity-eu-avg',
+          name: expect.stringMatching(/Electricity/i),
+        })
+      );
+      expect(await api.searchEmissionFactors('no-such-emission-factor-9387')).toEqual([]);
     });
 
     test('emission factors include unit and value', async () => {
-      let results: Awaited<ReturnType<typeof api.searchEmissionFactors>> | null = null;
-      try {
-        results = await api.searchEmissionFactors('steel');
-      } catch {
-        // API not available
-      }
-
-      // Skip if PCF API not available or returns unexpected format
-      if (!results || !Array.isArray(results)) {
-        test.skip();
-        return;
-      }
-
-      if (results.length > 0) {
-        expect(results[0].name).toBeDefined();
-        expect(results[0].unit).toBeDefined();
-        expect(typeof results[0].value).toBe('number');
+      const factors = await api.searchEmissionFactors('electricity');
+      expect(factors).toContainEqual(
+        expect.objectContaining({
+          id: 'ef-electricity-eu-avg',
+          factor_unit: 'kg CO2e/kWh',
+          factor_value: 0.295,
+        })
+      );
+      for (const factor of factors) {
+        expect(factor.factor_unit).toMatch(/\S/);
+        expect(Number.isFinite(factor.factor_value)).toBe(true);
       }
     });
 
     test('emission factors include source', async () => {
-      let results: Awaited<ReturnType<typeof api.searchEmissionFactors>> | null = null;
-      try {
-        results = await api.searchEmissionFactors('transport');
-      } catch {
-        // API not available
-      }
-
-      // Skip if PCF API not available or returns unexpected format
-      if (!results || !Array.isArray(results)) {
-        test.skip();
-        return;
-      }
-
-      if (results.length > 0) {
-        expect(results[0].source).toBeDefined();
-      }
+      const factors = await api.searchEmissionFactors('electricity');
+      expect(factors).toContainEqual(
+        expect.objectContaining({ id: 'ef-electricity-eu-avg', source: 'EEA 2022' })
+      );
+      for (const factor of factors) expect(factor.source).toMatch(/\S/);
     });
   });
 
   test.describe('PCF Calculation', () => {
     test('calculates total CO2e from form data', async () => {
-      // Find a PCF template first
-      let templates: Awaited<ReturnType<typeof api.getTemplates>> | null = null;
-      try {
-        templates = await api.getTemplates({ search: 'Carbon Footprint' });
-      } catch {
-        // API not available
-      }
-
-      if (!templates?.templates || templates.templates.length === 0) {
-        test.skip();
-        return;
-      }
-
-      const pcfTemplate = templates.templates[0].name;
-      const formData = createCarbonFootprintFormData();
-
-      let result: Awaited<ReturnType<typeof api.calculatePCF>> | null = null;
-      try {
-        result = await api.calculatePCF(pcfTemplate, formData);
-      } catch {
-        // API not available
-      }
-
-      // Skip if PCF calculation API not available
-      if (!result || result.total_co2e === undefined) {
-        test.skip();
-        return;
-      }
-
-      expect(result.total_co2e).toBeDefined();
-      expect(typeof result.total_co2e).toBe('number');
+      const result = await api.calculatePCF({ activities });
+      // 3 L × 2.5 + 20 kWh × 0.25 + 20 kg × 2.
+      expect(result.total_co2e_kg).toBeCloseTo(52.5);
+      expect(result.warnings).toEqual([]);
     });
 
     test('calculation includes breakdown by scope', async () => {
-      let templates: Awaited<ReturnType<typeof api.getTemplates>> | null = null;
-      try {
-        templates = await api.getTemplates({ search: 'Carbon Footprint' });
-      } catch {
-        // API not available
-      }
-
-      if (!templates?.templates || templates.templates.length === 0) {
-        test.skip();
-        return;
-      }
-
-      const pcfTemplate = templates.templates[0].name;
-      const formData = createCarbonFootprintFormData();
-
-      let result: Awaited<ReturnType<typeof api.calculatePCF>> | null = null;
-      try {
-        result = await api.calculatePCF(pcfTemplate, formData);
-      } catch {
-        // API not available
-      }
-
-      // Skip if PCF calculation API not available or doesn't return breakdown
-      if (!result || result.breakdown === undefined) {
-        test.skip();
-        return;
-      }
-
-      expect(result.breakdown).toBeDefined();
-      expect(Array.isArray(result.breakdown)).toBe(true);
+      const result = await api.calculatePCF({ activities });
+      expect(result.activities).toHaveLength(3);
+      expect(result.activities).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'furnace', category: 'scope1', co2e_kg: 7.5 }),
+          expect.objectContaining({ id: 'power', category: 'scope2', co2e_kg: 5 }),
+          expect.objectContaining({ id: 'steel', category: 'scope3', co2e_kg: 40 }),
+        ])
+      );
     });
   });
 
   test.describe('PCF Validation', () => {
     test('validates PCF form data against IDTA 02023', async () => {
-      let templates: Awaited<ReturnType<typeof api.getTemplates>> | null = null;
-      try {
-        templates = await api.getTemplates({ search: 'Carbon Footprint' });
-      } catch {
-        // API not available
-      }
+      const schema = await carbonSchema(api);
+      const item = createProductCarbonFootprint();
+      const valid = await api.validatePCF({ ProductCarbonFootprints: [item] }, schema);
+      expect(valid.valid).toBe(true);
+      expect(valid.errors).toEqual([]);
 
-      if (!templates?.templates || templates.templates.length === 0) {
-        test.skip();
-        return;
-      }
-
-      const pcfTemplate = templates.templates[0].name;
-      let schema: Awaited<ReturnType<typeof api.getTemplateSchema>> | null = null;
-      try {
-        schema = await api.getTemplateSchema(pcfTemplate);
-      } catch {
-        // API not available
-      }
-
-      if (!schema) {
-        test.skip();
-        return;
-      }
-
-      const formData = createCarbonFootprintFormData();
-
-      let result: Awaited<ReturnType<typeof api.validatePCF>> | null = null;
-      try {
-        result = await api.validatePCF(formData, schema);
-      } catch {
-        // API not available
-      }
-
-      // Skip if PCF validation API not available
-      if (!result) {
-        test.skip();
-        return;
-      }
-
-      expect(typeof result.valid).toBe('boolean');
-      expect(Array.isArray(result.errors)).toBe(true);
+      const invalid = await api.validatePCF(
+        { ProductCarbonFootprints: [{ ...item, PcfCO2eq: '' }] },
+        schema
+      );
+      expect(invalid.valid).toBe(false);
+      expect(invalid.errors).toContainEqual(
+        expect.objectContaining({ field: 'PcfCO2eq', rule_id: 'pcf_required_pcfco2eq' })
+      );
     });
 
     test('returns completeness score', async () => {
-      let templates: Awaited<ReturnType<typeof api.getTemplates>> | null = null;
-      try {
-        templates = await api.getTemplates({ search: 'Carbon Footprint' });
-      } catch {
-        // API not available
-      }
-
-      if (!templates?.templates || templates.templates.length === 0) {
-        test.skip();
-        return;
-      }
-
-      const pcfTemplate = templates.templates[0].name;
-      let schema: Awaited<ReturnType<typeof api.getTemplateSchema>> | null = null;
-      try {
-        schema = await api.getTemplateSchema(pcfTemplate);
-      } catch {
-        // API not available
-      }
-
-      if (!schema) {
-        test.skip();
-        return;
-      }
-
-      const formData = createCarbonFootprintFormData();
-
-      let result: Awaited<ReturnType<typeof api.validatePCF>> | null = null;
-      try {
-        result = await api.validatePCF(formData, schema);
-      } catch {
-        // API not available
-      }
-
-      // Skip if PCF validation API not available
-      if (!result) {
-        test.skip();
-        return;
-      }
-
-      if (result.completeness_score !== undefined) {
-        expect(typeof result.completeness_score).toBe('number');
-        expect(result.completeness_score).toBeGreaterThanOrEqual(0);
-        expect(result.completeness_score).toBeLessThanOrEqual(100);
-      }
+      const schema = await carbonSchema(api);
+      const empty = await api.validatePCF({}, schema);
+      const partial = await api.validatePCF(
+        { ProductCarbonFootprints: [{ PcfCO2eq: '10.5' }] },
+        schema
+      );
+      expect(empty.completeness_score).toBe(0);
+      // One of the five required and two recommended fields is populated.
+      expect(partial.completeness_score).toBeCloseTo(1 / 7, 2);
     });
   });
 });

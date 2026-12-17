@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { standalone } from './api';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
+import BuyerDesigner from './BuyerDesigner';
+import IncomingInspection from './IncomingInspection';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
 import { reviewTarget } from './issueTarget';
 import { useProductGuides } from './useGuide';
@@ -27,6 +29,8 @@ type Dialog =
   | 'open'
   | 'sheet'
   | 'buyer'
+  | 'designer'
+  | 'incoming'
   | 'review'
   | 'history'
   | 'inspect'
@@ -93,7 +97,9 @@ export default function Studio() {
       navigation.current++;
       setActive(urlId());
       // Back and Forward change the destination, but a pending save still owns its modal.
-      if (!reserved.current.size) setDialog(null);
+      // Keep unsaved buyer terms open over the destination. A hash change
+      // must never turn a new-product action into an edit of that product.
+      if (!reserved.current.size) setDialog((value) => (value === 'designer' ? value : null));
       setIndex(0);
       setScreen('maker');
       setFocus({ key: '', sequence: 0 });
@@ -286,20 +292,21 @@ export default function Studio() {
       setBusy('');
     }
   }
+  async function saveBuyer(profile: Buyer) {
+    // A concurrent tab may already have reserved this name and version.
+    // Keep both the selector and the product unchanged until the transaction commits.
+    const next = { ...prefs, buyers: [...prefs.buyers, profile] };
+    if ((await commit([], next)) !== 'saved')
+      throw new Error(
+        t(
+          'Could not save this buyer request. Check browser storage or reload to see requests saved in another tab.',
+          'Kundenanfrage konnte nicht gespeichert werden. Browserspeicher prüfen oder Anfragen aus anderen Tabs neu laden.'
+        )
+      );
+  }
   async function chooseBuyer(profile: Buyer | null, store: boolean) {
     const started = navigation.current;
-    if (store && profile) {
-      // A concurrent tab may already have reserved this name and version.
-      // Keep both the selector and the product unchanged until the transaction commits.
-      const next = { ...prefs, buyers: [...prefs.buyers, profile] };
-      if ((await commit([], next)) !== 'saved')
-        throw new Error(
-          t(
-            'Could not save this buyer request. Check browser storage or reload to see requests saved in another tab.',
-            'Kundenanfrage konnte nicht gespeichert werden. Browserspeicher prüfen oder Anfragen aus anderen Tabs neu laden.'
-          )
-        );
-    }
+    if (store && profile) await saveBuyer(profile);
     // Returning to the same URL with Forward does not restore the original dialog.
     if (started !== navigation.current || urlId() !== active) return;
     if (draft) {
@@ -534,6 +541,8 @@ export default function Studio() {
             onOpen={() => open('open')}
             onImport={() => open('sheet')}
             onBuyer={() => open('buyer')}
+            onDesign={() => open('designer')}
+            onInspect={() => open('incoming')}
             onBatch={(visible) => {
               setBatchIds(visible);
               open('batch');
@@ -576,6 +585,21 @@ export default function Studio() {
                   [createDraft(guide, name, kind, pendingBuyer)],
                   t('Created product', 'Produkt erstellt')
                 );
+            }}
+          />
+        )}
+        {dialog === 'incoming' && (
+          <IncomingInspection profiles={prefs.buyers} catalogue={catalogue} close={close} />
+        )}
+        {dialog === 'designer' && (
+          <BuyerDesigner
+            catalogue={catalogue}
+            profiles={prefs.buyers}
+            close={close}
+            save={saveBuyer}
+            start={(profile) => {
+              setPendingBuyer(profile);
+              open('new', profile.guides[0].guide);
             }}
           />
         )}

@@ -6,6 +6,21 @@
  */
 
 import type { APIRequestContext } from '@playwright/test';
+import type {
+  DatasetProfile,
+  MapperAutoSuggestRequest,
+  MapperAutoSuggestResponse,
+  MapperRecipe,
+  MapperRunRequest,
+  MapperRunResponse,
+} from '../../src/types/mapper';
+import type {
+  EmissionFactor,
+  PCFCalculateRequest,
+  PCFCalculateResponse,
+  PCFValidateResponse,
+} from '../../src/types/pcf';
+import type { SemanticSearchResponse } from '../../src/types/semantic';
 
 // ============================================================================
 // Types
@@ -91,18 +106,10 @@ export interface SubmodelFormData {
   metadata?: Record<string, unknown> | null;
 }
 
-export interface SemanticSearchResult {
-  irdi: string;
-  preferredName: string;
-  definition?: string;
-  source: 'eclass' | 'iec_cdd';
-}
-
-export interface SemanticSearchResponse {
-  results: SemanticSearchResult[];
-  total: number;
-  query: string;
-}
+export type SemanticSearchOptions = {
+  provider?: 'eclass_offline' | 'iec_cdd_offline';
+  limit?: number;
+};
 
 export interface MagicImportJob {
   job_id: string;
@@ -166,42 +173,10 @@ export interface PolicyTemplate {
   odrl: object;
 }
 
-export interface MapperProfile {
-  columns: {
-    name: string;
-    sample_values: string[];
-    data_type: string;
-  }[];
-}
-
 export interface MapperMapping {
   source_column: string;
   target_path: string;
   transformation?: string;
-}
-
-export interface MapperRecipe {
-  id: string;
-  name: string;
-  template_name: string;
-  mappings: MapperMapping[];
-}
-
-export interface PCFEmissionFactor {
-  id: string;
-  name: string;
-  unit: string;
-  value: number;
-  source: string;
-}
-
-export interface PCFCalculationResult {
-  total_co2e: number;
-  breakdown: {
-    scope: string;
-    value: number;
-    unit: string;
-  }[];
 }
 
 const LANGUAGE_CODES = new Set([
@@ -578,13 +553,15 @@ export class APIClient {
 
   async searchSemantic(
     query: string,
-    options?: { provider?: 'eclass' | 'iec_cdd'; limit?: number }
+    options?: SemanticSearchOptions
   ): Promise<SemanticSearchResponse> {
     const params = new URLSearchParams({ q: query });
     if (options?.provider) params.set('provider', options.provider);
-    if (options?.limit) params.set('limit', String(options.limit));
+    if (options?.limit !== undefined) params.set('limit', String(options.limit));
 
-    const response = await this.request.get(`${this.baseURL}/api/semantic/search?${params}`);
+    const response = await this.request.get(`${this.baseURL}/api/semantic/search?${params}`, {
+      failOnStatusCode: true,
+    });
     return response.json();
   }
 
@@ -595,8 +572,9 @@ export class APIClient {
   async uploadMapperFile(
     file: Buffer,
     filename: string
-  ): Promise<{ session_id: string; profile: MapperProfile }> {
-    const response = await this.request.post(`${this.baseURL}/api/mapper/upload`, {
+  ): Promise<DatasetProfile> {
+    const response = await this.request.post(`${this.baseURL}/api/mapper/profile`, {
+      failOnStatusCode: true,
       multipart: {
         file: {
           name: filename,
@@ -610,37 +588,38 @@ export class APIClient {
     return response.json();
   }
 
-  async getMapperSuggestions(
-    sessionId: string,
-    templateName: string
-  ): Promise<MapperMapping[]> {
-    const response = await this.request.post(`${this.baseURL}/api/mapper/suggest`, {
-      data: { session_id: sessionId, template_name: templateName },
+  async getMapperSuggestions(data: MapperAutoSuggestRequest): Promise<MapperAutoSuggestResponse> {
+    const response = await this.request.post(`${this.baseURL}/api/mapper/auto-suggest`, {
+      data,
+      failOnStatusCode: true,
     });
     return response.json();
   }
 
   async applyMapperMappings(
-    sessionId: string,
-    mappings: MapperMapping[]
-  ): Promise<Record<string, unknown>> {
-    const response = await this.request.post(`${this.baseURL}/api/mapper/apply`, {
-      data: { session_id: sessionId, mappings },
+    data: MapperRunRequest & { output_format: 'form' }
+  ): Promise<MapperRunResponse> {
+    const response = await this.request.post(`${this.baseURL}/api/mapper/run`, {
+      data,
+      failOnStatusCode: true,
     });
     return response.json();
   }
 
-  async saveMapperRecipe(recipe: Omit<MapperRecipe, 'id'>): Promise<MapperRecipe> {
+  async saveMapperRecipe(recipe: MapperRecipe): Promise<MapperRecipe> {
     const response = await this.request.post(`${this.baseURL}/api/mapper/recipes`, {
       data: recipe,
+      failOnStatusCode: true,
     });
     return response.json();
   }
 
   async getMapperRecipes(templateName?: string): Promise<MapperRecipe[]> {
-    const params = templateName ? `?template_name=${encodeURIComponent(templateName)}` : '';
-    const response = await this.request.get(`${this.baseURL}/api/mapper/recipes${params}`);
-    return response.json();
+    const response = await this.request.get(`${this.baseURL}/api/mapper/recipes`, {
+      failOnStatusCode: true,
+    });
+    const { recipes }: { recipes: MapperRecipe[] } = await response.json();
+    return templateName ? recipes.filter((recipe) => recipe.template.name === templateName) : recipes;
   }
 
   // --------------------------------------------------------------------------
@@ -677,19 +656,18 @@ export class APIClient {
   // PCF Calculator
   // --------------------------------------------------------------------------
 
-  async searchEmissionFactors(query: string): Promise<PCFEmissionFactor[]> {
-    const response = await this.request.get(
-      `${this.baseURL}/api/pcf/emission-factors?q=${encodeURIComponent(query)}`
-    );
+  async searchEmissionFactors(query: string): Promise<EmissionFactor[]> {
+    const response = await this.request.get(`${this.baseURL}/api/pcf/factors/search`, {
+      params: { query },
+      failOnStatusCode: true,
+    });
     return response.json();
   }
 
-  async calculatePCF(
-    templateName: string,
-    formData: Record<string, unknown>
-  ): Promise<PCFCalculationResult> {
+  async calculatePCF(data: PCFCalculateRequest): Promise<PCFCalculateResponse> {
     const response = await this.request.post(`${this.baseURL}/api/pcf/calculate`, {
-      data: { template_name: templateName, form_data: formData },
+      data,
+      failOnStatusCode: true,
     });
     return response.json();
   }
@@ -697,9 +675,10 @@ export class APIClient {
   async validatePCF(
     formData: Record<string, unknown>,
     templateSchema: UISchema
-  ): Promise<ValidationResult & { completeness_score?: number }> {
+  ): Promise<PCFValidateResponse> {
     const response = await this.request.post(`${this.baseURL}/api/pcf/validate`, {
-      data: { form_data: formData, template_schema: templateSchema },
+      data: { form_data: toSubmodelFormData(formData), template_schema: templateSchema },
+      failOnStatusCode: true,
     });
     return response.json();
   }

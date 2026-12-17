@@ -13,7 +13,7 @@ import json
 import re
 from pathlib import Path
 
-from app.services.studio import releases
+from app.services.studio import releases, requirement_fields
 from app.services.studio.models import catalogue, compact, semantic
 from app.services.studio.published import CHILDREN, DIRECTORY, LIST
 from app.services.studio.safety import digest
@@ -367,7 +367,9 @@ def build(files: dict[str, bytes]) -> dict[str, bytes]:
     return result
 
 
-def client_contract(registry: dict) -> tuple[str, str]:
+def client_contract(
+    registry: dict, outputs: dict[str, bytes] | None = None
+) -> tuple[str, str]:
     """Refuse drift before writing any generated frontend or backend files."""
     quick = catalogue()
     selected = releases.select(releases.CURRENT, quick, registry)
@@ -383,10 +385,26 @@ def client_contract(registry: dict) -> tuple[str, str]:
         for key, entry in selected.items()
         if key in quick
     }
+    # Hash the actual field catalogue returned to buyers, including choices,
+    # operators and ordering. The source template hash alone cannot detect
+    # a different projection generated from the same template.
+    fields = {}
+    for key, entry in selected.items():
+        if outputs is not None and key in registry:
+            raw = gzip.decompress(outputs[key + ".json.gz"])
+            if digest(raw) != entry["planSha256"]:
+                raise releases.ReleaseMismatch("Staged plan differs from its index.")
+            page = requirement_fields.fields_for_root(
+                key, entry, json.loads(raw)["root"]
+            )
+        else:
+            page = requirement_fields.field_catalogue(key, entry)
+        fields[key] = digest(compact(page.model_dump()))
     contract = {
         "version": releases.CURRENT,
         "quickStarts": quick_sources,
         "buyerReleases": dict(releases.pins(releases.CURRENT)),
+        "buyerFields": fields,
     }
     pins = {k: v["planSha256"] for k, v in selected.items() if k in registry}
     return json.dumps(contract, indent=2) + "\n", json.dumps(pins, indent=2) + "\n"
@@ -402,7 +420,7 @@ def main() -> None:
     # A cached client must not open a saved product with a different rule set.
     registry = json.loads(outputs["index.json"])
     contract_path = CLIENT_PINS.with_name("clientRelease.json")
-    contract, pins = client_contract(registry)
+    contract, pins = client_contract(registry, outputs)
     # Only an exact, reviewed source can lead from a rejected package to a
     # separate blank guide. The reader still refuses to rewrite that package.
     embedded_path = CLIENT_PINS.with_name("embeddedSources.json")
@@ -420,7 +438,7 @@ def main() -> None:
     if args.check:
         if contract_path.read_text() != contract:
             raise SystemExit(
-                "The client version or quick starts differ from the release."
+                "The client version, quick starts or buyer fields differ from the release."
             )
         if embedded_path.read_text() != embedded:
             raise SystemExit(

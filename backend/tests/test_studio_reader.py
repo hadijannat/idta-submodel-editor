@@ -91,3 +91,35 @@ def test_reader_does_not_ignore_other_empty_collections(monkeypatch, target, fie
     blocked, data = delivery.review(payload, set())
     assert blocked["roundtrip"] and not blocked["ready"] and data is None
     assert blocked["reader"]["firstDifference"].endswith("." + field)
+
+
+def test_basyx_diagnostics_are_private_only_while_checking_supplier_bytes(
+    monkeypatch, caplog
+):
+    import logging
+    from app.services.studio import reader
+
+    sources = (
+        "basyx.aas.adapter.aasx",
+        "basyx.aas.adapter.xml.xml_deserialization",
+        "basyx.aas.adapter.json.json_deserialization",
+    )
+
+    def broken(*args, **kwargs):
+        for name in sources:
+            logging.getLogger(name).warning("Received %s", "confidential-id")
+        logging.getLogger("other.service").warning("Keep unrelated messages")
+        raise ValueError("confidential-id")
+
+    with caplog.at_level(logging.WARNING):
+        monkeypatch.setattr(reader.aasx, "AASXReader", broken)
+        result = reader.independent(b"example", {}, [])
+        assert result["status"] == "unreadable" and result["reason"] == "ValueError"
+        assert (
+            "confidential-id" not in str(result)
+            and "confidential-id" not in caplog.text
+        )
+        assert "Keep unrelated messages" in caplog.text
+        for name in sources:
+            logging.getLogger(name).warning("Other request")
+        assert caplog.messages.count("Other request") == len(sources)

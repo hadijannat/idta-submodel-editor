@@ -1,7 +1,7 @@
 import { download, filename, upload } from './api';
 import { currentCitations } from './model';
 import { fitsModel } from './modelSize';
-import type { Draft, RestoredDraft, SourceCheck } from './types';
+import type { Draft, SourceCheck } from './types';
 
 export async function saveDraft(d: Draft) {
   if (!fitsModel(d.environment))
@@ -41,7 +41,7 @@ export async function saveDraft(d: Draft) {
 }
 
 export async function restoreDraft(file: File, signal?: AbortSignal): Promise<Draft> {
-  const { backupSha256, ...fields } = await upload<RestoredDraft>(file, 'draft', undefined, signal);
+  const { backupSha256, ...fields } = await upload(file, 'draft', undefined, signal);
   const draft: Draft = {
     ...fields,
     id: crypto.randomUUID(),

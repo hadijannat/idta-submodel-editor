@@ -42,6 +42,8 @@ The `guides` value selects a client contract. The bundled snapshot returns 3 ent
 
 ### Author a buyer request
 
+[Design requirements](../features/supplier-studio.md#design-buyer-requirements) uses these endpoints without a JSON editor. The Studio client verifies the SHA-256 of each field response before offering its choices. Regenerate the client contract with the guide compiler when changing the catalogue. Keep the matching client and API together. A proxy that rewrites the response JSON can invalidate the digest.
+
 Buyer schema v2 defines a versioned set of requirements. The guide contract above determines which templates the service can resolve. Each request carries the exact selection so an upgrade cannot silently redirect a rule to another release.
 
 | Route | Contract |
@@ -112,6 +114,32 @@ Send one `multipart/form-data` field named `file` to `POST /api/studio/open`. Ch
 Clients that display all v2 rules must add `buyerSchema=2` when opening a request, draft or delivery. Omitting this parameter keeps v1 behaviour and returns 422 if the file contains a v2 request. Both versions use the same 64 KiB limit for a standalone request. A restored draft carries no previous approval.
 
 The browser's **Find by local file** comparison stays on the device. Calling `/open` sends the file to the configured backend.
+
+### Inspect a received delivery
+
+`POST /api/studio/inspect` accepts exactly two multipart file fields. The buyer supplies `original`, a v1 or v2 JSON request up to 64 KiB, separately from `file`, a single product up to 20 MiB or a single-product Studio buyer ZIP up to 22 MiB. The server upload limit and the existing archive, model and attachment limits still apply. The service stores no draft or selection.
+
+Run this example from the repository root with the [five-rule pump ZIP](../features/supplier-studio.md#fulfil-a-versioned-field-checklist) saved as `delivery.zip`.
+
+```sh
+curl --fail-with-body --silent --show-error \
+  -F original=@docs/features/pump-v2.request.json \
+  -F file=@delivery.zip \
+  http://localhost:8000/api/studio/inspect
+```
+
+A successful HTTP request returns `studioInspection: 1` with a separate Boolean `passed` decision. Require `passed` to be true and inspect any advice. A rejected upload has no decision. Malformed multipart data can return 400, an oversized upload 413, an unsupported request media type 415 and unreadable content or inconsistent ZIP metadata 422. A missing guide release can return 503.
+
+| Evidence | Meaning |
+| --- | --- |
+| `original`, `input` | SHA-256 and size of each submitted file. The browser verifies both and adds `originalSource` to its downloaded report. |
+| `buyer`, `buyerSha256` | Validated original terms and SHA-256 of their compact server representation. |
+| `requestMatch`, `enclosed` | `matched`, `different`, `missing` or `bare`. Missing or changed terms in a ZIP block the delivery. A bare product has no envelope. |
+| `format`, `target`, `targetBasis` | Actual encoding and AAS version. The version comes from `xml-namespace`, `delivery-report` or `buyer-request`. |
+| `sha256`, `size`, `parts` | Received product bytes and attachment metadata. An enclosed product has a separate digest from the ZIP. |
+| `requirements`, `issues`, `omittedIssues`, `reader` | Ordered v2 guide and rule outcomes, prioritized findings, omitted count and independent AASX read-back. Errors precede warnings, with buyer findings first within each severity. At most 150 detailed findings plus a reader result are returned. |
+
+The service checks the product against the buyer's original terms. It uses no sender verdict as proof and never re-exports the product. A successful response is unsigned. See [the inspection workflow](../features/supplier-studio.md#inspect-a-delivery-against-your-order) for scope and retention.
 
 ### Review and deliver
 
