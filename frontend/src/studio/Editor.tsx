@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { plateLanguages } from './buyerRequest';
+import { plateLanguages, requiresProductLink } from './buyerRequest';
 import { guideTree } from './guideTree';
 import { fieldLocation, indexIssues, missingTemplate } from './issueTarget';
 import { indexIdentities, quickIssues } from './productChecks';
@@ -587,7 +587,7 @@ export default function Editor(props: Props) {
                   hint: d.buyer?.require.includes('serial') ? d.buyer.name : undefined,
                 })}
                 {input('UniqueProductIdentifier', {
-                  hint: d.buyer?.require.includes('link') ? d.buyer.name : 'URI',
+                  hint: d.buyer && requiresProductLink(d.buyer) ? d.buyer.name : 'URI',
                   placeholder: 'https://',
                 })}
                 <details className="moreFields">

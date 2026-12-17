@@ -2,7 +2,10 @@
 import { assert, expect, it, vi } from 'vitest';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
 import { reviewTarget } from './issueTarget';
-import { shellOf } from './model';
+import { examples, shellOf } from './model';
+import { indexIdentities, quickIssues } from './productChecks';
+import { profile } from '../../tests/buyerFixtures';
+import productLinks from '../../tests/contracts/product-links.json';
 import { draft, quickStarts } from '../../tests/studioFixtures';
 import { filterProducts, indexProducts } from './productIndex';
 import type { Catalogue, Draft, Element, Submodel } from './types';
@@ -109,6 +112,83 @@ function pump(id: string): Draft {
     },
   };
 }
+
+function withProductLink(value: string) {
+  const product = pump('P-402');
+  product.environment.submodels![0].submodelElements!.push({
+    modelType: 'Property',
+    idShort: 'UniqueProductIdentifier',
+    valueType: 'xs:anyURI',
+    value,
+  });
+  return product;
+}
+
+function linkRequest() {
+  const request = profile();
+  request.template = 'any';
+  request.languages = [];
+  request.require = [];
+  request.guides[0].rules = [
+    {
+      field: 'UniqueProductIdentifier',
+      operator: 'https',
+      values: [],
+      severity: 'required',
+      scope: 'every',
+      note: '',
+    },
+  ];
+  return request;
+}
+
+it.each(productLinks)(
+  'checks the exact product link "$value" in the editor and list',
+  ({ value, valid }) => {
+    const product = withProductLink(value);
+    const legacy = { ...examples[0], languages: [], require: ['link' as const] };
+    const both = linkRequest();
+    both.require = ['link'];
+    for (const buyer of [legacy, linkRequest(), both]) {
+      product.buyer = buyer;
+      const before = structuredClone(product);
+      const issues = quickIssues(product, indexIdentities([product]), catalogue);
+      const [row] = indexProducts([product], catalogue);
+      expect(row.status).toBe(valid ? 'ready' : 'input');
+      expect(row.issues).toEqual(issues);
+      expect(issues).toMatchObject(
+        valid ? [] : [{ group: 'buyer', key: 'UniqueProductIdentifier' }]
+      );
+      expect(product).toEqual(before);
+    }
+  }
+);
+
+it('leaves optional links and other rules to the full buyer review', () => {
+  const product = withProductLink('http://site.test/part');
+  const request = linkRequest();
+  product.buyer = request;
+  const [group] = request.guides;
+  const [rule] = group.rules;
+  rule.severity = 'recommended';
+  expect(indexProducts([product], catalogue)[0].status).toBe('ready');
+  rule.severity = 'required';
+  rule.operator = 'present';
+  expect(indexProducts([product], catalogue)[0].status).toBe('ready');
+  rule.operator = 'https';
+  rule.scope = 'any';
+  expect(indexProducts([product], catalogue)[0].status).toBe('input');
+  rule.field = 'CompanyLogo';
+  expect(indexProducts([product], catalogue)[0].status).toBe('ready');
+  rule.field = 'UniqueProductIdentifier';
+  group.version = '3.0.3';
+  expect(indexProducts([product], catalogue)[0].status).toBe('ready');
+  group.version = '4.0';
+  group.releaseHash = '0'.repeat(64);
+  expect(indexProducts([product], catalogue)[0].status).toBe('ready');
+  product.buyer = null;
+  expect(indexProducts([product], catalogue)[0].status).toBe('ready');
+});
 
 it('keeps a hidden ID conflict visible and updates the result after editing and undo', () => {
   const original = pump('P-402');

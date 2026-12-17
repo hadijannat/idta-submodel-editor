@@ -58,6 +58,10 @@ Choose **Design requirements** on **Products**. You can start with a blank order
 
 **Coverage**. The [bundled snapshot](../reference/studio-guides.md) offers 77 choices across 75 published release lines. Of 8,095 field positions, 8,094 support rules. In `02021@1.0.3`, `TransformationMechanism.RackDrive.MovingPart` has conflicting published types. Studio shows the position and disables rule creation. Requests can have up to 256 field rules and must fit within 64 KiB. Checking the order verifies its structure and known guide constraints. Review a real product separately to determine whether it satisfies the order.
 
+**Checking a product link**. If the buyer requires an HTTPS link for the Digital Nameplate v4.0 product identifier, the editor and product list flag common problems as you type or save. For example, use `HTTPS://example.org/a%20b` for a path containing a space. Studio preserves the spelling you enter and never visits the link. Ordinary external file references can still use HTTP.
+
+**Ready to check** means the local checks found no immediate issue. The browser uses its own URL parser and can flag unusual hosts, such as a malformed numeric IP address. **Review package** applies the full model and buyer rules to the export, including recommendations, repeated submodels and other fields. Incoming inspection checks the received file against the selected request independently.
+
 ## Try a bilingual buyer request
 
 A pump buyer needs the product name in English and German. The attached

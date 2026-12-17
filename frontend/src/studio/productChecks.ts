@@ -1,3 +1,4 @@
+import { requiresProductLink } from './buyerRequest';
 import { caption, guideTree, type GuideTree } from './guideTree';
 import { filled, materialValues, variableIssue, variableKey } from './guided';
 import {
@@ -12,6 +13,7 @@ import {
   textOf,
 } from './model';
 import type { Catalogue, Draft } from './types';
+import { isProductLink } from './webAddress';
 
 // A missing entry is unused, a draft owns a unique identifier, and null marks
 // an ambiguity, including collisions across shell, asset and submodel roles.
@@ -147,22 +149,28 @@ export function quickIssues(
             group: 'buyer',
             message: 'Add the ' + lang.toUpperCase() + ' product name.',
           });
+      if (
+        requiresProductLink(d.buyer) &&
+        !isProductLink(textOf(lookup(np, 'UniqueProductIdentifier')))
+      )
+        items.push({
+          key: 'UniqueProductIdentifier',
+          group: 'buyer',
+          message: 'Enter an HTTPS product link.',
+        });
       for (const rule of d.buyer.require) {
         const key = {
           serial: 'SerialNumber',
-          link: 'UniqueProductIdentifier',
           logo: 'CompanyLogo',
           marking: 'MarkingFile',
         }[rule as string];
         if (!key) continue;
-        const value = textOf(lookup(np, key)).trim();
-        if (!value || (rule === 'link' && !/^https:\/\/[^/\s]+/.test(value)))
+        if (!textOf(lookup(np, key)).trim())
           items.push({
             key,
             group: 'buyer',
             message: {
               serial: 'Add a serial number.',
-              link: 'Enter an HTTPS product link.',
               logo: 'Attach the company logo.',
               marking: 'Add a marking file.',
             }[rule as string]!,
