@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Supplier checklists for v2 requests · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The legacy client could present only part of a field-level order or apply the previous selection after a failed upload. | Check guide pins and supported rules in `frontend/src/studio/buyerRequest.ts`. Preserve the existing IndexedDB stores during the v4 upgrade in `storage.ts`. `buyer-request.spec.ts` covers rejection and recovery, existing bytes, older clients and a separate recipient. |
+| P1 | A product digest alone cannot identify an order. | In `api.ts`, check the buyer copy, its digest and field outcomes before delivery. Send both digests back on ZIP creation. `buyerRequest.test.ts` rejects omitted or inconsistent rules and incorrect batch assignments. |
+| P2 | A short-form nameplate could lack an input for the requested language. Duplicate versions could hide changed rules. | `Editor.tsx` and `issueTarget.ts` open the missing language or guide. `BuyerDialog.tsx` checks the complete request before using an existing version. The documented bilingual example and a multi-guide case exercise these paths in the browser. |
+
 ### Buyer request evaluation and transfer · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |

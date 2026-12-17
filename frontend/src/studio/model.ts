@@ -1,4 +1,5 @@
 import type {
+  BasicBuyer,
   Buyer,
   Catalogue,
   Code,
@@ -15,7 +16,7 @@ import type {
   GuideField,
 } from './types';
 
-export const examples: Buyer[] = [
+export const examples: BasicBuyer[] = [
   {
     schemaVersion: 1,
     name: 'Buyer A',
@@ -231,7 +232,7 @@ export function makeShell(submodels: Submodel[], kind = 'Instance'): Shell {
 }
 
 // Property order in JSON carries no semantic meaning. Array order still matters.
-function comparable(value: unknown): string {
+export function comparable(value: unknown): string {
   return JSON.stringify(value, (_, node) =>
     node && typeof node === 'object' && !Array.isArray(node)
       ? Object.fromEntries(

@@ -1,27 +1,32 @@
 import { useState } from 'react';
-import { filename, saveJson, upload } from './api';
+import { download, filename, saveJson, upload } from './api';
+import { sameRequest } from './buyerRequest';
+import BuyerSummary from './BuyerSummary';
 import { formats, requirementLabels } from './language';
 import { examples } from './model';
 import { Feedback, FilePicker, Icon, Modal } from './ui';
 import { useText } from './locale';
-import type { Buyer, Format, Rule, Target } from './types';
+import type { Buyer, Catalogue, Format, PackageTerms, Rule, Target } from './types';
 
 interface Props {
+  catalogue: Catalogue;
   active: Buyer | null;
   profiles: Buyer[];
   close: () => void;
   apply: (profile: Buyer | null, save: boolean) => Promise<void>;
   start?: boolean;
 }
-export default function BuyerDialog({ active, profiles, close, apply, start }: Props) {
+export default function BuyerDialog({ catalogue, active, profiles, close, apply, start }: Props) {
   const t = useText();
   const options = [...examples, ...profiles];
   const [buyer, setBuyer] = useState<Buyer | null>(active ?? (start ? examples[0] : null));
   const [langs, setLangs] = useState((buyer?.languages || []).join(', '));
   const [custom, setCustom] = useState(false);
+  const [rejected, setRejected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   function choose(b: Buyer | null, newRequest = false) {
+    setRejected(false);
     setBuyer(b);
     setLangs((b?.languages || []).join(', '));
     setCustom(newRequest);
@@ -33,6 +38,7 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
     try {
       choose(await upload<Buyer>(file, 'request'), true);
     } catch (e) {
+      setRejected(true);
       setError((e as Error).message);
     } finally {
       setLoading(false);
@@ -50,12 +56,17 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
       setLoading(false);
     }
   }
-  function finish(mode: 'apply' | 'download') {
+  async function finish(mode: 'apply' | 'download') {
+    if (loading) return;
     if (!buyer) {
       void commit(null, false);
       return;
     }
-    const languages = Array.from(new Set(langs.split(/[,\s]+/).filter(Boolean)));
+    setError('');
+    const languages =
+      buyer.schemaVersion === 2
+        ? buyer.languages
+        : Array.from(new Set(langs.split(/[,\s]+/).filter(Boolean)));
     const value = { ...buyer, name: buyer.name.trim(), version: buyer.version.trim(), languages };
     if (
       !value.name ||
@@ -86,15 +97,7 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
       return;
     }
     const match = options.find((p) => p.name === value.name && p.version === value.version);
-    const signature = (profile: Buyer) =>
-      JSON.stringify([
-        profile.template,
-        profile.format,
-        profile.target,
-        [...profile.languages].sort(),
-        [...profile.require].sort(),
-      ]);
-    if (match && signature(match) !== signature(value)) {
+    if (match && !sameRequest(match, value)) {
       setError(
         t(
           'Those rules have already been saved. Use a new buyer name or version.',
@@ -103,12 +106,24 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
       );
       return;
     }
-    if (mode === 'download')
-      saveJson(filename(value.name + '-' + value.version) + '.request.json', value);
-    else void commit(value, custom && !match);
+    if (mode === 'download') {
+      setLoading(true);
+      try {
+        const name = filename(value.name + '-' + value.version) + '.request.json';
+        if (value.schemaVersion === 2)
+          await download(name, JSON.stringify(value), 'application/json');
+        else await saveJson(name, value);
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setLoading(false);
+      }
+    } else await commit(value, custom && !match);
   }
-  const i = options.findIndex((p) => p.name === buyer?.name && p.version === buyer.version);
-  function patch(change: Partial<Buyer>) {
+  const i = options.findIndex(
+    (p) => buyer && p.name === buyer.name && p.version === buyer.version && sameRequest(p, buyer)
+  );
+  function patch(change: Partial<PackageTerms>) {
     if (buyer) {
       setBuyer({ ...buyer, ...change });
       setCustom(true);
@@ -117,6 +132,7 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
   }
   return (
     <Modal
+      wide={buyer?.schemaVersion === 2}
       title={t('Buyer requirements', 'Kundenanforderungen')}
       eyebrow={t('Delivery settings', 'Auslieferung')}
       onClose={() => {
@@ -135,11 +151,19 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
           <select
             disabled={loading}
             aria-label={t('Request', 'Anfrage')}
-            value={custom ? 'custom' : buyer ? (i < 0 ? 'current' : String(i)) : 'none'}
+            value={
+              custom && buyer?.schemaVersion !== 2
+                ? 'custom'
+                : buyer
+                  ? i < 0
+                    ? 'current'
+                    : String(i)
+                  : 'none'
+            }
             onChange={(e) => {
               const v = e.target.value;
               if (v === 'custom') choose({ ...examples[0], name: '', version: '1.0' }, true);
-              else if (v === 'current') choose(active);
+              else if (v === 'current') choose(buyer, custom);
               else choose(v === 'none' ? null : options[Number(v)]);
             }}
           >
@@ -150,7 +174,7 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
                 {index < 2 ? t(' (example)', ' (Beispiel)') : ''}
               </option>
             ))}
-            {i < 0 && buyer && !custom && (
+            {i < 0 && buyer && (!custom || buyer.schemaVersion === 2) && (
               <option value="current">
                 {buyer.name} · v{buyer.version}
               </option>
@@ -165,7 +189,18 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
           onFiles={(files) => void load(files[0])}
         />
       </div>
-      {buyer && (
+      {buyer?.schemaVersion === 2 && (
+        <>
+          <BuyerSummary buyer={buyer} catalogue={catalogue} />
+          <small>
+            {t(
+              'Every listed guide is required. Review the product to check its rules.',
+              'Alle aufgeführten Vorlagen sind erforderlich. Regeln in der Paketprüfung prüfen.'
+            )}
+          </small>
+        </>
+      )}
+      {buyer?.schemaVersion === 1 && (
         <>
           <div className="row spread sectionLine">
             <strong>{t('Request details', 'Anfragedetails')}</strong>
@@ -273,14 +308,27 @@ export default function BuyerDialog({ active, profiles, close, apply, start }: P
         </>
       )}
       <Feedback message={error} />
+      {rejected && (
+        <button className="button light" disabled={loading} onClick={() => choose(buyer, custom)}>
+          {t('Keep previous selection', 'Bisherige Auswahl behalten')}
+        </button>
+      )}
       <div className="actions">
         {buyer && (
-          <button className="button light" disabled={loading} onClick={() => finish('download')}>
+          <button
+            className="button light"
+            disabled={loading || rejected}
+            onClick={() => finish('download')}
+          >
             <Icon name="download" />
             {t('Save request', 'Anfrage herunterladen')}
           </button>
         )}
-        <button className="button primary" disabled={loading} onClick={() => finish('apply')}>
+        <button
+          className="button primary"
+          disabled={loading || rejected}
+          onClick={() => finish('apply')}
+        >
           {start ? t('Choose product', 'Produkt wählen') : t('Apply request', 'Anfrage anwenden')}
           <Icon name="arrow" />
         </button>

@@ -383,7 +383,11 @@ def client_contract(registry: dict) -> tuple[str, str]:
         for key, entry in selected.items()
         if key in quick
     }
-    contract = {"version": releases.CURRENT, "quickStarts": quick_sources}
+    contract = {
+        "version": releases.CURRENT,
+        "quickStarts": quick_sources,
+        "buyerReleases": dict(releases.pins(releases.CURRENT)),
+    }
     pins = {k: v["planSha256"] for k, v in selected.items() if k in registry}
     return json.dumps(contract, indent=2) + "\n", json.dumps(pins, indent=2) + "\n"
 

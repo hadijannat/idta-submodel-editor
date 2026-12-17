@@ -20,7 +20,9 @@ export class UpgradeBlocked extends Error {
 function open() {
   if (!session)
     session = new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open(name, 3);
+      // A client that only understands v1 must never reopen or edit a v2
+      // request as if it contained only the shared package terms.
+      const req = indexedDB.open(name, 4);
       req.onupgradeneeded = (event) => {
         if (event.oldVersion === 0) {
           req.result.createObjectStore(drafts, { keyPath: 'id' });
@@ -29,7 +31,7 @@ function open() {
         // Check a catalogue without reading each product's attachments into memory.
         if (event.oldVersion < 2)
           req.transaction!.objectStore(drafts).createIndex('revision', ['id', 'rev']);
-        req.result.createObjectStore(attachments, { keyPath: 'sha256' });
+        if (event.oldVersion < 3) req.result.createObjectStore(attachments, { keyPath: 'sha256' });
       };
       let blocked = false;
       req.onblocked = () => {

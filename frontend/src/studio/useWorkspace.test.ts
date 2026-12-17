@@ -43,6 +43,36 @@ afterEach(() => {
 });
 
 describe('workspace storage lifecycle', () => {
+  it('refuses to open saved work that contains unfamiliar buyer pins', async () => {
+    const stored = {
+      ...product,
+      buyer: {
+        schemaVersion: 2 as const,
+        name: 'Factory',
+        version: '1',
+        template: 'any' as const,
+        target: product.target,
+        format: product.format,
+        languages: [],
+        require: [],
+        guides: [
+          { guide: '02006' as const, version: '4.0', releaseHash: 'f'.repeat(64), rules: [] },
+        ],
+      },
+    };
+    vi.mocked(recover)
+      .mockResolvedValueOnce([[stored], defaults])
+      .mockResolvedValueOnce([[], { ...defaults, buyers: [stored.buyer] }]);
+    const { result } = renderHook(() => useWorkspace('pump', report));
+    await waitFor(() => expect(result.current.startup).toContain('matching version'));
+    expect(result.current.draft).toBeUndefined();
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.startup).toContain('matching version'));
+    expect(result.current.catalogue).toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+    act(() => result.current.retry());
+    await waitFor(() => expect(result.current.draft).toEqual(product));
+  });
   it('ignores a late storage failure from a superseded startup and saves after retry', async () => {
     let reject!: (error: Error) => void;
     vi.mocked(getCatalogue).mockRejectedValueOnce(new Error('Different catalogue'));

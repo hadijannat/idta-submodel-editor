@@ -1,3 +1,4 @@
+import BuyerSummary from './BuyerSummary';
 import { useContext, useMemo, useRef, useState } from 'react';
 import { attachment, download, exampleFile, saveJson, upload, type Separator } from './api';
 import { columns, guess, proposeUpdate, toDrafts } from './catalogue';
@@ -516,6 +517,7 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               ))}
             </select>
           </label>
+          {buyer?.schemaVersion === 2 && <BuyerSummary buyer={buyer} catalogue={catalogue} />}
           <div className="actions">
             <button className="button primary" disabled={busy} onClick={showPreview}>
               {t('Preview rows', 'Zeilen prüfen')}

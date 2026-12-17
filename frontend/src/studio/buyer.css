@@ -1,0 +1,204 @@
+.buyerTerms {
+  --term-pad: clamp(14px, 2.5vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+  min-width: 0;
+}
+.buyerTerms :is(h3, h4, p, ul) {
+  margin: 0;
+}
+.buyerTerms ul {
+  list-style: none;
+  padding: 0;
+}
+.termHeader,
+.termStats,
+.termTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+}
+.termHeader {
+  padding: 18px var(--term-pad);
+  background: var(--navy);
+  border-radius: 11px 11px 0 0;
+  color: #fff;
+}
+.termHeader > div,
+.termTitle > div {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.termHeader h3 {
+  font-size: 19px;
+  line-height: 1.35;
+  color: inherit;
+}
+.termHeader .overline {
+  color: #96ded1;
+  font-size: 10px;
+  margin-bottom: 5px;
+}
+.termFormat {
+  color: #e6f4f6;
+  font-size: 13px;
+  font-weight: 500;
+}
+.termStats {
+  padding: 12px var(--term-pad);
+  background: var(--tint);
+  color: var(--body);
+  font-size: 12px;
+}
+.termStats b {
+  color: var(--teal-dark);
+  font-size: 15px;
+  padding-right: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.termStats .check {
+  margin-left: auto;
+  font-size: 12px;
+}
+.termConditions,
+.buyerTerms .termOnly,
+.termHash {
+  display: block;
+  font-size: 12px;
+  padding: 12px var(--term-pad);
+  color: var(--body);
+  line-height: 1.55;
+}
+.termGroup,
+.termHash {
+  border-top: 1px solid var(--line);
+}
+.termTitle {
+  padding: 14px var(--term-pad);
+}
+.termTitle h4 {
+  font-size: 15px;
+  letter-spacing: -0.015em;
+  line-height: 1.4;
+}
+.termTitle small {
+  color: var(--teal);
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+.termTitle :is(.termCount, .unmet) {
+  font-size: 12px;
+  font-weight: 600;
+}
+.termCount {
+  color: var(--body);
+}
+.buyerTerms .termOnly {
+  padding-top: 0;
+}
+.termLine {
+  display: grid;
+  align-items: start;
+  gap: 10px 19px;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr) auto;
+  padding: 13px var(--term-pad);
+  line-height: 1.5;
+  font-size: 13px;
+  border-top: 1px solid var(--divider);
+}
+.termLine > div {
+  min-width: 0;
+}
+.termLine small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.termLine .mono {
+  font-size: 11px;
+}
+.termLine .termNote {
+  white-space: pre-wrap;
+  font-size: 13px;
+  margin-top: 6px;
+  border-left: 2px solid #9dcac3;
+  padding-left: 9px;
+  color: var(--body);
+}
+.termValue {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  padding: 1px 5px;
+  margin: 1px 2px;
+  white-space: pre-wrap;
+  font: 12px/1.5 var(--mono);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.termOutcome {
+  text-align: right;
+  max-width: 135px;
+}
+.termOutcome .textButton {
+  margin-top: 3px;
+}
+.buyerTerms .met {
+  color: var(--teal);
+}
+.buyerTerms .unmet,
+.buyerTerms .unmet b {
+  color: var(--danger);
+}
+.buyerTerms .advice {
+  color: var(--amber);
+}
+.termHash {
+  font-size: 11px;
+}
+@media (max-width: 700px) {
+  .termLine {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .termOutcome {
+    max-width: unset;
+    text-align: left;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+  .termOutcome small,
+  .termOutcome .textButton,
+  .termStats .check {
+    margin: 0;
+  }
+}
+@media print {
+  .termGroup,
+  .termLine {
+    break-inside: avoid;
+  }
+  .termHeader,
+  .termHeader .overline,
+  .termFormat {
+    color: var(--ink);
+    background: white;
+  }
+  .termStats label,
+  .termSet button {
+    display: none;
+  }
+}
+
+.termVersion {
+  text-transform: none;
+}

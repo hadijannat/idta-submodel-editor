@@ -1,0 +1,200 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { draft } from '../../tests/studioFixtures';
+import { buyerArchive, check, checkBatch } from './api';
+import { assertEvaluation, assertSupported, plateLanguages, sameRequest } from './buyerRequest';
+import { mergePreferences, defaults, PreferenceConflict } from './storage';
+import clientRelease from './clientRelease.json';
+import { examples } from './model';
+import type { BuyerRequest, Report } from './types';
+
+function profile(): BuyerRequest {
+  return {
+    ...examples[0],
+    schemaVersion: 2,
+    guides: [
+      {
+        guide: '02006',
+        version: '4.0',
+        releaseHash: clientRelease.buyerReleases['02006'],
+        rules: [
+          {
+            field: 'TypeNameOfProduct',
+            operator: 'languages',
+            scope: 'every',
+            severity: 'required',
+            values: ['en', 'de-DE'],
+            note: 'Use the OEM name.',
+          },
+        ],
+      },
+    ],
+  };
+}
+// Independent SHA-256 values for the exact JSON fixtures.
+const payloadDigest = '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a';
+const buyerDigest = '626d02cf5e464dc0476ef2842d6c2216885f3e784c7bcb448a7145297af75029';
+function reviewed(): Report {
+  const buyer = profile();
+  return {
+    ready: true,
+    format: buyer.format,
+    target: buyer.target,
+    buyer,
+    engine: 'test',
+    parts: [],
+    reader: { status: 'passed' },
+    issues: [],
+    roundtrip: true,
+    buyerSha256: buyerDigest,
+    templates: ['02006'],
+    requirements: [
+      {
+        guide: '02006',
+        matches: 1,
+        rules: [
+          {
+            field: 'TypeNameOfProduct',
+            passed: true,
+            checked: 1,
+            satisfied: 1,
+            missing: 0,
+            path: '',
+          },
+        ],
+      },
+    ],
+    data: 'e30=',
+    sha256: payloadDigest,
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('buyer version identity', () => {
+  it('compares v1 lists as sets and preserves every v2 rule, pin and note', () => {
+    const base = profile();
+    expect(
+      sameRequest(examples[0], { ...examples[0], require: [...examples[0].require].reverse() })
+    ).toBe(true);
+    expect(sameRequest(examples[0], base)).toBe(false);
+    expect(sameRequest(base, structuredClone(base))).toBe(true);
+    expect(plateLanguages(base, 'TypeNameOfProduct')).toEqual(['en', 'de-DE']);
+    expect(plateLanguages(base, 'CityName')).toEqual([]);
+    const changed = profile();
+    changed.guides[0].rules[0].note += '!';
+    expect(sameRequest(base, changed)).toBe(false);
+    expect(() =>
+      mergePreferences({ ...defaults, buyers: [base] }, defaults, {
+        ...defaults,
+        buyers: [changed],
+      })
+    ).toThrow(PreferenceConflict);
+    changed.version = '1.1';
+    expect(
+      mergePreferences({ ...defaults, buyers: [base] }, defaults, {
+        ...defaults,
+        buyers: [changed],
+      }).buyers
+    ).toEqual([base, changed]);
+    changed.guides[0].releaseHash = '0'.repeat(64);
+    expect(() => assertSupported(changed)).toThrow('matching version');
+    expect(() => assertSupported(base)).not.toThrow();
+    expect(() => assertSupported({ ...base, schemaVersion: 1 })).toThrow('matching version');
+    const stale = profile();
+    stale.guides[0].version = '3.0';
+    expect(() => assertSupported(stale)).toThrow('matching version');
+  });
+  it('rejects unknown instructions even with an installed release', () => {
+    const p = profile();
+    for (const operator of ['constructor', '__proto__', 'evaluate']) {
+      Object.assign(p.guides[0].rules[0], { operator });
+      expect(() => assertSupported(p)).toThrow('matching version');
+    }
+  });
+});
+
+describe('request and report agreement', () => {
+  it('admits explicitly untested models and advisory misses, never a partial success', () => {
+    const p = profile(),
+      r = reviewed();
+    expect(() => assertEvaluation(p, r)).not.toThrow();
+    expect(() =>
+      assertEvaluation(p, { ...r, ready: false, templates: undefined, requirements: undefined })
+    ).not.toThrow();
+    expect(() => assertEvaluation(p, { ...r, requirements: undefined })).toThrow('complete');
+    expect(() => assertEvaluation(p, { ...r, buyer: null })).toThrow('different');
+    const group = r.requirements![0];
+    const row = group.rules[0];
+    row.passed = false;
+    row.satisfied = 0;
+    row.missing = 1;
+    expect(() => assertEvaluation(p, r)).toThrow('complete');
+    p.guides[0].rules[0].severity = 'recommended';
+    r.buyer = p;
+    expect(() => assertEvaluation(p, r)).not.toThrow();
+    group.matches = 0;
+    expect(() => assertEvaluation(p, r)).toThrow('complete');
+  });
+  it.each([
+    { field: 'other' },
+    { checked: -1 },
+    { missing: 3 },
+    { satisfied: 0 },
+    { checked: 2 },
+    { checked: 0.1 },
+    { passed: 'yes' },
+  ])('rejects an inconsistent field verdict %o', (change) => {
+    const r = reviewed();
+    Object.assign(r.requirements![0].rules[0], change);
+    expect(() => assertEvaluation(profile(), r)).toThrow('complete');
+  });
+  it('binds the checked buyer digest to a ZIP and refuses a substituted response', async () => {
+    const item = { ...draft('1'), buyer: profile() },
+      report = reviewed();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(report))
+      .mockResolvedValueOnce(
+        Response.json({ sha256: payloadDigest, fileSha256: report.sha256, data: 'e30=' })
+      );
+    vi.stubGlobal('fetch', fetch);
+    const result = await check(item, [item]);
+    await expect(buyerArchive(item, [item], result.sha256!)).rejects.toThrow('Review this buyer');
+    await buyerArchive(item, [item], result.sha256!, undefined, result.buyerSha256);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+      expectedSha256: report.sha256,
+      expectedBuyerSha256: report.buyerSha256,
+    });
+    fetch.mockResolvedValueOnce(Response.json({ ...report, buyerSha256: '0'.repeat(64) }));
+    await expect(check(item, [item])).rejects.toThrow('digest');
+    fetch.mockResolvedValueOnce(
+      Response.json({ ...report, buyer: { ...item.buyer, version: '3' } })
+    );
+    await expect(check(item, [item])).rejects.toThrow('different');
+  });
+  it('checks individual batch assignments before releasing an archive', async () => {
+    const item = { ...draft('1'), buyer: profile() },
+      report = reviewed();
+    const response = (index: number, r: Report) =>
+      Response.json({
+        products: [{ index, report: r, file: 'one.aasx' }],
+        count: 1,
+        data: 'e30=',
+        sha256: payloadDigest,
+      });
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(response(1, report))
+        .mockResolvedValueOnce(response(1, { ...report, requirements: [] }))
+        .mockResolvedValueOnce(response(2, report))
+        .mockResolvedValueOnce(response(1, { ...report, ready: false }))
+    );
+    expect((await checkBatch([item], [item])).count).toBe(1);
+    await expect(checkBatch([item], [item])).rejects.toThrow('complete');
+    await expect(checkBatch([item], [item])).rejects.toThrow('selected rows');
+    await expect(checkBatch([item], [item])).rejects.toThrow('selected rows');
+  });
+});
