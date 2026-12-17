@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exported AASX packages referenced supplementary files with upper-case letters in their names by a lower-cased name, so conformance checks reported a relationship with a non-existing target
 
 ### Changed
+- Future versions of the editor’s own code use [MPL 2.0](LICENSE.txt). Previously distributed MIT copies retain their [original terms](LICENSES/MIT.txt). See the [distribution guide](docs/reference/licensing.md).
 - `EXPORT_SUBMODEL_KIND=template` restores the previous export (the template with values filled in)
 - The editor proposes a `urn:uuid:` identifier for each new instance instead of pre-filling the template's identifier
 - Validation requires a global asset ID for self-managed entities

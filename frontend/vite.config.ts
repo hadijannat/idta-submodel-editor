@@ -26,6 +26,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    license: { fileName: 'studio-assets/dependencies.txt' },
   },
   resolve: {
     alias: {

@@ -1,5 +1,5 @@
 # Copyright (c) 2024-2025 Hadi Jannatabadi <h.jannatabadi@iat.rwth-aachen.de>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MPL-2.0
 """Tests for SemanticIndex performance optimization."""
 
 from basyx.aas import model

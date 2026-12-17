@@ -1,5 +1,5 @@
 # Copyright (c) 2024-2025 Hadi Jannatabadi <h.jannatabadi@iat.rwth-aachen.de>
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MPL-2.0
 """
 Metadata preservation tests for parse/hydrate round-trip integrity.
 

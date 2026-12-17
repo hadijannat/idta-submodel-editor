@@ -1,5 +1,5 @@
 // Copyright (c) 2024-2025 Hadi Jannatabadi <h.jannatabadi@iat.rwth-aachen.de>
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MPL-2.0
 /**
  * Main application component for the IDTA Submodel Editor.
  */
@@ -1159,6 +1159,10 @@ function App() {
             rel="noopener noreferrer"
           >
             IDTA Templates Repository
+          </a>{' '}
+          ·{' '}
+          <a href="/studio-assets/project-notice.txt" target="_blank" rel="noopener noreferrer">
+            Licence and source
           </a>
         </p>
       </footer>

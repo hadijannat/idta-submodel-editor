@@ -3,7 +3,7 @@
 [![CI](https://github.com/hadijannat/idta-submodel-editor/actions/workflows/ci.yml/badge.svg)](https://github.com/hadijannat/idta-submodel-editor/actions/workflows/ci.yml)
 [![Docs](https://github.com/hadijannat/idta-submodel-editor/actions/workflows/docs.yml/badge.svg)](https://github.com/hadijannat/idta-submodel-editor/actions/workflows/docs.yml)
 [![Release](https://img.shields.io/github/v/release/hadijannat/idta-submodel-editor)](https://github.com/hadijannat/idta-submodel-editor/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-08786B.svg)](LICENSE.txt)
+[![License: MPL 2.0](https://img.shields.io/badge/License-MPL%202.0-08786B.svg)](LICENSE.txt)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.18374723.svg)](https://doi.org/10.5281/zenodo.18374723)
 
 **Define the requirements. Prepare the product. Check the delivery.** Supplier Studio connects a buyer’s versioned requirements to the Asset Administration Shell (AAS) that travels with a product. Work in English or German, locally or on your own server.
@@ -198,4 +198,8 @@ See [Contributing](CONTRIBUTING.md) and the [review playbook](docs/reference/rev
 
 ## License and citation
 
-[MIT](LICENSE.txt) · Hadi Jannatabadi, *IDTA Submodel Editor*. Use [CITATION.cff](CITATION.cff) for attribution or cite the [archived release](https://doi.org/10.5281/zenodo.18374723). Included template resources have [separate source and licensing notes](backend/app/services/studio/resources/NOTICE.md).
+The editor’s own code is available under the [Mozilla Public License 2.0](LICENSE.txt). You can use it in a factory or integrate it into a commercial product. When you distribute a build, give recipients access to the covered source, including your changes, under MPL 2.0. Separate integration files without covered code can keep their own terms. Check dependency terms separately, particularly for PDF processing in the full backend.
+
+[Distribution guide](docs/reference/licensing.md) · [Earlier MIT notice](LICENSES/MIT.txt) · [IDTA materials and attribution](backend/app/services/studio/resources/NOTICE.md)
+
+**Cite the version you used.** See [CITATION.cff](CITATION.cff) for Hadi Jannatabadi, *IDTA Submodel Editor*. Include the release or commit in your citation. The [archived release](https://doi.org/10.5281/zenodo.18374723) retains its original terms.

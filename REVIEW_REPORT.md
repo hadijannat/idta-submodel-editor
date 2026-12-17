@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Licensing for future versions · 2026-12-17
+
+**P1 · Distribution terms.** The project owner selected MPL 2.0 for the project's own code. `LICENSE.txt`, first-party headers, contributor terms, manifests and the current citation now agree. `LICENSES/MIT.txt` preserves the previous notice. Earlier releases, the IDTA reference materials and dependencies keep their respective terms.
+
+**P2 · Recipient information.** The browser, macOS acknowledgements, backend and bridge carry source and licence notices. The [distribution checklist](docs/reference/licensing.md) covers exact revision tracking and independent dependency terms. `backend/tests/test_project_licensing.py` checks metadata and earlier notice integrity. The pull request records packaging and browser checks.
+
 ### Frontend dependency advisories · 2026-12-17
 
 The existing `npm audit --audit-level=high` check on `frontend/package-lock.json` identified two critical and four high-severity dependencies. Each update has its own commit. Only Zod and Vite need new minimum versions in `frontend/package.json`. The pull request records the results from a clean install, the same audit gate and full default Chromium regression suite.

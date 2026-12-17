@@ -22,6 +22,10 @@ open "$app"
 
 `build.sh` takes an absolute, dedicated output directory. It replaces the intermediate web and service builds under that directory. The optional second argument `--reuse-validator` requires an existing service build in the same directory. Rebuild the service after any change to the Python code, dependencies or template resources.
 
+## Distribute a build
+
+Keep the app with its matching source archive and include instructions for recipients. See the [distribution guide](../../docs/reference/licensing.md) for a release checklist. The **Supplier Studio → Acknowledgements** menu contains the MPL, the earlier MIT grant and credits for bundled materials. Builds use the isolated dependencies in `requirements-build.txt`.
+
 ## Use and verify
 
 - In **Design requirements**, change an order, try to close the Designer and cancel. Quitting with an unsaved request should warn you. Check the request, save it locally and download a copy through the native file chooser.
