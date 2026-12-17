@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | A purchase specification | [Design requirements](docs/features/supplier-studio.md#design-buyer-requirements) | Choose exact IDTA releases, mark fields as required or recommended and issue a versioned request. |
 | A buyer’s requirements | [Respond to a request](docs/features/supplier-studio.md#try-a-bilingual-buyer-request) | Confirm the AAS version, file format, required values and languages. |
+| A delivery and my original order | [Inspect delivery](docs/features/supplier-studio.md#inspect-a-delivery-against-your-order) | Recheck the received file against the original terms, examine differences and save an inspection report. |
 | A CSV or Excel product list | [Import a catalogue](docs/features/supplier-studio.md#check-a-product-catalogue) | Preview the rows and resolve duplicate identifiers before delivery. |
 | An AASX, JSON, XML or buyer ZIP | [Check a file](docs/features/supplier-studio.md#check-an-incoming-file) | Inspect the contents, compare the receipt and decide whether to create a draft. |
 | One template to fill | [Edit one template](#edit-one-template) | Confirm the patch on the form and export a product instance. |
@@ -44,6 +45,8 @@ In **Design requirements**, choose **Digital Nameplate v4.0**, search for `TypeN
 1. In Supplier Studio, select **Open example**. Pump P-402 needs a postal code. Compare **View source row** with the [example spreadsheet](frontend/public/studio-assets/example-catalogue.csv) and choose **Use 52062**.
 2. Select **Review package**. Check the buyer rules, both attachments and the independent reader result. Choose **Buyer ZIP** to package the product with the checks and the example request.
 3. In a fresh browser profile, choose **Check a file** and open the ZIP. Inspect the result, decide whether to apply the enclosed request and choose **Open as new draft**. Review the product again.
+
+**Receiving a supplier’s ZIP?** Choose **Inspect delivery**, select the original JSON you issued, then select the ZIP. Studio checks the received bytes, compares enclosed terms and reports each unmet requirement. [Try the full example](docs/features/supplier-studio.md#fulfil-a-versioned-field-checklist) with a required German name and an optional French name.
 
 **Try a change in requirements.** Load the [sample buyer request](docs/features/pump-buyer.request.json) on P-402. The buyer needs a German product name as well as an English one. [Follow the correction through to the recipient](docs/features/supplier-studio.md#try-a-bilingual-buyer-request).
 

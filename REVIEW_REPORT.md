@@ -9,6 +9,15 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Incoming inspection · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The enclosed order might differ from the buyer’s original under the same name and revision. | `inspection.py` compares full terms and checks the received product under the original. `test_studio_inspection.py` changes the order, verdict, product and packaging independently. |
+| P1 | Parsing a fresh export could hide a broken received package. | `product_checks.py` sends the original AASX to the independent reader. The test changes ZIP layout, records the reader input and forbids export. |
+| P1 | An oversized original could spool before its file limit was checked. | `routers/studio.py` bounds request, header and file bytes while reading. The streaming test rejects the first oversized chunk. |
+| P2 | A late response or incomplete field results could display an unrelated decision. | `receipt.test.ts` checks both hashes, terms, reader and outcomes. `buyer-inspection.spec.ts` tests cancellation, replacement, saved revisions and visible results on a narrow screen. |
+
 ### Buyer Requirements Designer · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |

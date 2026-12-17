@@ -17,6 +17,7 @@ interface Props extends ProductListProps {
   onOpen: () => void;
   onBuyer: () => void;
   onDesign: () => void;
+  onInspect: () => void;
 }
 
 export default function Home({
@@ -30,6 +31,7 @@ export default function Home({
   onImport,
   onBuyer,
   onDesign,
+  onInspect,
   onBatch,
   onDelete,
 }: Props) {
@@ -49,6 +51,10 @@ export default function Home({
           <button className="button light designLaunch" onClick={dialogTrigger(onDesign)}>
             <Icon name="list" />
             {t('Design requirements', 'Anforderungen gestalten')}
+          </button>
+          <button className="button light inspectLaunch" onClick={dialogTrigger(onInspect)}>
+            <Icon name="shield" />
+            {t('Inspect delivery', 'Lieferung prüfen')}
           </button>
           <button className="button light browseIdta" onClick={dialogTrigger(onBrowse)}>
             <Icon name="layers" />
@@ -127,7 +133,6 @@ export default function Home({
                       'Kundenanfrage laden oder Lieferregeln festlegen'
                     ),
                     onBuyer,
-                    onDesign,
                   ],
                 ] as const
               ).map(([icon, title, sub, fn]) => (

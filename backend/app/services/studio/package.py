@@ -70,6 +70,16 @@ class Part:
         path = safe_path(item["path"])
         media = item["media"]
         role = item.get("role", "file")
+        content = unb64(item["data"])
+        if item.get("sha256") and item["sha256"] != digest(content):
+            raise StudioError(f"Attachment changed since upload. Select {path} again.")
+        part = cls(path, media, content, role)
+        part.validate()
+        return part
+
+    def validate(self) -> None:
+        """Apply the same checks to uploaded package parts and draft attachments."""
+        path, media, role, content = self.path, self.media, self.role, self.content
         if (
             role not in ("file", "thumbnail", "metadata")
             or not MEDIA_TYPE.fullmatch(media)
@@ -78,22 +88,25 @@ class Part:
             or "/_rels/" in path.lower()
         ):
             raise StudioError("Unsupported attachment role, path or media type.")
-        content = unb64(item["data"])
-        if item.get("sha256") and item["sha256"] != digest(content):
-            raise StudioError(f"Attachment changed since upload. Select {path} again.")
         if role == "metadata":
             if media != "application/vnd.openxmlformats-package.core-properties+xml":
                 raise StudioError("Incompatible OPC core properties.")
             xml_root(content)
         else:
             verify_media(content, path, declared=media)
-        return cls(path, media, content, role)
 
 
 def decode_files(items: list) -> list[Part]:
     if not isinstance(items, list) or len(items) > 128:
         raise StudioError("Choose at most 128 supplementary parts.")
     parts = [Part.from_json(item) for item in items]
+    check_parts(parts)
+    return parts
+
+
+def check_parts(parts: list[Part]) -> None:
+    if len(parts) > 128:
+        raise StudioError("Choose at most 128 supplementary parts.")
     if sum(len(part.content) for part in parts) > MAX_TOTAL:
         raise StudioError("Attachments exceed 20 MiB in total.")
     if len({p.path.casefold() for p in parts}) != len(parts):
@@ -104,7 +117,6 @@ def decode_files(items: list) -> list[Part]:
         raise StudioError(
             "At most one package thumbnail and one metadata part are supported."
         )
-    return parts
 
 
 def _rels_path(source: str) -> str:

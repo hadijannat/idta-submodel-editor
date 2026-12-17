@@ -16,11 +16,14 @@ import {
   type TextSource,
   type Draft,
   type FilePart,
+  type Inspection,
   type Plan,
   type PublishedGuide,
   type Report,
 } from './types';
 import { identities } from './model';
+import { hash } from './integrity';
+import { verifyInspection } from './receipt';
 import {
   assertSupported,
   assertEvaluation,
@@ -278,6 +281,31 @@ export async function upload<P extends keyof UploadResults>(
   return result;
 }
 
+export async function inspectDelivery(original: File, file: File, signal: AbortSignal) {
+  const zip = /\.zip$/i.test(file.name);
+  if (!original.size || original.size > 65536 || !/\.json$/i.test(original.name))
+    throw new BuyerProblem(
+      'Choose an original JSON request up to 64 KiB.',
+      'Eine JSON-Originalanfrage bis 64 KiB wählen.'
+    );
+  if (
+    !file.size ||
+    file.size > (zip ? 22 : 20) * 1024 * 1024 ||
+    !/\.(?:aasx|json|xml|zip)$/i.test(file.name)
+  )
+    throw new BuyerProblem(
+      'Choose an AASX, JSON or XML up to 20 MiB or a buyer ZIP up to 22 MiB.',
+      'AASX, JSON oder XML bis 20 MiB oder ein Kunden-ZIP bis 22 MiB wählen.'
+    );
+  const body = new FormData();
+  body.set('file', file);
+  body.set('original', original);
+  const report = await request<Inspection>('/inspect', { method: 'POST', body, signal });
+  signal.throwIfAborted();
+  await verifyInspection(report, original, file, signal);
+  return report;
+}
+
 export async function exampleFile(name: string) {
   const r = await fetch('/studio-assets/' + name);
   if (!r.ok) throw new Error('Could not load the example file.');
@@ -437,12 +465,6 @@ export function bytes(data: string): Uint8Array<ArrayBuffer> {
   const buffer = new Uint8Array(decoded.length);
   for (let i = 0; i < decoded.length; i++) buffer[i] = decoded.charCodeAt(i);
   return buffer;
-}
-
-async function hash(data: Uint8Array<ArrayBuffer>) {
-  if (!globalThis.crypto?.subtle) throw new Error('Use HTTPS or localhost for verified downloads.');
-  const result = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(result), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 // Reject unrelated sizes before reading. Only the digest is compared, entirely on-device.

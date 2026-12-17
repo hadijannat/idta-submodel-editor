@@ -19,6 +19,7 @@ from app.services.studio.backup import restore
 from app.services.studio.buyer import read_buyer
 from app.services.studio.delivery import batch, inspect, review
 from app.services.studio.handoff import deliver, open_delivery
+from app.services.studio.inspection import inspect_receipt
 from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
 from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV2
@@ -133,9 +134,12 @@ def _upload(name: str, data: bytes, purpose: str, separator: str | None) -> dict
     raise StudioError("Select a supported file for this action.")
 
 
+_ENVELOPE = 16 * 1024
+
+
 async def _limited_stream(request: Request, limit: int) -> AsyncGenerator[bytes, None]:
     # The envelope has its own small allowance for boundaries and part headers.
-    remaining = limit + 16 * 1024
+    remaining = limit + _ENVELOPE
     size = request.headers.get("content-length")
     if size is not None:
         if not size.isascii() or not size.isdecimal() or len(size) > 20:
@@ -149,23 +153,124 @@ async def _limited_stream(request: Request, limit: int) -> AsyncGenerator[bytes,
         yield chunk
 
 
-@router.post(
-    "/open",
-    openapi_extra={
+def _file_schema(*fields: str) -> dict:
+    return {
         "requestBody": {
             "required": True,
             "content": {
                 "multipart/form-data": {
                     "schema": {
                         "type": "object",
-                        "required": ["file"],
-                        "properties": {"file": {"type": "string", "format": "binary"}},
+                        "required": list(fields),
+                        "properties": {
+                            key: {"type": "string", "format": "binary"}
+                            for key in fields
+                        },
                     }
                 }
             },
         }
-    },
-)
+    }
+
+
+class _StudioFiles(MultiPartParser):
+    """Stop oversized file parts before Starlette spools them to disk."""
+
+    def __init__(self, request: Request, maximum: int, limits: dict[str, int]):
+        super().__init__(
+            request.headers,
+            _limited_stream(request, maximum),
+            max_files=len(limits),
+            max_fields=0,
+        )
+        self.limits = limits
+        self.header_bytes = _ENVELOPE
+        self.remaining = 0
+
+    def _count_header(self, size: int) -> None:
+        self.header_bytes -= size
+        if self.header_bytes < 0:
+            raise HTTPException(413, "The file headers exceed the size limit.")
+
+    def on_header_field(self, data: bytes, start: int, end: int) -> None:
+        self._count_header(end - start)
+        super().on_header_field(data, start, end)
+
+    def on_header_value(self, data: bytes, start: int, end: int) -> None:
+        self._count_header(end - start)
+        super().on_header_value(data, start, end)
+
+    def on_headers_finished(self) -> None:
+        super().on_headers_finished()
+        key = self._current_part.field_name
+        if key not in self.limits:
+            raise HTTPException(422, "Unexpected file input.")
+        self.remaining = self.limits[key]
+
+    def on_part_data(self, data: bytes, start: int, end: int) -> None:
+        self.remaining -= end - start
+        if self.remaining < 0:
+            raise HTTPException(413, "The file exceeds the size limit.")
+        super().on_part_data(data, start, end)
+
+
+async def _uploads(
+    request: Request, limits: dict[str, int]
+) -> dict[str, tuple[str, bytes]]:
+    if (
+        request.headers.get("content-type", "").split(";")[0].lower()
+        != "multipart/form-data"
+    ):
+        raise HTTPException(415, "Choose files to upload.")
+    # File parameters spool before the endpoint runs. Bound the full stream
+    # (including chunked requests) and enforce an independent limit per file.
+    maximum = min(sum(limits.values()), get_settings().max_upload_size_mb * MIB)
+    try:
+        form = await _StudioFiles(request, maximum, limits).parse()
+    except MultiPartException as exc:
+        raise HTTPException(
+            400, "Submit the files in a valid multipart request."
+        ) from exc
+    try:
+        if len(form.multi_items()) != len(limits) or form.keys() != limits.keys():
+            raise HTTPException(422, "Choose exactly one file for each required input.")
+        files = {}
+        for key, limit in limits.items():
+            f = form[key]
+            if not isinstance(f, UploadFile):
+                raise HTTPException(422, "Choose a file for each required input.")
+            limit = min(limit, maximum)
+            data = await f.read(limit + 1)
+            if len(data) > limit:
+                raise HTTPException(413, "The file exceeds the size limit.")
+            files[key] = (f.filename or "", data)
+        return files
+    finally:
+        await form.close()
+
+
+@router.post("/inspect", openapi_extra=_file_schema("original", "file"))
+async def inspect_delivery(request: Request, response: Response) -> dict:
+    """Check a received product against the buyer's separately selected original."""
+    response.headers["Cache-Control"] = "no-store"
+    uploads = await _uploads(
+        request, {"original": MAX_REQUEST, "file": MAX_TOTAL + 2 * MIB}
+    )
+    original_name, original = uploads["original"]
+    name, data = uploads["file"]
+    if Path(original_name).suffix.lower() != ".json":
+        raise HTTPException(422, "Choose the original JSON buyer request.")
+    try:
+        return await run_in_threadpool(
+            inspect_receipt, data, Path(name).suffix.lower().removeprefix("."), original
+        )
+    except releases.ReleaseMismatch as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    except StudioError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/open", openapi_extra=_file_schema("file"))
 async def open_file(
     request: Request,
     response: Response,
@@ -185,32 +290,7 @@ async def open_file(
         "plant": MAX_FILE,
         "request": MAX_REQUEST,
     }[purpose]
-    limit = min(limit, get_settings().max_upload_size_mb * MIB)
-    if (
-        request.headers.get("content-type", "").split(";")[0].lower()
-        != "multipart/form-data"
-    ):
-        raise HTTPException(415, "Choose one file to upload.")
-    # FastAPI File parameters spool before the endpoint runs. Limit incoming
-    # bytes first, including chunked uploads, then enforce the exact file limit.
-    try:
-        form = await MultiPartParser(
-            request.headers, _limited_stream(request, limit), max_files=1, max_fields=0
-        ).parse()
-    except MultiPartException as exc:
-        raise HTTPException(
-            400, "Submit one file in a valid multipart request."
-        ) from exc
-    try:
-        file = form.get("file")
-        if not isinstance(file, UploadFile):
-            raise HTTPException(422, "Choose one file to upload.")
-        name = file.filename or ""
-        data = await file.read(limit + 1)
-        if len(data) > limit:
-            raise HTTPException(413, "The file exceeds the size limit.")
-    finally:
-        await form.close()
+    name, data = (await _uploads(request, {"file": limit}))["file"]
     try:
         result = await run_in_threadpool(_upload, name, data, purpose, separator)
         # Older clients cannot display field rules or distinguish versions with

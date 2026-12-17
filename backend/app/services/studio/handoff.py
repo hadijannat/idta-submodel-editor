@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from .buyer import read_buyer
-from .buyer_schema import MAX_REQUEST, BuyerV2
+from .buyer_schema import MAX_REQUEST, Buyer, BuyerV2
 from .delivery import inspect, review
 from .models import ENGINES, FORMATS, compact
 from .package import archive
@@ -113,7 +114,23 @@ def deliver(payload: dict, peers: set[str]) -> dict:
     return {"data": b64(package), "sha256": digest(package), "fileSha256": digest(data)}
 
 
-def open_delivery(data: bytes) -> dict:
+@dataclass(frozen=True)
+class Delivery:
+    file: str
+    product: bytes
+    format: str
+    target: str
+    buyer: Buyer | None
+
+    def check_model(self, fmt: str, target: str) -> None:
+        if fmt != self.format or target != self.target:
+            raise StudioError(
+                "The enclosed file does not use the reported version and format."
+            )
+
+
+def unwrap_delivery(data: bytes) -> Delivery:
+    """Check receipt integrity without using its findings as local evidence."""
     parts = read_zip(data, delivery=True)
     raw = parts.get("/checks.json")
     if not raw or len(raw) > MIB:
@@ -123,7 +140,8 @@ def open_delivery(data: bytes) -> dict:
     receipt = read_json(raw)
     report = receipt.get("report")
     if (
-        receipt.get("studioDelivery") != 1
+        type(receipt.get("studioDelivery")) is not int
+        or receipt.get("studioDelivery") != 1
         or not isinstance(report, dict)
         or report.get("ready") is not True
         or report.get("roundtrip") is not True
@@ -144,6 +162,7 @@ def open_delivery(data: bytes) -> dict:
     if (
         receipt.get("file") != filename
         or not product
+        or type(report.get("size")) is not int
         or len(product) != report.get("size")
         or len(product) > MAX_TOTAL
         or digest(product) != report.get("sha256")
@@ -172,15 +191,16 @@ def open_delivery(data: bytes) -> dict:
             raise StudioError("The request does not match the delivery report.")
     if parts.keys() != expected:
         raise StudioError("The buyer ZIP contains missing or unexpected entries.")
-    # Re-evaluate the enclosed model. Never import a sender's verdict as local evidence.
-    result = inspect(product, extension, target)
-    if result["source"]["format"] != fmt or result["source"]["target"] != target:
-        raise StudioError(
-            "The enclosed file does not use the reported version and format."
-        )
+    return Delivery(filename, product, fmt, target, buyer)
+
+
+def open_delivery(data: bytes) -> dict:
+    delivery = unwrap_delivery(data)
+    result = inspect(delivery.product, delivery.format.split("-")[0], delivery.target)
+    delivery.check_model(result["source"]["format"], result["source"]["target"])
     result["delivery"] = {
-        "file": filename,
+        "file": delivery.file,
         "archiveSha256": digest(data),
-        "buyer": buyer.model_dump() if buyer else None,
+        "buyer": delivery.buyer.model_dump() if delivery.buyer else None,
     }
     return result

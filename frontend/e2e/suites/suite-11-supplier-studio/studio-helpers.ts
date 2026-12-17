@@ -1,6 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
-import type { Element, Environment, FilePart, Plan, Report } from '../../../src/studio/types';
+import type {
+  BuyerRequest,
+  Element,
+  Environment,
+  FilePart,
+  Plan,
+  Report,
+} from '../../../src/studio/types';
 
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 export const field = (page: Page, id: string) => page.locator('[data-field="' + id + '"]');
@@ -117,4 +124,23 @@ export function locate(rows: Element[], name: string): Element | undefined {
       if (match) return match;
     }
   }
+}
+
+export async function pumpRequest(): Promise<BuyerRequest> {
+  return JSON.parse(
+    await readFile(
+      new URL('../../../../docs/features/pump-v2.request.json', import.meta.url),
+      'utf8'
+    )
+  );
+}
+export async function loadRequest(page: Page, request: BuyerRequest) {
+  await dialog(page)
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'buyer.request.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(request)),
+    });
+  await expect(dialog(page).getByRole('heading', { name: request.name })).toBeVisible();
 }
