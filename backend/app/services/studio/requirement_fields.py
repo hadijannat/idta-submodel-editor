@@ -71,6 +71,9 @@ def _quick(node: dict, code: str) -> dict:
             spec["minimum"] = int(q["value"] in ("One", "OneToMany"))
             if q["value"] in ("One", "ZeroToOne"):
                 spec["maximum"] = 1
+    if code == "02066" and node["modelType"] == "SubmodelElementCollection":
+        # The fixed key and comment alone do not supply a process measurement.
+        spec["presenceMember"] = "currentValue"
     if code == "02066" and node.get("idShort") == "key":
         spec["choices"] = [node["value"]]
     if code == "02066" and node.get("valueType") == "xs:duration":

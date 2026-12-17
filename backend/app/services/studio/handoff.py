@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from .buyer import read_buyer
+from .buyer_schema import MAX_REQUEST, BuyerV2
 from .delivery import inspect, review
 from .models import ENGINES, FORMATS, compact
 from .package import archive
@@ -20,6 +21,9 @@ def deliver(payload: dict, peers: set[str]) -> dict:
     report, data = review(payload, peers, include_data=False)
     if not data or not report["ready"] or digest(data) != payload.get("expectedSha256"):
         raise StudioError("The reviewed file has changed. Close and reopen the review.")
+
+    if report.get("buyerSha256") != payload.get("expectedBuyerSha256"):
+        raise StudioError("The buyer request has changed. Close and reopen the review.")
 
     filename = "product." + report["format"].split("-")[0]
     checked = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -48,6 +52,16 @@ def deliver(payload: dict, peers: set[str]) -> dict:
         "",
         SCOPE,
     ]
+    if "requirements" in report:
+        checks = [r for g in report["requirements"] for r in g["rules"]]
+        summary.extend(
+            [
+                "",
+                f"Buyer requirements   ·   {report['buyer']['name']} v{report['buyer']['version']}",
+                f"  {len(report['requirements'])} guides, {sum(r['passed'] for r in checks)} of {len(checks)} field rules met.",
+                "  Compare buyer.request.json with your own request and run a fresh review.",
+            ]
+        )
     if report.get("legacyIec61360"):
         summary.extend(
             [
@@ -139,10 +153,19 @@ def open_delivery(data: bytes) -> dict:
         )
     expected = {"/checks.json", "/Review.txt", "/" + filename}
     buyer = read_buyer(report.get("buyer"))
+    if isinstance(buyer, BuyerV2):
+        if digest(compact(buyer.model_dump())) != report.get("buyerSha256"):
+            raise StudioError("The buyer request does not match the reviewed digest.")
+    elif "buyerSha256" in report or "requirements" in report:
+        raise StudioError("This delivery report is missing its original v2 request.")
     if buyer:
         expected.add("/buyer.request.json")
+        request = parts.get("/buyer.request.json", b"{}")
+        enclosed = read_json(request) if len(request) <= MAX_REQUEST else {}
         if (
-            read_json(parts.get("/buyer.request.json", b"{}")) != buyer.model_dump()
+            type(enclosed.get("schemaVersion")) is not int
+            or enclosed != buyer.model_dump()
+            or (isinstance(buyer, BuyerV2) and digest(request) != report["buyerSha256"])
             or buyer.target != target
             or buyer.format != fmt
         ):

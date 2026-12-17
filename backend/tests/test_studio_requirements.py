@@ -13,8 +13,11 @@ from app.services.studio import published, releases
 from app.services.studio.buyer import read_buyer
 from app.services.studio.models import compact
 from app.services.studio.requirement_fields import installed
-from app.services.studio.requirements import MAX_REQUEST, validate_requirements
+from app.services.studio.buyer_schema import MAX_REQUEST
+from app.services.studio.requirements import validate_requirements
 from app.services.studio.safety import StudioError
+
+from .studio_buyer import guide, request_v2, rule
 
 URL = "/api/studio/requirements"
 VALIDATE = f"{URL}/validate"
@@ -24,43 +27,6 @@ HEADERS = {"content-type": "application/json"}
 @pytest.fixture(scope="module")
 def client():
     return TestClient(app)
-
-
-def rule(field="SerialNumber", operator="present", *values, **changes):
-    return {
-        "field": field,
-        "operator": operator,
-        "values": list(values),
-        "severity": "required",
-        "scope": "every",
-        "note": "",
-        **changes,
-    }
-
-
-def guide(code="02006", *rules, **changes):
-    return {
-        "guide": code,
-        "version": installed()[code]["version"],
-        "releaseHash": releases.pins(releases.CURRENT)[code],
-        "rules": list(rules),
-        **changes,
-    }
-
-
-def request_v2(*guides, **changes):
-    return {
-        "schemaVersion": 2,
-        "name": "Inlet valves",
-        "version": "2026.1",
-        "target": "3.1",
-        "format": "aasx-json",
-        "template": "any",
-        "languages": [],
-        "require": ["reader"],
-        "guides": list(guides),
-        **changes,
-    }
 
 
 def test_all_released_positions_have_stable_keys_and_explicit_operators(client):
@@ -203,8 +169,9 @@ def test_gates_precede_plan_loads(client, monkeypatch):
     monkeypatch.setattr(published, "guide", unexpected)
     monkeypatch.setattr(published, "plan_bytes", unexpected)
     assert client.get(f"{URL}/fields/not-installed").status_code == 404
-    unknown = request_v2(guide("02010@1.0.3"), guide(guide="unregistered"))
-    assert client.post(VALIDATE, json=unknown).status_code == 422
+    for rules in [[], [rule("ServiceRequestNotification.Priority")]]:
+        unknown = request_v2(guide("02010@1.0.3", *rules), guide(guide="unregistered"))
+        assert client.post(VALIDATE, json=unknown).status_code == 422
     many = request_v2(
         guide("02010@1.0.3", *[rule()] * 130), guide("02006", *[rule()] * 127)
     )

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
 
 from pydantic import ValidationError
 
 from .attachments import package_path, web_address
+from .buyer_schema import Buyer, BuyerV1
 from .models import (
     GuideMatch,
     definitions_for,
@@ -18,7 +18,7 @@ from .models import (
     source_for,
 )
 from .package import Part
-from .requirements import Buyer
+from .requirements import validate_requirements
 from .safety import ARTWORK, StudioError, media_type
 
 NAMEPLATE_FIELDS = {
@@ -29,14 +29,18 @@ NAMEPLATE_FIELDS = {
 }
 
 
-def read_buyer(profile: Any) -> Buyer | None:
+def read_buyer(profile: object) -> Buyer | None:
     if profile is None:
         return None
+    if not isinstance(profile, dict) or type(profile.get("schemaVersion")) is not int:
+        raise StudioError("Supply a v1 or v2 buyer request with its original rules.")
+    if profile["schemaVersion"] == 2:
+        return validate_requirements(profile)
     try:
-        return Buyer.model_validate(profile)
+        return BuyerV1.model_validate(profile)
     except ValidationError as exc:
         raise StudioError(
-            "Unsupported buyer request. Use a Supplier Studio v1 request with its original rules."
+            "Unsupported buyer request. Use a Supplier Studio v1 or v2 request with its original rules."
         ) from exc
 
 
@@ -54,7 +58,10 @@ def _requested_files(match: GuideMatch, buyer: Buyer) -> Iterator[tuple[str, dic
             continue
         for child in row.get("value", []):
             if child.get("idShort") == "MarkingFile":
-                yield f"submodels[{match.index}].Markings[{index}].MarkingFile", child
+                yield (
+                    f"submodels[{match.position}].Markings[{index}].MarkingFile",
+                    child,
+                )
 
 
 def _nameplate_checks(match: GuideMatch, buyer: Buyer, parts: list[Part]) -> list[dict]:
@@ -134,7 +141,7 @@ def _required_guides(buyer: Buyer, by_code: dict[str, list[GuideMatch]]) -> list
                         "Enter at least one material value."
                         if code == "02034"
                         else "Add at least one process variable with a value.",
-                        f"submodels[{matches[0].index}]",
+                        f"submodels[{matches[0].position}]",
                     )
                 )
     return result

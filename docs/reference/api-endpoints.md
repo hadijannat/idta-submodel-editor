@@ -93,7 +93,7 @@ Use `required` for blocking conditions and `recommended` for advice. Keep the bu
 
 The authoring checks catch conflicting CAN mapping methods, mismatched constraint types, excluded required calendar variables and selections that cannot preserve the requested original definitions. They do not prove that a complete product satisfying every requirement exists.
 
-A request check alone does not test a product. In this authoring release the product and transfer routes still accept v1 requests only. Keep the original file when working with an older client. The authoring endpoints return 404 for an unknown catalogue key, 413 for an oversized body, 415 for another media type, 422 for invalid requirements and 503 for damaged guide resources.
+A request check alone does not test a product. Supply the checked request as `buyer` when you [review a product](#review-and-deliver). The authoring endpoints return 404 for an unknown catalogue key, 413 for an oversized body, 415 for another media type, 422 for invalid requirements and 503 for damaged guide resources.
 
 ### Open a file
 
@@ -109,6 +109,8 @@ Send one `multipart/form-data` field named `file` to `POST /api/studio/open`. Ch
 | `delivery` | Check a buyer ZIP and its receipt. Let the recipient decide whether to reuse the enclosed request. |
 | `plant` | Inspect an AutomationML `.aml` project for the element picker. Projects over 2,000 eligible elements require manual references. |
 
+Clients that display all v2 rules must add `buyerSchema=2` when opening a request, draft or delivery. Omitting this parameter keeps v1 behaviour and returns 422 if the file contains a v2 request. Both versions use the same 64 KiB limit for a standalone request. A restored draft carries no previous approval.
+
 The browser's **Find by local file** comparison stays on the device. Calling `/open` sends the file to the configured backend.
 
 ### Review and deliver
@@ -118,10 +120,26 @@ Send `application/json` to `POST /api/studio/review`. Use the `kind` query param
 | Kind | Request and result |
 | --- | --- |
 | `product` (default) | Send an `environment` with its `files`, optional `buyer`, `target` and `format`. Check `ready`, `issues` and `reader` in the report. A ready report includes base64 `data` and `sha256` for the product. |
-| `delivery` | Resubmit the product with `expectedSha256` from the ready report. Studio repeats review and rejects a changed file. The result includes base64 ZIP `data`, its `sha256` and the product's `fileSha256`. |
+| `delivery` | Resubmit the product with `expectedSha256` from the ready report. For v2 include `expectedBuyerSha256` from that same report. Studio repeats review and rejects a changed file or request. The result includes base64 ZIP `data`, its `sha256` and the product's `fileSha256`. |
 | `batch` | Send 1–100 products in `rows`. Check individual `products` and the successful `count`. The ZIP in `data` includes a manifest. A busy service can return 429 with `Retry-After`. |
 
 A buyer request sets the target and format when supplied. Otherwise choose `3.0` or `3.1` (default) and `aasx-json` (default), `aasx-xml`, `json` or `xml`. HTTP success alone does not establish readiness. See [how to read the checks](../features/supplier-studio.md#how-to-read-the-checks).
+
+#### Evaluate a v2 request
+
+A product review applies the package terms and field rules alongside the usual model, template, identity, attachment, round-trip and independent reader checks. Every selected guide needs a matching submodel. Studio resolves fields in their declared groups and checks the value type and semantic target before comparing values. For a populated group with a field plan, at least one declared member must have content. A manufacturing variable in 02066 needs its `currentValue`. A fixed key, a comment or an unrelated custom field cannot supply that measurement.
+
+The report includes `buyerSha256`, the SHA-256 of the compact UTF-8 request written to the delivery ZIP. After the model can be read, `requirements` lists each `guide`, its number of `matches` and the results in rule order.
+
+| Rule result | Interpretation |
+| --- | --- |
+| `field`, `passed` | The catalogue key and the outcome across all matching submodels. A missing guide fails its rules even with zero checks. |
+| `checked`, `satisfied`, `missing` | Occurrences inspected, occurrences passing and absent positions. A missing path contributes one failed check. The totals combine submodels. Read `passed` for the decision within each submodel. |
+| `path` | First failing location on an unmet rule. An empty string is possible for a missing guide. |
+
+An unmet recommendation leaves a warning. A missing guide or failed required rule blocks delivery. Always read `ready` before using a product. Batch reviews keep separate results and include only ready files. They can reuse up to eight identical validated requests for the duration of a single submission.
+
+Opening a delivery verifies the product and the enclosed v2 request against their recorded digests. The ZIP and its receipt are unsigned. A sender could replace the request and recompute the receipt. Keep the request you issued and submit the reopened `environment` and `files` with that original request for a fresh inspection. The service discards any rule verdict supplied by the sender.
 
 ## Health and Observability
 

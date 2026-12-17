@@ -21,7 +21,8 @@ from app.services.studio.delivery import batch, inspect, review
 from app.services.studio.handoff import deliver, open_delivery
 from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
-from app.services.studio.requirements import MAX_REQUEST, BuyerV2, validate_requirements
+from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV2
+from app.services.studio.requirements import validate_requirements
 from app.services.studio.safety import (
     MAX_FILE,
     MAX_TOTAL,
@@ -169,6 +170,7 @@ async def open_file(
     request: Request,
     response: Response,
     separator: Literal["comma", "semicolon", "tab"] | None = None,
+    buyerSchema: Literal["1", "2"] = "1",
     purpose: Literal[
         "open", "source", "attachment", "request", "draft", "delivery", "plant"
     ] = "open",
@@ -210,7 +212,20 @@ async def open_file(
     finally:
         await form.close()
     try:
-        return await run_in_threadpool(_upload, name, data, purpose, separator)
+        result = await run_in_threadpool(_upload, name, data, purpose, separator)
+        # Older clients cannot display field rules or distinguish versions with
+        # different guide selections. Require explicit support on all imports.
+        if buyerSchema == "1" and purpose in {"request", "draft", "delivery"}:
+            profile = (
+                result
+                if purpose == "request"
+                else result.get("delivery", result).get("buyer")
+            )
+            if profile and profile.get("schemaVersion") == 2:
+                raise StudioError(
+                    "Open this buyer request in a v2-compatible Supplier Studio."
+                )
+        return result
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except StudioError as exc:

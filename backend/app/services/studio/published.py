@@ -97,7 +97,7 @@ def guide(code: str) -> dict:
     return json.loads(plan_bytes(code))
 
 
-def _typed_list(child: dict, row: dict) -> dict | None:
+def typed_list(child: dict, row: dict) -> dict | None:
     """Specialise a flat capability property list without mutating its plan."""
     kind = row.get("typeValueListElement")
     if kind not in child["itemTypes"]:
@@ -157,6 +157,22 @@ def can_identifier(value: str) -> bool:
             r"(?:can://)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})", value, re.IGNORECASE
         )
         is not None
+    )
+
+
+def matches_spec(spec: dict, row: dict) -> bool:
+    return all(
+        key not in spec or spec[key] == row.get(key)
+        for key in (
+            "modelType",
+            "entityType",
+            "valueType",
+            "typeValueListElement",
+            "valueTypeListElement",
+        )
+    ) and all(
+        key not in spec or same_target(row.get(key), spec[key])
+        for key in ("semanticId", "semanticIdListElement")
     )
 
 
@@ -266,24 +282,12 @@ def check_fields(
                 r"Policy[0-9]{2,3}", row.get("idShort", "")
             ):
                 yield "Use Policy followed by two or three digits.", here
-            bound = _typed_list(child, row) if child.get("itemTypes") else child
+            bound = typed_list(child, row) if child.get("itemTypes") else child
             if bound is None:
                 yield f"Choose a supported list item type for {name}.", here
                 continue
             spec = bound["element"]
-            if any(
-                key in spec and spec[key] != row.get(key)
-                for key in (
-                    "modelType",
-                    "entityType",
-                    "valueType",
-                    "typeValueListElement",
-                    "valueTypeListElement",
-                )
-            ) or any(
-                key in spec and not same_target(row.get(key), spec[key])
-                for key in ("semanticId", "semanticIdListElement")
-            ):
+            if not matches_spec(spec, row):
                 yield f"Check the type and semantic reference for {name}.", here
             elif child.get("protocol") and (
                 not protocol_matches(child, row)

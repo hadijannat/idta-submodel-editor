@@ -503,7 +503,7 @@ def has_guided_values(sm: dict, number: str) -> bool:
 
 
 class GuideMatch(NamedTuple):
-    index: int
+    position: int
     submodel: dict
     code: str | None
 
@@ -518,6 +518,19 @@ def match_guides(obj: dict) -> tuple[GuideMatch, ...]:
 
 def template_checks(obj: dict) -> list[dict]:
     return [item for match in match_guides(obj) for item in check_guide(match)]
+
+
+def matches_source(sm: dict, code: str) -> bool:
+    """Confirm the full reference after selecting a candidate by semantic key."""
+    source = source_for(code)
+    if "environment" in source:
+        template = source["environment"]["submodels"][0]
+        return _matches_reference(
+            sm,
+            template["semanticId"],
+            template.get("administration", {}).get("templateId"),
+        )
+    return _matches_reference(sm, source["reference"], source["templateId"])
 
 
 def check_guide(match: GuideMatch) -> list[dict]:
@@ -554,7 +567,7 @@ def check_guide(match: GuideMatch) -> list[dict]:
         return result
     if number in published.summaries():
         meta = published.summaries()[number]
-        if not _matches_reference(sm, meta["reference"], meta["templateId"]):
+        if not matches_source(sm, number):
             result.append(
                 issue(
                     "template",
@@ -608,8 +621,7 @@ def check_guide(match: GuideMatch) -> list[dict]:
                 f"{path}.idShort",
             )
         )
-    expected_id = template.get("administration", {}).get("templateId")
-    if not _matches_reference(sm, template["semanticId"], expected_id):
+    if not matches_source(sm, number):
         result.append(
             issue(
                 "template",

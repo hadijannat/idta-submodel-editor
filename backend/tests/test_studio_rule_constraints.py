@@ -5,7 +5,7 @@ import pytest
 from app.services.studio.requirements import validate_requirements
 from app.services.studio.safety import StudioError
 
-from .test_studio_requirements import guide, request_v2, rule
+from .studio_buyer import guide, request_v2, rule
 
 
 @pytest.mark.parametrize(

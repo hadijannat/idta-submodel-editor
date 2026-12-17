@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from . import published, reader, releases
 from .attachments import file_checks
-from .buyer import Buyer, buyer_checks, definition_issue, read_buyer
+from .buyer import buyer_checks, definition_issue, read_buyer
+from .buyer_schema import Buyer, BuyerV2
 from .material import material_id_differences
 from .models import (
     ENGINES,
@@ -27,6 +29,7 @@ from .models import (
     verify_model,
 )
 from .package import Part, archive, decode_files, pack, unpack
+from .requirement_checks import evaluate
 from .safety import MAX_MODEL, MAX_TOTAL, StudioError, b64, digest
 
 
@@ -152,7 +155,7 @@ def _template_sources(
         summary = {
             k: source[k] for k in ("number", "title", "version", "semanticId", "sha256")
         }
-        sources.append({**summary, "submodel": match.index})
+        sources.append({**summary, "submodel": match.position})
     return numbers, sources
 
 
@@ -199,17 +202,49 @@ def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
     }
 
 
+@dataclass
+class _Batch:
+    """Request-local caches. Never share supplier data or product verdicts."""
+
+    unavailable: dict[str, str] = field(default_factory=dict)
+    requests: dict[bytes, BuyerV2] = field(default_factory=dict)
+
+    def check_plan(self, code: str | None) -> None:
+        if code and code in self.unavailable:
+            raise releases.PlanUnavailable(code, self.unavailable[code])
+
+    def buyer(self, profile: object) -> Buyer | None:
+        if not isinstance(profile, dict) or profile.get("schemaVersion") != 2:
+            return read_buyer(profile)
+        guides = profile.get("guides")
+        if self.unavailable and isinstance(guides, list):
+            for entry in guides:
+                if isinstance(entry, dict) and isinstance(entry.get("guide"), str):
+                    self.check_plan(entry["guide"])
+        # Compare complete wire values, including pins, severity and JSON types.
+        key = compact(profile)
+        if key in self.requests:
+            return self.requests[key]
+        validated = read_buyer(profile)
+        if isinstance(validated, BuyerV2):
+            if len(self.requests) == 8:
+                self.requests.pop(next(iter(self.requests)))
+            self.requests[key] = validated
+        return validated
+
+
 def review(
     payload: dict,
     peers: set[str],
     *,
     include_data: bool = True,
-    unavailable: Mapping[str, str] | None = None,
+    batch_state: _Batch | None = None,
 ) -> tuple[dict, bytes | None]:
     obj = payload.get("environment")
     if not isinstance(obj, dict) or len(compact(obj)) > MAX_MODEL:
         raise StudioError("Provide one AAS environment under 6 MiB.")
-    buyer = read_buyer(payload.get("buyer"))
+    profile = payload.get("buyer")
+    buyer = batch_state.buyer(profile) if batch_state else read_buyer(profile)
     fmt = buyer.format if buyer else payload.get("format", "aasx-json")
     target = buyer.target if buyer else payload.get("target", "3.1")
     if target not in ENGINES or fmt not in FORMATS:
@@ -228,6 +263,8 @@ def review(
         "roundtrip": False,
         "ready": False,
     }
+    if isinstance(buyer, BuyerV2):
+        report["buyerSha256"] = digest(compact(report["buyer"]))
     try:
         problems = verify_model(obj, target)
     except StudioError as exc:
@@ -238,12 +275,13 @@ def review(
     report["legacyIec61360"] = legacy_iec_count(obj, target)
     report["materialIdDifferences"] = material_id_differences(obj)
     matches = match_guides(obj)
-    if unavailable:
+    if batch_state:
         for match in matches:
-            if match.code and match.code in unavailable:
-                raise releases.PlanUnavailable(match.code, unavailable[match.code])
+            batch_state.check_plan(match.code)
     report["templates"], report["templateSources"] = _template_sources(matches)
     problems += _package_issues(obj, peers, parts, matches, buyer=buyer)
+    if isinstance(buyer, BuyerV2):
+        report["requirements"] = evaluate(buyer, matches, problems)
     if payload.get("unresolvedInput"):
         problems.append(
             issue(
@@ -321,9 +359,7 @@ def batch(payload: dict, peers: set[str], check_connection: Callable[[], None]) 
         except (KeyError, TypeError, AttributeError) as exc:
             raise StudioError("A product is missing its identity information.") from exc
     collisions = peers | {key for key, count in known.items() if count > 1}
-    # Remember only safe error text within this request. A later batch can
-    # retry the same plan immediately after its file is restored.
-    unavailable: dict[str, str] = {}
+    state = _Batch()
     outcomes = []
     files = {}
     total = 0
@@ -337,7 +373,7 @@ def batch(payload: dict, peers: set[str], check_connection: Callable[[], None]) 
         }
         try:
             report, data = review(
-                row, collisions, include_data=False, unavailable=unavailable
+                row, collisions, include_data=False, batch_state=state
             )
             entry["report"] = report
             if data is not None:
@@ -354,7 +390,7 @@ def batch(payload: dict, peers: set[str], check_connection: Callable[[], None]) 
                 files[key] = data
                 entry["file"] = key
         except releases.PlanUnavailable as exc:
-            unavailable[exc.code] = str(exc)
+            state.unavailable[exc.code] = str(exc)
             entry["report"] = {"ready": False, "issues": [issue("template", str(exc))]}
         except releases.ReleaseMismatch:
             # An inconsistent registry invalidates all matches in this batch.
