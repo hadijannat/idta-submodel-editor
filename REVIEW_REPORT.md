@@ -9,6 +9,18 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Import cancellation · 2026-12-17
+
+**P2 · Supplier Studio.** Replacing a spreadsheet or leaving the dialog did
+not stop active spreadsheet, PDF or attachment requests. The import reader
+now cancels obsolete operations and keeps the separate save transaction
+intact. Regression tests exercise replacement, unmount and a refused PDF
+value. Mapping bounds, attachment budgets and invalid row shapes are tested
+independently. Users can cancel a pending
+separator, attachment or mapping read and keep their sheet. Changing the
+sheet stays disabled until the operation completes or is cancelled. Tests
+check late responses and the existing draft conflict safeguards.
+
 ### Catalogue review attribution · 2026-12-17
 
 **P2 · Supplier Studio.** Batch rows without a v2 buyer could be accepted

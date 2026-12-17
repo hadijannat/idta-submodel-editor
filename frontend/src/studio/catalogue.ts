@@ -3,7 +3,6 @@ import {
   changeId,
   children,
   createDraft,
-  examples,
   lookup,
   nameplate,
   partPath,
@@ -13,8 +12,6 @@ import {
   shellOf,
   textOf,
 } from './model';
-import { attachment, upload } from './api';
-import { exampleFile } from './http';
 import type { IdentityIndex } from './productChecks';
 import type { Buyer, Catalogue, Draft, FilePart, Mapping, Sheet } from './types';
 
@@ -214,25 +211,4 @@ export function proposeUpdate(
   } catch {
     return;
   }
-}
-
-export async function makeExamples(catalogue: Catalogue) {
-  const [csv, logo, mark] = await Promise.all(
-    ['example-catalogue.csv', 'company-logo.svg', 'test-marking.svg'].map(exampleFile)
-  );
-  const [sheet, parts] = await Promise.all([
-    upload(csv, 'source'),
-    Promise.all([attachment(logo), attachment(mark)]),
-  ]);
-  if (!('columns' in sheet)) throw new Error('The example catalogue is not a spreadsheet.');
-  const drafts = toDrafts(catalogue, sheet, guess(sheet.columns), parts, csv.name, examples[0]);
-  for (const d of drafts) {
-    d.example = true;
-    d.label = 'Pump ' + d.label;
-    shellOf(d)!.idShort = d.label.replace(/[^A-Za-z0-9]/g, '');
-  }
-  const first = drafts[0];
-  setText(lookup(nameplate(first), 'PostalCode')!, '');
-  first.citations = first.citations.filter((c) => c.key !== 'PostalCode.en');
-  return drafts;
 }
