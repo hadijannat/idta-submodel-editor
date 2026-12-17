@@ -23,6 +23,13 @@ def test_the_compiler_and_browser_use_the_same_contract():
     assert CLIENT_PINS.with_name("clientRelease.json").read_text() == contract
 
 
+def test_a_staged_plan_must_match_its_own_index_before_pinning_fields():
+    registry = published.summaries()
+    staged = {code + ".json.gz": gzip.compress(b"{}") for code in registry}
+    with pytest.raises(releases.ReleaseMismatch, match="Staged plan"):
+        client_contract(registry, staged)
+
+
 def test_v1_does_not_depend_on_quick_starts_added_in_v2(monkeypatch):
     title, version, _ = models.TEMPLATES["02066"]
     monkeypatch.setitem(
