@@ -404,8 +404,15 @@ export interface Inspection
   enclosed: Buyer | null;
   omittedIssues: number;
 }
+export type VerifyCatalogue = (products: Draft[]) => Promise<void>;
 export interface BatchReport {
-  products: { index: number; label: string; sourceRow?: number; report: Report; file?: string }[];
+  products: {
+    index: number;
+    label: string;
+    sourceRow?: number | null;
+    report: Report;
+    file?: string;
+  }[];
   count: number;
   sha256: string;
   data: string;

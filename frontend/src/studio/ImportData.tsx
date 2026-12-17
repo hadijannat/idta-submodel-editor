@@ -8,7 +8,7 @@ import { indexIdentities, quickIssues } from './productChecks';
 import { label } from './language';
 import { Language, useText } from './locale';
 import { assureField, diff, examples, lookup, nameplate, setText, snapshot, textOf } from './model';
-import { ChangeList } from './Review';
+import { ChangeList } from './ChangeList';
 import { Drop, Feedback, FilePicker, Icon, Loading, Modal } from './ui';
 import type {
   Buyer,

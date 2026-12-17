@@ -184,7 +184,12 @@ describe('request and report agreement', () => {
     };
     const reply = (reports: Report[]) =>
       Response.json({
-        products: reports.map((report, i) => ({ index: i + 1, file: String(i) + '.aasx', report })),
+        products: reports.map((report, i) => ({
+          index: i + 1,
+          label: products[i].label,
+          file: String(i) + '.aasx',
+          report,
+        })),
         count: 2,
         data: 'e30=',
         sha256: payloadDigest,
@@ -207,7 +212,7 @@ describe('request and report agreement', () => {
       report = reviewed();
     const response = (index: number, r: Report) =>
       Response.json({
-        products: [{ index, report: r, file: 'one.aasx' }],
+        products: [{ index, label: item.label, report: r, file: 'one.aasx' }],
         count: 1,
         data: 'e30=',
         sha256: payloadDigest,
