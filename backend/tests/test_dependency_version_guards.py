@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
 
@@ -39,3 +40,17 @@ def test_ci_guard_uses_the_declared_anthropic_specifier() -> None:
     )
     assert f'SpecifierSet("{specifier_text}")' in workflow
     assert "supported_range.contains(anthropic_version, prereleases=False)" in workflow
+
+
+def test_redis_broker_uses_the_celery_transport_constraints() -> None:
+    """Let pip enforce the Redis compatibility range declared by Kombu."""
+    lines = (REPOSITORY_ROOT / "backend" / "requirements.txt").read_text(
+        encoding="utf-8"
+    )
+    packages = [
+        Requirement(entry)
+        for line in lines.splitlines()
+        if (entry := line.partition("#")[0].strip())
+    ]
+    celery = next(dep for dep in packages if dep.name.lower() == "celery")
+    assert "redis" in celery.extras

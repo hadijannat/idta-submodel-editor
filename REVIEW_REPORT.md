@@ -9,6 +9,18 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Redis transport compatibility · 2026-12-17
+
+**P2 · Background jobs.** Installing Celery and redis-py separately in
+`backend/requirements.txt` skipped Kombu’s Redis dependency constraints.
+The proposed Redis 8 client could resolve alongside Kombu 5.6.0, whose
+Redis transport requires redis-py below 6.5. Requesting `celery[redis]`
+lets the resolver check that contract. The Redis server image stays unchanged.
+
+Verification covers a resolver conflict with the older transport, the manifest
+regression test in `backend/tests/test_dependency_version_guards.py`, and local
+Redis 7 worker checks for results, expiry and delivery after worker restart.
+
 ### Frontend development dependencies · 2026-12-17
 
 **P2 · Lint and test tools.** A clean install of `frontend/package-lock.json` reported 13 moderate findings, including transitive dependents. The updated lockfile reports zero. The production package records, supported Node versions and Vite 8.1.7 line are unchanged.
