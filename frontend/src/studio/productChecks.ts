@@ -1,19 +1,11 @@
 import { requiresProductLink } from './buyerRequest';
 import { caption, guideTree, type GuideTree } from './guideTree';
 import { filled, materialValues, variableIssue, variableKey } from './guided';
-import {
-  children,
-  codeOf,
-  fields,
-  identities,
-  lookup,
-  nameplate,
-  partPath,
-  shellOf,
-  textOf,
-} from './model';
+import { children, codeOf, fields, lookup, nameplate, textOf } from './model';
 import type { Catalogue, Draft } from './types';
 import { isProductLink } from './webAddress';
+import { identities, linksMatch, shellOf } from './modelIdentity';
+import { localFileProblem } from './modelFiles';
 
 // A missing entry is unused, a draft owns a unique identifier, and null marks
 // an ambiguity, including collisions across shell, asset and submodel roles.
@@ -76,8 +68,8 @@ export function quickIssues(
     const index = d.environment.submodels!.indexOf(np);
     for (const { node: el, path: indices } of fields(np)) {
       if (el.modelType !== 'File') continue;
-      const path = partPath(textOf(el));
-      if (path.startsWith('/') && !d.files.some((f) => f.path === path)) {
+      const message = localFileProblem(el, d.files);
+      if (message) {
         const key =
           el.idShort && lookup(np, el.idShort) === el
             ? el.idShort
@@ -85,7 +77,7 @@ export function quickIssues(
         items.push({
           key,
           group: 'files',
-          message: 'Select the missing file ' + path.split('/').pop() + '.',
+          message,
         });
       }
     }
@@ -212,6 +204,24 @@ export function quickIssues(
   // A product being edited can be newer than its entry in the saved catalogue.
   const local = indexIdentities([d]);
   const s = shellOf(d);
+  if (d.environment.assetAdministrationShells?.length !== 1 || !s || !subs.length)
+    items.push({
+      key: 'shell',
+      group: 'identity',
+      message: 'A product needs one shell and at least one submodel.',
+    });
+  else if (!linksMatch(s, subs))
+    items.push({
+      key: 'shell',
+      group: 'identity',
+      message: 'Relink the shell to these submodels.',
+    });
+  if (subs.some((sm) => sm.kind === 'Template'))
+    items.push({
+      key: 'shell',
+      group: 'identity',
+      message: 'Create a product instance before delivery.',
+    });
   const ids = [
     s?.id,
     s?.assetInformation.globalAssetId,
@@ -221,10 +231,12 @@ export function quickIssues(
     const key = i === 0 ? 'shell' : i === 1 ? 'asset' : 'submodels[' + (i - 2) + '].id';
     if (!value?.trim())
       items.push({ key, group: 'identity', message: 'Provide a unique identifier.' });
+    else if (value !== value.trim())
+      items.push({ key, group: 'identity', message: 'Remove spaces around this identifier.' });
     else if (local.get(value) === null || (owners.has(value) && owners.get(value)?.id !== d.id))
       items.push({ key, group: 'identity', message: 'This ID is already in use.' });
     else if (
-      value.includes('admin-shell.io/idta/SubmodelTemplate/') ||
+      value.includes('/SubmodelTemplate/') ||
       /admin-shell.io\/idta\/(asset|aas)\/(DigitalNameplate|TechnicalData|HandoverDocumentation)\/\d/.test(
         value
       )

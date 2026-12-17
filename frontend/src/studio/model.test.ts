@@ -393,6 +393,69 @@ it('does not retarget an ambiguous model reference when repairing duplicate IDs'
   expect(shellOf(d)?.submodels).toEqual([subRef(first), subRef(first)]);
 });
 
+it('keeps originally ambiguous links unresolved when duplicating the whole product', () => {
+  const d = init();
+  attachTemplate(d, templates()['02003']);
+  const old = nameplate(d)!.id;
+  changeId(d, 1, old);
+  nameplate(d)!.submodelElements!.push({
+    modelType: 'ReferenceElement',
+    idShort: 'UnitLink',
+    value: subRef(old),
+  });
+  const original = structuredClone(d);
+  const copy = duplicate(d, 'Review links', 'Instance');
+  expect(lookup(nameplate(copy), 'UnitLink')!.value).toEqual(subRef(old));
+  expect(shellOf(copy)?.submodels).toEqual([subRef(old), subRef(old)]);
+  expect(new Set(identities(copy)).size).toBe(4);
+  expect(identities(copy)).not.toContain(old);
+  expect(
+    quickIssues(copy, indexIdentities([copy]), templates()).some((issue) => issue.key === 'shell')
+  ).toBe(true);
+  expect(d).toEqual(original);
+});
+
+it('remaps unique local model roots together and preserves key tails and metadata', () => {
+  const d = init();
+  attachTemplate(d, templates()['02003']);
+  const old = d.environment.submodels![1].id;
+  const root = shellOf(d)!.id;
+  const tail = { type: 'Property', value: old };
+  nameplate(d)!.submodelElements!.push(
+    {
+      modelType: 'ReferenceElement',
+      idShort: 'UnitLink',
+      semanticId: subRef(old),
+      value: { type: 'ModelReference', keys: [...subRef(old).keys, tail] },
+    },
+    {
+      modelType: 'ReferenceElement',
+      idShort: 'ShellLink',
+      value: { type: 'ModelReference', keys: [{ type: 'AssetAdministrationShell', value: root }] },
+    },
+    {
+      modelType: 'ReferenceElement',
+      idShort: 'PublicLink',
+      value: { type: 'ExternalReference', keys: [{ type: 'GlobalReference', value: old }] },
+    }
+  );
+  const copy = duplicate(d, 'Review links', 'Instance');
+  const next = copy.environment.submodels![1].id;
+  expect(next).not.toBe(old);
+  expect(shellOf(copy)?.submodels).toEqual(copy.environment.submodels!.map((sm) => subRef(sm.id)));
+  const link = lookup(nameplate(copy), 'UnitLink')!;
+  expect(link.semanticId).toEqual(subRef(old));
+  expect(link.value).toEqual({ type: 'ModelReference', keys: [...subRef(next).keys, tail] });
+  expect(lookup(nameplate(copy), 'ShellLink')!.value).toEqual({
+    type: 'ModelReference',
+    keys: [{ type: 'AssetAdministrationShell', value: shellOf(copy)!.id }],
+  });
+  expect(lookup(nameplate(copy), 'PublicLink')!.value).toEqual({
+    type: 'ExternalReference',
+    keys: [{ type: 'GlobalReference', value: old }],
+  });
+});
+
 it('withdraws source citations when an advanced edit changes the original value', () => {
   const [d] = load(['manufacturer_en', 'city_en'], [['Example', 'Kiel']]);
   expect(currentCitations(d)).toHaveLength(2);
@@ -444,7 +507,7 @@ describe('order updates', () => {
   });
   it('refuses cross-role collisions and rechecks edits against the saved catalogue', () => {
     const peer = init();
-    nameplate(peer)!.id = 'urn:asset';
+    changeId(peer, 0, 'urn:asset');
     const index = indexIdentities([previous, peer]);
     expect(
       proposeUpdate(templates(), incoming, index, indexIdentities([incoming]), mapping)

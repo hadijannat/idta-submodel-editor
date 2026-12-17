@@ -1,0 +1,226 @@
+{
+  "identities": [
+    {
+      "name": "one submodel",
+      "ids": [
+        "urn:unit:1"
+      ],
+      "links": [
+        "urn:unit:1"
+      ],
+      "valid": true
+    },
+    {
+      "name": "reordered links",
+      "ids": [
+        "urn:unit:1",
+        "urn:unit:2"
+      ],
+      "links": [
+        "urn:unit:2",
+        "urn:unit:1"
+      ],
+      "valid": true
+    },
+    {
+      "name": "two repeated links",
+      "ids": [
+        "urn:unit:1",
+        "urn:unit:2"
+      ],
+      "links": [
+        "urn:unit:2",
+        "urn:unit:2"
+      ],
+      "valid": false
+    },
+    {
+      "name": "missing link",
+      "ids": [
+        "urn:unit:1"
+      ],
+      "links": [],
+      "valid": false
+    },
+    {
+      "name": "wrong key type",
+      "ids": [
+        "urn:unit:1"
+      ],
+      "links": [
+        "urn:unit:1"
+      ],
+      "keyType": "GlobalReference",
+      "valid": false
+    },
+    {
+      "name": "link to a field",
+      "ids": [
+        "urn:unit:1"
+      ],
+      "links": [
+        "urn:unit:1"
+      ],
+      "nested": true,
+      "valid": false
+    },
+    {
+      "name": "external target",
+      "ids": [
+        "urn:unit:1"
+      ],
+      "links": [
+        "urn:other"
+      ],
+      "valid": false
+    },
+    {
+      "name": "duplicate local identifiers",
+      "ids": [
+        "urn:unit:1",
+        "urn:unit:1"
+      ],
+      "links": [
+        "urn:unit:1",
+        "urn:unit:1"
+      ],
+      "valid": false
+    },
+    {
+      "name": "cross-role collision",
+      "ids": [
+        "urn:asset:1"
+      ],
+      "links": [
+        "urn:asset:1"
+      ],
+      "valid": false
+    },
+    {
+      "name": "surrounding spaces",
+      "ids": [
+        " urn:unit:1 "
+      ],
+      "links": [
+        " urn:unit:1 "
+      ],
+      "valid": false
+    },
+    {
+      "name": "non-IDTA template path",
+      "ids": [
+        "https://example.test/SubmodelTemplate/1"
+      ],
+      "links": [
+        "https://example.test/SubmodelTemplate/1"
+      ],
+      "valid": false
+    },
+    {
+      "name": "template instance",
+      "ids": [
+        "urn:unit:1"
+      ],
+      "links": [
+        "urn:unit:1"
+      ],
+      "kind": "Template",
+      "valid": false
+    },
+    {
+      "name": "no submodels",
+      "ids": [],
+      "links": [],
+      "valid": false
+    }
+  ],
+  "files": [
+    {
+      "value": "files/diagram.pdf",
+      "path": "/files/diagram.pdf",
+      "valid": true
+    },
+    {
+      "value": "/files/Pr%C3%BCf%20Bild.pdf",
+      "path": "/files/Prüf Bild.pdf",
+      "valid": true
+    },
+    {
+      "value": "/files/%E6%B0%B4.pdf",
+      "path": "/files/水.pdf",
+      "valid": true
+    },
+    {
+      "value": "/files/other.pdf",
+      "path": "/files/diagram.pdf",
+      "valid": false
+    },
+    {
+      "value": "/files/diagram.pdf",
+      "path": "/files/diagram.pdf",
+      "contentType": "image/png",
+      "valid": false
+    },
+    {
+      "value": "/files/diagram.pdf",
+      "path": "/files/diagram.pdf",
+      "contentType": "APPLICATION/PDF",
+      "valid": true
+    },
+    {
+      "value": "/files%2Fdiagram.pdf",
+      "path": "/files/diagram.pdf",
+      "valid": false
+    },
+    {
+      "value": "files%2fdiagram.pdf",
+      "path": "/files/diagram.pdf",
+      "valid": false
+    },
+    {
+      "value": "files/%ZZ.pdf",
+      "path": "/files/diagram.pdf",
+      "valid": false
+    },
+    {
+      "value": "files/diagram.pdf",
+      "path": "/files/diagram.pdf",
+      "role": "metadata",
+      "valid": false
+    }
+  ],
+  "countries": [
+    {
+      "value": "DE",
+      "valid": true
+    },
+    {
+      "value": "CN",
+      "valid": true
+    },
+    {
+      "value": "de",
+      "valid": false
+    },
+    {
+      "value": "D1",
+      "valid": false
+    },
+    {
+      "value": "DÉ",
+      "valid": false
+    },
+    {
+      "value": "DEU",
+      "valid": false
+    },
+    {
+      "value": "DE ",
+      "valid": false
+    },
+    {
+      "value": "DE\n",
+      "valid": false
+    }
+  ]
+}

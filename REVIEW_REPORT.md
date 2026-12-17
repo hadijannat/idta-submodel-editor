@@ -9,6 +9,19 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Product identity and local file checks · 2026-12-17
+
+**P2 · Supplier Studio.** The product list and editor missed 14 issues in
+31 shared TypeScript and Python examples. Both now flag invalid shell links,
+surrounding ID spaces, inherited template paths, invalid local package paths
+and file inventory conflicts. Separate modules handle tree edits, model
+identifiers and supplementary files. The server still validates the full
+model and package. The shared corpus covers identity and file checks plus
+country codes in actual delivery reviews.
+A separate failing test reproduced incorrect link retargeting on duplication.
+The copy now maps the original IDs in one pass and leaves ambiguous links
+for explicit repair. Tests protect semantic keys and the original draft.
+
 ### Import cancellation · 2026-12-17
 
 **P2 · Supplier Studio.** Replacing a spreadsheet or leaving the dialog did

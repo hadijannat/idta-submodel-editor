@@ -6,15 +6,30 @@ import type {
   Draft,
   Element,
   Environment,
-  FilePart,
-  LangString,
   Opened,
-  Reference,
-  Shell,
   Submodel,
   Guide,
   GuideField,
 } from './types';
+
+import { makeShell, regenerateIdentities, shellOf, subRef, uuid } from './modelIdentity';
+import { children, fields, isGroup, lookup, required, setChildren, textOf } from './modelTree';
+
+// Keep the established editor imports while lower-level operations remain independent.
+export { changeId, identities, idsOf, makeShell, shellOf, subRef, uuid } from './modelIdentity';
+export { partPath, putFile, removeAt } from './modelFiles';
+export {
+  children,
+  fields,
+  isGroup,
+  langValues,
+  lookup,
+  required,
+  resolve,
+  setChildren,
+  setText,
+  textOf,
+} from './modelTree';
 
 export const examples: BasicBuyer[] = [
   {
@@ -39,7 +54,6 @@ export const examples: BasicBuyer[] = [
   },
 ];
 
-export const uuid = () => 'urn:uuid:' + crypto.randomUUID();
 export const semantic = (e?: Element) => e?.semanticId?.keys[0]?.value || '';
 export const keyFor = (guide: Guide) => ('key' in guide ? guide.key : guide.number);
 export function codeOf(catalogue: Catalogue, s?: Submodel): Code | undefined {
@@ -63,110 +77,6 @@ export const nameplate = (draft: Draft) =>
   draft.environment.submodels?.find(
     (s) => semantic(s) === 'https://admin-shell.io/idta/cds/nameplate/4'
   );
-export const shellOf = (d: Draft) => d.environment.assetAdministrationShells?.[0];
-export const idsOf = (obj: Environment) =>
-  [
-    ...(obj.assetAdministrationShells ?? []).map((s) => s.id),
-    ...(obj.assetAdministrationShells ?? []).map((s) => s.assetInformation.globalAssetId || ''),
-    ...(obj.submodels ?? []).map((s) => s.id),
-  ].filter(Boolean);
-export const identities = (d: Draft) => idsOf(d.environment);
-export const children = (e: Element): Element[] =>
-  e.modelType === 'Submodel'
-    ? ((e as Submodel).submodelElements ?? [])
-    : e.modelType === 'Entity'
-      ? (e.statements ?? [])
-      : e.modelType === 'SubmodelElementList' || e.modelType === 'SubmodelElementCollection'
-        ? ((e.value as Element[] | undefined) ?? [])
-        : [];
-export const isGroup = (e: Element) =>
-  ['Submodel', 'SubmodelElementCollection', 'SubmodelElementList', 'Entity'].includes(e.modelType);
-export const required = (e?: Element) =>
-  !!e?.qualifiers?.some(
-    (q) => q.type === 'SMT/Cardinality' && (q.value === 'One' || q.value === 'OneToMany')
-  );
-export const resolve = (root: Element | undefined, path: number[]) =>
-  path.reduce<Element | undefined>((node, index) => node && children(node)[index], root);
-export function fields(root?: Element, path: number[] = []): { node: Element; path: number[] }[] {
-  return root
-    ? children(root).flatMap((node, i) => {
-        const next = [...path, i];
-        return [{ node, path: next }, ...fields(node, next)];
-      })
-    : [];
-}
-const addressFields = new Set(['StreetName', 'StreetNo', 'PostalCode', 'CityName', 'CountryCode']);
-const markingFields = new Set([
-  'TypeOfConformityRegulation',
-  'IdentifierOfCertificate',
-  'CertificateSupplement',
-  'DateOfIssue',
-  'EndOfValidity',
-  'MarkingFile',
-  'AdditionalMarkingText',
-]);
-
-// Guided fields refer to the product, its address and its first marking. A nested
-// component may legally reuse the same idShort in a completely different scope.
-export function lookup(root: Element | undefined, id: string): Element | undefined {
-  if (!root) return;
-  let parent = root;
-  if (root.modelType === 'Submodel') {
-    if (addressFields.has(id)) {
-      const address = children(root).find((item) => item.idShort === 'AddressInformation');
-      if (address?.modelType !== 'SubmodelElementCollection') return;
-      parent = address;
-    } else if (markingFields.has(id)) {
-      const list = children(root).find((item) => item.idShort === 'Markings');
-      if (list?.modelType !== 'SubmodelElementList') return;
-      const first = children(list)[0];
-      if (first?.modelType !== 'SubmodelElementCollection') return;
-      parent = first;
-    }
-  }
-  return children(parent).find((item) => item.idShort === id);
-}
-
-export function textOf(e?: Element, language = 'en'): string {
-  if (e?.modelType === 'MultiLanguageProperty')
-    return (
-      (e.value as LangString[] | undefined)?.find(
-        (v) => v.language.toLowerCase() === language.toLowerCase()
-      )?.text ?? ''
-    );
-  return typeof e?.value === 'string' ? e.value : '';
-}
-export const langValues = (e?: Element) =>
-  (e?.modelType === 'MultiLanguageProperty' ? (e.value as LangString[] | undefined) : undefined) ??
-  [];
-export function setText(e: Element, value: string, language = 'en') {
-  // A coded value only describes the literal for which it was supplied.
-  if (textOf(e, language) !== value) delete e.valueId;
-  if (e.modelType === 'MultiLanguageProperty') {
-    const items = langValues(e);
-    const same = items.find((row) => row.language.toLowerCase() === language.toLowerCase());
-    const next = value
-      ? same
-        ? items.map((row) => (row === same ? { ...row, text: value } : row))
-        : [...items, { language, text: value }]
-      : items.filter((row) => row !== same);
-    if (next.length) e.value = next;
-    else delete e.value;
-  } else if (value) e.value = value;
-  else delete e.value;
-}
-
-export function setChildren(e: Element, values: Element[]) {
-  if (e.modelType === 'Submodel') {
-    if (values.length) (e as Submodel).submodelElements = values;
-    else delete (e as Submodel).submodelElements;
-  } else if (e.modelType === 'Entity') {
-    if (values.length) e.statements = values;
-    else delete e.statements;
-  } else if (values.length) e.value = values;
-  else delete e.value;
-}
-
 // Only called on a template copy. Existing products bypass this transformation.
 export function instantiate(source: Element, listItem = false): Element {
   const item: Element = structuredClone(source);
@@ -203,34 +113,6 @@ export function append(parent: Element, item: Element) {
     instantiate(item, parent.modelType === 'SubmodelElementList'),
   ]);
 }
-export function removeAt(draft: Draft, parent: Element, index: number) {
-  const branch = children(parent)[index];
-  if (!branch) return;
-  const removed = new Set<string>();
-  walk(branch, (node) => {
-    if (node.modelType === 'File' && typeof node.value === 'string')
-      removed.add(partPath(node.value));
-  });
-  setChildren(
-    parent,
-    children(parent).filter((_, i) => i !== index)
-  );
-  removeUnusedFiles(draft, removed);
-}
-
-export function subRef(id: string): Reference {
-  return { type: 'ModelReference', keys: [{ type: 'Submodel', value: id }] };
-}
-export function makeShell(submodels: Submodel[], kind = 'Instance'): Shell {
-  return {
-    modelType: 'AssetAdministrationShell',
-    idShort: 'Product',
-    id: uuid(),
-    assetInformation: { assetKind: kind, globalAssetId: uuid() },
-    submodels: submodels.map((sm) => subRef(sm.id)),
-  };
-}
-
 // Property order in JSON carries no semantic meaning. Array order still matters.
 export function comparable(value: unknown): string {
   return JSON.stringify(value, (_, node) =>
@@ -476,55 +358,6 @@ export function importDraft(opened: Opened, name: string) {
   return d;
 }
 
-function walk(value: unknown, visit: (node: Record<string, unknown>) => void, skip?: Set<string>) {
-  if (Array.isArray(value)) value.forEach((v) => walk(v, visit, skip));
-  else if (value && typeof value === 'object') {
-    const node = value as Record<string, unknown>;
-    visit(node);
-    for (const [k, v] of Object.entries(node)) if (!skip?.has(k)) walk(v, visit, skip);
-  }
-}
-
-const globalMetadata = new Set([
-  'conceptDescriptions',
-  'semanticId',
-  'semanticIdListElement',
-  'supplementalSemanticIds',
-  'referredSemanticId',
-  'valueId',
-  'embeddedDataSpecifications',
-  'qualifiers',
-]);
-
-// Rewrite model links only. Global semantic keys must never follow local unit IDs.
-export function changeId(d: Draft, part: 'asset' | 'shell' | number, value: string) {
-  const s = shellOf(d);
-  if (part === 'asset') {
-    if (s) s.assetInformation.globalAssetId = value;
-    return;
-  }
-  const subject = part === 'shell' ? s : d.environment.submodels?.[part];
-  if (!subject) return;
-  const old = subject.id;
-  const ambiguous =
-    part !== 'shell' && d.environment.submodels?.some((sm) => sm !== subject && sm.id === old);
-  const kind = part === 'shell' ? 'AssetAdministrationShell' : 'Submodel';
-  subject.id = value;
-  // When the old ID was ambiguous, there is no safe way to infer the target of an arbitrary model link.
-  // Leave them intact until the operator explicitly relinks the shell.
-  if (ambiguous) return;
-  walk(
-    d.environment,
-    (node) => {
-      if (node.type === 'ModelReference' && Array.isArray(node.keys)) {
-        const first = node.keys[0];
-        if (first?.type === kind && first.value === old) first.value = value;
-      }
-    },
-    globalMetadata
-  );
-}
-
 export function duplicate(d: Draft, label: string, kind: string): Draft {
   const copy = structuredClone(d);
   copy.id = crypto.randomUUID();
@@ -538,9 +371,7 @@ export function duplicate(d: Draft, label: string, kind: string): Draft {
   delete copy.restoredFrom;
   delete copy.sourceRow;
   delete copy.importIssues;
-  changeId(copy, 'shell', uuid());
-  changeId(copy, 'asset', uuid());
-  copy.environment.submodels?.forEach((_, i) => changeId(copy, i, uuid()));
+  regenerateIdentities(copy);
   const shell = shellOf(copy);
   if (shell) {
     shell.assetInformation.assetKind = kind;
@@ -560,64 +391,6 @@ export function duplicate(d: Draft, label: string, kind: string): Draft {
     }
   }
   return copy;
-}
-
-export function partPath(value: string) {
-  if (!value || /^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
-  try {
-    return decodeURIComponent(value.startsWith('/') ? value : '/' + value);
-  } catch {
-    return value;
-  }
-}
-
-function removeUnusedFiles(d: Draft, candidates: Set<string>) {
-  if (!candidates.size) return;
-  walk(d.environment, (obj) => {
-    if (obj.modelType === 'File' && typeof obj.value === 'string')
-      candidates.delete(partPath(obj.value));
-    if (typeof obj.path === 'string') candidates.delete(partPath(obj.path));
-  });
-  d.files = d.files.filter((part) => part.role !== 'file' || !candidates.has(part.path));
-}
-
-export function putFile(
-  d: Draft,
-  el: Element,
-  file?: FilePart,
-  external?: { value: string; media: string }
-) {
-  const old = partPath(textOf(el));
-  delete el.value;
-  delete el.contentType;
-  if (old) removeUnusedFiles(d, new Set([old]));
-  if (file) {
-    let path = file.path;
-    let suffix = 1;
-    while (
-      d.files.some(
-        (part) =>
-          part.path.toLowerCase() === path.toLowerCase() &&
-          (part.sha256 !== file.sha256 || part.path !== path)
-      )
-    ) {
-      path = file.path.replace(/(\.[^.]+)$/, '-' + ++suffix + '$1');
-      if (path === file.path) throw new Error('Choose a file with a filename extension.');
-    }
-    if (!d.files.some((part) => part.path === path)) {
-      if (
-        d.files.length >= 128 ||
-        d.files.reduce((sum, p) => sum + p.size, 0) + file.size > 20 * 1024 * 1024
-      )
-        throw new Error('Use up to 128 attachments and 20 MiB in total.');
-      d.files.push({ ...file, path });
-    }
-    el.value = path.split('/').map(encodeURIComponent).join('/');
-    el.contentType = file.media;
-  } else if (external?.value) {
-    el.value = external.value;
-    if (external.media) el.contentType = external.media;
-  }
 }
 
 export function assureField(d: Draft, catalogue: Catalogue, key: string): Element {

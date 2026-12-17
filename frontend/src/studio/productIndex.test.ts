@@ -79,6 +79,9 @@ function pump(id: string): Draft {
         {
           modelType: 'AssetAdministrationShell',
           id: 'urn:shell:' + id,
+          submodels: [
+            { type: 'ModelReference', keys: [{ type: 'Submodel', value: 'urn:nameplate:' + id }] },
+          ],
           assetInformation: { assetKind: 'Instance', globalAssetId: 'urn:asset:1' },
         },
       ],
