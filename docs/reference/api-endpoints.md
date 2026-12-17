@@ -91,6 +91,8 @@ Each selected guide is required. Check each matching submodel independently. Wit
 
 Use `required` for blocking conditions and `recommended` for advice. Keep the buyer's note within 280 characters. The top-level `languages`, `template` and `require` retain the v1 package and Digital Nameplate conventions. A request can select up to 77 distinct guides and 256 field rules, one per field per guide, within 64 KiB of UTF-8 JSON. Use AASX for the independent reader or embedded files.
 
+The authoring checks catch conflicting CAN mapping methods, mismatched constraint types, excluded required calendar variables and selections that cannot preserve the requested original definitions. They do not prove that a complete product satisfying every requirement exists.
+
 A request check alone does not test a product. In this authoring release the product and transfer routes still accept v1 requests only. Keep the original file when working with an older client. The authoring endpoints return 404 for an unknown catalogue key, 413 for an oversized body, 415 for another media type, 422 for invalid requirements and 503 for damaged guide resources.
 
 ### Open a file

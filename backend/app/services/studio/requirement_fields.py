@@ -44,6 +44,8 @@ class GuideField(BaseModel):
     nonNegative: bool
     canIdentifier: bool
     durationPrecision: bool
+    requiredNames: list[str]
+    discriminator: str | None
 
 
 class FieldCatalogue(BaseModel):
@@ -134,9 +136,18 @@ def _fields(
             or child.get("maximum") != 1
         )
         exclusive = alternatives
-        if group := child.get("exclusive"):
+        group, branch = child.get("exclusive"), path
+        if parent.get("canForm"):
+            name = element.get("idShort")
+            if name in published.DIRECT_CAN_FIELDS:
+                group, branch = "canForm", "direct"
+            elif name == "canv_payloadMapping":
+                group, branch = "canForm", "payload"
+        if group:
             exclusive += (
-                Alternative(group=f"{prefix}:{group}", branch=path, repeated=repeated),
+                Alternative(
+                    group=f"{prefix}:{group}", branch=branch, repeated=repeated
+                ),
             )
         typed = bool(parent.get("itemTypes"))
         yield GuideField(
@@ -169,6 +180,8 @@ def _fields(
             nonNegative=bool(child.get("nonNegative")),
             canIdentifier=bool(child.get("canIdentifier")),
             durationPrecision=bool(child.get("durationPrecision")),
+            requiredNames=child.get("requiredNames", []),
+            discriminator=child.get("discriminator"),
         )
         yield from _fields(child, path, many, exclusive)
 

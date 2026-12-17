@@ -17,8 +17,9 @@ from pydantic import (
 )
 
 from . import published, releases
+from .attachments import web_address
 from .guide_integers import invalid_integer
-from .models import compact, excessive_duration_precision
+from .models import compact, definitions_for, excessive_duration_precision
 from .published import can_identifier, non_negative, numeric
 from .requirement_fields import GuideField, field_catalogue, installed
 from .safety import StudioError
@@ -212,6 +213,37 @@ def _rule_error(rule: Rule, field: GuideField, profile: BuyerV2) -> str | None:
     return None
 
 
+def _dependent_values(terms: GuideTerms, fields: dict[str, GuideField]) -> None:
+    """Check cross-field constraints declared by the installed guide."""
+    required = {rule.field: rule for rule in terms.rules if rule.severity == "required"}
+    for field in fields.values():
+        if field.requiredNames:
+            names = required.get(f"{field.field}[].variableName")
+            if (
+                names
+                and names.scope == "every"
+                and names.values
+                and not set(field.requiredNames).issubset(names.values)
+            ):
+                raise StudioError(
+                    f"{terms.guide}. Include all required calendar variable names."
+                )
+        if field.discriminator:
+            selector = required.get(f"{field.field}.{field.discriminator}")
+            if not selector or not selector.values:
+                continue
+            for name in fields[selector.field].choices:
+                branch = required.get(f"{field.field}.{name}")
+                if (
+                    branch
+                    and name not in selector.values
+                    and "every" in (selector.scope, branch.scope)
+                ):
+                    raise StudioError(
+                        f"{terms.guide}. Match the constraint type to the required branch."
+                    )
+
+
 def _bind(terms: GuideTerms, profile: BuyerV2, entry: dict) -> None:
     if not terms.rules:
         # Keep the integrity check even when no field descriptors are needed.
@@ -234,6 +266,16 @@ def _bind(terms: GuideTerms, profile: BuyerV2, entry: dict) -> None:
             raise StudioError(f"{where}. {message}")
         if rule.severity == "recommended":
             continue
+        if (
+            terms.guide == "02006"
+            and rule.field == "UniqueProductIdentifier"
+            and "link" in profile.require
+            and rule.values
+            and not any(web_address(v, https=True) for v in rule.values)
+        ):
+            raise StudioError(
+                f"{where}. Include an HTTPS address for the required product link."
+            )
         for choice in field.alternatives:
             branches = selected.setdefault(choice.group, set())
             branches.add(choice.branch)
@@ -245,6 +287,39 @@ def _bind(terms: GuideTerms, profile: BuyerV2, entry: dict) -> None:
                 raise StudioError(
                     f"{where}. Choose one of the mutually exclusive branches."
                 )
+
+    _dependent_values(terms, fields)
+
+
+def _definitions(profile: BuyerV2, entries: dict[str, dict]) -> None:
+    """A buyer can only require originals that can coexist in one environment."""
+    originals: dict[str, dict] = {}
+    codes = [terms.guide for terms in profile.guides]
+    # The v1 technical flag pins 02003. Handover permits either installed release.
+    if "technical" in profile.require and "02003" not in codes:
+        codes.append("02003")
+    for code in codes:
+        if entries[code].get("omittedDefinitions"):
+            raise StudioError(
+                f"{code} has omitted definitions. Original definitions are unavailable."
+            )
+        for cd in definitions_for(code):
+            if originals.setdefault(cd["id"], cd) != cd:
+                raise StudioError(
+                    f"{code} has conflicting original definitions with another selected guide."
+                )
+    if "handover" in profile.require and not any(
+        entries[k]["number"] == "02004" for k in codes
+    ):
+        if not any(
+            not entry.get("omittedDefinitions")
+            and all(originals.get(cd["id"], cd) == cd for cd in definitions_for(key))
+            for key, entry in entries.items()
+            if entry["number"] == "02004"
+        ):
+            raise StudioError(
+                "The handover guides have conflicting original definitions."
+            )
 
 
 def validate_requirements(data: dict) -> BuyerV2:
@@ -275,6 +350,8 @@ def validate_requirements(data: dict) -> BuyerV2:
             raise StudioError(
                 f"Guide {i} does not match an installed release. Check its version and hash."
             )
+    if "definitions" in profile.require:
+        _definitions(profile, entries)
     for terms in profile.guides:
         _bind(terms, profile, entries[terms.guide])
     return profile

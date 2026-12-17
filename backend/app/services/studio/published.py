@@ -29,6 +29,9 @@ from .guide_integers import excessive_digits, integer_length_hint, invalid_integ
 from .safety import AML_TYPES, MAX_MODEL, digest, media_type, read_json
 
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
+DIRECT_CAN_FIELDS = frozenset(
+    {"canv_offset", "canv_length", "canv_valueOffset", "canv_enumeratedValues"}
+)
 CHILDREN = {
     "Submodel": "submodelElements",
     LIST: "value",
@@ -149,9 +152,12 @@ def non_negative(value: str) -> bool:
 
 
 def can_identifier(value: str) -> bool:
-    return re.fullmatch(
-        r"(?:can://)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})", value, re.IGNORECASE
-    ) is not None
+    return (
+        re.fullmatch(
+            r"(?:can://)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})", value, re.IGNORECASE
+        )
+        is not None
+    )
 
 
 def check_fields(
@@ -172,12 +178,7 @@ def check_fields(
         yield "Remove the cycle between security schemes on this interface.", path
     if plan.get("canForm"):
         fields = {e.get("idShort"): e for e in rows}
-        direct = fields.keys() & {
-            "canv_offset",
-            "canv_length",
-            "canv_valueOffset",
-            "canv_enumeratedValues",
-        }
+        direct = fields.keys() & DIRECT_CAN_FIELDS
         if direct and "canv_payloadMapping" in fields:
             yield "Use a CAN payload mapping or direct CAN fields, not both.", path
         elif direct and not all(
