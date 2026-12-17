@@ -83,9 +83,10 @@ function knownRule(rule: FieldRule) {
 // The API validates structure, operands and cross-field constraints. Ensure that
 // this client can identify the pinned guides and display every condition.
 export function assertSupported(buyer: Buyer | null | undefined) {
-  if (buyer == null || (buyer.schemaVersion === 1 && !('guides' in buyer))) return;
+  if (buyer == null) return;
+  const legacy = buyer.schemaVersion === 1;
   if (
-    buyer.schemaVersion !== 2 ||
+    (!legacy && buyer.schemaVersion !== 2) ||
     typeof buyer.name !== 'string' ||
     typeof buyer.version !== 'string' ||
     !['3.0', '3.1'].includes(buyer.target) ||
@@ -97,19 +98,21 @@ export function assertSupported(buyer: Buyer | null | undefined) {
     ) ||
     !Array.isArray(buyer.languages) ||
     !buyer.languages.every((tag) => typeof tag === 'string') ||
-    !Array.isArray(buyer.guides) ||
-    !buyer.guides.length ||
-    !buyer.guides.every(
-      (g) =>
-        matchesRelease(g) &&
-        g.version ===
-          (g.guide.includes('@')
-            ? g.guide.split('@')[1].split('~')[0]
-            : clientRelease.quickStarts[g.guide as keyof typeof clientRelease.quickStarts]
-                ?.version) &&
-        Array.isArray(g.rules) &&
-        g.rules.every(knownRule)
-    )
+    (legacy
+      ? 'guides' in buyer
+      : !Array.isArray(buyer.guides) ||
+        !buyer.guides.length ||
+        !buyer.guides.every(
+          (g) =>
+            matchesRelease(g) &&
+            g.version ===
+              (g.guide.includes('@')
+                ? g.guide.split('@')[1].split('~')[0]
+                : clientRelease.quickStarts[g.guide as keyof typeof clientRelease.quickStarts]
+                    ?.version) &&
+            Array.isArray(g.rules) &&
+            g.rules.every(knownRule)
+        ))
   ) {
     throw new BuyerProblem(
       'This buyer request needs a matching version of Supplier Studio. Update and reopen the original file.',
@@ -147,6 +150,16 @@ export function assertEvaluation(buyer: BuyerRequest, report: Report) {
   // An unreadable model cannot have been evaluated. Never accept a ready
   // response with absent, reordered or incomplete guide and field outcomes.
   if (!report.ready && !report.templates && !requirements) return;
+  assertOutcomes(buyer, requirements, report.ready);
+}
+
+// A buyer can inspect a different serialization or revision. The field checks
+// still describe the selected original in its exact guide and rule order.
+export function assertOutcomes(
+  buyer: BuyerRequest,
+  requirements: Report['requirements'],
+  passed: boolean
+): asserts requirements is NonNullable<Report['requirements']> {
   const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
   if (
     !Array.isArray(requirements) ||
@@ -156,7 +169,7 @@ export function assertEvaluation(buyer: BuyerRequest, report: Report) {
       return (
         hit?.guide === g.guide &&
         count(hit.matches) &&
-        (!report.ready || hit.matches > 0) &&
+        (!passed || hit.matches > 0) &&
         Array.isArray(hit.rules) &&
         hit.rules.length === g.rules.length &&
         g.rules.every((r, j) => {
@@ -173,7 +186,7 @@ export function assertEvaluation(buyer: BuyerRequest, report: Report) {
               (hit.matches > 0 &&
                 row.satisfied >= hit.matches &&
                 (r.scope === 'any' || row.checked === row.satisfied))) &&
-            (!report.ready || r.severity === 'recommended' || row.passed)
+            (!passed || r.severity === 'recommended' || row.passed)
           );
         })
       );

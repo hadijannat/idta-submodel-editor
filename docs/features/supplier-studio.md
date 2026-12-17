@@ -11,6 +11,7 @@ Use HTTPS when hosting the browser workspace outside localhost or a loopback add
 | What you have | Where to start | What happens next |
 | --- | --- | --- |
 | A purchase specification | **Design requirements** | Select releases, define rules and download a request for the supplier. |
+| My original order and a delivery | **Inspect delivery** | Compare the delivered product with my version of the requirements. |
 | An AASX, JSON, XML or buyer ZIP | **Check a file** | Inspect the contents before creating or replacing a draft. |
 | A CSV or Excel export | **Import a catalogue** | Map the columns and preview each row before saving. |
 | A request from a customer | **Respond to a request** | Load the request or choose delivery rules. |
@@ -270,6 +271,25 @@ A buyer request that finishes saving after you leave its dialog remains availabl
 
 **Check catalogue** checks up to 100 selected products. Its ZIP contains the successful files and a `manifest.json` entry for every selected row. Inspect **Exceptions** to open the corresponding products. A batch ZIP is a catalogue export. To open one of its products, extract its AASX, JSON or XML first.
 
+## Inspect a delivery against your order
+
+In the purchasing or quality team, keep the exact request that went out with your order. When a delivery arrives, you can check it without opening a draft or changing your product list.
+
+1. Choose **Inspect delivery** on the Products screen. Under **Your original request**, choose the JSON you kept or select a **Saved revision**. Use a copy that you control, independent of the supplier.
+2. Select the received AASX, XML, JSON or single-product **Buyer ZIP**. For a practice run, use the [pump procurement request](pump-v2.request.json) and the ZIP from [the five-rule checklist](#fulfil-a-versioned-field-checklist).
+3. Choose **Inspect files**. Compare the version, format, submodels and independent reader result. The practice run should show **Passed with advice** when the optional French name is missing.
+4. Choose **Save inspection** to download a JSON report. Keep it with the original request and received file. The report includes both sets of terms when present, identifiers, findings and hashes. Treat it as procurement data.
+
+![Incoming inspection of an example pump with five submodels and three attached files. All five rules in this example are met.](incoming-inspection.png)
+
+The screenshot uses a separate five-guide example. In the checklist, **Required** failures block delivery. **Recommended** failures appear as advice. A rule for every occurrence must hold across all matching submodels. A rule for at least one must hold at least once in each matching submodel.
+
+For a ZIP, Studio verifies the product digest and compares the enclosed request with your original. A missing or changed request blocks the ZIP even when the name and revision match. Expand **Differences from the original** to see what changed. A bare product has no enclosed order to compare. Studio still checks it against your request. For XML the namespace supplies the version. For JSON Studio uses the ZIP declaration when available and your request otherwise.
+
+Open **File hashes and identifiers** to see exactly which files were checked. A saved revision is serialized for this check, so its byte hash can differ from a hand-formatted JSON file. The request fingerprint records the validated terms. Replacing either file clears the result.
+
+The service evaluates the received product directly. It runs the independent reader on the original AASX after required checks pass. The independent check filters the BaSyx adapter’s diagnostic messages, which can include supplier identifiers. Limit access and retention for service and proxy logs. A report is unsigned. Confirm the sender, the physical goods and any contractual acceptance through your normal process. To edit the product, [open a file separately](#check-an-incoming-file).
+
 ## Check an incoming file
 
 1. In a new workspace, choose **Check a file**. If you already have products,
@@ -292,6 +312,7 @@ See [what the checks cover](#how-to-read-the-checks) and [what to share](#what-t
 
 | File | Contents | Intended recipient |
 | --- | --- | --- |
+| Inspection JSON | Selected terms, enclosed terms if available, findings, identifiers and hashes | Purchasing or incoming quality team |
 | AASX | The checked model and included package files | AAS consumers |
 | JSON or XML | The checked model without embedded files | Consumers that request standalone data |
 | Buyer ZIP | One checked product, `checks.json`, a text summary and the buyer request if used | Buyer or importer |

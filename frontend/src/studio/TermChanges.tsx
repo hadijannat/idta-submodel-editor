@@ -3,14 +3,24 @@ import { termChanges } from './designer';
 import { useText } from './locale';
 import type { Buyer } from './types';
 
-export default function TermChanges({ source, current }: { source: Buyer; current: Buyer }) {
+export default function TermChanges({
+  source,
+  current,
+  received = false,
+}: {
+  source: Buyer;
+  current: Buyer;
+  received?: boolean;
+}) {
   const t = useText();
   const changes = useMemo(() => termChanges(source, current, t), [source, current, t]);
   return (
     <details className="termChanges" open={changes.length > 0}>
       <summary>
-        {t('Changes from', 'Änderungen gegenüber')} {source.name} · v{source.version} (
-        {changes.length})
+        {received
+          ? t('Differences from the original', 'Unterschiede zum Original')
+          : t('Changes from', 'Änderungen gegenüber')}{' '}
+        {source.name} · v{source.version} ({changes.length})
       </summary>
       {changes.length ? (
         <dl>
@@ -20,13 +30,13 @@ export default function TermChanges({ source, current }: { source: Buyer; curren
               <dd>
                 {row.before !== undefined && (
                   <span className="termBefore">
-                    <b>{t('Before', 'Vorher')}</b>
+                    <b>{received ? t('Original', 'Original') : t('Before', 'Vorher')}</b>
                     {row.before}
                   </span>
                 )}
                 {row.after !== undefined && (
                   <span className="termAfter">
-                    <b>{t('After', 'Nachher')}</b>
+                    <b>{received ? t('Enclosed', 'Beigelegt') : t('After', 'Nachher')}</b>
                     {row.after}
                   </span>
                 )}

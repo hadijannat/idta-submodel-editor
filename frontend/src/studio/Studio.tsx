@@ -3,6 +3,7 @@ import { standalone } from './api';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
 import BuyerDesigner from './BuyerDesigner';
+import IncomingInspection from './IncomingInspection';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
 import { reviewTarget } from './issueTarget';
 import { useProductGuides } from './useGuide';
@@ -29,6 +30,7 @@ type Dialog =
   | 'sheet'
   | 'buyer'
   | 'designer'
+  | 'incoming'
   | 'review'
   | 'history'
   | 'inspect'
@@ -540,6 +542,7 @@ export default function Studio() {
             onImport={() => open('sheet')}
             onBuyer={() => open('buyer')}
             onDesign={() => open('designer')}
+            onInspect={() => open('incoming')}
             onBatch={(visible) => {
               setBatchIds(visible);
               open('batch');
@@ -584,6 +587,9 @@ export default function Studio() {
                 );
             }}
           />
+        )}
+        {dialog === 'incoming' && (
+          <IncomingInspection profiles={prefs.buyers} catalogue={catalogue} close={close} />
         )}
         {dialog === 'designer' && (
           <BuyerDesigner

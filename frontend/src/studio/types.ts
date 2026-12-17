@@ -372,6 +372,38 @@ export interface Report {
   size?: number;
   data?: string;
 }
+interface FileDigest {
+  sha256: string;
+  size: number;
+}
+export interface Inspection
+  extends
+    FileDigest,
+    Required<
+      Pick<
+        Report,
+        | 'ids'
+        | 'templates'
+        | 'templateSources'
+        | 'definitions'
+        | 'materialIdDifferences'
+        | 'legacyIec61360'
+      >
+    >,
+    Pick<Report, 'format' | 'target' | 'engine' | 'issues' | 'parts' | 'reader' | 'requirements'> {
+  studioInspection: 1;
+  passed: boolean;
+  checkedAt: string;
+  scope: string;
+  buyer: Buyer;
+  buyerSha256: string;
+  input: FileDigest & { kind: 'product' | 'zip' };
+  original: FileDigest;
+  targetBasis: 'buyer-request' | 'delivery-report' | 'xml-namespace';
+  requestMatch: 'bare' | 'matched' | 'missing' | 'different';
+  enclosed: Buyer | null;
+  omittedIssues: number;
+}
 export interface BatchReport {
   products: { index: number; label: string; sourceRow?: number; report: Report; file?: string }[];
   count: number;

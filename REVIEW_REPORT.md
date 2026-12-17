@@ -9,6 +9,20 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Incoming inspection · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P1 | The enclosed order might differ from the buyer’s original under the same name and revision. | `inspection.py` compares full terms and checks the received product under the original. `test_studio_inspection.py` changes the order, verdict, product and packaging independently. |
+| P1 | Parsing a fresh export could hide a broken received package. | `product_checks.py` sends the original AASX to the independent reader. The test changes ZIP layout, records the reader input and forbids export. |
+| P1 | An oversized original could spool before its file limit was checked. | `routers/studio.py` bounds request, header and file bytes while reading. The streaming test rejects the first oversized chunk. |
+| P2 | A late response or incomplete field results could display an unrelated decision. | `receipt.test.ts` checks both hashes, terms, reader and outcomes. `buyer-inspection.spec.ts` tests cancellation, replacement, saved revisions and visible results on a narrow screen. |
+| P1 | A client could accept an asserted rule match without the requested template in the returned inventory. | `receipt.ts` checks the release, semantic ID, source hash and number of occurrences against the loaded catalogue. `receipt.test.ts` exercises missing, changed and repeated sources. |
+| P2 | BaSyx diagnostics could record supplier paths. | `reader.py` filters adapter logs during the independent read. `test_studio_reader.py` checks redaction on failure and preservation of unrelated logs. |
+| P3 | ZIP inspection repeated a digest and late cancellation could still start hashing in the browser. | Reuse the locally calculated product digest and check cancellation after file reads. Both cases have regression tests. |
+| P2 | After 150 model warnings a passing report could hide unmet buyer advice and be rejected in the browser. | `inspection.py` ranks errors first and buyer findings within each severity. The regression test retains a real recommendation after 160 model warnings. |
+| P3 | Invalid draft headers could trigger attachment decoding. | `package.py` validates headers before decoding. Transport tests prevent decoding on four invalid headers. |
+
 ### Buyer Requirements Designer · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |
