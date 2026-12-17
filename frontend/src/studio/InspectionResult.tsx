@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { size } from './api';
+import { size } from './fileData';
 import { formats, requirementLabels } from './language';
 import { useText } from './locale';
 import { MaterialIdentifiers } from './MaterialIdentifiers';

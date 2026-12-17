@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { standalone } from './api';
+import { standalone } from './runtime';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
 import BuyerDesigner from './BuyerDesigner';

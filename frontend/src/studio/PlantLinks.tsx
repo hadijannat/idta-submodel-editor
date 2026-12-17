@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { bytes, upload } from './api';
+import { bytes } from './fileData';
+import { upload } from './api';
 import { useText } from './locale';
 import { linkPlant, plantLinks, type Project } from './plant';
 import type { FilePart, Mutate, Submodel } from './types';

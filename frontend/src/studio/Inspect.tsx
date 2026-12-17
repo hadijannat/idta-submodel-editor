@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { bytes, download, filename, saveJson, size } from './api';
+import { bytes, filename, size } from './fileData';
+import { download, saveJson } from './downloads';
 import { saveDraft } from './backup';
 import { useText } from './locale';
 import {

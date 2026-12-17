@@ -1,15 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  buyerArchive,
-  bytes,
-  check,
-  checkBatch,
-  download,
-  filename,
-  printReport,
-  saveJson,
-  size,
-} from './api';
+import { buyerArchive, check, checkBatch } from './api';
+import { bytes, filename, size } from './fileData';
+import { download, saveJson } from './downloads';
+import { printReport } from './desktop';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats } from './language';
 import { useText } from './locale';

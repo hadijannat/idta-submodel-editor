@@ -9,6 +9,16 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Cancellation and file saves · 2026-12-17
+
+**P2 · Supplier Studio.** In a transport simulation, a request cancelled
+before dispatch still reached the fetch adapter and a response cancelled
+during JSON decoding was returned. The HTTP adapter now checks cancellation
+before dispatch and across asynchronous reads. The browser download and
+macOS bridge are separate from transport. Coverage includes an interrupted
+click, a refused native save and a confirmed native write. Designer tests
+keep unsaved-work warnings until the save is confirmed or stored.
+
 ### Buyer request boundaries · 2026-12-17
 
 **P2 · Supplier Studio.** The Designer repeated the request size, language

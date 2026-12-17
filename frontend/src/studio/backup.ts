@@ -1,4 +1,6 @@
-import { download, filename, upload } from './api';
+import { download } from './downloads';
+import { filename } from './fileData';
+import { upload } from './api';
 import { currentCitations } from './model';
 import { fitsModel } from './modelSize';
 import type { Draft, SourceCheck } from './types';

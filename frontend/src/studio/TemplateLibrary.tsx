@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { download, size, standalone } from './api';
+import { download } from './downloads';
+import { size } from './fileData';
+import { standalone } from './runtime';
 import { titles } from './language';
 import { useText } from './locale';
 import { CheckOriginal, FileMatches } from './OriginalFiles';

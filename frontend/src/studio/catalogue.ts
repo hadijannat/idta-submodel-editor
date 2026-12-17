@@ -13,7 +13,8 @@ import {
   shellOf,
   textOf,
 } from './model';
-import { attachment, exampleFile, upload } from './api';
+import { attachment, upload } from './api';
+import { exampleFile } from './http';
 import type { IdentityIndex } from './productChecks';
 import type { Buyer, Catalogue, Draft, FilePart, Mapping, Sheet } from './types';
 

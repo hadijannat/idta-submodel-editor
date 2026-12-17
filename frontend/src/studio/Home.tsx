@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import { standalone } from './api';
+import { standalone } from './runtime';
 import { Language, useText } from './locale';
 import { dialogTrigger } from './dialogTrigger';
 import { Icon } from './ui';
