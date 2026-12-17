@@ -28,6 +28,10 @@ _INTEGER_CHECKS = {
 _MAX_INTEGER_DIGITS = 4300
 
 
+def integer_type(value_type: str) -> bool:
+    return value_type in _INTEGER_CHECKS
+
+
 def excessive_digits(row: dict, key: str) -> bool:
     value = row.get(key)
     return (
@@ -46,7 +50,7 @@ def integer_length_hint(name: str) -> str:
 
 
 def invalid_integer(row: dict) -> str | None:
-    check = _INTEGER_CHECKS.get(row.get("valueType"))
+    check = _INTEGER_CHECKS.get(row.get("valueType", ""))
     if not check or row["modelType"] not in ("Property", "Range"):
         return None
     for key in ("min", "max") if row["modelType"] == "Range" else ("value",):

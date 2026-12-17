@@ -9,6 +9,13 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Buyer schema and field catalogue · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | A short field name or template number can identify different positions, versions or templates. | Bind each v2 requirement to a pinned release and a complete position in `backend/app/services/studio/requirement_fields.py`. The [authoring API](docs/reference/api-endpoints.md#author-a-buyer-request) rejects stale pins, unsupported fields and incompatible operators. `backend/tests/test_studio_requirements.py` enumerates 8,095 positions across 77 choices and verifies the single unavailable position. |
+| P2 | Required alternatives could conflict inside a single submodel when a buyer chose any occurrence. | `backend/app/services/studio/requirements.py` now distinguishes singleton and repeating parents. Regression tests exercise all four scope pairs, 12 languages, damaged guide bytes, duplicate keys and template-specific restrictions on operands. `backend/tests/test_studio_rule_constraints.py` covers direct CAN signals versus mappings, constraint selectors, required calendar names and conflicting definitions. |
+
 ### Independent entity read-back · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |

@@ -14,13 +14,14 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from app.config import get_settings
-from app.services.studio import plant, published, releases
+from app.services.studio import plant, published, releases, requirement_fields
 from app.services.studio.backup import restore
 from app.services.studio.buyer import read_buyer
 from app.services.studio.delivery import batch, inspect, review
 from app.services.studio.handoff import deliver, open_delivery
 from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
+from app.services.studio.requirements import MAX_REQUEST, BuyerV2, validate_requirements
 from app.services.studio.safety import (
     MAX_FILE,
     MAX_TOTAL,
@@ -53,9 +54,49 @@ def published_guide(code: str) -> Response:
     try:
         if code not in published.summaries():
             raise HTTPException(404, "This published guide is not installed.")
-        return Response(content=published.plan_bytes(code), media_type="application/json")
+        return Response(
+            content=published.plan_bytes(code), media_type="application/json"
+        )
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc
+
+
+@router.get("/requirements/schema")
+def requirements_schema() -> dict:
+    """JSON Schema for portable v2 requests. Validate guide bindings separately."""
+    return BuyerV2.model_json_schema()
+
+
+@router.get("/requirements/fields/{code}")
+def fields_for_guide(code: str) -> requirement_fields.FieldCatalogue:
+    """Load one pinned field tree for either a quick start or a published guide."""
+    try:
+        entry = requirement_fields.installed().get(code)
+        if entry is None:
+            raise HTTPException(404, "This guide is not installed.")
+        return requirement_fields.field_catalogue(code, entry)
+    except releases.ReleaseMismatch as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+
+
+@router.post("/requirements/validate")
+async def validate_profile(request: Request, response: Response) -> BuyerV2:
+    """Check a request without saving it or making a delivery decision."""
+    response.headers["Cache-Control"] = "no-store"
+    if (
+        request.headers.get("content-type", "").split(";")[0].strip().lower()
+        != "application/json"
+    ):
+        raise HTTPException(415, "Submit the buyer request as JSON.")
+    data = await _bounded_json(
+        request, MAX_REQUEST, "Keep the buyer request within 64 KiB."
+    )
+    try:
+        return await run_in_threadpool(validate_requirements, read_json(data))
+    except releases.ReleaseMismatch as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    except StudioError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @router.get("/catalogue", response_class=Response)
@@ -140,7 +181,7 @@ async def open_file(
         "source": MAX_FILE,
         "attachment": MAX_FILE,
         "plant": MAX_FILE,
-        "request": 64 * 1024,
+        "request": MAX_REQUEST,
     }[purpose]
     limit = min(limit, get_settings().max_upload_size_mb * MIB)
     if (
@@ -224,17 +265,22 @@ async def check(
             _batch_slots.release()
 
 
-async def _review_request(request: Request, kind: str) -> dict:
-    limit = min(36 * MIB, get_settings().max_upload_size_mb * MIB)
+async def _bounded_json(request: Request, limit: int, message: str) -> bytes:
     buffer = bytearray()
     async for chunk in request.stream():
         if len(buffer) + len(chunk) > limit:
-            raise HTTPException(
-                413, "Request too large. Select fewer products or smaller files."
-            )
+            raise HTTPException(413, message)
         buffer.extend(chunk)
+    return bytes(buffer)
+
+
+async def _review_request(request: Request, kind: str) -> dict:
+    limit = min(36 * MIB, get_settings().max_upload_size_mb * MIB)
+    data = await _bounded_json(
+        request, limit, "Request too large. Select fewer products or smaller files."
+    )
     try:
-        return await run_in_threadpool(_submit, bytes(buffer), kind, request)
+        return await run_in_threadpool(_submit, data, kind, request)
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except StudioError as exc:

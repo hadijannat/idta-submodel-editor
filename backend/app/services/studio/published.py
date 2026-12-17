@@ -29,6 +29,9 @@ from .guide_integers import excessive_digits, integer_length_hint, invalid_integ
 from .safety import AML_TYPES, MAX_MODEL, digest, media_type, read_json
 
 DIRECTORY = Path(__file__).with_name("resources") / "guides"
+DIRECT_CAN_FIELDS = frozenset(
+    {"canv_offset", "canv_length", "canv_valueOffset", "canv_enumeratedValues"}
+)
 CHILDREN = {
     "Submodel": "submodelElements",
     LIST: "value",
@@ -131,17 +134,30 @@ def _valid_role(child: dict, row: dict) -> bool:
     )
 
 
-def _non_negative(value: str) -> bool:
+def numeric(value: str) -> Decimal | None:
+    """Parse a finite lexical number without rounding or normalizing the input."""
     if not re.fullmatch(
         r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value
     ):
-        return False
+        return None
     try:
-        # Unrounded sign even for negative values below floating point precision.
-        number = Decimal(value)
-        return number.is_finite() and number >= 0
+        return Decimal(value)
     except InvalidOperation:
-        return False
+        return None
+
+
+def non_negative(value: str) -> bool:
+    number = numeric(value)
+    return number is not None and number >= 0
+
+
+def can_identifier(value: str) -> bool:
+    return (
+        re.fullmatch(
+            r"(?:can://)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})", value, re.IGNORECASE
+        )
+        is not None
+    )
 
 
 def check_fields(
@@ -162,12 +178,7 @@ def check_fields(
         yield "Remove the cycle between security schemes on this interface.", path
     if plan.get("canForm"):
         fields = {e.get("idShort"): e for e in rows}
-        direct = fields.keys() & {
-            "canv_offset",
-            "canv_length",
-            "canv_valueOffset",
-            "canv_enumeratedValues",
-        }
+        direct = fields.keys() & DIRECT_CAN_FIELDS
         if direct and "canv_payloadMapping" in fields:
             yield "Use a CAN payload mapping or direct CAN fields, not both.", path
         elif direct and not all(
@@ -359,13 +370,9 @@ def check_fields(
                 and media_type(row["contentType"]) not in AML_TYPES
             ):
                 yield "Check the declared media type of the AutomationML project.", here
-            elif child.get("nonNegative") and not _non_negative(row["value"]):
+            elif child.get("nonNegative") and not non_negative(row["value"]):
                 yield f"Enter a non-negative number for {name}.", here
-            elif child.get("canIdentifier") and not re.fullmatch(
-                r"(?:can://)?0x(?:[01][0-9a-f]{7}|[0-9a-f]{1,7})",
-                row["value"],
-                re.IGNORECASE,
-            ):
+            elif child.get("canIdentifier") and not can_identifier(row["value"]):
                 yield (
                     "Enter a hexadecimal CAN identifier from 0x00000000 to 0x1fffffff.",
                     here,
