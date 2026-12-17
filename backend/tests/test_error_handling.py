@@ -1,7 +1,9 @@
 """Tests for standardized error handling and correlation ID middleware."""
 
 import uuid
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,6 +14,7 @@ from app.middleware.correlation import (
     generate_correlation_id,
     correlation_id_ctx,
 )
+from app.services.fetcher import TemplateFetcherService
 
 
 @pytest.fixture
@@ -139,21 +142,40 @@ class TestCorrelationIdMiddleware:
         assert parsed.version == 4
 
 
+@pytest.fixture
+def template_listing(monkeypatch):
+    """Keep actual template resolution and error handlers, without a remote catalogue."""
+    listing = AsyncMock(return_value=([], False))
+    monkeypatch.setattr(TemplateFetcherService, "list_available_templates", listing)
+    return listing
+
+
 class TestErrorHandlerIntegration:
     """Integration tests for error handlers."""
 
-    def test_404_returns_error_response_format(self, client):
+    def test_404_returns_error_response_format(self, client, template_listing):
         """Test that 404 errors return ErrorResponse format."""
         response = client.get("/api/templates/nonexistent-template")
+        template_listing.assert_awaited_once()
         assert response.status_code == 404
 
         data = response.json()
-        assert "code" in data
+        assert data["code"] == ErrorCode.RESOURCE_NOT_FOUND
         assert "message" in data
         assert "correlation_id" in data
         assert "timestamp" in data
 
-    def test_error_response_includes_correlation_id(self, client):
+    def test_unavailable_catalogue_returns_upstream_error(self, client, template_listing):
+        template_listing.side_effect = httpx.ConnectError("Catalogue unavailable")
+        response = client.get("/api/templates/nonexistent-template")
+
+        template_listing.assert_awaited_once()
+        assert response.status_code == 502
+        data = response.json()
+        assert data["code"] == ErrorCode.UPSTREAM_ERROR
+        assert data["correlation_id"] == response.headers["X-Correlation-ID"]
+
+    def test_error_response_includes_correlation_id(self, client, template_listing):
         """Test that error responses include correlation ID."""
         custom_id = "error-test-correlation-id"
         response = client.get(
@@ -161,6 +183,8 @@ class TestErrorHandlerIntegration:
             headers={"X-Correlation-ID": custom_id},
         )
 
+        template_listing.assert_awaited_once()
+        assert response.status_code == 404
         data = response.json()
         assert data["correlation_id"] == custom_id
         assert response.headers["X-Correlation-ID"] == custom_id
