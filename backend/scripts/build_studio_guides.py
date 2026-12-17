@@ -13,7 +13,7 @@ import json
 import re
 from pathlib import Path
 
-from app.services.studio import releases, requirement_fields
+from app.services.studio import buyer_schema, releases, requirement_fields
 from app.services.studio.models import catalogue, compact, semantic
 from app.services.studio.published import CHILDREN, DIRECTORY, LIST
 from app.services.studio.safety import digest
@@ -367,6 +367,37 @@ def build(files: dict[str, bytes]) -> dict[str, bytes]:
     return result
 
 
+def buyer_contract() -> dict:
+    """Project the server file schema into the bundled client, without a runtime fetch."""
+    v1 = buyer_schema.BuyerV1.model_json_schema()["properties"]
+    schema = buyer_schema.BuyerV2.model_json_schema()
+    properties, definitions = schema["properties"], schema["$defs"]
+    rules = definitions["GuideTerms"]["properties"]["rules"]
+    mapping = rules["items"]["discriminator"]["mapping"]
+    operators = {}
+    for operator, ref in mapping.items():
+        values = definitions[ref.rsplit("/", 1)[-1]]["properties"]["values"]
+        operators[operator] = {
+            "min": values.get("minItems", 0),
+            "max": values["maxItems"],
+        }
+    operands = definitions["ChoiceRule"]["properties"]
+    return {
+        "legacyVersion": v1["schemaVersion"]["const"],
+        "schemaVersion": properties["schemaVersion"]["const"],
+        "requestBytes": buyer_schema.MAX_REQUEST,
+        "maxGuides": properties["guides"]["maxItems"],
+        "maxRules": buyer_schema.MAX_RULES,
+        "maxName": properties["name"]["maxLength"],
+        "maxVersion": properties["version"]["maxLength"],
+        "maxLanguages": properties["languages"]["maxItems"],
+        "languagePattern": f"^{buyer_schema.LANGUAGE}$",
+        "maxNote": operands["note"]["maxLength"],
+        "maxValue": operands["values"]["items"]["maxLength"],
+        "operators": operators,
+    }
+
+
 def client_contract(
     registry: dict, outputs: dict[str, bytes] | None = None
 ) -> tuple[str, str]:
@@ -405,6 +436,7 @@ def client_contract(
         "quickStarts": quick_sources,
         "buyerReleases": dict(releases.pins(releases.CURRENT)),
         "buyerFields": fields,
+        "buyer": buyer_contract(),
     }
     pins = {k: v["planSha256"] for k, v in selected.items() if k in registry}
     return json.dumps(contract, indent=2) + "\n", json.dumps(pins, indent=2) + "\n"

@@ -179,5 +179,48 @@
     "02097@1.0": "c851b3b4ba2eaa2ba0aa90cbd66f5b85429bf6208b43c2e651b19c81c99482a2",
     "02099-1@1.0.2": "802cd838e9fec31682c395e883dbc17c33e53cfb8f7d84cb774394701fff3706",
     "02102@1.0": "d786887c2606e8343d5e7c38a4e9ce6cd8e74cc198225ed011fa0d0ff5d96268"
+  },
+  "buyer": {
+    "legacyVersion": 1,
+    "schemaVersion": 2,
+    "requestBytes": 65536,
+    "maxGuides": 77,
+    "maxRules": 256,
+    "maxName": 80,
+    "maxVersion": 30,
+    "maxLanguages": 12,
+    "languagePattern": "^[a-z]{2,3}(-[A-Z]{2})?$",
+    "maxNote": 280,
+    "maxValue": 512,
+    "operators": {
+      "between": {
+        "min": 2,
+        "max": 2
+      },
+      "equals": {
+        "min": 1,
+        "max": 1
+      },
+      "https": {
+        "min": 0,
+        "max": 0
+      },
+      "languages": {
+        "min": 1,
+        "max": 12
+      },
+      "mediaTypes": {
+        "min": 1,
+        "max": 128
+      },
+      "oneOf": {
+        "min": 1,
+        "max": 128
+      },
+      "present": {
+        "min": 0,
+        "max": 0
+      }
+    }
   }
 }

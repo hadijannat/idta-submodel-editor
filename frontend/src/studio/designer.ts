@@ -1,3 +1,4 @@
+import { buyerContract as limits, buyerLanguage, requestBytes, requestSize } from './buyerContract';
 import clientRelease from './clientRelease.json';
 import { knownLabel, label, formats, requirementLabels } from './language';
 import { comparable } from './model';
@@ -16,10 +17,7 @@ import type {
 } from './types';
 
 type Text = (en: string, de: string) => string;
-export const ruleLimit = 256;
-export const byteLimit = 64 * 1024;
-export const byteLength = (buyer: BuyerRequest) =>
-  new TextEncoder().encode(JSON.stringify(buyer)).length;
+export const byteLength = (buyer: BuyerRequest) => requestBytes(JSON.stringify(buyer));
 
 export function emptyRequest(): BuyerRequest {
   return {
@@ -61,7 +59,7 @@ export function nextRevision(buyer: Buyer, taken: Buyer[]) {
   do {
     revision = prefix + (i++).toString().padStart(parts?.[2].length ?? 0, '0');
   } while (versions.has(revision));
-  return Array.from(revision).length <= 30 ? revision : '';
+  return Array.from(revision).length <= limits.maxVersion ? revision : '';
 }
 
 export const releaseName = (g: Pick<GuideTerms, 'guide' | 'version'>) =>
@@ -139,13 +137,13 @@ export function packageProblem(buyer: BuyerRequest, t: Text) {
       'BaSyx 2.1 kann AAS 3.0 mit XML im Paket nicht prüfen. AASX mit JSON wählen oder vor der Ausgabe AAS 3.1 vereinbaren.'
     );
   if (
-    buyer.languages.length > 12 ||
-    buyer.languages.some((l) => !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(l)) ||
+    buyer.languages.length > limits.maxLanguages ||
+    buyer.languages.some((l) => !buyerLanguage.test(l)) ||
     new Set(buyer.languages).size !== buyer.languages.length
   )
     return t(
-      'Use up to 12 distinct language tags such as en or de-DE.',
-      'Bis zu 12 verschiedene Sprachcodes wie en oder de-DE verwenden.'
+      `Use up to ${limits.maxLanguages} distinct language tags such as en or de-DE.`,
+      `Bis zu ${limits.maxLanguages} verschiedene Sprachcodes wie en oder de-DE verwenden.`
     );
   return '';
 }
@@ -163,15 +161,20 @@ export function designProblem(
 ) {
   if (
     ![buyer.name, buyer.version].every((s) => s.trim() && s.trim() === s) ||
-    Array.from(buyer.name).length > 80 ||
-    Array.from(buyer.version).length > 30
+    Array.from(buyer.name).length > limits.maxName ||
+    Array.from(buyer.version).length > limits.maxVersion
   )
     return t(
-      'Enter a request name and revision without outer spaces. Use up to 80 and 30 characters respectively.',
-      'Name und Version ohne äußere Leerzeichen eingeben. Maximal 80 Zeichen für den Namen und 30 für die Version.'
+      `Enter a request name and revision without outer spaces. Use up to ${limits.maxName} and ${limits.maxVersion} characters respectively.`,
+      `Name und Version ohne äußere Leerzeichen eingeben. Maximal ${limits.maxName} Zeichen für den Namen und ${limits.maxVersion} für die Version.`
     );
   if (!buyer.guides.length)
     return t('Select at least one guide.', 'Mindestens eine Vorlage wählen.');
+  if (buyer.guides.length > limits.maxGuides)
+    return t(
+      `Select at most ${limits.maxGuides} guides.`,
+      `Höchstens ${limits.maxGuides} Vorlagen auswählen.`
+    );
   if (
     originals.some(
       (p) => p.name === buyer.name && p.version === buyer.version && !sameRequest(p, buyer)
@@ -183,27 +186,41 @@ export function designProblem(
     );
   const problem = packageProblem(buyer, t);
   if (problem) return problem;
-  if (measure.rules > ruleLimit)
-    return t('Use at most 256 field rules.', 'Höchstens 256 Feldregeln verwenden.');
-  if (measure.bytes > byteLimit)
+  if (measure.rules > limits.maxRules)
     return t(
-      'This request exceeds 64 KiB. Shorten notes or split the request.',
-      'Diese Anfrage überschreitet 64 KiB. Hinweise kürzen oder Anfrage aufteilen.'
+      `Use at most ${limits.maxRules} field rules.`,
+      `Höchstens ${limits.maxRules} Feldregeln verwenden.`
+    );
+  if (measure.bytes > limits.requestBytes)
+    return t(
+      `This request exceeds ${requestSize}. Shorten notes or split the request.`,
+      `Diese Anfrage überschreitet ${requestSize}. Hinweise kürzen oder Anfrage aufteilen.`
     );
   const issue = firstRuleProblem(buyer, t);
   return issue ? [releaseName(issue.group), issue.field, issue.message].join(' · ') : '';
 }
 
 export function ruleProblem(r: FieldRule, t: Text) {
-  if (Array.from(r.note).length > 280)
+  if (Array.from(r.note).length > limits.maxNote)
     return t(
-      'Shorten the supplier note to 280 characters.',
-      'Lieferantenhinweis auf 280 Zeichen kürzen.'
+      `Shorten the supplier note to ${limits.maxNote} characters.`,
+      `Lieferantenhinweis auf ${limits.maxNote} Zeichen kürzen.`
     );
+  const { min, max } = limits.operators[r.operator];
+  if (r.values.length < min || r.values.length > max) {
+    if (max === 0)
+      return t('Remove the values for this condition.', 'Werte für diese Bedingung entfernen.');
+    if (max === 1) return t('Enter one value.', 'Einen Wert eingeben.');
+    if (min === max) return t('Enter both limits.', 'Beide Grenzen eingeben.');
+    return t(`Use ${min} to ${max} values.`, `${min} bis ${max} Werte verwenden.`);
+  }
   if (r.values.some((v) => !v.trim())) return t('Complete each value.', 'Alle Werte eingeben.');
-  if (r.values.some((v) => Array.from(v).length > 512))
-    return t('Use at most 512 characters per value.', 'Je Wert höchstens 512 Zeichen verwenden.');
-  if (r.operator === 'languages' && r.values.some((v) => !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(v)))
+  if (r.values.some((v) => Array.from(v).length > limits.maxValue))
+    return t(
+      `Use at most ${limits.maxValue} characters per value.`,
+      `Je Wert höchstens ${limits.maxValue} Zeichen verwenden.`
+    );
+  if (r.operator === 'languages' && r.values.some((v) => !buyerLanguage.test(v)))
     return t('Use language tags such as en or de-DE.', 'Sprachcodes wie en oder de-DE verwenden.');
   if (r.operator !== 'between' && new Set(r.values).size !== r.values.length)
     return t('Remove duplicate values.', 'Doppelte Werte entfernen.');

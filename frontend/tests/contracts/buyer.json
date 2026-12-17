@@ -1,0 +1,29 @@
+{
+  "languageTags": [
+    {"tag": "en", "valid": true},
+    {"tag": "de-DE", "valid": true},
+    {"tag": "fil", "valid": true},
+    {"tag": "pt-BR", "valid": true},
+    {"tag": "abc-ZZ", "valid": true},
+    {"tag": "EN", "valid": false},
+    {"tag": "en-us", "valid": false},
+    {"tag": "en_US", "valid": false},
+    {"tag": "zh-Hans", "valid": false},
+    {"tag": "de-DE-1996", "valid": false},
+    {"tag": "EN-GB", "valid": false},
+    {"tag": " en", "valid": false, "legacy": "en"},
+    {"tag": "en\n", "valid": false, "legacy": "en"},
+    {"tag": "", "valid": false},
+    {"tag": "engg", "valid": false}
+  ],
+  "counts": {"guides": [77, 78], "rules": [256, 257], "languages": [12, 13], "bytes": [65536, 65537]},
+  "operators": [
+    {"operator": "present", "min": 0, "max": 0},
+    {"operator": "https", "min": 0, "max": 0},
+    {"operator": "equals", "min": 1, "max": 1},
+    {"operator": "between", "min": 2, "max": 2},
+    {"operator": "languages", "min": 1, "max": 12},
+    {"operator": "mediaTypes", "min": 1, "max": 128},
+    {"operator": "oneOf", "min": 1, "max": 128}
+  ]
+}
