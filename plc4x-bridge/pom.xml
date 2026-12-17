@@ -10,6 +10,12 @@
     <packaging>jar</packaging>
 
     <name>PLC4X Bridge</name>
+    <licenses>
+        <license>
+            <name>Mozilla Public License 2.0</name>
+            <url>https://mozilla.org/MPL/2.0/</url>
+        </license>
+    </licenses>
     <description>PLC4X to BaSyx AAS Bridge - Reads PLC values and pushes to AAS Server</description>
 
     <parent>

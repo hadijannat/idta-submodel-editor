@@ -10,13 +10,20 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
-    parts = ["Supplier Studio\n\nBundled reference materials and software licences"]
+    parts = [
+        "Supplier Studio · Source and licences",
+        "This build includes the editor's code under MPL 2.0. "
+        "For the corresponding source, see the source archive supplied with "
+        "this distribution or the matching revision at "
+        "https://github.com/hadijannat/idta-submodel-editor.",
+    ]
     for title, path in (
         (
             "IDTA and contributors",
             ROOT / "backend/app/services/studio/resources/NOTICE.md",
         ),
-        ("IDTA Submodel Editor", ROOT / "LICENSE.txt"),
+        ("IDTA Submodel Editor · MPL 2.0", ROOT / "LICENSE.txt"),
+        ("Earlier MIT material", ROOT / "LICENSES/MIT.txt"),
         ("Inter", ROOT / "frontend/public/studio-assets/Inter-LICENSE.txt"),
         ("React", ROOT / "frontend/node_modules/react/LICENSE"),
         ("React DOM", ROOT / "frontend/node_modules/react-dom/LICENSE"),

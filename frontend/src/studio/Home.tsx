@@ -202,6 +202,16 @@ export default function Home({
                 'Entwürfe bleiben im Browser. Der Editor-Dienst verarbeitet die Dateien.'
               )}
         </span>
+        {!standalone && (
+          <a
+            className="textButton"
+            href="/studio-assets/project-notice.txt"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t('Licence and source', 'Lizenz und Quellcode')}
+          </a>
+        )}
         {drafts.length > 0 && (
           <div className="row wrap gap-md">
             <button className="textButton" onClick={dialogTrigger(onBuyer)}>
