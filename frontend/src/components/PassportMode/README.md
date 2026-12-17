@@ -248,7 +248,7 @@ Test files:
 - `utils/__tests__/pieChart.test.ts` - Pie chart math
 - `__tests__/PassportMode.test.ts` - Module exports
 - `__tests__/PassportCard.test.ts` - Card routing
-- `__tests__/PassportView.integration.test.tsx` - Toggle + live update
+- `__tests__/PassportView.integration.test.tsx` covers live updates, preference restoration and cancellation of the 150 ms loading timer on exit or unmount. Returning to Passport starts a new interval.
 
 ## Known Limitations
 

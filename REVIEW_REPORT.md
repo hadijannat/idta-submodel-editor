@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Passport transition cleanup · 2026-12-17
+
+| Priority | Finding | Resolution and evidence |
+| --- | --- | --- |
+| P2 | A pending Passport timer could update a closed view or reveal a newly reopened card too soon. The [frontend job](https://github.com/hadijannat/idta-submodel-editor/actions/runs/49996326393/job/154111764010) reported a callback after teardown. | Scope the timer to the active transition in `frontend/src/components/PassportMode/index.tsx`. Two deterministic regression tests prove cleanup on unmount and a complete interval after reopening. |
+
 ### Buyer schema and field catalogue · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |

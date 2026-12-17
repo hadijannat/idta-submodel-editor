@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { SubmodelUISchema, UIElementSchema } from '../../../types/ui-schema';
 import type { SubmodelFormData } from '../../../types/aas-elements';
 import { PassportView } from '../index';
@@ -81,6 +81,8 @@ const makeFormData = (value: string): SubmodelFormData => ({
 describe('PassportView integration', () => {
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   beforeEach(() => {
@@ -124,6 +126,53 @@ describe('PassportView integration', () => {
     await waitFor(() => {
       expect(screen.getByText('456')).toBeInTheDocument();
     }, { timeout: 500 });
+  });
+
+  it('cancels the pending passport transition on unmount', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const schema = makeSchema([baseElement({ idShort: 'SerialNumber', modelType: 'Property' })]);
+    const { unmount } = render(
+      <PassportView schema={schema} formData={makeFormData('123')}>
+        <div>Editor content</div>
+      </PassportView>
+    );
+
+    const start = vi.spyOn(globalThis, 'setTimeout');
+    const cancel = vi.spyOn(globalThis, 'clearTimeout');
+    fireEvent.click(screen.getByRole('button', { name: /passport view/i }));
+    const loading = start.mock.calls.findIndex(([, delay]) => delay === 150);
+    expect(loading).toBeGreaterThanOrEqual(0);
+    const timer = start.mock.results[loading].value;
+    expect(cancel).not.toHaveBeenCalledWith(timer);
+    unmount();
+    expect(cancel).toHaveBeenCalledWith(timer);
+  });
+
+  it('gives a reopened passport its own loading interval', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const schema = makeSchema([baseElement({ idShort: 'SerialNumber', modelType: 'Property' })]);
+    render(
+      <PassportView schema={schema} formData={makeFormData('123')}>
+        <div>Editor content</div>
+      </PassportView>
+    );
+
+    const passport = screen.getByRole('button', { name: /passport view/i });
+    fireEvent.click(passport);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    fireEvent.click(screen.getByRole('button', { name: /editor/i }));
+    expect(screen.getByText('Editor content')).toBeVisible();
+    fireEvent.click(passport);
+    act(() => {
+      vi.advanceTimersByTime(149);
+    });
+    expect(screen.queryByText('123')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByText('123')).toBeVisible();
   });
 
   it('restores initial mode from jsdom localStorage', () => {
