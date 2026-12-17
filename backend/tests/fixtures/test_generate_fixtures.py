@@ -26,6 +26,23 @@ _SPEC.loader.exec_module(generate_fixtures)
 normalize_fixture_json = generate_fixtures.normalize_fixture_json
 
 
+@pytest.mark.parametrize(
+    "stem", ["digital-nameplate-filled", "carbon-footprint-filled"]
+)
+def test_checked_in_filled_pair_matches_one_stable_instance(stem):
+    fixtures = Path(__file__).parent
+    companion = (fixtures / "json" / f"{stem}.json").read_bytes()
+    with zipfile.ZipFile(fixtures / "aasx" / f"{stem}.aasx") as package:
+        assert package.read("aasx/data.json") == companion
+
+    document = json.loads(companion)
+    (submodel,) = document["submodels"]
+    (shell,) = document["assetAdministrationShells"]
+    (reference,) = shell["submodels"]
+    assert submodel["id"] == f"urn:example:submodel:{stem}"
+    assert reference["keys"][0]["value"] == submodel["id"]
+
+
 def test_normalize_fixture_json_sorts_value_reference_pairs_recursively():
     data = {
         "outer": [
