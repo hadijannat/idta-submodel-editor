@@ -9,6 +9,19 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Frontend dependency advisories · 2026-12-17
+
+The existing `npm audit --audit-level=high` check on `frontend/package-lock.json` identified two critical and four high-severity dependencies. Each update has its own commit. Only Zod and Vite need new minimum versions in `frontend/package.json`. The pull request records the results from a clean install, the same audit gate and full default Chromium regression suite.
+
+| Priority | Finding | Patch under review |
+| --- | --- | --- |
+| P1 | Critical advisory in cross-spawn | 7.1.2 · #395 |
+| P1 | High advisory in brace-expansion | 5.0.12 · #389 |
+| P1 | High advisory in source-map-js | 1.2.2 · #380 |
+| P1 | High advisories in undici | 7.30.1 · #383 |
+| P1 | High advisory in Zod | 4.6.7 · #388 |
+| P1 | Critical advisory in the Vite development server | 8.1.7 on the existing minor line. The 8.3.5 proposal in #381 still fails [the updated advisory](https://github.com/advisories/GHSA-p4f5-76q4-ffq7). |
+
 ### Incoming inspection · 2026-12-17
 
 | Priority | Finding | Resolution and evidence |
