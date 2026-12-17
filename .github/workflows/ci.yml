@@ -520,6 +520,21 @@ jobs:
         if: env.BUILD_BACKEND_IMAGE == 'true'
         run: docker build -t idta-backend:ci ./backend
 
+      - name: Test backend on the production Python runtime
+        if: env.BUILD_BACKEND_IMAGE == 'true'
+        run: |
+          set -euo pipefail
+          git archive HEAD | docker run --rm -i --network none \
+            -e ENV=development -e HOME=/tmp -e XDG_CACHE_HOME=/tmp/cache \
+            -e PYTHONPATH=/tmp/repo/backend -w /tmp \
+            idta-backend:ci sh -ec '
+              mkdir /tmp/repo && cd /tmp/repo
+              tar -xf -
+              python --version
+              python -m pip check
+              python -m pytest -q -p no:cacheprovider backend/tests
+            '
+
       - name: Smoke test backend image startup
         if: env.BUILD_BACKEND_IMAGE == 'true'
         run: |
