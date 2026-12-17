@@ -263,7 +263,8 @@ export async function inspectDelivery(
   return report;
 }
 
-export const attachment = (file: File) => upload(file, 'attachment');
+export const attachment = (file: File, signal?: AbortSignal) =>
+  upload(file, 'attachment', undefined, signal);
 
 function payload(d: Draft) {
   return {

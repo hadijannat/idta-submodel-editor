@@ -1,30 +1,19 @@
 import BuyerSummary from './BuyerSummary';
-import { useContext, useMemo, useRef, useState } from 'react';
-import { attachment, upload, type Separator } from './api';
-import { download, saveJson } from './downloads';
+import { useMemo, useState } from 'react';
+import type { Separator } from './api';
+import { useImportRead } from './useImportRead';
+import { ColumnMapping } from './ColumnMapping';
+import { readMapping } from './readMapping';
+import { exampleParts, readSheet, stageAttachments } from './importFiles';
+import { download } from './downloads';
 import { exampleFile } from './http';
-import { columns, guess, proposeUpdate, toDrafts } from './catalogue';
+import { guess, proposeUpdate, toDrafts } from './catalogue';
 import { indexIdentities, quickIssues } from './productChecks';
-import { label } from './language';
-import { Language, useText } from './locale';
-import { assureField, diff, examples, lookup, nameplate, setText, snapshot, textOf } from './model';
+import { useText } from './locale';
+import { diff, examples, lookup, nameplate, snapshot, textOf } from './model';
 import { ChangeList } from './ChangeList';
 import { Drop, Feedback, FilePicker, Icon, Loading, Modal } from './ui';
-import type {
-  Buyer,
-  Catalogue,
-  Draft,
-  FilePart,
-  Mapping,
-  Mutate,
-  Preferences,
-  Sheet,
-  TextSource,
-} from './types';
-
-// At most 60 headings of 4,000 code points. A JSON escape takes up to
-// six bytes, with room for the name, mapping keys and indentation.
-const mappingByteLimit = 60 * 4000 * 6 + 16 * 1024;
+import type { Buyer, Catalogue, Draft, FilePart, Mapping, Preferences, Sheet } from './types';
 
 interface Props {
   catalogue: Catalogue;
@@ -37,7 +26,7 @@ interface Props {
 export default function ImportData({ catalogue, drafts, prefs, close, apply }: Props) {
   const t = useText();
   const [sheet, setSheet] = useState<Sheet>();
-  const latest = useRef(0);
+  const { busy, error, setError, read } = useImportRead();
   const [csv, setCsv] = useState<File>();
   const [separatorChoice, setSeparatorChoice] = useState<Separator>();
   const [committing, setCommitting] = useState(false);
@@ -46,8 +35,6 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
   const [mapName, setMapName] = useState('');
   const [buyer, setBuyer] = useState<Buyer | null>(null);
   const [files, setFiles] = useState<FilePart[]>([]);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [examplesOnly, setExamplesOnly] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -97,88 +84,39 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
     return products.map((d) => quickIssues(d, owners, catalogue));
   }, [products, drafts, catalogue]);
   const ready = scan.filter((issues) => !issues.length).length;
-  async function load(input?: File, separator?: Separator) {
-    const generation = ++latest.current;
-    const example = !input;
-    setBusy(true);
-    setError('');
+  function load(input?: File, separator?: Separator) {
     if (!separator) setFiles([]);
     setCsv(input && /\.csv$/i.test(input.name) ? input : undefined);
     setSeparatorChoice(separator);
-    try {
-      const file = input ?? (await exampleFile('example-catalogue.csv'));
-      if (generation !== latest.current) return;
-      if (!/\.(csv|xlsx)$/i.test(file.name))
-        throw new Error(
-          t('Choose a CSV or XLSX spreadsheet.', 'CSV- oder XLSX-Tabelle auswählen.')
+    void read(
+      async (signal) => {
+        const file = input ?? (await exampleFile('example-catalogue.csv', signal));
+        if (!/\.(csv|xlsx)$/i.test(file.name))
+          throw new Error(
+            t('Choose a CSV or XLSX spreadsheet.', 'CSV- oder XLSX-Tabelle auswählen.')
+          );
+        const data = await readSheet(file, separator, signal);
+        const samples = input ? undefined : await exampleParts(signal);
+        signal.throwIfAborted();
+        const saved = prefs.mappings.find(
+          (m) => JSON.stringify(m.columns) === JSON.stringify(data.columns)
         );
-      const data = await upload(file, 'source', separator);
-      if (generation !== latest.current) return;
-      if (!('columns' in data) || !Array.isArray(data.columns) || !Array.isArray(data.rows))
-        throw new Error('Choose a CSV or XLSX spreadsheet.');
-      setExamplesOnly(example);
-      const saved = prefs.mappings.find(
-        (m) => JSON.stringify(m.columns) === JSON.stringify(data.columns)
-      );
-      setSheet(data);
-      setMapping(saved?.mapping ?? guess(data.columns));
-      setSourceName(file.name);
-      setMapName(saved?.name ?? file.name.replace(/\.[^.]+$/, '').slice(0, 100));
-      setKeep(false);
-      if (example) {
-        const samples = await Promise.all(
-          ['company-logo.svg', 'test-marking.svg'].map(async (name) =>
-            attachment(await exampleFile(name))
-          )
-        );
-        if (generation === latest.current) setFiles(samples);
-      }
-    } catch (e) {
-      if (generation !== latest.current) return;
-      setSheet(undefined);
-      setError((e as Error).message);
-    } finally {
-      if (generation === latest.current) setBusy(false);
-    }
+        setExamplesOnly(!input);
+        setSheet(data);
+        setMapping(saved?.mapping ?? guess(data.columns));
+        setSourceName(file.name);
+        setMapName(saved?.name ?? file.name.replace(/\.[^.]+$/, '').slice(0, 100));
+        setKeep(false);
+        if (samples) setFiles(samples);
+      },
+      () => setSheet(undefined)
+    );
   }
-  async function addParts(items: File[]) {
-    if (items.length > 30) {
-      setError(t('Choose up to 30 files at once.', 'Höchstens 30 Dateien auf einmal.'));
-      return;
-    }
-    // Keep the staging area within the same encoded-file budget as a
-    // review. A file shared by many products is staged and saved only once.
-    const encoded =
-      files.reduce((total, f) => total + f.data.length, 0) +
-      items.reduce((total, f) => total + 4 * Math.ceil(f.size / 3), 0);
-    if (encoded > 36 * 1024 * 1024) {
-      setError(
-        t(
-          'These files exceed the 36 MiB import limit. Import smaller groups of files.',
-          'Diese Dateien überschreiten das Importlimit von 36 MiB. Kleinere Dateigruppen importieren.'
-        )
-      );
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      const buffer: FilePart[] = [];
-      for (const file of items) buffer.push(await attachment(file));
-      const combined = [...files, ...buffer];
-      if (new Set(combined.map((item) => item.path.toLowerCase())).size !== combined.length)
-        throw new Error(
-          t(
-            'Two files share a name. Remove the previous file first.',
-            'Doppelter Dateiname. Vorherige Datei entfernen.'
-          )
-        );
-      setFiles(combined);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  function addParts(items: File[]) {
+    void read(async (signal) => {
+      const next = await stageAttachments(files, items, signal, t);
+      if (!signal.aborted) setFiles(next);
+    });
   }
   function showPreview() {
     const assigned = Object.values(mapping);
@@ -198,46 +136,23 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
     setError('');
     setPreview(true);
   }
-  async function loadMapping(file: File) {
-    if (busy) return;
-    const generation = latest.current;
-    setBusy(true);
-    try {
-      if (!sheet || file.size > mappingByteLimit) throw new Error();
-      const m = JSON.parse(await file.text());
-      if (generation !== latest.current) return;
-      if (
-        !m ||
-        typeof m.name !== 'string' ||
-        !m.mapping ||
-        typeof m.mapping !== 'object' ||
-        Array.isArray(m.mapping) ||
-        !m.columns ||
-        JSON.stringify(m.columns) !== JSON.stringify(sheet.columns) ||
-        !Object.entries(m.mapping).every(
-          ([key, v]) =>
-            columns.some((col) => col[0] === key) &&
-            typeof v === 'number' &&
-            Number.isInteger(v) &&
-            v >= 0 &&
-            v < sheet.columns.length
-        )
-      )
-        throw new Error();
-      setMapping(m.mapping);
-      setMapName(m.name.slice(0, 100));
-      setError('');
-    } catch {
-      if (generation !== latest.current) return;
-      setError(
-        t(
-          'This mapping does not match the sheet headings.',
-          'Zuordnung passt nicht zu den Spaltenüberschriften.'
-        )
-      );
-    } finally {
-      if (generation === latest.current) setBusy(false);
-    }
+  function loadMapping(file: File) {
+    if (busy || !sheet) return;
+    void read(async (signal) => {
+      try {
+        const saved = await readMapping(file, sheet, signal);
+        if (signal.aborted) return;
+        setMapping(saved.mapping);
+        setMapName(saved.name);
+      } catch {
+        throw new Error(
+          t(
+            'This mapping does not match the sheet headings.',
+            'Zuordnung passt nicht zu den Spaltenüberschriften.'
+          )
+        );
+      }
+    });
   }
   const separators = csv && (
     <div className="row wrap">
@@ -350,7 +265,6 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               className="textButton"
               disabled={busy}
               onClick={() => {
-                latest.current++;
                 setSheet(undefined);
                 setCsv(undefined);
                 setFiles([]);
@@ -361,114 +275,18 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
             </button>
           </div>
           {separators}
-          <div className="row wrap gap-sm">
-            <label className="field flex">
-              <span>{t('Column mapping', 'Spaltenzuordnung')}</span>
-              <select
-                disabled={busy}
-                aria-label={t('Saved mapping', 'Gespeicherte Zuordnung')}
-                value={prefs.mappings.findIndex(
-                  (m) =>
-                    JSON.stringify(m.columns) === JSON.stringify(sheet.columns) &&
-                    JSON.stringify(m.mapping) === JSON.stringify(mapping)
-                )}
-                onChange={(e) => {
-                  const item = prefs.mappings[Number(e.target.value)];
-                  setMapping(item?.mapping ?? guess(sheet.columns));
-                  if (item) setMapName(item.name);
-                }}
-              >
-                <option value="-1">
-                  {t('Suggested or edited', 'Vorgeschlagen oder bearbeitet')}
-                </option>
-                {prefs.mappings.map((m, i) => (
-                  <option
-                    value={i}
-                    key={i}
-                    disabled={JSON.stringify(m.columns) !== JSON.stringify(sheet.columns)}
-                  >
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <FilePicker
-              disabled={busy}
-              label={t('Load mapping', 'Zuordnung laden')}
-              accept=".json"
-              onFiles={(f) => void loadMapping(f[0])}
-            />
-            <button
-              className="button light"
-              disabled={busy}
-              onClick={() =>
-                saveJson('nameplate-mapping.json', {
-                  name: mapName,
-                  columns: sheet.columns,
-                  mapping,
-                })
-              }
-            >
-              <Icon name="download" size={16} />
-              {t('Save JSON', 'JSON speichern')}
-            </button>
-          </div>
-          <div
-            className="scrollList bordered mappingTable"
-            role="region"
-            aria-label={t('Column mapping', 'Spaltenzuordnung')}
-            tabIndex={0}
-          >
-            <div className="mappingHeading">
-              <span>{t('Nameplate field', 'Zielfeld')}</span>
-              <span>{t('Source column', 'Quellspalte')}</span>
-              <span>{t('First row', 'Erste Zeile')}</span>
-            </div>
-            {columns.map(([key, title]) => (
-              <div key={key} className="mappingRow">
-                <label htmlFor={'mapping-' + key}>{title}</label>
-                <select
-                  disabled={busy}
-                  id={'mapping-' + key}
-                  value={mapping[key] ?? ''}
-                  onChange={(e) => {
-                    const next = { ...mapping };
-                    if (e.target.value === '') delete next[key];
-                    else next[key] = Number(e.target.value);
-                    setMapping(next);
-                  }}
-                >
-                  <option value="">{t('Skip', 'Auslassen')}</option>
-                  {sheet.columns.map((h, i) => (
-                    <option key={i} value={i}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-                <small>{sheet.rows[0][mapping[key]] || '—'}</small>
-              </div>
-            ))}
-          </div>
-          <label className="check">
-            <input
-              type="checkbox"
-              disabled={busy}
-              checked={keep}
-              onChange={(e) => setKeep(e.target.checked)}
-            />
-            {t('Save this mapping for repeat orders', 'Zuordnung für weitere Aufträge speichern')}
-          </label>
-          {keep && (
-            <label className="field">
-              <span>{t('Mapping name', 'Name der Zuordnung')}</span>
-              <input
-                disabled={busy}
-                value={mapName}
-                maxLength={100}
-                onChange={(e) => setMapName(e.target.value)}
-              />
-            </label>
-          )}
+          <ColumnMapping
+            sheet={sheet}
+            mappings={prefs.mappings}
+            busy={busy}
+            mapping={mapping}
+            setMapping={setMapping}
+            mapName={mapName}
+            setMapName={setMapName}
+            keep={keep}
+            setKeep={setKeep}
+            loadMapping={loadMapping}
+          />
           <div className="row wrap spread">
             <div className="flex">
               <strong>
@@ -632,240 +450,6 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
       )}
       {committing && <Loading label={t('Saving drafts…', 'Entwürfe speichern…')} />}
       {busy && <Loading label={t('Reading files…', 'Dateien lesen…')} />}
-      <Feedback message={error} />
-    </Modal>
-  );
-}
-
-export function Datasheet({
-  d,
-  catalogue,
-  close,
-  mutate,
-}: {
-  d: Draft;
-  catalogue: Catalogue;
-  close: () => void;
-  mutate: Mutate;
-}) {
-  const t = useText();
-  const locale = useContext(Language);
-  const [source, setSource] = useState<TextSource>();
-  const [fileName, setFileName] = useState('');
-  const [page, setPage] = useState(0);
-  const [search, setSearch] = useState('');
-  const [choice, setChoice] = useState('ManufacturerName');
-  const [value, setValue] = useState('');
-  const [evidence, setEvidence] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const keys = [
-    'ManufacturerName',
-    'CityName',
-    'PostalCode',
-    'CountryCode',
-    'TypeNameOfProduct',
-    'SerialNumber',
-    'UniqueProductIdentifier',
-    'ArticleNumber',
-    'ModelNameOfProduct',
-    'ProductTypeId',
-    'DateOfManufacture',
-    'OrderCodeOfProduct',
-  ];
-  async function load(file: File) {
-    if (busy) return;
-    setError('');
-    setBusy(true);
-    try {
-      if (!/\.pdf$/i.test(file.name))
-        throw new Error(t('Choose a text PDF.', 'Text-PDF auswählen.'));
-      const result = await upload(file, 'source');
-      if (!('pages' in result) || !Array.isArray(result.pages))
-        throw new Error('Choose a text PDF.');
-      setSource(result);
-      setFileName(file.name);
-      setPage(0);
-      setValue('');
-      setEvidence('');
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  const current = source?.pages[page];
-  const lines =
-    current?.text
-      .split('\n')
-      .filter((line) => line.trim() && line.toLowerCase().includes(search.toLowerCase()))
-      .slice(0, 350) ?? [];
-  const existing = textOf(lookup(nameplate(d), choice));
-  function chooseLine(line: string) {
-    setEvidence(line);
-    setValue(line.replace(/^[^:]{1,60}:\s*/, '').trim());
-    const hints: Record<string, string> = {
-      manufacturer: 'ManufacturerName',
-      hersteller: 'ManufacturerName',
-      serial: 'SerialNumber',
-      seriennummer: 'SerialNumber',
-      city: 'CityName',
-      stadt: 'CityName',
-      country: 'CountryCode',
-      postal: 'PostalCode',
-      plz: 'PostalCode',
-      article: 'ArticleNumber',
-      product: 'TypeNameOfProduct',
-    };
-    const matched = Object.keys(hints).find((k) => line.toLowerCase().startsWith(k));
-    if (matched) setChoice(hints[matched]);
-  }
-  return (
-    <Modal
-      title={t('Use a datasheet', 'Datenblatt nutzen')}
-      onClose={close}
-      wide={!!source}
-      eyebrow={fileName || t('Text PDF', 'Text-PDF')}
-    >
-      {!source ? (
-        <Drop onFiles={(f) => void load(f[0])}>
-          <div className="uploadZone">
-            <Icon name="file" size={32} />
-            <h3>{t('Choose a PDF with selectable text', 'PDF mit auswählbarem Text wählen')}</h3>
-            <p>
-              {t(
-                'Up to 40 pages. No external AI service is used.',
-                'Bis zu 40 Seiten. Keine externen KI-Dienste.'
-              )}
-            </p>
-            <FilePicker
-              label={t('Choose PDF', 'PDF auswählen')}
-              accept=".pdf"
-              disabled={busy}
-              onFiles={(f) => void load(f[0])}
-            />
-          </div>
-        </Drop>
-      ) : (
-        <>
-          <div className="row wrap">
-            <select
-              className="compact"
-              aria-label={t('Source page', 'Quellseite')}
-              value={page}
-              onChange={(e) => {
-                setPage(Number(e.target.value));
-                setValue('');
-                setEvidence('');
-              }}
-            >
-              {source.pages.map((item, i) => (
-                <option key={i} value={i}>
-                  {t('Page ', 'Seite ') + item.page}
-                </option>
-              ))}
-            </select>
-            <label className="search flex">
-              <Icon name="search" />
-              <input
-                type="search"
-                aria-label={t('Search page', 'Seite durchsuchen')}
-                placeholder={t('Find a value on this page', 'Wert auf dieser Seite finden')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </label>
-          </div>
-          <div className="scrollList bordered pdfLines">
-            {lines.map((line, i) => (
-              <button
-                key={i}
-                className={line === evidence ? 'selected' : ''}
-                onClick={() => chooseLine(line)}
-              >
-                {line}
-              </button>
-            ))}
-            {!lines.length && <p>{t('No matching lines.', 'Keine passenden Zeilen.')}</p>}
-          </div>
-          <div className="cols2">
-            <label className="field">
-              <span>{t('Destination field', 'Zielfeld')}</span>
-              <select value={choice} onChange={(e) => setChoice(e.target.value)}>
-                {keys.map((key) => (
-                  <option key={key} value={key}>
-                    {label(key, locale)}
-                    {[
-                      'ManufacturerName',
-                      'CityName',
-                      'TypeNameOfProduct',
-                      'ModelNameOfProduct',
-                    ].includes(key)
-                      ? ' · EN'
-                      : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>{t('Value to confirm', 'Wert bestätigen')}</span>
-              <input
-                placeholder={t('Select a line above', 'Oben eine Zeile wählen')}
-                disabled={!evidence}
-                maxLength={250000}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-              />
-            </label>
-          </div>
-          {existing && (
-            <Feedback
-              kind="hint"
-              message={
-                t('Replaces the current value “', 'Ersetzt den aktuellen Wert „') + existing + '”'
-              }
-            />
-          )}
-          <div className="actions">
-            <button className="button light" onClick={close}>
-              {t('Cancel', 'Abbrechen')}
-            </button>
-            <button
-              className="button primary"
-              disabled={!evidence || !value.trim() || value.length > 250000}
-              onClick={() => {
-                const accepted = mutate(
-                  (next) => {
-                    setText(assureField(next, catalogue, choice), value.trim());
-                    next.citations = next.citations.filter((c) => c.key !== choice + '.en');
-                    next.citations.push({
-                      key: choice + '.en',
-                      value: value.trim(),
-                      text: evidence,
-                      file: fileName,
-                      page: current!.page,
-                      sha256: source.sha256,
-                    });
-                  },
-                  t('Accepted PDF value · ', 'PDF-Wert übernommen · ') + label(choice, locale)
-                );
-                if (accepted) close();
-                else
-                  setError(
-                    t(
-                      'The draft did not accept the value. Check the field type and try again.',
-                      'Wert nicht übernommen. Feldtyp prüfen und erneut versuchen.'
-                    )
-                  );
-              }}
-            >
-              <Icon name="check" />
-              {t('Confirm value', 'Wert übernehmen')}
-            </button>
-          </div>
-        </>
-      )}
-      {busy && <Loading label={t('Reading text…', 'Text lesen…')} />}
       <Feedback message={error} />
     </Modal>
   );

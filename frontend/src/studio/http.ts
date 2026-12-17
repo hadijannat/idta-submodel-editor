@@ -63,8 +63,8 @@ export async function request<T>(path: string, init?: RequestInit, sha256?: stri
   }
 }
 
-export async function exampleFile(name: string) {
-  const r = await fetch('/studio-assets/' + name);
+export async function exampleFile(name: string, signal?: AbortSignal) {
+  const r = await fetch('/studio-assets/' + name, { signal });
   if (!r.ok) throw new Error('Could not load the example file.');
   return new File([await r.blob()], name);
 }
