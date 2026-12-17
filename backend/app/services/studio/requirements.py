@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
 from aas_core3 import types as t30, verification as v30
@@ -17,9 +16,10 @@ from pydantic import (
     model_validator,
 )
 
-from . import releases
+from . import published, releases
 from .guide_integers import invalid_integer
-from .models import compact
+from .models import compact, excessive_duration_precision
+from .published import can_identifier, non_negative, numeric
 from .requirement_fields import GuideField, field_catalogue, installed
 from .safety import StudioError
 
@@ -93,8 +93,15 @@ class ExactRule(FieldRule):
 
 
 class ChoiceRule(FieldRule):
-    operator: Literal["oneOf", "languages", "mediaTypes"]
+    operator: Literal["oneOf", "mediaTypes"]
     values: list[Operand] = Field(min_length=1, max_length=128)
+
+
+class LanguageRule(FieldRule):
+    operator: Literal["languages"]
+    values: list[Annotated[str, Field(pattern=f"^{LANGUAGE}$")]] = Field(
+        min_length=1, max_length=12
+    )
 
 
 class IntervalRule(FieldRule):
@@ -103,7 +110,7 @@ class IntervalRule(FieldRule):
 
 
 Rule = Annotated[
-    PresenceRule | ExactRule | ChoiceRule | IntervalRule,
+    PresenceRule | ExactRule | ChoiceRule | LanguageRule | IntervalRule,
     Field(discriminator="operator"),
 ]
 
@@ -148,23 +155,17 @@ class BuyerV2(BuyerTerms):
         return self
 
 
-def numeric(value: str) -> Decimal | None:
-    """Compare the supplied lexical numbers directly, without binary rounding."""
-    if not re.fullmatch(
-        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value
-    ):
-        return None
-    try:
-        return Decimal(value)
-    except InvalidOperation:
-        return None
-
-
 def _property(value: str, field: GuideField, target: str) -> bool:
     if field.valueType is None:
         return False
     if invalid_integer(
         {"modelType": "Property", "valueType": field.valueType, "value": value}
+    ):
+        return False
+    if (
+        (field.nonNegative and not non_negative(value))
+        or (field.canIdentifier and not can_identifier(value))
+        or (field.durationPrecision and excessive_duration_precision(value))
     ):
         return False
     if field.bounds:
@@ -190,12 +191,11 @@ def _rule_error(rule: Rule, field: GuideField, profile: BuyerV2) -> str | None:
         return "Supply nonblank values."
     if op != "between" and len(set(values)) != len(values):
         return "Remove duplicate values."
-    if op == "languages" and (
-        len(values) > 12 or not all(re.fullmatch(LANGUAGE, v) for v in values)
-    ):
-        return "Use up to 12 language codes such as en or de-DE."
-    if op == "mediaTypes" and not all(re.fullmatch(MEDIA, v) for v in values):
-        return "Use exact lowercase media types without parameters."
+    if op == "mediaTypes":
+        if not all(re.fullmatch(MEDIA, v) for v in values):
+            return "Use exact lowercase media types without parameters."
+        if field.mediaTypes and not set(values).issubset(field.mediaTypes):
+            return "Select media types permitted by the template."
     if op in ("equals", "oneOf", "between"):
         if not all(_property(v, field, profile.target) for v in values):
             return "Use values within the field type and template bounds."
@@ -213,9 +213,15 @@ def _rule_error(rule: Rule, field: GuideField, profile: BuyerV2) -> str | None:
 
 
 def _bind(terms: GuideTerms, profile: BuyerV2, entry: dict) -> None:
+    if not terms.rules:
+        # Keep the integrity check even when no field descriptors are needed.
+        if "environment" not in entry:
+            published.plan_bytes(terms.guide)
+        return
     fields = {f.field: f for f in field_catalogue(terms.guide, entry).fields}
     seen: set[str] = set()
-    selected: dict[str, str] = {}
+    selected: dict[str, set[str]] = {}
+    fixed: set[str] = set()
     for i, rule in enumerate(terms.rules, 1):
         where = f"{terms.guide}, rule {i}"
         field = fields.get(rule.field)
@@ -226,13 +232,19 @@ def _bind(terms: GuideTerms, profile: BuyerV2, entry: dict) -> None:
         seen.add(rule.field)
         if message := _rule_error(rule, field, profile):
             raise StudioError(f"{where}. {message}")
-        if rule.severity == "required" and rule.scope == "every":
-            for constraint in field.alternatives:
-                group, branch = constraint.split("=", 1)
-                if selected.setdefault(group, branch) != branch:
-                    raise StudioError(
-                        f"{where}. Choose one of the mutually exclusive branches."
-                    )
+        if rule.severity == "recommended":
+            continue
+        for choice in field.alternatives:
+            branches = selected.setdefault(choice.group, set())
+            branches.add(choice.branch)
+            # Each submodel must satisfy its own rules. Only separate occurrences
+            # of a repeated parent can satisfy two different existential choices.
+            if rule.scope == "every" or not choice.repeated:
+                fixed.add(choice.group)
+            if choice.group in fixed and len(branches) > 1:
+                raise StudioError(
+                    f"{where}. Choose one of the mutually exclusive branches."
+                )
 
 
 def validate_requirements(data: dict) -> BuyerV2:

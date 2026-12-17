@@ -11,10 +11,17 @@ from . import published, releases
 from .guide_bindings import LIST
 from .guide_integers import integer_type
 from .models import catalogue, semantic
+from .safety import AML_TYPES
 
 Operator = Literal[
     "present", "equals", "oneOf", "between", "languages", "mediaTypes", "https"
 ]
+
+
+class Alternative(BaseModel):
+    group: str
+    branch: str
+    repeated: bool
 
 
 class GuideField(BaseModel):
@@ -32,7 +39,11 @@ class GuideField(BaseModel):
     bounds: tuple[int, int] | None
     operators: list[Operator]
     unavailableReason: Literal["conflictingType"] | None
-    alternatives: list[str]
+    alternatives: list[Alternative]
+    mediaTypes: list[str]
+    nonNegative: bool
+    canIdentifier: bool
+    durationPrecision: bool
 
 
 class FieldCatalogue(BaseModel):
@@ -60,6 +71,8 @@ def _quick(node: dict, code: str) -> dict:
                 spec["maximum"] = 1
     if code == "02066" and node.get("idShort") == "key":
         spec["choices"] = [node["value"]]
+    if code == "02066" and node.get("valueType") == "xs:duration":
+        spec["durationPrecision"] = True
     return spec
 
 
@@ -110,7 +123,7 @@ def _fields(
     parent: dict,
     prefix: str = "",
     repeated: bool = False,
-    alternatives: tuple[str, ...] = (),
+    alternatives: tuple[Alternative, ...] = (),
 ) -> Iterator[GuideField]:
     for child in parent.get("children", []):
         element = child["element"]
@@ -122,7 +135,9 @@ def _fields(
         )
         exclusive = alternatives
         if group := child.get("exclusive"):
-            exclusive += (f"{prefix}:{group}={path}",)
+            exclusive += (
+                Alternative(group=f"{prefix}:{group}", branch=path, repeated=repeated),
+            )
         typed = bool(parent.get("itemTypes"))
         yield GuideField(
             field=path,
@@ -144,6 +159,16 @@ def _fields(
             operators=_operators(child, typed),
             unavailableReason="conflictingType" if child.get("unavailable") else None,
             alternatives=list(exclusive),
+            mediaTypes=(
+                [child["requiredMedia"]]
+                if child.get("requiredMedia")
+                else sorted(AML_TYPES)
+                if child.get("plantFile")
+                else []
+            ),
+            nonNegative=bool(child.get("nonNegative")),
+            canIdentifier=bool(child.get("canIdentifier")),
+            durationPrecision=bool(child.get("durationPrecision")),
         )
         yield from _fields(child, path, many, exclusive)
 

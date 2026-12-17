@@ -87,7 +87,9 @@ A field exposes its operators, source labels, semantic ID, AAS type, optional va
 | `languages` | Up to 12 language tags such as `en` or `de-DE`. Each translation needs text. |
 | `mediaTypes` | Exact lowercase types such as `image/png`. File and attachment checks still apply. |
 
-Each selected guide is required. A rule applies to every occurrence (`every`) or at least one (`any`). Use `required` for blocking conditions and `recommended` for advice. Keep the buyer's note within 280 characters. The top-level `languages`, `template` and `require` retain the v1 package and Digital Nameplate conventions. A request can select up to 77 distinct guides and 256 field rules, one per field per guide, within 64 KiB of UTF-8 JSON. Use AASX for the independent reader or embedded files.
+Each selected guide is required. Check each matching submodel independently. Within it, `every` requires the field in every applicable row, including a failure for a missing group or an empty list. With `any`, one complete occurrence suffices in that submodel. Required alternatives can occupy different branches only under a repeated parent when both rules use `any`. A second submodel cannot supply missing values in the first.
+
+Use `required` for blocking conditions and `recommended` for advice. Keep the buyer's note within 280 characters. The top-level `languages`, `template` and `require` retain the v1 package and Digital Nameplate conventions. A request can select up to 77 distinct guides and 256 field rules, one per field per guide, within 64 KiB of UTF-8 JSON. Use AASX for the independent reader or embedded files.
 
 A request check alone does not test a product. In this authoring release the product and transfer routes still accept v1 requests only. Keep the original file when working with an older client. The authoring endpoints return 404 for an unknown catalogue key, 413 for an oversized body, 415 for another media type, 422 for invalid requirements and 503 for damaged guide resources.
 

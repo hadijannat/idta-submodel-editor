@@ -401,6 +401,11 @@ def _required(el: dict) -> bool:
     )
 
 
+def excessive_duration_precision(value: str) -> bool:
+    """IDTA 02066 Table 1 limits fractional seconds beyond xs:duration."""
+    return re.search(r"\.[0-9]{13,}S$", value) is not None
+
+
 def _compare_fields(
     expected: list, actual: list, prefix: str, is_list: bool = False, *, number: str
 ) -> Iterator[dict]:
@@ -448,13 +453,12 @@ def _compare_fields(
                 f"Use the key {el['value']} for {prefix.rsplit('.', 1)[-1]}.",
                 path,
             )
-        # IDTA 02066, Table 1 limits fractional seconds beyond xs:duration.
         if (
             number == "02066"
             and name == "currentValue"
             and el.get("valueType") == "xs:duration"
             and isinstance(value.get("value"), str)
-            and re.search(r"\.[0-9]{13,}S$", value["value"])
+            and excessive_duration_precision(value["value"])
         ):
             yield issue(
                 "template",

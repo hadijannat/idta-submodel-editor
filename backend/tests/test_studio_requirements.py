@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 from urllib.parse import quote
 
 import pytest
@@ -115,6 +116,7 @@ def test_schema_and_round_trip_keep_exact_typed_operands(client):
     schema = client.get(f"{URL}/schema").json()
     assert schema["properties"]["schemaVersion"]["const"] == 2
     assert schema["additionalProperties"] is False
+    assert schema["$defs"]["LanguageRule"]["properties"]["values"]["maxItems"] == 12
     assert schema["$defs"]["GuideTerms"]["additionalProperties"] is False
     assert schema["$defs"]["IntervalRule"]["properties"]["values"]["minItems"] == 2
     payload = request_v2(
@@ -274,12 +276,10 @@ def test_gates_precede_plan_loads(client, monkeypatch):
         ).status_code
         == 415
     )
-    assert (
-        client.post(
-            VALIDATE, content=b'{"version":"a","version":"b"}', headers=HEADERS
-        ).status_code
-        == 422
-    )
+    valid = compact(request_v2(guide()))
+    assert client.post(VALIDATE, content=valid, headers=HEADERS).status_code == 200
+    duplicate = b'{"version":"earlier",' + valid[1:]
+    assert client.post(VALIDATE, content=duplicate, headers=HEADERS).status_code == 422
     assert (
         client.post(
             VALIDATE, content=iter([b" " * MAX_REQUEST, b"{"]), headers=HEADERS
@@ -291,11 +291,127 @@ def test_gates_precede_plan_loads(client, monkeypatch):
     )
 
 
-def test_damaged_plan_does_not_appear_as_bad_supplier_input(client, monkeypatch):
-    def unavailable(code):
-        raise releases.PlanUnavailable(code, "Corrupt plan.")
-
-    monkeypatch.setattr(published, "guide", unavailable)
+def test_damaged_plan_does_not_appear_as_bad_supplier_input(
+    client, monkeypatch, tmp_path
+):
     code = "02010@1.0.3"
+    profile = request_v2(guide(code))
+    (tmp_path / f"{code}.json.gz").write_bytes(gzip.compress(b"{}"))
+    monkeypatch.setattr(published, "DIRECTORY", tmp_path)
+    published.guide.cache_clear()
+    published.plan_bytes.cache_clear()
     assert client.get(f"{URL}/fields/{code}").status_code == 503
-    assert client.post(VALIDATE, json=request_v2(guide(code))).status_code == 503
+    assert client.post(VALIDATE, json=profile).status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [("any", "any"), ("every", "any"), ("any", "every"), ("every", "every")],
+)
+def test_alternative_scope_is_local_to_each_matching_submodel(left, right):
+    prefix = "ProductData.SemiFinishedProductSpecification."
+    first = rule(prefix + "Tube.WallThickness", scope=left)
+    second = rule(prefix + "RectangularTube", scope=right)
+    with pytest.raises(StudioError, match="mutually exclusive"):
+        validate_requirements(request_v2(guide("02032@1.0.1", first, second)))
+    second["severity"] = "recommended"
+    validate_requirements(request_v2(guide("02032@1.0.1", first, second)))
+    # A repeated parent can use a different branch in two separate rows.
+    prefix = "BatteryMaterials[].BatteryMaterialLocation."
+    terms = guide(
+        "02035-6@1.0.2",
+        rule(prefix + "ComponentName", scope=left),
+        rule(prefix + "ComponentId", scope=right),
+    )
+    if left == right == "any":
+        validate_requirements(request_v2(terms))
+    else:
+        with pytest.raises(StudioError, match="mutually exclusive"):
+            validate_requirements(request_v2(terms))
+
+
+@pytest.mark.parametrize(
+    ("code", "bad"),
+    [
+        ("02067@1.0.2", rule("calendar", "mediaTypes", "image/png")),
+        ("02075@1.0.2", rule("AutomationMLData", "mediaTypes", "image/png")),
+        (
+            "02017@1.2.2",
+            rule(
+                "InterfaceTemplateForCAN.InteractionMetadata.properties.property_name.forms.href",
+                "equals",
+                "bad",
+            ),
+        ),
+        (
+            "02076@1.0.3",
+            rule(
+                "flexibilitySpace_operationalPotential.flexibleLoads[].regenerationDuration",
+                "between",
+                "-0.1",
+                "1",
+            ),
+        ),
+        (
+            "02066",
+            rule(
+                "ActualPersonnelWorkTime.currentValue", "equals", "PT0.1234567890123S"
+            ),
+        ),
+        (
+            "02006",
+            rule(
+                "ManufacturerName",
+                "languages",
+                *[f"e{letter}" for letter in "abcdefghijklm"],
+            ),
+        ),
+    ],
+)
+def test_source_restrictions_and_language_limit_apply_to_operands(code, bad):
+    with pytest.raises(StudioError, match="rule 1"):
+        validate_requirements(request_v2(guide(code, bad)))
+
+
+def test_twelve_languages_and_source_specific_values_are_supported():
+    validate_requirements(
+        request_v2(
+            guide(
+                "02006",
+                rule(
+                    "ManufacturerName",
+                    "languages",
+                    *[f"e{letter}" for letter in "abcdefghijkl"],
+                ),
+            ),
+            guide("02067@1.0.2", rule("calendar", "mediaTypes", "text/calendar")),
+            guide(
+                "02075@1.0.2", rule("AutomationMLData", "mediaTypes", "application/xml")
+            ),
+            guide(
+                "02017@1.2.2",
+                rule(
+                    "InterfaceTemplateForCAN.InteractionMetadata.properties.property_name.forms.href",
+                    "equals",
+                    "0x2a",
+                ),
+            ),
+            guide(
+                "02076@1.0.3",
+                rule(
+                    "flexibilitySpace_operationalPotential.flexibleLoads[].regenerationDuration",
+                    "between",
+                    "0",
+                    "1",
+                ),
+            ),
+            guide(
+                "02066",
+                rule(
+                    "ActualPersonnelWorkTime.currentValue",
+                    "equals",
+                    "PT0.123456789012S",
+                ),
+            ),
+        )
+    )
