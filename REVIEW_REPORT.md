@@ -16,7 +16,7 @@ submodel and updating a publication queued tasks under names that
 `backend/app/services/dataspace/tasks.py` does not define. The import error
 was caught and logged as "Celery unavailable". The request returned 201 or
 200, and the record stayed connecting, pending or updating. A local backend
-with Redis and a running worker reproduced it on all three routes: the
+with Redis and a running worker reproduced it on all four routes: the
 worker received no task.
 The routes now queue `onboard_to_dataspace`, `register_asset_task` and a new
 `update_publication_task`. `publish_submodel` was not used for publishing. It
@@ -34,7 +34,7 @@ function recognises it by its cause.
 Tests fail if a module imports a name that the tasks module does not define
 as a task, or if a route passes arguments its task does not take. Of the new
 tests, 37 fail on the earlier code. With the same local backend, Redis and
-worker, the three routes now end as connected and published.
+worker, the four routes now end as connected and published.
 **P2 · Open · Dataspace.** Five findings are left as they are.
 The tasks give the provider only the identifiers of a publication. The
 stored form data is not turned into a submodel or sent, the sandbox provider
