@@ -9,6 +9,50 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Dataspace background tasks · 2026-12-18
+
+**P1 · Dataspace.** Creating or reconnecting a connection, publishing a
+submodel and updating a publication queued tasks under names that
+`backend/app/services/dataspace/tasks.py` does not define. The import error
+was caught and logged as "Celery unavailable". The request returned 201 or
+200, and the record stayed connecting, pending or updating. A local backend
+with Redis and a running worker reproduced it on all three routes: the
+worker received no task.
+The routes now queue `onboard_to_dataspace`, `register_asset_task` and a new
+`update_publication_task`. `publish_submodel` was not used for publishing. It
+takes a connection ID and a configuration, creates a second registration,
+and calls a fetcher method that does not exist, so it fails on every call.
+The update route dropped the new form data. It now stores it with the
+registration.
+The eight places in the router that queue a dataspace task use one function.
+It tolerates only a task queue that cannot be reached. The request then
+still succeeds, and the answer to connecting, reconnecting and publishing
+says that the work was not started. A wrong task name or wrong arguments
+fail the request. With Redis as result store, as in Docker Compose, Celery
+reports an unreachable Redis as a `RuntimeError` after about 19 seconds. The
+function recognises it by its cause.
+Tests fail if a module imports a name that the tasks module does not define
+as a task, or if a route passes arguments its task does not take. Of the new
+tests, 37 fail on the earlier code. With the same local backend, Redis and
+worker, the three routes now end as connected and published.
+**P2 · Open · Dataspace.** Five findings are left as they are.
+The tasks give the provider only the identifiers of a publication. The
+stored form data is not turned into a submodel or sent, the sandbox provider
+simulates the registration, and the Catena-X provider is a placeholder. The
+status published therefore means that the provider call returned.
+A provider has no operation to update an asset, so an update registers the
+publication again. The sandbox provider then issues new asset IDs.
+Docker Compose starts the only Celery worker with the `magic-import`
+profile, and the Kubernetes manifests have no worker. Without a worker the
+tasks wait in Redis.
+A sandbox connection ends as degraded unless the DTR and the EDC answer, and
+publishing needs a connected connection.
+While Redis is unreachable, each request that queues a task waits about 19
+seconds, and the call blocks inside an `async` route. Unpublishing and
+transfers queue in the same way.
+Not checked: the Docker Compose and Kubernetes deployments, which were read
+and not run, and the Catena-X provider.
+
 ### Editor focus and wizard steps · 2026-12-18
 
 **P2 · Classic editor.** When the tool list reported a tool as unavailable
