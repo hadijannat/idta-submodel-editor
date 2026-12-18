@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { plateLanguages, requiresProductLink } from './buyerRequest';
 import { guideTree } from './guideTree';
 import { fieldLocation, indexIssues, missingTemplate } from './issueTarget';
@@ -10,25 +10,22 @@ import { label, titles } from './language';
 import { Language, useText } from './locale';
 import {
   assureField,
-  changeId,
   children,
   codeOf,
   langValues,
   includesTemplate,
   lookup,
-  makeShell,
   nameplate,
   pin,
   putFile,
   removeAt,
   setText,
-  shellOf,
-  subRef,
   textOf,
   titleFor,
-  uuid,
 } from './model';
 import { dialogTrigger } from './dialogTrigger';
+import { IdentitySection } from './IdentitySection';
+import { useEditorFocus } from './useEditorFocus';
 import { Control, Icon, Modal } from './ui';
 import { Preview, GuidedPreview } from './ProductPreview';
 import type { Catalogue, Code, Draft, Mutate, Screen } from './types';
@@ -120,7 +117,6 @@ export default function Editor(props: Props) {
     () => indexIssues(quickIssues(d, owners, catalogue, tree)),
     [d, owners, catalogue, tree]
   );
-  const shell = shellOf(d);
   const row = d.sourceRow;
   const postalIndex =
     row?.columns.findIndex((key) =>
@@ -159,30 +155,7 @@ export default function Editor(props: Props) {
     if (target.index !== undefined) setIndex(target.index);
     go(target.screen, target.key);
   }
-  useEffect(() => {
-    if (!focus) return;
-    const id = focus
-      .replace(/^submodels\[\d+\]\.(?!id$)/, '')
-      .split('.')
-      .pop();
-    const input = /^element-\d+(?:-\d+)+$/.test(focus)
-      ? document.getElementById(focus) ||
-        document.querySelector<HTMLElement>(
-          '[data-tree="' + focus + '"] input:not([hidden]), [data-tree="' + focus + '"] select'
-        )
-      : document.getElementById('studio-' + focus) || document.getElementById('studio-' + id);
-    if (input) {
-      for (
-        let group = input.closest('details');
-        group;
-        group = group.parentElement?.closest('details') ?? null
-      )
-        group.open = true;
-      // Finish the jump before focus so the user's next click stays on its target.
-      input.scrollIntoView({ block: 'center', behavior: 'instant' });
-      input.focus({ preventScroll: true });
-    }
-  }, [focus, focusRequest, selected, hasMarkings]);
+  useEditorFocus(focusRequest, selected + ':' + hasMarkings);
   function updateField(key: string, value: string, language = 'en') {
     if (key === 'TypeNameOfProduct' && !value && !langs.includes(language))
       setLangs([...langs, language]);
@@ -248,43 +221,6 @@ export default function Editor(props: Props) {
           )
         }
       />
-    );
-  }
-  function idInput(
-    key: string,
-    title: string,
-    value: string | undefined,
-    part: number | 'asset' | 'shell'
-  ) {
-    const error = issues.first.get(key);
-    return (
-      <div key={key} className={'field' + (error ? ' invalid' : '')}>
-        <div className="fieldHead">
-          <label htmlFor={'studio-' + key}>{title}</label>
-          <span className="spacer" />
-          <button
-            className="textButton small"
-            onClick={() =>
-              mutate((next) => changeId(next, part, uuid()), t('Generated ', 'Erstellt ') + title)
-            }
-          >
-            <Icon name="refresh" size={14} />
-            {t('New ID', 'Neue ID')}
-          </button>
-        </div>
-        <input
-          id={'studio-' + key}
-          className="mono"
-          value={value ?? ''}
-          onChange={(e) =>
-            mutate(
-              (next) => changeId(next, part, e.target.value),
-              t('Edited ', 'Geändert ') + title
-            )
-          }
-        />
-        {error && <small className="errorText">{error.message}</small>}
-      </div>
     );
   }
   const checks = [
@@ -709,107 +645,12 @@ export default function Editor(props: Props) {
               </>
             )}
             {selected === 'identity' && (
-              <>
-                <div>
-                  <h2>{t('Product identity', 'Produktidentität')}</h2>
-                  <p className="intro">
-                    {t(
-                      'Keep these IDs when updating a unit. Duplicate the product to create a different unit.',
-                      'Bei Änderungen IDs beibehalten. Für eine andere Einheit das Produkt duplizieren.'
-                    )}
-                  </p>
-                </div>
-                <label className="field">
-                  <span>{t('Draft label', 'Entwurfsname')}</span>
-                  <input
-                    maxLength={100}
-                    value={d.label}
-                    onChange={(e) =>
-                      mutate(
-                        (next) => {
-                          next.label = e.target.value;
-                        },
-                        t('Renamed draft', 'Entwurf umbenannt')
-                      )
-                    }
-                  />
-                </label>
-                {shell ? (
-                  <>
-                    <label className="field">
-                      <span>{t('Kind of asset', 'Art des Assets')}</span>
-                      <select
-                        id="studio-kind"
-                        value={shell.assetInformation.assetKind}
-                        onChange={(e) =>
-                          mutate(
-                            (next) => {
-                              shellOf(next)!.assetInformation.assetKind = e.target.value;
-                            },
-                            t('Changed asset kind', 'Asset-Art geändert')
-                          )
-                        }
-                      >
-                        <option value="Instance">
-                          {t('Individual unit', 'Einzelprodukt')} · Instance
-                        </option>
-                        <option value="Type">{t('Product type', 'Produkttyp')} · Type</option>
-                        {!['Instance', 'Type'].includes(shell.assetInformation.assetKind) && (
-                          <option>{shell.assetInformation.assetKind}</option>
-                        )}
-                      </select>
-                    </label>
-                    {idInput('shell', t('Shell ID', 'Shell-ID'), shell.id, 'shell')}
-                    {idInput(
-                      'asset',
-                      t('Global asset ID', 'Globale Asset-ID'),
-                      shell.assetInformation.globalAssetId,
-                      'asset'
-                    )}
-                  </>
-                ) : (
-                  <button
-                    className="button light"
-                    onClick={() =>
-                      mutate(
-                        (next) => {
-                          next.environment.assetAdministrationShells = [
-                            makeShell(next.environment.submodels ?? []),
-                          ];
-                        },
-                        t('Created a shell', 'Shell erstellt')
-                      )
-                    }
-                  >
-                    <Icon name="plus" />
-                    {t('Create product shell', 'Produktshell erstellen')}
-                  </button>
-                )}
-                {otherArrays.map((item, i) =>
-                  idInput('submodels[' + i + '].id', titleFor(catalogue, item) + ' ID', item.id, i)
-                )}
-                {shell && (
-                  <button
-                    className="textButton"
-                    onClick={() =>
-                      mutate(
-                        (next) => {
-                          shellOf(next)!.submodels = next.environment.submodels?.map((item) =>
-                            subRef(item.id)
-                          );
-                        },
-                        t('Rebuilt shell links', 'Shell-Verknüpfungen erneuert')
-                      )
-                    }
-                  >
-                    <Icon name="link" size={15} />
-                    {t(
-                      'Relink shell to these submodels',
-                      'Shell mit diesen Teilmodellen verknüpfen'
-                    )}
-                  </button>
-                )}
-              </>
+              <IdentitySection
+                draft={d}
+                catalogue={catalogue}
+                mutate={mutate}
+                problems={issues.first}
+              />
             )}
             {selected === 'fields' && published && tree && (
               <PublishedFields

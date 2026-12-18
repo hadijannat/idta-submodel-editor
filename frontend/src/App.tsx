@@ -30,6 +30,7 @@ import { updateFeatureFlags } from './services/settingsApi';
 import { computeCompletion } from './utils/completion';
 import { useTools } from './tools/hooks/useTools';
 import { getToolLaunchBlocker, toolRegistry } from './tools';
+import { adjacentStep, canOpenStep, openStepIds } from './tools/wizardNavigation';
 import type { ToolComponentProps } from './tools/types';
 import './App.css';
 
@@ -205,58 +206,27 @@ function App() {
 
   const canConfigure = !!selectedTemplate;
   const canEdit = !!schema && !loading && !error;
-  const enabledStepIds = useMemo(
-    () =>
-      wizardSteps
-        .filter((step) => step.toolId === null || step.enabled)
-        .map((step) => step.id)
-        .sort((a, b) => a - b),
-    [wizardSteps]
+  const openSteps = useMemo(() => openStepIds(wizardSteps), [wizardSteps]);
+  const progress = useMemo(
+    () => ({ template: canConfigure, schema: canEdit }),
+    [canConfigure, canEdit]
   );
-  const enabledStepIdSet = useMemo(() => new Set(enabledStepIds), [enabledStepIds]);
-  const stepNavigation = useMemo(() => {
-    const next = new Map<number, number>();
-    const previous = new Map<number, number>();
-
-    for (let index = 0; index < enabledStepIds.length; index += 1) {
-      const current = enabledStepIds[index];
-      const prev = enabledStepIds[index - 1] ?? current;
-      const nextStep = enabledStepIds[index + 1] ?? current;
-      previous.set(current, prev);
-      next.set(current, nextStep);
-    }
-
-    return { next, previous };
-  }, [enabledStepIds]);
 
   const getNextStepId = useCallback(
-    (stepId: number) => stepNavigation.next.get(stepId) ?? stepId,
-    [stepNavigation]
+    (stepId: number) => adjacentStep(openSteps, stepId, 'next'),
+    [openSteps]
   );
 
   const getPreviousStepId = useCallback(
-    (stepId: number) => stepNavigation.previous.get(stepId) ?? stepId,
-    [stepNavigation]
+    (stepId: number) => adjacentStep(openSteps, stepId, 'previous'),
+    [openSteps]
   );
 
   const handleStepChange = useCallback(
     (step: number) => {
-      if (step === 1) {
-        setWizardStep(1);
-        return;
-      }
-      if (step === 2 && canConfigure) {
-        setWizardStep(2);
-        return;
-      }
-      if (step >= 3 && canEdit) {
-        if (!enabledStepIdSet.has(step)) {
-          return;
-        }
-        setWizardStep(step);
-      }
+      if (canOpenStep(step, openSteps, progress)) setWizardStep(step);
     },
-    [canConfigure, canEdit, enabledStepIdSet]
+    [openSteps, progress]
   );
 
   const handleDataspaceToggle = useCallback(async () => {
@@ -378,13 +348,15 @@ function App() {
             >
               Back
             </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => handleStepChange(nextStep)}
-            >
-              Skip
-            </button>
+            {nextStep !== wizardStep && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleStepChange(nextStep)}
+              >
+                Skip
+              </button>
+            )}
           </div>
         </div>
       );
@@ -983,11 +955,7 @@ function App() {
             <h3>Wizard Steps</h3>
             <div className="wizard-step-list">
               {wizardSteps.map((step) => {
-                // Determine if step is disabled
-                const isDisabled =
-                  (step.id === 2 && !canConfigure) ||
-                  (step.id >= 3 && !canEdit) ||
-                  (step.toolId !== null && !step.enabled);
+                const isDisabled = !canOpenStep(step.id, openSteps, progress);
                 const isActive = wizardStep === step.id;
                 const isCompleted = wizardStep > step.id;
 

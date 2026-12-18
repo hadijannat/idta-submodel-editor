@@ -269,6 +269,10 @@ On a narrow screen, select **Supplier Studio** to return to **Products** and use
 
 When you cancel **New product** or close **History** or **Use a datasheet**, focus returns to the button that opened the dialog. You can press Escape to dismiss the dialog and continue with the keyboard. If you delete a draft or add the last available submodel, focus moves to the heading of the resulting page.
 
+**Fix** and each line under **Delivery checks** move focus to the field they name and open a collapsed group around it. Select the same line again to return to that field. Later changes on the page, such as adding or removing a marking, leave focus where you put it.
+
+A product's address ends in `#product/` and its local ID. Opening that address in the browser that stores the draft opens the product. An address that names no stored product shows **Products**.
+
 ## Check a product catalogue
 
 Choose **Import a catalogue** on an empty workspace, or go to **Products** → **Import data** when drafts already exist. Use UTF-8 CSV or a single-sheet XLSX with headings in the first row and one product per row. Check the column preview. You can choose comma, semicolon or tab even after Studio detects a CSV separator. Changing the separator reads the original file again and resets the column mapping. Convert formulas to values. Use text cells for identifiers with significant leading zeroes. Choose the source columns, attach any referenced files and review the preview. Save the mapping to reuse it with the same headings. Studio saves the mapping and products together. If another tab has already used the mapping name for different columns, choose **Edit mapping**, rename it or turn off saving, and preview the rows again.

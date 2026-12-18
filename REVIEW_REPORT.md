@@ -9,6 +9,20 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Editor focus and wizard steps · 2026-12-18
+
+**P2 · Classic editor.** When a tool was switched off while its wizard step
+was open, Back and Skip did nothing. Only the step list still led away. Both
+buttons now lead to the nearest step that can open, and Skip is hidden when
+no step follows. A browser test reproduced the fault at two widths.
+**P3 · Supplier Studio.** After Fix had moved focus to a field, adding or
+removing a marking moved focus back to that field. Focus now follows a
+request again only when the request is repeated or its field has become a
+different control. A unit test and a browser test fail on the old behaviour.
+The identity section, the focus rule, product addresses and wizard step
+rules moved to separate modules with their own tests. Product navigation,
+drafts and saved data are unchanged.
+
 ### Product identity and local file checks · 2026-12-17
 
 **P2 · Supplier Studio.** The product list and editor missed 14 issues in

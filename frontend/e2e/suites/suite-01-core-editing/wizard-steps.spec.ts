@@ -1,0 +1,71 @@
+/**
+ * Leave a wizard step whose tool is switched off while it is on screen.
+ */
+
+import { test, expect, type Page } from '@playwright/test';
+import { openNameplateV4 } from '../../helpers/template-editor';
+
+// The dataspace tool needs configured services. Only its switch is replaced here.
+async function controlDataspace(page: Page) {
+  let enabled = true;
+  await page.route('**/api/tools/manifest', async (route) => {
+    const response = await route.fetch();
+    const tools: Record<string, unknown>[] = await response.json();
+    await route.fulfill({
+      response,
+      json: tools.map((tool) =>
+        tool.id === 'dataspace-connector'
+          ? {
+              ...tool,
+              enabled,
+              initialized: enabled,
+              disabled_reason: enabled ? null : "Feature flag 'dataspace_enabled' is disabled.",
+            }
+          : tool
+      ),
+    });
+  });
+  await page.route('**/api/settings/features', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    enabled = !!route.request().postDataJSON().dataspace_enabled;
+    await route.fulfill({ json: { dataspace_enabled: enabled } });
+  });
+}
+
+const step = (page: Page, title: string) =>
+  page.locator('.wizard-stepper button.wizard-step', { hasText: title });
+const activeStep = (page: Page) =>
+  page.locator('.wizard-stepper button.wizard-step.active .wizard-step-title');
+
+async function switchOffCurrentStep(page: Page) {
+  await controlDataspace(page);
+  await openNameplateV4(page);
+  await step(page, 'Dataspace Publishing').click();
+  await expect(activeStep(page)).toHaveText('Dataspace Publishing');
+  await page.getByRole('button', { name: 'Disable', exact: true }).click();
+  const panel = page.locator('.wizard-panel');
+  await expect(
+    panel.getByRole('heading', { name: 'Dataspace Connector is unavailable' })
+  ).toBeVisible();
+  await expect(step(page, 'Dataspace Publishing')).toBeDisabled();
+  return panel;
+}
+
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 390, height: 844 },
+]) {
+  test(`Back leaves a step that was switched off at ${viewport.width} px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const panel = await switchOffCurrentStep(page);
+    await panel.getByRole('button', { name: 'Back', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(activeStep(page)).toHaveText('Review & Export');
+  });
+}
+
+test('offers no Skip when no step follows the one that was switched off', async ({ page }) => {
+  const panel = await switchOffCurrentStep(page);
+  await expect(panel.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
+});
