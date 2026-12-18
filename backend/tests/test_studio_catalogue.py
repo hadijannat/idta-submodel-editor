@@ -9,14 +9,13 @@ from collections import Counter
 from copy import deepcopy
 from io import BytesIO
 from pathlib import PurePosixPath
-from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import delivery, models, reader
+from app.services.studio import delivery, model_sources, models, reader
 from app.services.studio.models import catalogue, nodes
 from scripts.build_studio_catalogue import UPSTREAM, release_table
 
@@ -542,11 +541,14 @@ def test_buyer_uses_each_material_occurrence_in_supplier_order(client, filled_in
 def test_a_strict_review_resolves_each_occurrence_once_without_editing_input():
     payload = product("02034", "materials", "definitions", "reader")
     source = deepcopy(payload)
-    # Count index lookups inside the resolver, including calls via imported aliases.
-    with patch.object(models, "_guide_index", wraps=models._guide_index) as index:
-        report, data = delivery.review(payload, set())
+    # The cache counts every index lookup, whichever module made it.
+    model_sources._guide_index()
+    before = model_sources._guide_index.cache_info()
+    report, data = delivery.review(payload, set())
+    after = model_sources._guide_index.cache_info()
     assert report["ready"] and data
-    assert index.call_count == len(source["environment"]["submodels"])
+    assert after.misses == before.misses
+    assert after.hits - before.hits == len(source["environment"]["submodels"])
     assert payload == source
 
 
@@ -562,7 +564,7 @@ def test_resolving_a_known_source_does_not_rebuild_the_quick_start_catalogue(
     def unexpected_catalogue():
         pytest.fail("A warm lookup rebuilt the full quick-start catalogue")
 
-    monkeypatch.setattr(models, "catalogue", unexpected_catalogue)
+    monkeypatch.setattr(model_sources, "catalogue", unexpected_catalogue)
     assert models.template_of(handover) == "02004"
     assert models.source_for("02004") == entry
     assert (
