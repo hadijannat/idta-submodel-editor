@@ -108,8 +108,10 @@ export function linksMatch(shell: Shell, subs: Submodel[]) {
   const counts = new Map<string, number>();
   for (const { id } of subs) counts.set(id, (counts.get(id) ?? 0) + 1);
   for (const link of links) {
-    if (link.keys?.length !== 1 || link.keys[0].type !== 'Submodel') return false;
-    const id = link.keys[0].value;
+    // A restored draft can hold an entry that is no reference at all.
+    const keys = link?.keys;
+    if (keys?.length !== 1 || keys[0]?.type !== 'Submodel') return false;
+    const id = keys[0].value;
     const count = counts.get(id);
     if (!count) return false;
     counts.set(id, count - 1);

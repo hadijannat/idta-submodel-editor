@@ -19,25 +19,44 @@ CASES = json.loads(
 )
 
 
+def test_the_whole_shared_corpus_runs():
+    # A renamed key or a dropped row would otherwise shrink the comparison unnoticed.
+    assert {name: len(rows) for name, rows in CASES.items()} == {
+        "identities": 21,
+        "files": 30,
+        "countries": 8,
+    }
+    for name in ("identities", "files"):
+        assert len({case["name"] for case in CASES[name]}) == len(CASES[name])
+
+
 @pytest.mark.parametrize("case", CASES["identities"], ids=lambda c: c["name"])
 def test_identity_and_reference_feedback(case):
     links = []
-    for value in case["links"]:
-        keys = [{"type": case.get("keyType", "Submodel"), "value": value}]
+    for link in [
+        *(
+            {"keyType": case.get("keyType", "Submodel"), "value": value}
+            for value in case["links"]
+        ),
+        *case.get("extraLinks", []),
+    ]:
+        keys = [{"type": link["keyType"], "value": link["value"]}]
         if case.get("nested"):
             keys.append({"type": "Property", "value": "label"})
         links.append({"type": "ModelReference", "keys": keys})
+    shells = [
+        {
+            "id": f"urn:shell:{number}",
+            "assetInformation": {
+                "globalAssetId": f"urn:asset:{number}",
+                "assetKind": "Instance",
+            },
+            "submodels": links,
+        }
+        for number in (1, 2)
+    ]
     obj = {
-        "assetAdministrationShells": [
-            {
-                "id": "urn:shell:1",
-                "assetInformation": {
-                    "globalAssetId": "urn:asset:1",
-                    "assetKind": "Instance",
-                },
-                "submodels": links,
-            }
-        ],
+        "assetAdministrationShells": shells[: case.get("shells", 1)],
         "submodels": [
             {"id": value, "kind": case.get("kind", "Instance")} for value in case["ids"]
         ],
@@ -45,13 +64,16 @@ def test_identity_and_reference_feedback(case):
     assert (not _identity_checks(obj, set())) is case["valid"]
 
 
-@pytest.mark.parametrize("case", CASES["files"], ids=lambda c: c["value"])
+@pytest.mark.parametrize("case", CASES["files"], ids=lambda c: c["name"])
 def test_package_part_resolution(case):
-    element = {"modelType": "File", "value": case["value"]}
+    # A long name is spelled out here so that its length is evident in the corpus.
+    pad = case.get("pad")
+    long = pad and "/" + pad["char"] * pad["count"] + ".pdf"
+    element = {"modelType": "File", "value": long or case["value"]}
     if "contentType" in case:
         element["contentType"] = case["contentType"]
     # Only the reference and the inventory are checked. No AASX or PDF is decoded here.
-    part = Part(case["path"], "application/pdf", b"", case.get("role", "file"))
+    part = Part(long or case["path"], "application/pdf", b"", case.get("role", "file"))
     issues = attachments.file_checks(
         {"submodels": [element]}, [part], (), embedded=False
     )

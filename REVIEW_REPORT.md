@@ -21,6 +21,16 @@ country codes in actual delivery reviews.
 A separate failing test reproduced incorrect link retargeting on duplication.
 The copy now maps the original IDs in one pass and leaves ambiguous links
 for explicit repair. Tests protect semantic keys and the original draft.
+Review of that change found four gaps. Removing the checks for dot segments,
+backslashes, control characters or the 512 code point limit failed no test.
+A second shell and a stray link of another type were equally unprotected.
+The browser and the server disagreed on six characters at the edge of an ID,
+and a shell link without keys stopped the browser checks with an error.
+The corpus now has 59 examples with these cases and a count check in both
+languages. The browser uses the server's set of surrounding spaces and
+reports a malformed link. It names a problem with the shell ID before the
+links. A browser test duplicates a product with a repeated submodel ID,
+compares the copy with the server's review and relinks it through undo and redo.
 
 ### Import cancellation · 2026-12-17
 

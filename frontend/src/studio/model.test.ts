@@ -456,6 +456,67 @@ it('remaps unique local model roots together and preserves key tails and metadat
   });
 });
 
+it('leaves an external reference alone even when its first key names a local submodel', () => {
+  const d = init();
+  const old = nameplate(d)!.id;
+  const outside = { type: 'ExternalReference', keys: [{ type: 'Submodel', value: old }] };
+  nameplate(d)!.submodelElements!.push({
+    modelType: 'ReferenceElement',
+    idShort: 'PublicLink',
+    value: structuredClone(outside),
+  });
+  const copy = duplicate(d, 'Review links', 'Instance');
+  expect(nameplate(copy)!.id).not.toBe(old);
+  expect(lookup(nameplate(copy), 'PublicLink')!.value).toEqual(outside);
+  changeId(d, 0, 'urn:changed');
+  expect(shellOf(d)?.submodels).toEqual([subRef('urn:changed')]);
+  expect(lookup(nameplate(d), 'PublicLink')!.value).toEqual(outside);
+});
+
+it('does not retarget links to a shell ID that two shells share', () => {
+  const d = init();
+  const old = shellOf(d)!.id;
+  const link = { type: 'ModelReference', keys: [{ type: 'AssetAdministrationShell', value: old }] };
+  d.environment.assetAdministrationShells!.push(structuredClone(shellOf(d)!));
+  nameplate(d)!.submodelElements!.push({
+    modelType: 'ReferenceElement',
+    idShort: 'ShellLink',
+    value: structuredClone(link),
+  });
+  changeId(d, 'shell', 'urn:changed');
+  expect(d.environment.assetAdministrationShells!.map((shell) => shell.id)).toEqual([
+    'urn:changed',
+    old,
+  ]);
+  expect(lookup(nameplate(d), 'ShellLink')!.value).toEqual(link);
+  const copy = duplicate(d, 'Review links', 'Instance');
+  expect(shellOf(copy)!.id).not.toBe('urn:changed');
+  expect(lookup(nameplate(copy), 'ShellLink')!.value).toEqual(link);
+});
+
+it('remaps every link of a product with 77 submodels and leaves none dangling', () => {
+  const d = init();
+  const first = nameplate(d)!;
+  const ids = Array.from({ length: 77 }, (_, i) => (i ? 'urn:unit:part:' + i : first.id));
+  d.environment.submodels = ids.map((id, i) => ({
+    ...(i ? { modelType: 'Submodel' } : first),
+    id,
+    // Each submodel points at its successor, so one missed ID leaves a stale link.
+    submodelElements: [
+      ...(i ? [] : (first.submodelElements ?? [])),
+      { modelType: 'ReferenceElement', idShort: 'Next', value: subRef(ids[(i + 1) % 77]) },
+    ],
+  }));
+  shellOf(d)!.submodels = ids.map(subRef);
+  const copy = duplicate(d, 'Large copy', 'Instance');
+  const next = copy.environment.submodels!.map((sm) => sm.id);
+  expect(new Set([...ids, ...next]).size).toBe(154);
+  expect(shellOf(copy)?.submodels).toEqual(next.map(subRef));
+  expect(copy.environment.submodels!.map((sm) => sm.submodelElements!.slice(-1)[0].value)).toEqual(
+    next.map((_, i) => subRef(next[(i + 1) % 77]))
+  );
+});
+
 it('withdraws source citations when an advanced edit changes the original value', () => {
   const [d] = load(['manufacturer_en', 'city_en'], [['Example', 'Kiel']]);
   expect(currentCitations(d)).toHaveLength(2);
