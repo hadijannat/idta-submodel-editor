@@ -9,6 +9,49 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Editor focus and wizard steps · 2026-12-18
+
+**P2 · Classic editor.** When the tool list reported a tool as unavailable
+while its wizard step was open, Back and Skip did nothing. Only the step
+list still led away. Both buttons now lead to the nearest step that can
+open, and Skip is hidden when no step follows. A browser test reproduced the
+fault at two widths with a replaced tool list.
+**P2 · Open · Dataspace switch.** The switch on the Dataspace Publishing
+card stores the setting, but a running backend applies it only in part. Each
+backend process reads the setting once and keeps it, so a process that read
+it before the switch was stored by another goes on refusing or accepting
+dataspace requests by the old value. With two local processes sharing one
+settings folder, the first went on accepting dataspace requests after the
+second had stored the switch as off. The Kubernetes manifests run several
+backend replicas under an autoscaler. The cached tool list is not
+refreshed either and the tool is not started, so the card and the step change
+only after a restart. A process that started with dataspace off has no
+dataspace routes, so switching on does nothing there until it restarts.
+Queued dataspace tasks do not check the switch. Until every backend process
+has restarted, switching dataspace off does not close its API everywhere.
+This change leaves the backend as it is and corrects the guide. The code is
+in `backend/app/services/settings_service.py`,
+`backend/app/routers/dataspace.py`, `backend/app/services/tools/registry.py`,
+`backend/app/main.py` and `backend/app/services/dataspace/tasks.py`.
+**P3 · Supplier Studio.** After Fix had moved focus to a field, adding or
+removing a marking moved focus back to that field. Focus now follows a
+request again only when the request is repeated or its field has become a
+different control. A Studio component test and a browser test fail on the
+old behaviour.
+The identity section, the focus rule, product addresses and wizard step
+rules moved to separate modules with their own tests. Product navigation,
+drafts and saved data are unchanged.
+Review of that change found that the checks required for a merge did not
+cover how the Studio and the classic editor use these modules. Reverting the
+wizard fix, removing the guard on an edit made during Back or removing the
+focus rule from the editor failed no required check. A component test now
+covers the Studio, and the wizard browser test runs in the smoke suite on
+every pull request. Of 42 single faults tried, 39 now fail a required check.
+The three that pass are a dialog close that predates this change, a second
+step check that no control can reach and a part of the focus layout name
+that every change of section by the user already accompanies with a new
+request.
+
 ### Product identity and local file checks · 2026-12-17
 
 **P2 · Supplier Studio.** The product list and editor missed 14 issues in

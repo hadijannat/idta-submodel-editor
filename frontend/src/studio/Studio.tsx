@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { standalone } from './runtime';
+import { useProductNavigation } from './useProductNavigation';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
 import BuyerDesigner from './BuyerDesigner';
@@ -44,10 +45,8 @@ type Dialog =
   | 'batch'
   | 'help'
   | null;
-const urlId = () => location.hash.replace(/^#product\//, '');
 
 export default function Studio() {
-  const [active, setActive] = useState(urlId);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [batchIds, setBatchIds] = useState<ReadonlySet<string>>();
   const [preferred, setPreferred] = useState<Code>();
@@ -65,7 +64,17 @@ export default function Studio() {
   // Imports and deletions publish only after IndexedDB commits. Keep those drafts
   // reserved across hash navigation, including callbacks from an earlier render.
   const reserved = useRef(new Set<string>());
-  const navigation = useRef(0);
+  const navigation = useProductNavigation(() => {
+    // Back and Forward change the destination, but a pending save still owns its modal.
+    // Keep unsaved buyer terms open over the destination. A hash change
+    // must never turn a new-product action into an edit of that product.
+    if (!reserved.current.size) setDialog((value) => (value === 'designer' ? value : null));
+    setIndex(0);
+    setScreen('maker');
+    setFocus({ key: '', sequence: 0 });
+    setEdits(emptyHistory);
+  });
+  const active = navigation.active;
   const {
     catalogue,
     setCatalogue,
@@ -94,22 +103,6 @@ export default function Studio() {
     document.documentElement.lang = prefs.locale;
     document.title = (draft?.label ? draft.label + ' · ' : '') + 'Supplier Studio';
   }, [prefs.locale, draft?.label]);
-  useEffect(() => {
-    const sync = () => {
-      navigation.current++;
-      setActive(urlId());
-      // Back and Forward change the destination, but a pending save still owns its modal.
-      // Keep unsaved buyer terms open over the destination. A hash change
-      // must never turn a new-product action into an edit of that product.
-      if (!reserved.current.size) setDialog((value) => (value === 'designer' ? value : null));
-      setIndex(0);
-      setScreen('maker');
-      setFocus({ key: '', sequence: 0 });
-      setEdits(emptyHistory);
-    };
-    window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
-  }, []);
   function close() {
     setDialog(null);
     setError('');
@@ -120,15 +113,7 @@ export default function Studio() {
     setDialog(next);
   }
   function visit(next?: Draft) {
-    navigation.current++;
-    const id = next?.id || '';
-    if (urlId() !== id)
-      history.pushState(
-        null,
-        '',
-        location.pathname + location.search + (id ? '#product/' + id : '')
-      );
-    setActive(id);
+    navigation.show(next?.id || '');
     setIndex(0);
     // Opening a replacement can reuse the same draft ID and submodel index.
     // Always discard local editor inputs from the previous visit.
@@ -155,7 +140,7 @@ export default function Studio() {
       !previous ||
       reserved.current.has(active) ||
       previous.rev !== draft?.rev ||
-      urlId() !== active
+      !navigation.settled()
     ) {
       setError(
         t(
@@ -264,10 +249,7 @@ export default function Studio() {
         // A rejected delete outlives the dialog, even if the user has switched products.
         setDeleteWarnings((current) => ({ ...current, [item.id]: item.label }));
       }
-      if (result === 'saved' && urlId() === item.id) {
-        history.replaceState(null, '', location.pathname + location.search);
-        setActive('');
-      }
+      if (result === 'saved') navigation.leave(item.id);
     } finally {
       reserved.current.clear();
       setDeleting(false);
@@ -277,17 +259,13 @@ export default function Studio() {
   }
   async function examples() {
     if (!catalogue || busy) return;
-    const started = navigation.current;
+    const current = navigation.mark();
     setBusy(t('Preparing two example products…', 'Zwei Beispielprodukte vorbereiten…'));
     setError('');
     try {
       const products = await makeExamples(catalogue);
       // A user who already returned Home should see the two saved examples there.
-      insert(
-        products,
-        t('Opened example', 'Beispiel geöffnet'),
-        started === navigation.current && urlId() === active
-      );
+      insert(products, t('Opened example', 'Beispiel geöffnet'), current());
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -307,10 +285,10 @@ export default function Studio() {
       );
   }
   async function chooseBuyer(profile: Buyer | null, store: boolean) {
-    const started = navigation.current;
+    const current = navigation.mark();
     if (store && profile) await saveBuyer(profile);
     // Returning to the same URL with Forward does not restore the original dialog.
-    if (started !== navigation.current || urlId() !== active) return;
+    if (!current()) return;
     if (draft) {
       const updated = mutate(
         (next) => {
