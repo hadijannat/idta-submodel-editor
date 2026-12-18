@@ -35,7 +35,7 @@ Tests fail if a module imports a name that the tasks module does not define
 as a task, or if a route passes arguments its task does not take. Of the new
 tests, 37 fail on the earlier code. With the same local backend, Redis and
 worker, the four routes now end as connected and published.
-**P2 · Open · Dataspace.** Seven findings are left as they are.
+**P2 · Open · Dataspace.** Nine findings are left as they are.
 The tasks give the provider only the identifiers of a publication. The
 stored form data is not turned into a submodel or sent, the sandbox provider
 simulates the registration, and the Catena-X provider is a placeholder. The
@@ -62,6 +62,12 @@ switch change do the same with their records.
 An update and an unpublish of the same publication can finish in either
 order, and the later write wins. The stored files have no lock. The update
 route also accepts a publication in any status.
+Disconnecting with `unpublish_all` queues the unpublish tasks and deletes
+the connection and its publications in the same request. A task that starts
+after that finds no record and unpublishes nothing. The earlier code has the
+same order.
+The two transfer routes still answer as if the task was queued when the
+queue is unreachable.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -102,6 +108,19 @@ another address.
 The connect step of the Catena-X provider ran the health checks without the
 credentials of the connection, so the EDC check had only `EDC_API_KEY`. It
 now passes them on.
+**P2 · Dataspace.** With the queue unreachable, three routes still looked
+successful. A published publication was used, and Redis was stopped.
+The update route left the publication updating with the new form data, and
+its response has no message. It now puts the earlier status and form data
+back, so the response shows the publication as it was.
+The unpublish route left the publication unpublishing and answered
+"unpublish initiated". It now puts the earlier status back, says that
+unpublishing was not started, and records the audit event as failed.
+Disconnecting with `unpublish_all` counted every active publication as
+unpublished. It now counts the tasks it queued and says for how many
+publications unpublishing was not started. The connection is still removed.
+Since queueing runs in a thread, a record can be deleted while a request
+waits. Reconnecting and updating then answered 500. They now answer 404.
 Not checked: the Kubernetes deployment, which was read and not run, the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend and worker images

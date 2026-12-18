@@ -637,8 +637,8 @@ async def disconnect(
         )
 
     unpublished_count = 0
+    message = "Connection disconnected successfully."
     if request.unpublish_all:
-        unpublished_count = len(active_registrations)
         from app.services.dataspace.tasks import unpublish_publication_task
 
         for registration in active_registrations:
@@ -649,7 +649,14 @@ async def disconnect(
                 remove_from_edc=True,
             ):
                 # The queue is unreachable for the other assets as well
+                not_queued = len(active_registrations) - unpublished_count
+                message = (
+                    "Connection disconnected, but unpublishing was not started for "
+                    f"{not_queued} publication{'' if not_queued == 1 else 's'}: "
+                    "the task queue is unreachable."
+                )
                 break
+            unpublished_count += 1
         else:
             logger.info("Queued unpublish for %d assets", unpublished_count)
 
@@ -675,7 +682,7 @@ async def disconnect(
         connection_id=connection_id,
         status=DataspaceConnectionStatus.DISCONNECTED,
         unpublished_count=unpublished_count,
-        message="Connection disconnected successfully.",
+        message=message,
     )
 
 
@@ -724,8 +731,14 @@ async def reconnect(
             "Try again later."
         )
 
-    # Refresh connection state
+    # Refresh connection state. It can be deleted while this request waits.
     connection = conn_manager.get_connection(connection_id)
+    if connection is None:
+        raise APIError(
+            code=ErrorCode.RESOURCE_NOT_FOUND,
+            message="Connection not found",
+            detail={"connection_id": connection_id},
+        )
 
     return CreateConnectionResponse(
         connection=_connection_to_response(connection),
@@ -1005,7 +1018,9 @@ async def update_publication(
     # Store the new form data with the registration
     from app.services.dataspace.models import RegistrationStatus
 
-    metadata = {**registration.metadata, "form_data": request.form_data}
+    previous_status = registration.status
+    previous_metadata = registration.metadata
+    metadata = {**previous_metadata, "form_data": request.form_data}
     if request.policy:
         metadata["policy"] = request.policy.model_dump()
 
@@ -1020,9 +1035,23 @@ async def update_publication(
 
     if await _queue_task(update_publication_task, publication_id):
         logger.info("Queued update for publication %s", publication_id)
+    else:
+        # No task will move the publication out of updating. The response has
+        # no message, so it shows the publication as it was before.
+        conn_manager.update_registration(
+            publication_id,
+            status=previous_status,
+            metadata=previous_metadata,
+        )
 
-    # Refresh registration
+    # Refresh registration. It can be deleted while this request waits.
     registration = conn_manager.get_registration(publication_id)
+    if registration is None:
+        raise APIError(
+            code=ErrorCode.RESOURCE_NOT_FOUND,
+            message="Publication not found",
+            detail={"publication_id": publication_id},
+        )
 
     return SubmodelPublication(
         publication_id=registration.registration_id,
@@ -1076,6 +1105,7 @@ async def unpublish(
     # TODO: Implement actual unpublishing via EDC/DTR clients
     from app.services.dataspace.models import RegistrationStatus
 
+    previous_status = registration.status
     conn_manager.update_registration(
         publication_id,
         status=RegistrationStatus.UNPUBLISHING,
@@ -1090,6 +1120,28 @@ async def unpublish(
         remove_from_edc=request.remove_from_edc if request else True,
     ):
         logger.info("Queued unpublish for publication %s", publication_id)
+    else:
+        # No task will move the publication out of unpublishing
+        conn_manager.update_registration(publication_id, status=previous_status)
+        reason = "The task queue is unreachable"
+        audit_service.log_event(
+            event_type=InternalAuditEventType.PUBLICATION_UNPUBLISHED,
+            action="Unpublish not started for submodel",
+            connection_id=registration.connection_id,
+            resource_id=publication_id,
+            resource_type="publication",
+            actor=_get_owner_id(user),
+            success=False,
+            error_message=reason,
+        )
+        return UnpublishResponse(
+            publication_id=publication_id,
+            status=_map_registration_status(previous_status),
+            message=(
+                "Unpublishing was not started: the task queue is unreachable. "
+                "Try again later."
+            ),
+        )
 
     audit_service.log_event(
         event_type=InternalAuditEventType.PUBLICATION_UNPUBLISHED,

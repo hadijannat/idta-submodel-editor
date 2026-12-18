@@ -10,7 +10,7 @@ import inspect
 import threading
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 from celery import Task
@@ -980,6 +980,131 @@ class TestBackgroundTasks:
 
         assert response.status_code == 200
         assert sent_tasks.call_count == 1
+        data = response.json()
+        assert data["unpublished_count"] == 0
+        assert "not started for 3 publications: the task queue is unreachable" in data["message"]
+
+    def test_disconnect_counts_the_unpublishes_it_queued(
+        self, client, mock_manager, mock_registration, sent_tasks
+    ):
+        """Test that the count leaves out what was not queued."""
+        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.delete_connection.return_value = True
+        sent_tasks.side_effect = [None, OperationalError("[Errno 111] Connection refused")]
+
+        response = client.request(
+            "DELETE",
+            "/api/dataspace/connections/test-conn-12345",
+            json={"unpublish_all": True},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["unpublished_count"] == 1
+        assert "not started for 2 publications" in data["message"]
+
+    def test_disconnect_with_every_unpublish_queued(
+        self, client, mock_manager, mock_registration, sent_tasks
+    ):
+        """Test the count and the message when the queue is reachable."""
+        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.delete_connection.return_value = True
+
+        response = client.request(
+            "DELETE",
+            "/api/dataspace/connections/test-conn-12345",
+            json={"unpublish_all": True},
+        )
+
+        assert response.status_code == 200
+        assert sent_tasks.call_count == 3
+        data = response.json()
+        assert data["unpublished_count"] == 3
+        assert data["message"] == "Connection disconnected successfully."
+
+    def test_update_changes_nothing_when_queue_is_unreachable(
+        self, client, mock_manager, sent_tasks
+    ):
+        """Test that a publication does not stay updating with no task to end it."""
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = _request_update(client)
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "published"
+        assert mock_manager.update_registration.call_args_list[-1] == call(
+            "reg-12345",
+            status=RegistrationStatus.REGISTERED,
+            metadata={"template_name": "Nameplate"},
+        )
+
+    @pytest.fixture
+    def audit_client(self, mock_settings, mock_manager):
+        """A client whose audit service records the events it is given."""
+        from app.routers.dataspace import get_audit_service
+
+        audit = MagicMock()
+        app = create_test_app(mock_settings, mock_manager=mock_manager)
+        app.dependency_overrides[get_audit_service] = lambda: audit
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            yield TestClient(app, raise_server_exceptions=False), audit
+
+    def test_unpublish_says_when_nothing_was_queued(
+        self, audit_client, mock_manager, sent_tasks
+    ):
+        """Test that an unpublish that was not queued is not reported as started."""
+        client, audit = audit_client
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = client.delete("/api/dataspace/publications/reg-12345")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "published"
+        assert "not started: the task queue is unreachable" in data["message"]
+        assert mock_manager.update_registration.call_args_list == [
+            call("reg-12345", status=RegistrationStatus.UNPUBLISHING),
+            call("reg-12345", status=RegistrationStatus.REGISTERED),
+        ]
+        audit.log_event.assert_called_once()
+        assert audit.log_event.call_args.kwargs["success"] is False
+
+    def test_unpublish_queued(self, audit_client, mock_manager, sent_tasks):
+        """Test the answer when the unpublish task was queued."""
+        client, audit = audit_client
+
+        response = client.delete("/api/dataspace/publications/reg-12345")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "unpublishing"
+        assert data["message"] == "Publication unpublish initiated."
+        sent_tasks.assert_called_once()
+        mock_manager.update_registration.assert_called_once_with(
+            "reg-12345", status=RegistrationStatus.UNPUBLISHING
+        )
+        audit.log_event.assert_called_once()
+        assert "success" not in audit.log_event.call_args.kwargs
+
+    def test_reconnect_of_a_connection_deleted_meanwhile(
+        self, client, mock_manager, mock_connection
+    ):
+        """Test that a connection deleted while the request waits gives 404."""
+        mock_manager.get_connection.side_effect = [mock_connection, None]
+
+        response = _request_reconnect(client)
+
+        assert response.status_code == 404
+
+    def test_update_of_a_publication_deleted_meanwhile(
+        self, client, mock_manager, mock_registration
+    ):
+        """Test that a publication deleted while the request waits gives 404."""
+        mock_manager.get_registration.side_effect = [mock_registration, None]
+
+        response = _request_update(client)
+
+        assert response.status_code == 404
 
 
 def _imported_task_names(tree: ast.AST) -> set[str]:
@@ -1091,19 +1216,19 @@ class TestTaskImports:
         ]
         queued = set()
 
-        for call in calls:
-            task_node, *arguments = call.args
-            assert isinstance(task_node, ast.Name), ast.unparse(call)
+        for queue_call in calls:
+            task_node, *arguments = queue_call.args
+            assert isinstance(task_node, ast.Name), ast.unparse(queue_call)
             assert not any(isinstance(arg, ast.Starred) for arg in arguments)
-            assert all(keyword.arg for keyword in call.keywords)
+            assert all(keyword.arg for keyword in queue_call.keywords)
 
             task = getattr(tasks, task_node.id)
             try:
                 inspect.signature(task.run).bind(
-                    *arguments, **{keyword.arg: keyword.value for keyword in call.keywords}
+                    *arguments, **{keyword.arg: keyword.value for keyword in queue_call.keywords}
                 )
             except TypeError as error:
-                pytest.fail(f"line {call.lineno}: {ast.unparse(call)}: {error}")
+                pytest.fail(f"line {queue_call.lineno}: {ast.unparse(queue_call)}: {error}")
             queued.add(task_node.id)
 
         assert queued == _imported_task_names(ROUTER_TREE)
