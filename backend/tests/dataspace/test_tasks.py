@@ -719,6 +719,7 @@ class TestUpdatePublicationTask:
                 status=RegistrationStatus.REGISTERED,
                 dtr_asset_id="dtr-asset-generated",
                 edc_asset_id="edc-asset-generated",
+                error_message=None,
             )
 
     def test_update_publication_not_found(self):

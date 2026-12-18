@@ -35,7 +35,7 @@ Tests fail if a module imports a name that the tasks module does not define
 as a task, or if a route passes arguments its task does not take. Of the new
 tests, 37 fail on the earlier code. With the same local backend, Redis and
 worker, the four routes now end as connected and published.
-**P2 · Open · Dataspace.** Five findings are left as they are.
+**P2 · Open · Dataspace.** Seven findings are left as they are.
 The tasks give the provider only the identifiers of a publication. The
 stored form data is not turned into a submodel or sent, the sandbox provider
 simulates the registration, and the Catena-X provider is a placeholder. The
@@ -55,8 +55,13 @@ setting, and more are missing after it. The control plane has no settings
 that create its database tables. The DTR stops on a missing `JwtDecoder`.
 The docs now say so.
 While Redis is unreachable, each request that queues a task waits about 19
-seconds, and the call blocks inside an `async` route. Unpublishing and
-transfers queue in the same way.
+seconds. Unpublishing and transfers queue in the same way.
+A task that starts while dataspace is switched off returns without a change,
+so a publication whose update was queued stays updating. The tasks of the
+switch change do the same with their records.
+An update and an unpublish of the same publication can finish in either
+order, and the later write wins. The stored files have no lock. The update
+route also accepts a publication in any status.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -74,6 +79,29 @@ images do not contain, against paths that answer 404 and 401. They now run
 `wget` against the readiness path on the default port, and both containers
 become healthy. The two EDC addresses in the end-to-end helper answered 404.
 The new ones answer 401, which the helper counts as running.
+**P1 · Dataspace.** The reconnect route did not check the owner of the
+connection. With sign-in on, a signed-in user could reconnect the connection
+of another user. On the earlier code that reset its status. With the task
+queued, it also ran onboarding with the credentials stored for that
+connection. The route now answers 403, as the other connection routes do.
+**P2 · Dataspace.** Four more findings of the review are fixed.
+Queueing ran inside the event loop. With nothing listening on the Redis
+port, a health request sent two seconds after a connection request waited
+17.1 seconds. Queueing now runs in a thread, and the same health request is
+answered in 4 milliseconds. The connection request still waits 19 seconds.
+A test fails if a route does not await the call, which would queue nothing.
+The connection manager ignored an error message of None, so an earlier error
+stayed. A connection that was degraded and then reconnected showed connected
+beside "Some health checks failed". None now clears the stored error of a
+connection or a registration, and leaving the argument out keeps it. The
+same run now ends as connected without an error, and a successful update
+clears the error of a failed one.
+The EDC check counted a redirect as healthy. It now counts only an answered
+query, and it does not follow a redirect, which would carry the API key to
+another address.
+The connect step of the Catena-X provider ran the health checks without the
+credentials of the connection, so the EDC check had only `EDC_API_KEY`. It
+now passes them on.
 Not checked: the Kubernetes deployment, which was read and not run, the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend and worker images

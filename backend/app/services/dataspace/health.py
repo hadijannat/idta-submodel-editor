@@ -275,7 +275,8 @@ class DataspaceHealthChecker:
 
         latency_ms = (time.time() - start_time) * 1000
         status = response.status_code
-        if status < 400:
+        # A redirect is not followed: it would carry the API key elsewhere.
+        if 200 <= status < 300:
             return True, f"OK ({status})", latency_ms
         if status in (401, 403):
             if api_key:

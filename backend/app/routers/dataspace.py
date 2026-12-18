@@ -8,6 +8,7 @@ Manufacturing-X / Catena-X dataspaces.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 from typing import Annotated
@@ -155,7 +156,7 @@ def _assert_owner(connection, user: dict | None) -> None:
         )
 
 
-def _queue_task(task, *args, **kwargs) -> bool:
+async def _queue_task(task, *args, **kwargs) -> bool:
     """
     Queue a background task and say whether it was queued.
 
@@ -166,9 +167,13 @@ def _queue_task(task, *args, **kwargs) -> bool:
 
     Import the task outside any ``try``, so that a name the tasks module
     does not define fails the request as well.
+
+    Celery connects in this call, and keeps trying for some seconds when the
+    queue is down. The call runs in a thread, so that other requests are
+    served while this one waits.
     """
     try:
-        task.delay(*args, **kwargs)
+        await asyncio.to_thread(task.delay, *args, **kwargs)
     except OperationalError as exc:
         reason: BaseException = exc
     except RuntimeError as exc:
@@ -373,7 +378,7 @@ async def create_connection(
         # Queue background onboarding task
         from app.services.dataspace.tasks import onboard_to_dataspace
 
-        if _queue_task(onboard_to_dataspace, connection.connection_id):
+        if await _queue_task(onboard_to_dataspace, connection.connection_id):
             logger.info("Queued onboarding for connection %s", connection.connection_id)
             message = "Connection created. Onboarding in progress."
         else:
@@ -637,7 +642,7 @@ async def disconnect(
         from app.services.dataspace.tasks import unpublish_publication_task
 
         for registration in active_registrations:
-            if not _queue_task(
+            if not await _queue_task(
                 unpublish_publication_task,
                 registration.registration_id,
                 remove_from_registry=request.unpublish_all,
@@ -694,6 +699,7 @@ async def reconnect(
             message="Connection not found",
             detail={"connection_id": connection_id},
         )
+    _assert_owner(connection, user)
 
     # Reset status and re-queue onboarding
     # Store progress in metadata since ConnectionState has no progress fields
@@ -709,7 +715,7 @@ async def reconnect(
     # Queue background onboarding task
     from app.services.dataspace.tasks import onboard_to_dataspace
 
-    if _queue_task(onboard_to_dataspace, connection_id):
+    if await _queue_task(onboard_to_dataspace, connection_id):
         logger.info("Queued reconnection for %s", connection_id)
         message = "Reconnection initiated."
     else:
@@ -797,7 +803,7 @@ async def publish_submodel(
     # Queue background publication task
     from app.services.dataspace.tasks import register_asset_task
 
-    if _queue_task(register_asset_task, registration.registration_id):
+    if await _queue_task(register_asset_task, registration.registration_id):
         logger.info("Queued publication for registration %s", registration.registration_id)
         message = "Publication initiated. Processing in background."
     else:
@@ -1012,7 +1018,7 @@ async def update_publication(
     # Queue background update task
     from app.services.dataspace.tasks import update_publication_task
 
-    if _queue_task(update_publication_task, publication_id):
+    if await _queue_task(update_publication_task, publication_id):
         logger.info("Queued update for publication %s", publication_id)
 
     # Refresh registration
@@ -1077,7 +1083,7 @@ async def unpublish(
 
     from app.services.dataspace.tasks import unpublish_publication_task
 
-    if _queue_task(
+    if await _queue_task(
         unpublish_publication_task,
         publication_id,
         remove_from_registry=request.remove_from_registry if request else True,
@@ -1996,7 +2002,7 @@ async def initiate_transfer(
         # Queue background transfer task
         from app.services.dataspace.tasks import initiate_transfer_task
 
-        if _queue_task(
+        if await _queue_task(
             initiate_transfer_task,
             transfer.transfer_id,
             request.provider_address,
@@ -2234,7 +2240,7 @@ async def terminate_transfer(
         # Queue background termination task
         from app.services.dataspace.tasks import terminate_transfer_task
 
-        if _queue_task(terminate_transfer_task, transfer_id):
+        if await _queue_task(terminate_transfer_task, transfer_id):
             logger.info("Queued termination for transfer %s", transfer_id)
 
         # Update local state

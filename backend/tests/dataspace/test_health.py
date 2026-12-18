@@ -6,6 +6,7 @@ its management port: the asset query needs the API key, and every other
 path is 404.
 """
 
+import asyncio
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +16,12 @@ from unittest.mock import patch
 import pytest
 
 from app.services.dataspace.health import DataspaceHealthChecker
-from app.services.dataspace.models import ConnectionState, DataspaceType
+from app.services.dataspace.models import (
+    ConnectionState,
+    ConnectionStatus,
+    DataspaceType,
+    HealthCheckResult,
+)
 
 EDC_KEY = "fictional-edc-key"
 
@@ -37,6 +43,8 @@ class _EdcStubHandler(BaseHTTPRequestHandler):
     def _reply(self, status: int, body: object) -> None:
         payload = json.dumps(body).encode()
         self.send_response(status)
+        if 300 <= status < 400:
+            self.send_header("Location", f"{self.server.url}/elsewhere")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -167,6 +175,17 @@ class TestEdcCheck:
         assert result.healthy is False
         assert result.message == "HTTP 500"
 
+    def test_redirect_is_not_healthy_and_not_followed(self, edc, settings_key):
+        edc.query_status = 307
+
+        result = _check_edc(_connection(edc.url), {"edc_api_key": EDC_KEY})
+
+        assert result.healthy is False
+        assert result.message == "HTTP 307"
+        assert [request["path"] for request in edc.requests] == [
+            "/management/v3/assets/request"
+        ]
+
     def test_edc_unreachable(self, edc, settings_key):
         url = edc.url
         edc.shutdown()
@@ -189,3 +208,31 @@ class TestEdcCheck:
             ("GET", "/actuator/health"),
             ("GET", "/"),
         ]
+
+
+class TestCatenaXPreflight:
+    def _connect(self, edc, secrets):
+        from app.services.dataspace.providers import CatenaXProvider
+
+        connection = ConnectionState(
+            connection_id="fictional-connection",
+            dataspace_type=DataspaceType.CATENA_X,
+            dtr_url="http://dtr.invalid",
+            edc_url=edc.url,
+            bpn="BPNL00000001TEST",
+        )
+        dtr_result = HealthCheckResult(component="dtr", healthy=True, message="OK")
+        with patch.object(DataspaceHealthChecker, "_check_dtr", return_value=dtr_result):
+            return asyncio.run(CatenaXProvider().connect(connection, secrets=secrets))
+
+    def test_connect_checks_the_edc_with_the_key_of_the_connection(self, edc, settings_key):
+        connection = self._connect(edc, {"edc_api_key": EDC_KEY})
+
+        assert connection.status == ConnectionStatus.CONNECTED
+        assert [request["api_key"] for request in edc.requests] == [EDC_KEY]
+
+    def test_connect_fails_without_a_key(self, edc, settings_key):
+        from app.services.dataspace.providers.provider_base import DataspaceConnectionError
+
+        with pytest.raises(DataspaceConnectionError, match="edc"):
+            self._connect(edc, None)

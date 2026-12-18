@@ -375,6 +375,29 @@ class TestConnectionManagerConnections:
         assert updated.status == ConnectionStatus.ERROR
         assert updated.error_message == "Connection timed out"
 
+    def test_update_connection_clears_error_message(self, mock_connection_manager):
+        """Test that None clears a stored error and that leaving it out keeps it."""
+        manager = mock_connection_manager
+        connection = manager.create_connection(dataspace_type=DataspaceType.SANDBOX)
+        connection_id = connection.connection_id
+
+        manager.update_connection(
+            connection_id,
+            status=ConnectionStatus.DEGRADED,
+            error_message="Some health checks failed",
+        )
+        manager.update_connection(connection_id, status=ConnectionStatus.CONNECTING)
+        assert manager.get_connection(connection_id).error_message == "Some health checks failed"
+
+        manager.update_connection(
+            connection_id,
+            status=ConnectionStatus.CONNECTED,
+            error_message=None,
+        )
+        stored = manager.get_connection(connection_id)
+        assert stored.status == ConnectionStatus.CONNECTED
+        assert stored.error_message is None
+
     def test_update_connection_not_found(self, mock_connection_manager):
         """Test updating a non-existent connection."""
         manager = mock_connection_manager
@@ -605,6 +628,33 @@ class TestConnectionManagerRegistrations:
 
         assert updated.status == RegistrationStatus.FAILED
         assert updated.error_message == "DTR unavailable"
+
+    def test_update_registration_clears_error_message(self, mock_connection_manager):
+        """Test that None clears a stored error and that leaving it out keeps it."""
+        manager = mock_connection_manager
+        registration = manager.create_registration(
+            connection_id="test-conn",
+            aas_id="urn:aas:1",
+            submodel_id="urn:submodel:1",
+        )
+        registration_id = registration.registration_id
+
+        manager.update_registration(
+            registration_id,
+            status=RegistrationStatus.FAILED,
+            error_message="DTR unavailable",
+        )
+        manager.update_registration(registration_id, status=RegistrationStatus.UPDATING)
+        assert manager.get_registration(registration_id).error_message == "DTR unavailable"
+
+        manager.update_registration(
+            registration_id,
+            status=RegistrationStatus.REGISTERED,
+            error_message=None,
+        )
+        stored = manager.get_registration(registration_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        assert stored.error_message is None
 
     def test_update_registration_stores_metadata(self, mock_connection_manager):
         """Test that updated metadata is stored with the registration."""

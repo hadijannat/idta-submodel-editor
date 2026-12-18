@@ -1200,6 +1200,9 @@ def update_publication_task(self, registration_id: str) -> dict:
             status=updated_registration.status,
             dtr_asset_id=updated_registration.dtr_asset_id,
             edc_asset_id=updated_registration.edc_asset_id,
+            # The provider raises when it fails. Clear the error of an
+            # earlier attempt.
+            error_message=None,
         )
 
         logger.info(

@@ -5,7 +5,9 @@ Tests all REST API endpoints using FastAPI TestClient with dependency overrides.
 """
 
 import ast
+import asyncio
 import inspect
+import threading
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -913,6 +915,55 @@ class TestBackgroundTasks:
             },
         )
 
+    def test_reconnect_by_another_user_is_refused(
+        self, mock_settings, mock_manager, mock_connection, sent_tasks
+    ):
+        """Test that only the owner can start onboarding for a connection."""
+        from app.dependencies import get_current_user
+
+        mock_connection.owner_id = "fictional-owner"
+        app = create_test_app(mock_settings, mock_manager=mock_manager)
+        app.dependency_overrides[get_current_user] = lambda: {"sub": "fictional-other-user"}
+
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            response = _request_reconnect(TestClient(app, raise_server_exceptions=False))
+
+        assert response.status_code == 403
+        sent_tasks.assert_not_called()
+        mock_manager.update_connection.assert_not_called()
+
+    def test_reconnect_by_the_owner(
+        self, mock_settings, mock_manager, mock_connection, sent_tasks
+    ):
+        """Test that the owner check lets the owner through."""
+        from app.dependencies import get_current_user
+
+        mock_connection.owner_id = "fictional-owner"
+        app = create_test_app(mock_settings, mock_manager=mock_manager)
+        app.dependency_overrides[get_current_user] = lambda: {"sub": "fictional-owner"}
+
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            response = _request_reconnect(TestClient(app, raise_server_exceptions=False))
+
+        assert response.status_code == 200
+        sent_tasks.assert_called_once()
+
+    def test_queueing_runs_outside_the_event_loop_thread(self):
+        """Test that a slow queue does not hold up the other requests."""
+        threads = []
+        task = MagicMock()
+        task.delay.side_effect = lambda *args, **kwargs: threads.append(threading.get_ident())
+
+        async def queue() -> tuple[bool, int]:
+            queued = await dataspace_router._queue_task(task, "fictional-id")
+            return queued, threading.get_ident()
+
+        queued, loop_thread = asyncio.run(queue())
+
+        assert queued is True
+        task.delay.assert_called_once_with("fictional-id")
+        assert threads and threads[0] != loop_thread
+
     def test_disconnect_stops_queueing_when_queue_is_unreachable(
         self, client, mock_manager, mock_registration, sent_tasks
     ):
@@ -1007,6 +1058,25 @@ class TestTaskImports:
             and node.attr in {"delay", "apply_async", "send_task"}
         ]
         assert len(queueing) == 1
+
+    def test_every_queue_task_call_is_awaited(self):
+        """Test that no route drops the coroutine, which would queue nothing."""
+        def is_queue_call(node) -> bool:
+            return (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "_queue_task"
+            )
+
+        calls = [node for node in ast.walk(ROUTER_TREE) if is_queue_call(node)]
+        awaited = [
+            node.value
+            for node in ast.walk(ROUTER_TREE)
+            if isinstance(node, ast.Await) and is_queue_call(node.value)
+        ]
+
+        assert len(calls) == 8
+        assert len(awaited) == len(calls)
 
     def test_queued_tasks_take_the_arguments_passed(self):
         """Test each ``_queue_task(task, ...)`` against the task's signature."""

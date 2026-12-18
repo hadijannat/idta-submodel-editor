@@ -11,7 +11,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from app.config import get_settings
 from app.services.dataspace.models import (
@@ -29,6 +29,9 @@ if TYPE_CHECKING:
     from app.services.dataspace.providers.provider_base import DataspaceProvider
 
 logger = logging.getLogger(__name__)
+
+# Default of an argument that leaves the stored value as it is. None clears it.
+_KEEP: Any = object()
 
 
 class ConnectionManager:
@@ -131,7 +134,7 @@ class ConnectionManager:
         self,
         connection_id: str,
         status: ConnectionStatus | None = None,
-        error_message: str | None = None,
+        error_message: str | None = _KEEP,
         last_health_check: datetime | None = None,
         **kwargs,
     ) -> ConnectionState | None:
@@ -141,7 +144,8 @@ class ConnectionManager:
         Args:
             connection_id: Connection to update
             status: New connection status
-            error_message: Error message if status is ERROR
+            error_message: Error message to store. None clears the stored
+                one, and leaving it out keeps it.
             last_health_check: Timestamp of last health check
             **kwargs: Additional fields to update
 
@@ -154,7 +158,7 @@ class ConnectionManager:
 
         if status is not None:
             connection.status = status
-        if error_message is not None:
+        if error_message is not _KEEP:
             connection.error_message = error_message
         if last_health_check is not None:
             connection.last_health_check = last_health_check
@@ -329,10 +333,15 @@ class ConnectionManager:
         status: RegistrationStatus | None = None,
         dtr_asset_id: str | None = None,
         edc_asset_id: str | None = None,
-        error_message: str | None = None,
+        error_message: str | None = _KEEP,
         metadata: dict | None = None,
     ) -> AssetRegistration | None:
-        """Update registration state. ``metadata`` replaces the stored metadata."""
+        """
+        Update registration state.
+
+        ``metadata`` replaces the stored metadata. ``error_message`` set to
+        None clears the stored one, and leaving it out keeps it.
+        """
         registration = self.get_registration(registration_id)
         if registration is None:
             return None
@@ -343,7 +352,7 @@ class ConnectionManager:
             registration.dtr_asset_id = dtr_asset_id
         if edc_asset_id is not None:
             registration.edc_asset_id = edc_asset_id
-        if error_message is not None:
+        if error_message is not _KEEP:
             registration.error_message = error_message
         if metadata is not None:
             registration.metadata = metadata
