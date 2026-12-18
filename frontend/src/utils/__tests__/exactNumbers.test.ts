@@ -12,6 +12,7 @@ import {
   isWideInteger,
   numberForForm,
   plainNumber,
+  stripSpace,
 } from '../exactNumbers';
 import { limitError, requirementError } from '../fieldRequirements';
 
@@ -96,6 +97,69 @@ describe('exactNumber', () => {
       expect(exactNumber(text)).toBeNull();
     }
     expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('reads zeros before a last place without trying each of them again', () => {
+    // As a pattern for zeros at the end, each of these took six milliseconds.
+    const texts = [
+      `0.${'0'.repeat(MAX_DIGITS - 1)}1`,
+      `1.${'0'.repeat(MAX_DIGITS - 1)}1`,
+      `${'0'.repeat(2100)}.${'0'.repeat(2100)}1`,
+    ];
+    const started = performance.now();
+    for (let turn = 0; turn < 200; turn += 1) {
+      for (const text of texts) expect(exactNumber(text)?.fraction.endsWith('1')).toBe(true);
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('refuses long text that is not a number without trying every split', () => {
+    const texts = [
+      `${'1'.repeat(MAX_DIGITS + 1)}x`,
+      `${'1'.repeat(MAX_DIGITS)}e`,
+      `${'1'.repeat(2150)}.${'1'.repeat(2150)}x`,
+      `.${'1'.repeat(MAX_DIGITS)}x`,
+    ];
+    const started = performance.now();
+    for (let turn = 0; turn < 200; turn += 1) {
+      for (const text of texts) expect(exactNumber(text)).toBeNull();
+    }
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('keeps zeros inside the places and drops those at the end', () => {
+    expect(read('1.0010')).toBe('1.001');
+    expect(read('1.000')).toBe('1');
+    expect(read('0.000')).toBe('0');
+    expect(read('10.0100e1')).toBe('100.1');
+    expect(exactNumber('1.0010')).toEqual({ negative: false, whole: '1', fraction: '001' });
+  });
+
+  it('removes the space the server removes, and no other', () => {
+    expect(stripSpace('  5\t\n')).toBe('5');
+    expect(stripSpace('\u001c5\u001f\u0085\u00a0')).toBe('5');
+    expect(stripSpace('\u1680\u2000\u200a5 6\u2028\u2029\u202f\u205f\u3000')).toBe('5 6');
+    expect(stripSpace('\ufeff5')).toBe('\ufeff5');
+    expect(stripSpace('\u200b5\u180e')).toBe('\u200b5\u180e');
+    expect(stripSpace(' \t ')).toBe('');
+    expect(stripSpace('')).toBe('');
+    // Every character from U+0000 to U+3001 is space here exactly when Python strips it.
+    const space = [];
+    for (let code = 0; code <= 0x3001; code += 1) {
+      if (stripSpace(String.fromCharCode(code)) === '') space.push(code);
+    }
+    expect(space).toEqual([
+      0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000,
+      0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028,
+      0x2029, 0x202f, 0x205f, 0x3000,
+    ]);
+  });
+
+  it('stores a number typed with space around it as the server will read it', () => {
+    expect(numberForForm(' 42 ')).toBe(42);
+    expect(numberForForm(`\u001c${ABOVE_SAFE}\u0085`)).toBe(ABOVE_SAFE);
+    expect(numberForForm('\u001c5')).toBe('5');
+    expect(numberForForm('\ufeff5')).toBe(5);
   });
 
   it('has no sign on zero', () => {

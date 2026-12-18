@@ -18,7 +18,7 @@ from app.services.occurrences import (
     is_repeatable,
     max_occurrences,
 )
-from app.utils.exact_numbers import exact_integer, exact_number
+from app.utils.exact_numbers import exact_number, is_whole
 from app.utils.xsd_mapping import get_integer_bounds
 
 # Longest value a template-supplied regular expression is applied to. Keeps
@@ -687,7 +687,7 @@ def _value_matches_type(value: Any, value_type: str | None) -> bool:
         if get_integer_bounds(str(value_type)) is not None or "int" in type_str:
             # Read exactly: a float rounds integers above 2**53 and would take
             # 9007199254740993.5 for a whole number.
-            return isinstance(normalized_value, bool) or exact_integer(normalized_value) is not None
+            return isinstance(normalized_value, bool) or is_whole(normalized_value)
         if "decimal" in type_str:
             # xs:decimal has neither infinity nor NaN.
             return exact_number(normalized_value) is not None

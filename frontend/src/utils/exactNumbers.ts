@@ -30,6 +30,34 @@ export const MAX_EXPONENT = 400;
 
 const NUMBER = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]{1,6}))?$/;
 
+// What Python's str.strip removes. String.prototype.trim also removes U+FEFF
+// and keeps U+001C to U+001F and U+0085, so it would read other texts as
+// numbers than the server does.
+function isSpace(code: number): boolean {
+  return (
+    (code >= 0x09 && code <= 0x0d) ||
+    (code >= 0x1c && code <= 0x20) ||
+    code === 0x85 ||
+    code === 0xa0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000
+  );
+}
+
+/** Remove the space around a value that the server removes. */
+export function stripSpace(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && isSpace(text.charCodeAt(start))) start += 1;
+  while (end > start && isSpace(text.charCodeAt(end - 1))) end -= 1;
+  return text.slice(start, end);
+}
+
 /**
  * Read a number exactly. Returns null for a blank, for text that is not a
  * plain or scientific decimal number, for Infinity and NaN, for a number
@@ -41,7 +69,7 @@ export function exactNumber(value: unknown): ExactNumber | null {
   } else if (typeof value !== 'string') {
     return null;
   }
-  const text = String(value).trim();
+  const text = stripSpace(String(value));
   if (!text || text.length > MAX_DIGITS + 2) return null;
   const match = NUMBER.exec(text);
   if (!match || (!match[2] && !match[3])) return null;
@@ -66,7 +94,11 @@ export function exactNumber(value: unknown): ExactNumber | null {
     fraction = digits.slice(point);
   }
   whole = whole.replace(/^0+/, '');
-  fraction = fraction.replace(/0+$/, '');
+  // Counted from the end. As a pattern, a run of zeros that stops short of
+  // the end was tried again from each of its zeros.
+  let end = fraction.length;
+  while (end > 0 && fraction.charCodeAt(end - 1) === 48) end -= 1;
+  fraction = fraction.slice(0, end);
   if (whole.length > MAX_DIGITS) return null;
   return { negative: match[1] === '-' && (whole !== '' || fraction !== ''), whole, fraction };
 }
@@ -106,7 +138,7 @@ export function compareToLimit(value: unknown, limit: unknown): number | null {
   const exact = exactNumber(value);
   if (exact) return compareExact(exact, bound);
   if (typeof value !== 'string' && typeof value !== 'number') return null;
-  const text = String(value).trim();
+  const text = stripSpace(String(value));
   if (!text) return null;
   const rounded = Number(text);
   if (rounded === Infinity) return 1;
@@ -125,7 +157,7 @@ export function numberForForm(text: string): number | string {
   const number = Number(text);
   const held = exactNumber(number);
   if (exact && held && compareExact(exact, held) === 0) return number;
-  if (exact) return text.trim();
+  if (exact) return stripSpace(text);
   const parsed = parseFloat(text);
   return Number.isNaN(parsed) ? text : parsed;
 }

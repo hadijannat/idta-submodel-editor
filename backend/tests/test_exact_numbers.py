@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MPL-2.0
 """Reading numbers exactly and within a length limit."""
 
+import itertools
 import os
+import re
 import subprocess
 import sys
 import time
@@ -10,12 +12,14 @@ from pathlib import Path
 
 import pytest
 
+from app.utils import exact_numbers
 from app.utils.exact_numbers import (
     MAX_DIGITS,
     MAX_EXPONENT,
     MAX_SAFE_INTEGER,
     exact_integer,
     exact_number,
+    is_whole,
     json_integer,
     plain_number,
 )
@@ -342,3 +346,137 @@ def test_the_limits_sent_to_the_browser_agree_with_the_exact_ones():
         assert get_integer_bounds(xsd_type) == (sent["min"], sent["max"]), xsd_type
         for limit in sent.values():
             assert limit is None or abs(limit) <= MAX_SAFE_INTEGER, xsd_type
+
+
+NOT_NUMBERS = [
+    pytest.param("1" * (MAX_DIGITS + 1) + "x", id="digits-and-a-letter"),
+    pytest.param("1" * MAX_DIGITS + "e", id="digits-and-an-open-exponent"),
+    pytest.param("1" * (MAX_DIGITS - 7) + "e+1234567", id="digits-and-a-long-exponent"),
+    pytest.param("1" * 2150 + "." + "1" * 2150 + "x", id="places-and-a-letter"),
+    pytest.param("." + "1" * MAX_DIGITS + "x", id="point-first-and-a-letter"),
+    pytest.param("1" * MAX_DIGITS + ".x", id="point-last-and-a-letter"),
+    pytest.param("1" * 2150 + "." + "1" * 2149 + "..", id="two-points"),
+    pytest.param("1" * (MAX_DIGITS - 1) + "\u0661", id="a-digit-of-another-script"),
+    pytest.param("1" * (MAX_DIGITS - 6) + "e0000001", id="seven-exponent-digits"),
+]
+
+
+@pytest.mark.parametrize("text", NOT_NUMBERS)
+def test_long_text_that_is_not_a_number_is_refused_at_once(text):
+    # With a pattern that could split a run of digits at any place, each of
+    # these took a fifth of a second: four seconds for the twenty readings.
+    assert len(text.strip()) <= MAX_DIGITS + 2
+    started = time.perf_counter()
+
+    for _ in range(20):
+        assert exact_number(text) is None
+        assert exact_integer(text) is None
+        assert is_whole(text) is False
+
+    assert time.perf_counter() - started < 1
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("7", True),
+        (7, True),
+        ("7.000", True),
+        ("7e2", True),
+        ("70e-1", True),
+        ("-0", True),
+        ("9" * MAX_DIGITS, True),
+        ("9" * (MAX_DIGITS - 1) + ".0", True),
+        ("7.5", False),
+        ("75e-2", False),
+        ("9" * (MAX_DIGITS - 1) + ".5", False),
+        ("9" * (MAX_DIGITS + 1), False),
+        ("", False),
+        ("seven", False),
+        (None, False),
+        (True, False),
+        (float("inf"), False),
+        ("1e401", False),
+    ],
+)
+def test_a_whole_number_is_recognised_without_converting_it(value, expected):
+    assert is_whole(value) is expected
+    assert (exact_integer(value) is not None) is expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-0." + "0" * (MAX_DIGITS - 1) + "1",
+        "+0." + "0" * (MAX_DIGITS - 1) + "1",
+        "9" * 10 + "." + "1" * MAX_DIGITS,
+        "1e0000001",
+        "1e+0000400",
+        "1e-0000001",
+    ],
+    ids=["negative-places", "signed-places", "digits-and-places", "e7", "e+7", "e-7"],
+)
+def test_text_past_the_written_limits_is_not_read(text):
+    # At most MAX_DIGITS + 2 characters, and an exponent of at most six digits.
+    assert exact_number(text) is None
+
+
+def test_the_written_limits_are_the_last_that_are_read():
+    assert exact_number("0." + "0" * (MAX_DIGITS - 1) + "1") is not None
+    assert exact_number("-" + "9" * MAX_DIGITS) is not None
+    assert exact_number("-" + "9" * MAX_DIGITS + ".") is not None
+    assert exact_number("-" + "9" * MAX_DIGITS + ".0") is None
+    assert exact_number("1e000400") == Decimal(10) ** 400
+    assert exact_number("1e+00400") == Decimal(10) ** 400
+
+
+def test_the_pattern_reads_what_the_plain_one_read():
+    # The plain form is easy to check by eye and slow on text that is not a
+    # number. The form in use must take the same texts and the same exponent.
+    plain = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE]([+-]?[0-9]{1,6}))?")
+    texts = 0
+    for length in range(6):
+        for letters in itertools.product("019.eE+-x ", repeat=length):
+            text = "".join(letters)
+            expected, found = (
+                plain.fullmatch(text),
+                exact_numbers._NUMBER.fullmatch(text),
+            )
+            assert (expected is None) == (found is None), text
+            if expected:
+                assert expected.group(1) == found.group(1), text
+            texts += 1
+    for text in (
+        "1e123456",
+        "1e1234567",
+        "12.34e-000056",
+        "1.e5",
+        ".5E+7",
+        "1.2.3",
+        "1e5.0",
+    ):
+        expected, found = plain.fullmatch(text), exact_numbers._NUMBER.fullmatch(text)
+        assert (expected is None) == (found is None), text
+        assert expected is None or expected.group(1) == found.group(1), text
+    assert texts == 111_111
+
+
+def test_the_space_around_a_number_is_what_the_browser_removes_too():
+    # frontend/src/utils/exactNumbers.ts lists these code points one by one.
+    space = [code for code in range(0x3002) if chr(code).strip() == ""]
+
+    assert space == [
+        *range(0x09, 0x0E),
+        *range(0x1C, 0x21),
+        0x85,
+        0xA0,
+        0x1680,
+        *range(0x2000, 0x200B),
+        0x2028,
+        0x2029,
+        0x202F,
+        0x205F,
+        0x3000,
+    ]
+    assert all(exact_number(chr(code) + "5" + chr(code)) == 5 for code in space)
+    assert exact_number("\ufeff5") is None

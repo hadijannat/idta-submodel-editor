@@ -35,18 +35,21 @@ decimal digits. This changes the API and the TypeScript type.
 **P2 · Classic editor.** `1e2000000` in an integer field kept one server
 worker busy for 43 seconds, because the nine characters were expanded to two
 million digits. An integer or `xs:decimal` value is now read only when it is
-written in the digits 0 to 9, has at most 4300 digits before and 4300 places
-after the decimal point, and has an exponent of at most 400 either way. That
-is decided before anything is expanded, so `1e4299` is not turned into 4300
-digits either: a list of 20,000 such values is refused in 0.15 seconds.
+written in the digits 0 to 9 and in at most 4302 characters, has at most 4300
+digits before and 4300 places after the decimal point, and has an exponent of
+at most 400 either way, written in at most six digits. That is decided before
+anything is expanded, so `1e4299` is not turned into 4300 digits either: a
+list of 20,000 such values is refused in 0.15 seconds. Long text that is not
+a number is refused as quickly: the pattern takes a run of digits whole, so
+4,301 digits and a letter are not tried again at every digit.
 `xs:double` and `xs:float` values have no digit limit and are rounded by a
 double as before. The server used to accept `1_000` and digits of other
 scripts as numbers. It now refuses them, as the browser did.
 **P2 · Classic editor.** The pattern that read an `SMT/AllowedRange`
 qualifier took time that grew with the cube of its length: 2,000 spaces took
 about nine seconds, on `main` as well. The qualifier comes from the uploaded
-package. It is now read in one pass, and a qualifier longer than two numbers
-can be is not read at all. The new reader and the old pattern agree on
+package. It is now split in one pass, each end is read as any other number,
+and a qualifier longer than two numbers can be is not read at all. The new reader and the old pattern agree on
 4,043,873 generated texts.
 **P3 · Template audit.** `backend/scripts/audit_template_coverage.py`
 compared its sample value with the allowed range as numbers and would have
@@ -71,11 +74,13 @@ blanks, a shell, a concept description and a supplementary file was opened in
 the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
 checks of values, the order of the repeated ranges, identifiers, references,
-semantics and the file hash passed. Of 81 single faults tried in the changed
-code, all 81 fail a test. The browser and the server decide the 159 cases of
-one shared file alike: 75 numbers, 13 long numbers, 22 orderings and 49
-limits. Firefox and WebKit were not available for the browser run, and the
-two new browser tests run in the nightly suite, not before a merge.
+semantics and the file hash passed. The test suite sends the same package
+through the upload, export and validation routes. Of 97 single faults tried
+in the changed code, all 97 fail a test. The browser and the server decide
+the 181 cases of one shared file alike: 90 numbers, 20 long numbers, 22
+orderings and 49 limits. Both remove the same space around a number. Firefox
+and WebKit were not available for the browser run, and the two new browser
+tests run in the nightly suite, not before a merge.
 
 ### Studio model modules · 2026-12-18
 

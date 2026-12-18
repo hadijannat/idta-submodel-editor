@@ -18,6 +18,11 @@ from pydantic import ValidationError
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 
+from fastapi.testclient import TestClient
+
+from app.config import get_settings
+from app.dependencies import get_fetcher
+from app.main import app
 from app.schemas.ui_schema import AllowedRangeSchema, ElementSchema
 from app.services.hydrator import HydratorService
 from app.services.parser import ParserService, serialize_xsd_value
@@ -760,6 +765,84 @@ class TestLongInput:
         assert len(errors) == 20_000
         assert elapsed < 3
 
+    def test_many_long_doubles_in_a_form_a_float_reads_are_checked_at_once(self):
+        # float() reads seven exponent digits and digits of other scripts, so
+        # these pass as xs:double. They are still tried as exact numbers.
+        item = {"idShort": "Item", "modelType": "Property", "valueType": "xs:double"}
+        schema = {
+            "elements": [
+                {
+                    "idShort": "Values",
+                    "modelType": "SubmodelElementList",
+                    "cardinality": "[0..1]",
+                    "itemTemplate": item,
+                }
+            ]
+        }
+        values = ["1" * 4294 + "e0000001", "1" * 4299 + "\u0661"]
+        form = {
+            "elements": {"Values": {"items": [{"value": v} for v in values] * 1_000}}
+        }
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(schema, form)
+
+        assert errors == []
+        assert time.perf_counter() - started < 3
+
+    @pytest.mark.parametrize(
+        "value_type", ["xs:string", "xs:long", "xs:decimal", "xs:double"]
+    )
+    def test_many_long_values_that_are_not_numbers_are_checked_at_once(
+        self, value_type
+    ):
+        # Every value is tried as a number, text included, to compare it with
+        # limits. 2,000 of these took seven minutes when a run of digits could
+        # be split anywhere.
+        item = {"idShort": "Item", "modelType": "Property", "valueType": value_type}
+        schema = {
+            "elements": [
+                {
+                    "idShort": "Values",
+                    "modelType": "SubmodelElementList",
+                    "cardinality": "[0..1]",
+                    "itemTemplate": item,
+                }
+            ]
+        }
+        text = "1" * 4301 + "x"
+        form = {"elements": {"Values": {"items": [{"value": text}] * 2_000}}}
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(schema, form)
+
+        elapsed = time.perf_counter() - started
+        expected = set() if value_type == "xs:string" else {"type_mismatch"}
+        assert {error.code for error in errors} == expected
+        assert elapsed < 3
+
+    @pytest.mark.parametrize("value_type", ["xs:long", "xs:decimal", "xs:double"])
+    def test_range_ends_that_are_not_numbers_are_checked_at_once(self, value_type):
+        item = {"idShort": "Item", "modelType": "Range", "valueType": value_type}
+        schema = {
+            "elements": [
+                {
+                    "idShort": "Values",
+                    "modelType": "SubmodelElementList",
+                    "cardinality": "[0..1]",
+                    "itemTemplate": item,
+                }
+            ]
+        }
+        text = "1" * 4301 + "x"
+        form = {"elements": {"Values": {"items": [{"min": text, "max": text}] * 1_000}}}
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(schema, form)
+
+        assert errors
+        assert time.perf_counter() - started < 3
+
     @pytest.mark.parametrize(
         ("typed", "expected"),
         [
@@ -791,3 +874,149 @@ class TestLongInput:
         assert _codes(form) == {("Ratio", "type_mismatch")}
         with pytest.raises(ValueError, match="Invalid value for property Ratio:"):
             _save(form)
+
+
+class TestKeptFromBefore:
+    """Behaviour this change leaves as it was, and that nothing checked."""
+
+    @pytest.mark.parametrize(("value", "written"), [(True, 1), (False, 0)])
+    def test_true_and_false_in_an_integer_field_are_one_and_zero(self, value, written):
+        form = _with(Small=value)
+
+        assert _codes(form) == set()
+        _, _, elements = _read_back(_save(form))
+        assert elements["Small"].value == written
+
+    @pytest.mark.parametrize("value_type", ["bigint", "Int64", "xs:integer32"])
+    @pytest.mark.parametrize(
+        ("value", "accepted"),
+        [
+            ("7", True),
+            (str(ABOVE_SAFE), True),
+            ("7.5", False),
+            ("seven", False),
+            ("1e401", False),
+        ],
+    )
+    def test_a_type_name_outside_the_table_is_still_checked_as_an_integer(
+        self, value_type, value, accepted
+    ):
+        schema = {
+            "elements": [
+                {"idShort": "Count", "modelType": "Property", "valueType": value_type}
+            ]
+        }
+
+        errors, _ = validate_form_data(
+            schema, {"elements": {"Count": {"value": value}}}
+        )
+
+        assert ({error.code for error in errors} == set()) is accepted
+        assert accepted or {error.code for error in errors} == {"type_mismatch"}
+
+
+class _Fetcher:
+    async def fetch_template_aasx(self, template_path: str) -> bytes:
+        return _template()
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "0123456789abcdef0123456789abcdef")
+    get_settings.cache_clear()
+    app.dependency_overrides[get_fetcher] = lambda: _Fetcher()
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+    get_settings.cache_clear()
+
+
+class TestOverHttp:
+    """The same path through the routes the editor calls, read as a browser reads JSON."""
+
+    def _uploaded(self, client) -> dict:
+        response = client.post(
+            "/api/editor/upload",
+            files={"file": ("wide.aasx", _template(), "application/octet-stream")},
+        )
+        assert response.status_code == 200
+        body = _as_a_browser_reads(json.loads(response.text))
+        assert body["success"] is True, body
+        return body["schema"]
+
+    def test_an_uploaded_package_is_exported_with_every_digit(self, client):
+        schema = self._uploaded(client)
+        elements = _by_id(schema)
+        assert elements["Serial"]["value"] == str(ABOVE_SAFE)
+        assert elements["Counter"]["value"] == str(UNSIGNED_LONG_MAX)
+        assert elements["Limited"]["allowedRange"] == {
+            "min": str(ABOVE_SAFE - 1),
+            "max": str(ABOVE_SAFE),
+        }
+
+        response = client.post("/api/export/wide?format=aasx", json=_form(schema))
+
+        assert response.status_code == 200, response.text
+        _, files, written = _read_back(response.content)
+        assert written["Serial"].value == ABOVE_SAFE
+        assert written["Counter"].value == UNSIGNED_LONG_MAX
+        assert written["Lowest"].value == LONG_MIN
+        assert written["Whole"].value == 12345678901234567890123
+        assert (written["Window"].min, written["Window"].max) == (ABOVE_SAFE, LONG_MAX)
+        assert written["Ratio"].value == Decimal("0.1000000000000000055511151231257827")
+        assert type(written["Counter"].value) is D.UnsignedLong
+        assert "/aasx/files/manual.pdf" in files
+
+    def test_typed_digits_reach_the_package_through_the_export_route(self, client):
+        form = _form(self._uploaded(client))
+        form["elements"]["Limited"] = {"value": str(ABOVE_SAFE)}
+        form["elements"]["Counter"] = {"value": "18446744073709551614"}
+
+        response = client.post("/api/export/wide?format=aasx", json=form)
+
+        assert response.status_code == 200, response.text
+        _, _, written = _read_back(response.content)
+        assert written["Limited"].value == ABOVE_SAFE
+        assert written["Counter"].value == UNSIGNED_LONG_MAX - 1
+
+    @pytest.mark.parametrize(
+        ("id_short", "value"),
+        [
+            ("Counter", "18446744073709551616"),
+            ("Limited", str(ABOVE_SAFE + 1)),
+            ("Serial", "9007199254740993.5"),
+            ("Whole", "1e401"),
+            ("Whole", "1" * 4301 + "x"),
+        ],
+        ids=[
+            "beyond-the-type",
+            "beyond-the-range",
+            "a-fraction",
+            "exponent",
+            "not-a-number",
+        ],
+    )
+    def test_the_export_route_refuses_what_validation_refuses(
+        self, client, id_short, value
+    ):
+        form = _form(self._uploaded(client))
+        form["elements"][id_short] = {"value": value}
+        started = time.perf_counter()
+
+        response = client.post("/api/export/wide?format=aasx", json=form)
+
+        assert response.status_code in (400, 422), response.text
+        assert id_short in response.text
+        assert response.headers["content-type"].startswith("application/json")
+        assert time.perf_counter() - started < 3
+
+    def test_the_validate_route_decides_many_long_values_at_once(self, client):
+        form = _form(self._uploaded(client))
+        end = {"min": "1" * 4301 + "x", "max": "1" * 4300 + "e"}
+        form["elements"]["Span"] = end | {"occurrences": [end] * 500}
+        started = time.perf_counter()
+
+        response = client.post("/api/editor/validate/wide", json=form)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["valid"] is False
+        assert time.perf_counter() - started < 3

@@ -107,10 +107,12 @@ value near its limit. The editor therefore does this:
 - **Blank values.** A numeric value of spaces only is a blank, in validation
   and in the export.
 - **Long input.** An integer or `xs:decimal` value is read only when it is
-  written in the digits 0 to 9, has at most 4300 digits before and 4300
-  places after the decimal point, and has an exponent of at most 400 either
-  way. `1e2000000` and `1e401` are refused instead of being expanded, and so
-  are `1_000` and digits of other scripts. Such a value is reported as not
+  written in the digits 0 to 9 and in at most 4302 characters, has at most
+  4300 digits before and 4300 places after the decimal point, and has an
+  exponent of at most 400 either way, written in at most six digits.
+  `1e2000000`, `1e401` and `1e0000001` are refused instead of being
+  expanded, and so are `1_000` and digits of other scripts. A sign counts
+  towards the 4302 characters, so `-0.` followed by 4300 places is refused. Such a value is reported as not
   matching the type. The limits of an `SMT/AllowedRange` are read the same
   way, also when they are written in hexadecimal. Where Python runs with a
   lower limit for integer digits (`PYTHONINTMAXSTRDIGITS`), the server uses

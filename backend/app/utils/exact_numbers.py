@@ -32,7 +32,12 @@ MAX_EXPONENT = 400
 
 # Plain or scientific notation in the digits 0 to 9, as the browser reads it.
 # ``Decimal`` alone would also take ``1_000`` and digits of other scripts.
-_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE]([+-]?[0-9]{1,6}))?")
+# A run of digits is taken whole and never given back (``++``): with an
+# optional point between two plain runs, text that is not a number was tried
+# again at every split, a fifth of a second for 4300 digits and a letter.
+_NUMBER = re.compile(
+    r"[+-]?(?:[0-9]++(?:\.[0-9]*+)?|\.[0-9]++)(?:[eE]([+-]?[0-9]{1,6}))?"
+)
 
 # Integers beyond this are rounded when a browser reads them as a JSON number.
 MAX_SAFE_INTEGER = 2**53 - 1
@@ -76,6 +81,17 @@ def exact_number(value: Any) -> Decimal | None:
     if number.adjusted() >= MAX_DIGITS or exponent < -MAX_DIGITS:
         return None
     return number
+
+
+def is_whole(value: Any) -> bool:
+    """
+    Whether a value stands for a whole number.
+
+    Decided on the decimal number. Converting 4300 digits to an integer only
+    to learn that it can be done costs a hundred times as much.
+    """
+    number = exact_number(value)
+    return number is not None and number == number.to_integral_value()
 
 
 def exact_integer(value: Any) -> int | None:

@@ -141,6 +141,38 @@ def test_a_long_qualifier_is_decided_at_once(text):
 
 
 @pytest.mark.parametrize(
+    "text",
+    ["(0, 63)", "(0;63]", "[0;63)", "(0..63)", "( 0 , 63 )", "(0, 63", "0, 63)", "[0, 63]"],
+)
+def test_round_and_square_brackets_open_and_close_a_range(text):
+    assert parse_allowed_range(text) == {"min": "0", "max": "63"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[" + "1" * 4300 + "x," + "1" * 4300 + "x]",
+        "[" + "1" * 4300 + "e," + "1" * 2150 + "." + "1" * 2150 + "x]",
+        "1" * 4301 + "x.." + "1" * 4301 + "x",
+        "[0," + "1" * 4301 + "x]",
+        "[" + "1" * 4301 + "x,1]",
+        ">= " + "1" * 4301 + "x",
+    ],
+    ids=["letters", "open-exponent-and-places", "dotted", "one-end", "first-end", "comparison"],
+)
+def test_ends_that_are_not_numbers_are_decided_at_once(text):
+    # Each end is read as a number. Read with a pattern that could split a
+    # run of digits anywhere, each took a fifth of a second.
+    started = time.perf_counter()
+
+    for _ in range(20):
+        constraint = parse_allowed_range(text)
+        assert constraint in (None, {"min": "0", "max": None}, {"min": None, "max": "1"})
+
+    assert time.perf_counter() - started < 1
+
+
+@pytest.mark.parametrize(
     ("value", "expected"),
     [
         # 4290 hexadecimal digits are more decimal digits than a limit may have.
