@@ -1,13 +1,18 @@
 # SPDX-License-Identifier: MPL-2.0
 """Reading numbers exactly and within a length limit."""
 
+import os
+import subprocess
+import sys
 import time
 from decimal import Decimal, localcontext
+from pathlib import Path
 
 import pytest
 
 from app.utils.exact_numbers import (
     MAX_DIGITS,
+    MAX_EXPONENT,
     MAX_SAFE_INTEGER,
     exact_integer,
     exact_number,
@@ -79,13 +84,89 @@ def test_what_is_not_a_finite_number_is_none(value):
     assert exact_number(value) is None
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1_000",
+        "1e1_0",
+        "\uff11\uff12\uff13",  # full-width digits
+        "\u0661\u0662\u0663",  # Arabic-Indic digits
+        "1e\u0664",
+        "1e+\u0664\u0660\u0661",
+        "0x10",
+        "1e+",
+        "--1",
+        "1 2",
+    ],
+)
+def test_only_the_digits_0_to_9_make_a_number(text):
+    # Decimal and float read some of these. The browser reads none of them.
+    assert exact_number(text) is None
+    assert exact_integer(text) is None
+
+
+def test_an_exponent_moves_the_point_by_a_bounded_number_of_places():
+    assert exact_number(f"1e{MAX_EXPONENT}") == Decimal(10) ** MAX_EXPONENT
+    assert exact_number(f"-1E+{MAX_EXPONENT}") == -(Decimal(10) ** MAX_EXPONENT)
+    assert exact_number(f"1e-{MAX_EXPONENT}") == Decimal(1).scaleb(-MAX_EXPONENT)
+    assert exact_integer(f"1e{MAX_EXPONENT}") == 10**MAX_EXPONENT
+    assert exact_number(f"0e{MAX_EXPONENT}") == 0
+    assert exact_number("1e000400") == Decimal(10) ** 400
+    # Every finite double has a smaller exponent.
+    assert exact_number(1.7976931348623157e308) == Decimal("1.7976931348623157e308")
+    assert exact_number(5e-324) == Decimal("5e-324")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"1e{MAX_EXPONENT + 1}",
+        f"1E+{MAX_EXPONENT + 1}",
+        f"-1e{MAX_EXPONENT + 1}",
+        f"1e-{MAX_EXPONENT + 1}",
+        f"0e{MAX_EXPONENT + 1}",
+        "1e4299",
+        "-1E+4299",
+        "1e-4300",
+        "1e0000400",
+        Decimal("1E+4299"),
+        Decimal(1).scaleb(-(MAX_EXPONENT + 1)),
+    ],
+)
+def test_a_short_text_cannot_stand_for_a_long_number(value):
+    assert exact_number(value) is None
+    assert exact_integer(value) is None
+
+
+def test_the_digit_limit_follows_the_interpreter():
+    script = (
+        "from app.utils.exact_numbers import MAX_DIGITS, exact_integer, plain_number\n"
+        "print(MAX_DIGITS, exact_integer('9' * 1001), len(plain_number(10 ** 999)))"
+    )
+    for setting, expected in (
+        ("1000", "1000 None 1000"),
+        ("0", "4300 "),
+        ("", "4300 "),
+    ):
+        env = {**os.environ, "PYTHONINTMAXSTRDIGITS": setting}
+        if not setting:
+            env.pop("PYTHONINTMAXSTRDIGITS")
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            cwd=Path(__file__).resolve().parents[1],
+            env={**env, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
+            check=True,
+        )
+        assert result.stdout.startswith(expected), (setting, result.stdout[:40])
+
+
 def test_the_longest_numbers_that_can_be_written_are_read():
     assert exact_number("9" * MAX_DIGITS) == Decimal("9" * MAX_DIGITS)
     # Not -Decimal(...): arithmetic rounds to the context precision.
     assert exact_number("-" + "9" * MAX_DIGITS) == Decimal("-" + "9" * MAX_DIGITS)
     assert exact_integer("-" + "9" * MAX_DIGITS) == -int("9" * MAX_DIGITS)
-    assert exact_number(f"1e{MAX_DIGITS - 1}") == Decimal(10) ** (MAX_DIGITS - 1)
-    assert exact_number(f"1e-{MAX_DIGITS}") == Decimal(1).scaleb(-MAX_DIGITS)
     assert exact_number(int("9" * MAX_DIGITS)) == Decimal("9" * MAX_DIGITS)
     assert exact_number("0." + "0" * (MAX_DIGITS - 2) + "1") is not None
 

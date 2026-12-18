@@ -34,14 +34,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exported AASX packages referenced supplementary files with upper-case letters in their names by a lower-cased name, so conformance checks reported a relationship with a non-existing target
 
 - Integers beyond 2^53 were rounded in the browser and written back changed when a template or product was saved, even when the value was not edited. `9007199254740993` became `9007199254740992`, and the largest `xs:unsignedLong` could not be saved at all. Such values now keep every digit
-- `xs:long`, `xs:unsignedLong`, `xs:short` and `xs:byte` values were not checked on validation. They are now checked as whole numbers and against the limits of their type
-- A short value such as `1e2000000` in an integer field kept the server busy for most of a minute. Numbers of more than 4300 digits are now refused before they are converted
+- Validation did not check that an `xs:long`, `xs:unsignedLong`, `xs:short`, `xs:byte`, `xs:unsignedShort` or `xs:unsignedByte` value is a whole number, or a number at all, and held the two 64-bit types to no limits. Every integer type is now checked as a whole number and against the limits of its type
+- A short value such as `1e2000000` in an integer field kept the server busy for most of a minute. An integer or `xs:decimal` value with more than 4300 digits, or with an exponent beyond 400, is now refused before it is converted
+- An `SMT/AllowedRange` qualifier of a few thousand spaces or dots kept the server busy for seconds while a template was read. It is now read in one pass
 - A Range whose ends differed only beyond 2^53 passed the order check when the minimum was the larger one
 - The form marked every integer beyond ±9007199254740991 as too big, including valid `xs:long` and `xs:unsignedLong` values. It now accepts them and reports the limit of the value type instead, for a Property and for each end of a Range
 
 ### Changed
 - `allowedRange.min` and `allowedRange.max` in the UI schema are strings of decimal digits instead of JSON numbers, and integers beyond ±9007199254740991 are sent as strings. See [exact numbers](docs/features/template-requirements.md#exact-numbers)
 - `NaN` and `Infinity` are refused as `xs:decimal` values
+- Integer and `xs:decimal` values are read in the digits 0 to 9 only. `1_000` and digits of other scripts, which the server accepted, are refused, as the browser already did
 - Future versions of the editor’s own code use [MPL 2.0](LICENSE.txt). Previously distributed MIT copies retain their [original terms](LICENSES/MIT.txt). See the [distribution guide](docs/reference/licensing.md).
 - `EXPORT_SUBMODEL_KIND=template` restores the previous export (the template with values filled in)
 - The editor proposes a `urn:uuid:` identifier for each new instance instead of pre-filling the template's identifier

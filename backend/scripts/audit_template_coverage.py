@@ -18,6 +18,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ from app.services.hydrator import (
 )
 from app.services.parser import ParserService
 from app.services.validation import validate_form_data
+from app.utils.exact_numbers import exact_number, plain_number
 
 
 EDITABLE_MODEL_TYPES = {
@@ -576,7 +578,7 @@ def sample_value(value_type: str | None, *, high: bool = False) -> Any:
     value_type_lower = (value_type or "xs:string").lower()
     if "bool" in value_type_lower:
         return True
-    if "int" in value_type_lower or "integer" in value_type_lower:
+    if any(token in value_type_lower for token in ("int", "long", "short", "byte")):
         return 2 if high else 1
     if any(token in value_type_lower for token in ("float", "double", "decimal")):
         return 2.0 if high else 1.0
@@ -626,12 +628,25 @@ def sample_property_value(element: dict[str, Any]) -> Any:
     value = sample_value(value_type)
     bounds = element.get("allowedRange") or element.get("constraints") or {}
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        low, high = bounds.get("min"), bounds.get("max")
-        if low is not None and value < low:
-            value = low
-        if high is not None and value > high:
-            value = high
+        # The limits of an allowed range are digits, so that none is rounded.
+        low, high = exact_number(bounds.get("min")), exact_number(bounds.get("max"))
+        chosen = sampled = exact_number(value)
+        if low is not None and chosen is not None and chosen < low:
+            chosen = low
+        if high is not None and chosen is not None and chosen > high:
+            chosen = high
+        if chosen is not None and chosen is not sampled:
+            value = _sample_at_limit(chosen, value)
     return value
+
+
+def _sample_at_limit(limit: Decimal, sample: int | float) -> Any:
+    """Return a limit as a form value: a number where one holds it, else its digits."""
+    if isinstance(sample, int) and limit == limit.to_integral_value():
+        return int(limit)
+    if isinstance(sample, float) and exact_number(float(limit)) == limit:
+        return float(limit)
+    return plain_number(limit)
 
 
 def build_required_children(children: list[dict[str, Any]]) -> dict[str, Any]:

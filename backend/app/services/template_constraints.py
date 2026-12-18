@@ -103,11 +103,35 @@ def _split_choices(value: str, separators: str) -> list[str]:
 
 def _parse_number(token: str) -> Decimal | None:
     text = token.strip()
-    if not text or len(text) > MAX_DIGITS:
+    if not text:
         return None
     if re.fullmatch(r"[+-]?0[xX][0-9a-fA-F]+", text):
-        return Decimal(int(text, 16))
+        # Through the same limit: 4300 hexadecimal digits are 5176 decimal ones.
+        return exact_number(int(text, 16))
     return exact_number(text.replace(",", "."))
+
+
+def _two_ends(text: str) -> tuple[str, str] | None:
+    """
+    Split ``[low, high]`` into its two ends, or return None.
+
+    One bracket may open and one may close the text. The ends are separated
+    by the only ``,`` or ``;``, or else by the first ``..``. This was one
+    pattern, which tried every way to share a run of blanks or dots between
+    its parts: four thousand blanks in a qualifier took a minute.
+    """
+    inner = text[1:] if text[:1] in ("[", "(") else text
+    if inner[-1:] in ("]", ")"):
+        inner = inner[:-1]
+    if any(char in inner for char in "[]()"):
+        return None
+    separators = [index for index, char in enumerate(inner) if char in ",;"]
+    if len(separators) > 1:
+        return None
+    if separators:
+        return inner[: separators[0]], inner[separators[0] + 1 :]
+    low, dots, high = inner.partition("..")
+    return (low, high) if dots else None
 
 
 def parse_allowed_range(value: Any) -> dict[str, str | None] | None:
@@ -120,15 +144,16 @@ def parse_allowed_range(value: Any) -> dict[str, str | None] | None:
     if value is None:
         return None
     text = str(value).strip()
-    if not text:
+    # Two numbers of full length and what stands around them.
+    if not text or len(text) > 2 * MAX_DIGITS + 64:
         return None
 
     def digits(number: Decimal | None) -> str | None:
         return None if number is None else plain_number(number)
 
-    match = re.fullmatch(r"[\[(]?\s*([^,;\]\[()]*?)\s*(?:,|;|\.\.)\s*([^,;\]\[()]*?)\s*[\])]?", text)
-    if match:
-        low, high = _parse_number(match.group(1)), _parse_number(match.group(2))
+    ends = _two_ends(text)
+    if ends:
+        low, high = _parse_number(ends[0]), _parse_number(ends[1])
         if low is not None or high is not None:
             return {"min": digits(low), "max": digits(high)}
 

@@ -14,12 +14,13 @@ from decimal import Decimal
 from io import BytesIO
 
 import pytest
+from pydantic import ValidationError
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 
 from app.schemas.ui_schema import AllowedRangeSchema, ElementSchema
 from app.services.hydrator import HydratorService
-from app.services.parser import ParserService
+from app.services.parser import ParserService, serialize_xsd_value
 from app.services.template_constraints import extract_constraints, parse_allowed_range
 from app.services.validation import validate_form_data
 
@@ -296,6 +297,25 @@ class TestTheSchemaABrowserReads:
             "max": "63",
         }
 
+    def test_true_and_false_are_not_limits(self):
+        for flag in (True, False):
+            with pytest.raises(ValidationError):
+                AllowedRangeSchema(min=flag)
+            with pytest.raises(ValidationError):
+                AllowedRangeSchema(max=flag)
+
+    def test_true_and_false_stay_what_they_are(self):
+        assert serialize_xsd_value(True) is True
+        assert serialize_xsd_value(False) is False
+        # A whole number that happens to be 1 or 0 is still a number.
+        assert serialize_xsd_value(D.Long(1)) == 1
+        assert type(serialize_xsd_value(D.Long(1))) is int
+        assert serialize_xsd_value(D.UnsignedLong(UNSIGNED_LONG_MAX)) == str(
+            UNSIGNED_LONG_MAX
+        )
+        assert serialize_xsd_value(2.5) == 2.5
+        assert serialize_xsd_value(None) is None
+
 
 class TestSavingWithoutTyping:
     def test_wide_integers_are_written_unchanged(self):
@@ -400,9 +420,9 @@ class TestTypedValues:
         _, _, written = _read_back(_save(form))
 
         assert written[id_short].value == expected
-        assert type(written[id_short].value) is type(
-            _read_back(_template())[2][id_short].value
-        ) or (_read_back(_template())[2][id_short].value is None)
+        declared = _read_back(_template())[2][id_short].value_type
+        assert written[id_short].value_type is declared
+        assert type(written[id_short].value) is declared
 
     @pytest.mark.parametrize(
         ("id_short", "typed", "code"),
@@ -436,7 +456,7 @@ class TestTypedValues:
         form = _with(**{id_short: typed})
 
         assert _codes(form) == {(id_short, code)}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=f"Invalid value for property {id_short}:"):
             _save(form)
 
     @pytest.mark.parametrize(
@@ -469,6 +489,12 @@ class TestTypedValues:
         assert _codes(_with(Reading="-INF"), schema) == {("Reading", "out_of_range")}
         assert _codes(_with(Reading="1e5000"), schema) == {("Reading", "out_of_range")}
         assert _codes(_with(Reading="63.5"), schema) == {("Reading", "out_of_range")}
+        # Too small for a double to hold: it is zero, and zero is below the range.
+        assert _codes(_with(Reading="1e-5000"), schema) == set()
+        _by_id(schema)["Reading"]["allowedRange"] = {"min": "1", "max": "63"}
+        assert _codes(_with(Reading="1e-5000"), schema) == {("Reading", "out_of_range")}
+        assert _codes(_with(Reading="-INF"), schema) == {("Reading", "out_of_range")}
+        _by_id(schema)["Reading"]["allowedRange"] = {"min": "0", "max": "63"}
         assert _codes(_with(Reading="63"), schema) == set()
         assert _codes(_with(Reading="NaN"), schema) == set()
 
@@ -562,11 +588,12 @@ class TestRanges:
         package = _save(form)
         _, _, written = _read_back(package)
 
-        spans = sorted(
+        spans = [
             (element.min, element.max)
             for id_short, element in written.items()
             if id_short.startswith("Span")
-        )
+        ]
+        # In the order they were entered, not sorted.
         assert spans == [
             (0, UNSIGNED_LONG_MAX),
             (ABOVE_SAFE, ABOVE_SAFE + 2),
@@ -577,10 +604,11 @@ class TestRanges:
         package = _save(
             _with(
                 Span={
-                    "min": str(ABOVE_SAFE),
+                    "min": str(LONG_MAX),
                     "max": str(UNSIGNED_LONG_MAX),
                     "occurrences": [
-                        {"min": str(ABOVE_SAFE + 2), "max": str(ABOVE_SAFE + 4)}
+                        {"min": str(ABOVE_SAFE + 2), "max": str(ABOVE_SAFE + 4)},
+                        {"min": str(ABOVE_SAFE), "max": str(ABOVE_SAFE + 1)},
                     ],
                 }
             )
@@ -588,10 +616,24 @@ class TestRanges:
         schema = _as_a_browser_reads(_schema(package))
         spans = [e for e in schema["elements"] if e["idShort"].startswith("Span")]
 
-        assert sorted((span["min"], span["max"]) for span in spans) == [
-            (str(ABOVE_SAFE), str(UNSIGNED_LONG_MAX)),
+        # The first is the largest, so a sorted list would differ.
+        entered = [
+            (str(LONG_MAX), str(UNSIGNED_LONG_MAX)),
             (str(ABOVE_SAFE + 2), str(ABOVE_SAFE + 4)),
+            (str(ABOVE_SAFE), str(ABOVE_SAFE + 1)),
         ]
+        assert [(span["min"], span["max"]) for span in spans] == entered
+
+        # Saved again from what the browser read, the ends are the same.
+        again = _form(schema)
+        _, _, written = _read_back(
+            HydratorService().hydrate_submodel(package, again, "template")
+        )
+        assert [
+            (str(element.min), str(element.max))
+            for id_short, element in written.items()
+            if id_short.startswith("Span")
+        ] == entered
 
     def test_a_swapped_repeated_range_is_refused_where_it_is(self):
         form = _with(
@@ -670,13 +712,13 @@ class TestLongInput:
         started = time.perf_counter()
 
         assert _codes(form) == {("Whole", "type_mismatch")}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Invalid value for property Whole:"):
             _save(form)
 
         # On the old code 1e300000 took over a second and 1e2000000 over 40.
         assert time.perf_counter() - started < 5
 
-    @pytest.mark.parametrize("typed", ["9" * 4300, "-" + "9" * 4300, "1e4299"])
+    @pytest.mark.parametrize("typed", ["9" * 4300, "-" + "9" * 4300, "1e400"])
     def test_the_longest_integer_that_can_be_written_is_accepted(self, typed):
         form = _with(Whole=typed)
 
@@ -685,6 +727,61 @@ class TestLongInput:
 
         assert written["Whole"].value == int(Decimal(typed))
 
+    @pytest.mark.parametrize("typed", ["1e4299", "-1E+4299", "1e401", "1E+401"])
+    @pytest.mark.parametrize("field", ["Whole", "Counter", "Serial"])
+    def test_a_short_text_is_not_expanded_to_a_long_integer(self, field, typed):
+        form = _with(**{field: typed})
+
+        assert _codes(form) == {(field, "type_mismatch")}
+        with pytest.raises(ValueError, match=f"Invalid value for property {field}:"):
+            _save(form)
+
+    def test_many_short_exponents_cost_no_more_than_plain_values(self):
+        # 50,000 values of six characters each took nine seconds when each
+        # was expanded to 4300 digits, against a quarter second before.
+        item = {"idShort": "Item", "modelType": "Property", "valueType": "xs:integer"}
+        schema = {
+            "elements": [
+                {
+                    "idShort": "Values",
+                    "modelType": "SubmodelElementList",
+                    "cardinality": "[0..1]",
+                    "itemTemplate": item,
+                }
+            ]
+        }
+        form = {"elements": {"Values": {"items": [{"value": "1e4299"}] * 20_000}}}
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(schema, form)
+
+        elapsed = time.perf_counter() - started
+        assert {error.code for error in errors} == {"type_mismatch"}
+        assert len(errors) == 20_000
+        assert elapsed < 3
+
+    @pytest.mark.parametrize(
+        ("typed", "expected"),
+        [
+            ("9" * 5000, float("inf")),
+            ("-" + "9" * 5000, float("-inf")),
+            ("1e5000", float("inf")),
+            ("0." + "0" * 5000 + "1", 0.0),
+            ("1e-5000", 0.0),
+            ("1" + "0" * 300 + ".5", 1e300),
+        ],
+    )
+    def test_a_double_is_read_as_a_double_whatever_its_length(self, typed, expected):
+        # xs:double and xs:float have no digit limit: a double rounds the
+        # text, to infinity or to zero where it must, as it did before.
+        form = _with(Reading=typed)
+
+        assert _codes(form) == set()
+        _, _, written = _read_back(_save(form))
+
+        assert written["Reading"].value == expected
+        assert type(written["Reading"].value) is D.Double
+
     @pytest.mark.parametrize(
         "typed", ["1e999999999", "9" * 5000, "0." + "0" * 5000 + "1"]
     )
@@ -692,5 +789,5 @@ class TestLongInput:
         form = _with(Ratio=typed)
 
         assert _codes(form) == {("Ratio", "type_mismatch")}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Invalid value for property Ratio:"):
             _save(form)

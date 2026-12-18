@@ -29,6 +29,12 @@ describe('cases shared with backend/tests/test_exact_number_contract.py', () => 
     expect(read(text)).toBe(plain);
   });
 
+  it.each(cases.longNumbers.cases)('reads a long number: $name', ({ text, plain }) => {
+    const built = (parts: (string | number)[][] | null) =>
+      parts ? parts.map(([digits, times]) => String(digits).repeat(Number(times))).join('') : null;
+    expect(read(built(text))).toBe(built(plain));
+  });
+
   it.each(cases.order)('orders $a and $b', ({ a, b, order }) => {
     const [first, second] = [exactNumber(a)!, exactNumber(b)!];
     expect(Math.sign(compareExact(first, second))).toBe(order);
@@ -191,6 +197,18 @@ describe('requirementError with wide values', () => {
     expect(requirementError(schema, ABOVE_SAFE)).toBeNull();
     expect(requirementError(schema, '9007199254740994')).toBe(`Must be at most ${ABOVE_SAFE}`);
     expect(requirementError(schema, '9007199254740991')).toBe('Must be at least 9007199254740992');
+  });
+
+  it('still enforces a range whose limits arrive as numbers', () => {
+    // A server from before this change, or a schema saved then, sends numbers.
+    const schema = field({
+      valueType: 'xs:int',
+      allowedRange: { min: 0, max: 63 } as unknown as UIElementSchema['allowedRange'],
+    });
+    expect(requirementError(schema, 63)).toBeNull();
+    expect(requirementError(schema, '0')).toBeNull();
+    expect(requirementError(schema, 64)).toBe('Must be at most 63');
+    expect(requirementError(schema, '-1')).toBe('Must be at least 0');
   });
 
   it('holds the 64-bit types to their limits without a constraint from the schema', () => {

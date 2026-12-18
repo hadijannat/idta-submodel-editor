@@ -94,9 +94,9 @@ value near its limit. The editor therefore does this:
   schema are strings of plain decimal digits, for example
   `{"min": "0", "max": "18446744073709551615"}` or `{"min": "0.5", "max": null}`.
   They were JSON numbers before. A range written in hexadecimal or with an
-  exponent is sent in plain digits. A limit that is not a finite number
-  (`inf`, `1e400000`) bounds nothing; when neither limit can be read, the
-  range is shown as a note.
+  exponent is sent in plain digits. A limit that cannot be read as described
+  under long input below (`inf`, `1e401`) bounds nothing; when neither limit
+  can be read, the range is shown as a note.
 - **Integer types.** Every integer type is checked as a whole number and
   against its limits, including `xs:long`
   (−9223372036854775808 to 9223372036854775807) and `xs:unsignedLong`
@@ -106,10 +106,17 @@ value near its limit. The editor therefore does this:
   leave one end blank.
 - **Blank values.** A numeric value of spaces only is a blank, in validation
   and in the export.
-- **Long input.** A number is read only when it has at most 4300 digits
-  before and 4300 after the decimal point, once any exponent is applied.
-  `1e2000000` is refused instead of being expanded. A longer value is
-  reported as not matching the type.
+- **Long input.** An integer or `xs:decimal` value is read only when it is
+  written in the digits 0 to 9, has at most 4300 digits before and 4300
+  places after the decimal point, and has an exponent of at most 400 either
+  way. `1e2000000` and `1e401` are refused instead of being expanded, and so
+  are `1_000` and digits of other scripts. Such a value is reported as not
+  matching the type. The limits of an `SMT/AllowedRange` are read the same
+  way, also when they are written in hexadecimal. Where Python runs with a
+  lower limit for integer digits (`PYTHONINTMAXSTRDIGITS`), the server uses
+  that lower limit.
+- **`xs:double` and `xs:float`.** These values have no digit limit. A double
+  rounds the text, to `INF` or to zero where it must, as before.
 - **`xs:decimal`.** `NaN` and `Infinity` are not decimals and are refused.
   `xs:double` and `xs:float` still accept `INF`, `-INF` and `NaN`.
 

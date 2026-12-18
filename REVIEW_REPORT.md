@@ -15,14 +15,17 @@ Use this file to record prioritized review findings and remediation status for e
 or product went through the editor, even when nobody edited it. The UI
 schema sent the value as a JSON number, the browser read it as a double, and
 the export wrote the rounded value back. `9007199254740993` came back as
-`9007199254740992`. The largest `xs:unsignedLong` came back one too high and
-the export failed. The form marked every such value as too big. The schema
+`9007199254740992`. The browser sent the largest `xs:unsignedLong` back as
+`18446744073709552000`, which is above the limit of the type, and the export
+failed. The form marked every such value as too big. The schema
 now sends an integer beyond ±9007199254740991 as its digits, the form keeps
 the digits the user typed when a double cannot hold them, and the server
 reads, compares and writes numbers as decimals.
-**P2 · Classic editor.** Validation did not check `xs:long`,
-`xs:unsignedLong`, `xs:short` or `xs:byte` values at all, compared the others
-as floats and took `NaN` for an `xs:decimal`. `9007199254740993.5` passed as
+**P2 · Classic editor.** Validation did not check that an `xs:long`,
+`xs:unsignedLong`, `xs:short`, `xs:byte`, `xs:unsignedShort` or
+`xs:unsignedByte` value is a whole number, or a number at all, and held the
+two 64-bit types to no limits. It compared the other integer types as floats
+and took `NaN` for an `xs:decimal`. `9007199254740993.5` passed as
 a whole number, and a Range whose ends differed only beyond 2^53 passed with
 the larger end first. `SMT/AllowedRange` limits were read through a float,
 so `[0, 18446744073709551615]` allowed one more than it says. Every integer
@@ -31,9 +34,26 @@ type is now checked as a whole number against its exact limits, and
 decimal digits. This changes the API and the TypeScript type.
 **P2 · Classic editor.** `1e2000000` in an integer field kept one server
 worker busy for 43 seconds, because the nine characters were expanded to two
-million digits. A number is now read only when it has at most 4300 digits
-before and after the decimal point once the exponent is applied, and that is
-decided before anything is expanded.
+million digits. An integer or `xs:decimal` value is now read only when it is
+written in the digits 0 to 9, has at most 4300 digits before and 4300 places
+after the decimal point, and has an exponent of at most 400 either way. That
+is decided before anything is expanded, so `1e4299` is not turned into 4300
+digits either: a list of 20,000 such values is refused in 0.15 seconds.
+`xs:double` and `xs:float` values have no digit limit and are rounded by a
+double as before. The server used to accept `1_000` and digits of other
+scripts as numbers. It now refuses them, as the browser did.
+**P2 · Classic editor.** The pattern that read an `SMT/AllowedRange`
+qualifier took time that grew with the cube of its length: 2,000 spaces took
+about nine seconds, on `main` as well. The qualifier comes from the uploaded
+package. It is now read in one pass, and a qualifier longer than two numbers
+can be is not read at all. The new reader and the old pattern agree on
+4,043,873 generated texts.
+**P3 · Template audit.** `backend/scripts/audit_template_coverage.py`
+compared its sample value with the allowed range as numbers and would have
+failed on the new text limits. It also gave the text `Example` to a required
+`xs:long`, `xs:short` or `xs:byte` Property, which validation now refuses.
+Both are corrected. The Studio catalogue built from the pinned IDTA commit is
+the same on `main` and with this change.
 **P3 · Open · Smart Mapper.** The CSV and spreadsheet mapper in
 `backend/app/services/mapper/apply.py` still reads numbers through a float
 and returns them as JSON numbers, so an integer beyond 2^53 in a mapped

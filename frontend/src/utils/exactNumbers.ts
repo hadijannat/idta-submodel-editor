@@ -22,12 +22,18 @@ export interface ExactNumber {
 /** The server reads no number with more digits than this before or after the point. */
 export const MAX_DIGITS = 4300;
 
+/**
+ * The server reads no exponent beyond this, so that a short text cannot stand
+ * for a long number. Every finite xs:double lies within it.
+ */
+export const MAX_EXPONENT = 400;
+
 const NUMBER = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]{1,6}))?$/;
 
 /**
  * Read a number exactly. Returns null for a blank, for text that is not a
- * plain or scientific decimal number, for Infinity and NaN, and for a number
- * longer than the server reads.
+ * plain or scientific decimal number, for Infinity and NaN, for a number
+ * longer than the server reads, and for an exponent beyond `MAX_EXPONENT`.
  */
 export function exactNumber(value: unknown): ExactNumber | null {
   if (typeof value === 'number') {
@@ -39,11 +45,13 @@ export function exactNumber(value: unknown): ExactNumber | null {
   if (!text || text.length > MAX_DIGITS + 2) return null;
   const match = NUMBER.exec(text);
   if (!match || (!match[2] && !match[3])) return null;
+  const exponent = Number(match[4] ?? 0);
+  if (Math.abs(exponent) > MAX_EXPONENT) return null;
+  // Places after the point as written, zeros at the end included, as the server counts them.
+  if ((match[3] ?? '').length - exponent > MAX_DIGITS) return null;
 
   const digits = match[2] + (match[3] ?? '');
-  // The exponent only moves the point. Check where it lands before padding.
-  const point = match[2].length + Number(match[4] ?? 0);
-  if (point > MAX_DIGITS + 1 || digits.length - point > MAX_DIGITS) return null;
+  const point = match[2].length + exponent;
 
   let whole: string;
   let fraction: string;
@@ -59,7 +67,7 @@ export function exactNumber(value: unknown): ExactNumber | null {
   }
   whole = whole.replace(/^0+/, '');
   fraction = fraction.replace(/0+$/, '');
-  if (whole.length > MAX_DIGITS || fraction.length > MAX_DIGITS) return null;
+  if (whole.length > MAX_DIGITS) return null;
   return { negative: match[1] === '-' && (whole !== '' || fraction !== ''), whole, fraction };
 }
 

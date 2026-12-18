@@ -44,6 +44,12 @@ const wide = submodel([
     max: '9223372036854775807',
   }),
   element({ idShort: 'Gap', modelType: 'Range', valueType: 'xs:double', cardinality: '[0..1]' }),
+  element({
+    idShort: 'Steps',
+    modelType: 'Range',
+    valueType: 'xs:positiveInteger',
+    cardinality: '[0..1]',
+  }),
 ]);
 
 type FieldName = Parameters<ReturnType<typeof useSubmodelForm>['form']['trigger']>[0];
@@ -115,6 +121,8 @@ describe('the form check of integers', () => {
     ['elements.Small.value', '9007199254740993', 'Must be at most 2147483647'],
     ['elements.Window.min', '-9223372036854775809', 'Must be at least -9223372036854775808'],
     ['elements.Window.max', '9223372036854775808', 'Must be at most 9223372036854775807'],
+    ['elements.Steps.min', '0', 'Must be at least 1'],
+    ['elements.Steps.max', '-9007199254740993', 'Must be at least 1'],
   ])('holds %s = %s to the limit of its type', async (name, value, message) => {
     expect(await errorFor(wide, name, value)).toMatchObject({ valid: false, message });
   });
@@ -145,8 +153,26 @@ describe('the form check of integers', () => {
     ['elements.Gap.min', ''],
     ['elements.Gap.max', null],
     ['elements.Gap.max', 1.5],
+    // A blank end of an optional range is not held to the limits of its type.
+    ['elements.Steps.min', ''],
+    ['elements.Steps.max', null],
+    ['elements.Steps.max', undefined],
+    ['elements.Steps.min', '1'],
   ])('accepts the ordinary value %s = %s as before', async (name, value) => {
     expect(await errorFor(wide, name, value)).toMatchObject({ valid: true, message: undefined });
+  });
+
+  it.each([
+    ['elements.Whole.value', '1e401'],
+    ['elements.Whole.value', '1e4299'],
+    ['elements.Serial.value', '1E+401'],
+    ['elements.Window.max', '1e401'],
+  ])('refuses %s = %s, which the server would not expand', async (name, value) => {
+    expect(await errorFor(wide, name, value)).toMatchObject({ valid: false });
+  });
+
+  it('accepts an exponent the server reads', async () => {
+    expect(await errorFor(wide, 'elements.Whole.value', '1e400')).toMatchObject({ valid: true });
   });
 
   it.each([

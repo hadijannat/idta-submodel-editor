@@ -35,6 +35,19 @@ def test_a_number_is_read_alike(case):
     assert (None if number is None else plain_number(number)) == case["plain"]
 
 
+def _built(parts: list | None) -> str | None:
+    return None if parts is None else "".join(text * times for text, times in parts)
+
+
+@pytest.mark.parametrize(
+    "case", CASES["longNumbers"]["cases"], ids=lambda case: case["name"]
+)
+def test_a_long_number_is_read_alike(case):
+    number = exact_number(_built(case["text"]))
+
+    assert (None if number is None else plain_number(number)) == _built(case["plain"])
+
+
 @pytest.mark.parametrize("case", CASES["order"], ids=_id)
 def test_two_numbers_are_ordered_alike(case):
     a, b = exact_number(case["a"]), exact_number(case["b"])

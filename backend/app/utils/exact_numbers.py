@@ -8,18 +8,31 @@ A float holds every integer only up to 2**53. ``9007199254740993`` becomes
 compares and writes numbers as decimals.
 
 Text is bounded before it is converted. ``1e2000000`` is nine characters and
-expands to two million digits.
+expands to two million digits. An exponent may therefore move the decimal
+point by ``MAX_EXPONENT`` places at most, so that no short text becomes a long
+number: a list of thousands of such values would otherwise cost far more to
+check and to write than it cost to send.
 """
 
 from __future__ import annotations
 
 import math
+import re
+import sys
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 # Python refuses to convert longer digit strings to an integer or back, so a
-# longer number could be read and then not written.
-MAX_DIGITS = 4300
+# longer number could be read and then not written. An installation may set
+# that limit lower, and then the lower one applies.
+MAX_DIGITS = min(4300, sys.get_int_max_str_digits() or 4300)
+
+# The largest xs:double is about 1.8e308 and the smallest about 4.9e-324.
+MAX_EXPONENT = 400
+
+# Plain or scientific notation in the digits 0 to 9, as the browser reads it.
+# ``Decimal`` alone would also take ``1_000`` and digits of other scripts.
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE]([+-]?[0-9]{1,6}))?")
 
 # Integers beyond this are rounded when a browser reads them as a JSON number.
 MAX_SAFE_INTEGER = 2**53 - 1
@@ -29,27 +42,32 @@ def exact_number(value: Any) -> Decimal | None:
     """
     Return the finite number a value stands for, or None.
 
-    None is returned for a blank, a boolean, text that is not a number,
-    infinity, NaN, and a number with more than ``MAX_DIGITS`` digits before or
-    after the decimal point.
+    None is returned for a blank, a boolean, text that is not a number in
+    the digits 0 to 9, infinity, NaN, a number with more than ``MAX_DIGITS``
+    digits before or after the decimal point, and a number written with an
+    exponent beyond ``MAX_EXPONENT``.
     """
     if value is None or isinstance(value, bool):
         return None
-    if isinstance(value, Decimal):
-        number = value
-    elif isinstance(value, int):
+    if isinstance(value, int):
         number = Decimal(value)
-    elif isinstance(value, float):
-        if not math.isfinite(value):
-            return None
-        number = Decimal(repr(value))
     else:
-        text = str(value).strip()
+        if isinstance(value, float):
+            if not math.isfinite(value):
+                return None
+            text = repr(value)
+        else:
+            text = str(value).strip()
         if not text or len(text) > MAX_DIGITS + 2:
+            return None
+        written = _NUMBER.fullmatch(text)
+        if not written:
+            return None
+        if written.group(1) and abs(int(written.group(1))) > MAX_EXPONENT:
             return None
         try:
             number = Decimal(text)
-        except InvalidOperation:
+        except InvalidOperation:  # pragma: no cover - the pattern admits only numbers
             return None
     exponent = number.as_tuple().exponent
     if not isinstance(exponent, int):  # infinity or NaN

@@ -1,5 +1,7 @@
 """Tests for the interpretation of template qualifiers and IEC 61360 content."""
 
+import time
+
 import pytest
 
 from app.services.template_constraints import (
@@ -113,6 +115,90 @@ def test_form_choices_and_enumeration_are_suggestions():
     ],
 )
 def test_parse_allowed_range(value, expected):
+    assert parse_allowed_range(value) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[" + " " * 4000 + "1",
+        "[" + " " * 8000 + "1",
+        "." * 8600 + "(",
+        "[" + "a .. " * 1700 + "(",
+        "a.." * 2800 + "(",
+        "," + "a" * 8600 + "(",
+        "[" + "\t \n" * 2000 + ",",
+    ],
+    ids=["blanks", "more-blanks", "dots", "words-and-dots", "dotted", "tail", "mixed"],
+)
+def test_a_long_qualifier_is_decided_at_once(text):
+    # As one pattern, four thousand blanks took a minute and dots a second.
+    started = time.perf_counter()
+
+    assert parse_allowed_range(text) is None
+
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # 4290 hexadecimal digits are more decimal digits than a limit may have.
+        ("[0, 0x" + "f" * 4290 + "]", {"min": "0", "max": None}),
+        ("[0x" + "f" * 4290 + ", 0x" + "f" * 4290 + "]", None),
+        ("[0, 0x" + "f" * 3000 + "]", {"min": "0", "max": str(16**3000 - 1)}),
+        # A short text cannot stand for a long limit.
+        ("[0, 1e4299]", {"min": "0", "max": None}),
+        ("[0, 1e401]", {"min": "0", "max": None}),
+        ("[0, 1e400]", {"min": "0", "max": "1" + "0" * 400}),
+        (">= 1e4299", None),
+        ("[" + "1" * 4300 + "," + "2" * 4300 + "]", {"min": "1" * 4300, "max": "2" * 4300}),
+        ("[" + "1" * 4300 + "," + "2" * 4300 + "]" + " " * 0 + "x" * 80, None),
+        ("1" * 8700, None),
+        # The longest text that is read, and one character more.
+        ("[1," + " " * (2 * 4300 + 64 - 5) + "2]", {"min": "1", "max": "2"}),
+        ("[1," + " " * (2 * 4300 + 64 - 4) + "2]", None),
+        ("[-" + "9" * 4300 + ",5]", {"min": "-" + "9" * 4300, "max": "5"}),
+    ],
+    ids=[
+        "hex-over",
+        "both-hex-over",
+        "hex-within",
+        "exponent-4299",
+        "exponent-401",
+        "exponent-400",
+        "open-exponent",
+        "longest",
+        "too-long",
+        "no-separator",
+        "longest-text",
+        "text-too-long",
+        "longest-negative",
+    ],
+)
+def test_a_limit_stays_within_the_length_a_number_may_have(value, expected):
+    assert parse_allowed_range(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("1..2,3", {"min": None, "max": "3"}),
+        ("1...5", {"min": "1", "max": "0.5"}),
+        ("[1,2", {"min": "1", "max": "2"}),
+        ("1;2)", {"min": "1", "max": "2"}),
+        ("[1,2,3]", None),
+        ("[1;2,3]", None),
+        ("[[1,2]", None),
+        ("[1,2]]", None),
+        ("[1,(2)]", None),
+        ("[]", None),
+        ("[", None),
+        ("[ , ]", None),
+        ("[\u00a01 ,\u20032 ]", {"min": "1", "max": "2"}),
+    ],
+)
+def test_the_two_ends_are_found_as_before(value, expected):
     assert parse_allowed_range(value) == expected
 
 
