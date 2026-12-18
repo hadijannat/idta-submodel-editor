@@ -14,8 +14,8 @@ vi.mock('./useWorkspace', () => ({ useWorkspace: vi.fn() }));
 vi.mock('./catalogueExamples', () => ({ makeExamples: vi.fn() }));
 // The two buyer dialogs are not under test. Each stands in as one recognisable control.
 vi.mock('./BuyerDesigner', () => ({ default: () => <p>Requirement designer</p> }));
-vi.mock('./BuyerDialog', () => {
-  const request: Buyer = {
+const request = vi.hoisted(
+  (): Buyer => ({
     schemaVersion: 1,
     name: 'Fictional buyer',
     version: '1',
@@ -24,13 +24,13 @@ vi.mock('./BuyerDialog', () => {
     format: 'aasx-json',
     languages: ['en'],
     require: [],
-  };
-  return {
-    default: ({ apply }: { apply: (profile: Buyer, store: boolean) => Promise<void> }) => (
-      <button onClick={() => void apply(request, true)}>Save request</button>
-    ),
-  };
-});
+  })
+);
+vi.mock('./BuyerDialog', () => ({
+  default: ({ apply }: { apply: (profile: Buyer, store: boolean) => Promise<void> }) => (
+    <button onClick={() => void apply(request, true)}>Save request</button>
+  ),
+}));
 
 const element = (idShort: string, modelType = 'Property', more: object = {}): Element => ({
   idShort,
@@ -449,6 +449,23 @@ describe('Studio corrections', () => {
 
     open('Add marking');
     expect(regulation()).toHaveFocus();
+  });
+
+  it('leaves focus alone when markings are removed and added after a correction', () => {
+    // The buyer asks for a logo, so a check names a field outside the marking group.
+    start([{ ...plated('pump'), buyer: { ...request, require: ['logo'] } }]);
+    const logo = () => document.getElementById('studio-CompanyLogo');
+    open(/Fictional buyer/);
+    expect(logo()).toHaveFocus();
+
+    open('Remove group');
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Remove markings'));
+    expect(logo()).not.toHaveFocus();
+    open('Add marking');
+    expect(logo()).not.toHaveFocus();
+
+    open(/Fictional buyer/);
+    expect(logo()).toHaveFocus();
   });
 
   it('leaves focus on the next field the user edits after a correction', () => {

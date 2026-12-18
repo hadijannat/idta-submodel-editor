@@ -36,7 +36,8 @@ in `backend/app/services/settings_service.py`,
 **P3 · Supplier Studio.** After Fix had moved focus to a field, adding or
 removing a marking moved focus back to that field. Focus now follows a
 request again only when the request is repeated or its field has become a
-different control. A unit test and a browser test fail on the old behaviour.
+different control. A Studio component test and a browser test fail on the
+old behaviour.
 The identity section, the focus rule, product addresses and wizard step
 rules moved to separate modules with their own tests. Product navigation,
 drafts and saved data are unchanged.
@@ -45,7 +46,7 @@ cover how the Studio and the classic editor use these modules. Reverting the
 wizard fix, removing the guard on an edit made during Back or removing the
 focus rule from the editor failed no required check. A component test now
 covers the Studio, and the wizard browser test runs in the smoke suite on
-every pull request. Of 41 single faults tried, 38 now fail a required check.
+every pull request. Of 42 single faults tried, 39 now fail a required check.
 The three that pass are a dialog close that predates this change, a second
 step check that no control can reach and a part of the focus layout name
 that every change of section by the user already accompanies with a new
