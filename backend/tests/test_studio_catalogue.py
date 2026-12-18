@@ -16,7 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import delivery, models, reader
+from app.services.studio import delivery, model_sources, models, reader
 from app.services.studio.models import catalogue, nodes
 from scripts.build_studio_catalogue import UPSTREAM, release_table
 
@@ -543,7 +543,9 @@ def test_a_strict_review_resolves_each_occurrence_once_without_editing_input():
     payload = product("02034", "materials", "definitions", "reader")
     source = deepcopy(payload)
     # Count index lookups inside the resolver, including calls via imported aliases.
-    with patch.object(models, "_guide_index", wraps=models._guide_index) as index:
+    with patch.object(
+        model_sources, "_guide_index", wraps=model_sources._guide_index
+    ) as index:
         report, data = delivery.review(payload, set())
     assert report["ready"] and data
     assert index.call_count == len(source["environment"]["submodels"])
@@ -562,7 +564,7 @@ def test_resolving_a_known_source_does_not_rebuild_the_quick_start_catalogue(
     def unexpected_catalogue():
         pytest.fail("A warm lookup rebuilt the full quick-start catalogue")
 
-    monkeypatch.setattr(models, "catalogue", unexpected_catalogue)
+    monkeypatch.setattr(model_sources, "catalogue", unexpected_catalogue)
     assert models.template_of(handover) == "02004"
     assert models.source_for("02004") == entry
     assert (

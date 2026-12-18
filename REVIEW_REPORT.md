@@ -9,6 +9,32 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Studio model modules · 2026-12-18
+
+**P3 · Supplier Studio service.** The functions that read, write and verify
+a model used the AAS 3.0 SDK for every version other than `3.1`, and wrote
+or read XML for every encoding other than `json`. A version such as `3.2` or
+an encoding such as `aasx-json` was processed instead of refused. The
+callers in the service check both values first, and no route was found that
+passes an unchecked one. The functions now select the SDK through one table
+in `backend/app/services/studio/model_codecs.py` and refuse a version or
+encoding that is not in it, for JSON and for XML.
+The 668-line `models.py` is now four modules: plain helpers
+(`model_data.py`), codecs (`model_codecs.py`), quick starts and template
+matching (`model_sources.py`) and field checks (`model_checks.py`).
+`models.py` still offers the same 31 public names, and each is the same
+object as in its new module. A test that replaces a function must now patch
+the module that defines it. Three test files changed for that reason.
+`reader.py`, which reopens an export with BaSyx, now imports only the plain
+helpers. Importing it loads no aas-core SDK and none of the other three
+modules.
+Of the 36 definitions in the earlier file, 29 moved with an identical syntax
+tree. The other seven are the five codec functions, the engine table and one
+check that now asks `model_sources` whether a semantic ID has a guide. The
+earlier and the new functions gave the same result or the same error in
+29,238 calls on the five quick starts and 2,000 seeded variants, for both
+versions. Of 25 single faults tried in the new modules, all 25 fail a test.
+
 ### Editor focus and wizard steps · 2026-12-18
 
 **P2 · Classic editor.** When the tool list reported a tool as unavailable
