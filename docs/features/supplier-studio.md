@@ -25,6 +25,12 @@ When you already have drafts, choose **New product** to reach the same guides. U
 
 **Needs input** shows drafts with known issues. **Review pending** means a guide still has to load before Studio can check its fields. **Ready to check** means the quick checks found no issues. Run **Review package** to check the actual export.
 
+The editor and list flag identifier collisions, spaces around an ID, template instances and missing or duplicate shell links. When the IDs are correct, use **Relink shell to these submodels** to rebuild the shell links. For a Digital Nameplate, Studio also checks local file paths, missing attachments and conflicting media types. It leaves an absent media type empty.
+
+When you duplicate a product, Studio gives each submodel a new ID and updates links with a unique target. If two original submodels share an ID, Studio leaves their links unresolved. Check each affected reference before delivery. Relinking the shell only repairs the shell's list of submodels.
+
+The server checks the complete model, the reserved IDs in the installed templates, all package parts and the buyer requirements. Local feedback covers common edits and cannot establish that the exported archive is valid.
+
 Search within a status by product or model name, manufacturer, buyer, identifier or template. For example, enter `Centrifugal pump` to find both example products or paste a product link to narrow the list. Studio checks names in every language on the nameplate. **Hide examples** keeps fictional products out of view. **Check catalogue** lists only matching products. It still checks for identifier conflicts with products outside the selection. Clear the filters to see the whole list again.
 
 ## Try a complete delivery

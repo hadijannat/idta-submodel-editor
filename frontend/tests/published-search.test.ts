@@ -231,6 +231,9 @@ it('keeps pending guide checks separate from known issues and ready drafts', () 
     d.environment.assetAdministrationShells = [
       {
         id: 'urn:shell:' + id,
+        submodels: [
+          { type: 'ModelReference', keys: [{ type: 'Submodel', value: 'urn:submodel:' + id }] },
+        ],
         modelType: 'AssetAdministrationShell',
         assetInformation: { assetKind: 'Instance', globalAssetId: 'urn:asset:' + id },
       },
