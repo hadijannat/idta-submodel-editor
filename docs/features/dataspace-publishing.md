@@ -26,8 +26,8 @@ docker compose up -d
 # Enable dataspace in backend + configure Vault token
 DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose up -d backend
 
-# Start Vault (dataspace profile)
-docker compose --profile dataspace up -d vault
+# Start Vault and the Celery worker (dataspace profile), with the same settings
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d vault celery-worker
 ```
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
@@ -216,7 +216,7 @@ curl /api/dataspace/publications?connection_id=conn_123
 
 ### Background Worker
 
-Connecting, reconnecting, publishing and updating are done by a Celery worker, so each request returns before the work is done. Without a running worker the tasks wait in Redis, and the connection or publication keeps its `configuring_edc`, `pending` or `updating` status. In Docker Compose the worker is the `celery-worker` service. It starts with the `dataspace` profile and with the `magic-import` profile, and it reads `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend does. Set them in `.env` or for every `docker compose` command, so that both services get the same values. The Quick Start command names only `vault`, so it does not start the worker.
+Connecting, reconnecting, publishing and updating are done by a Celery worker, so each request returns before the work is done. Without a running worker the tasks wait in Redis, and the connection or publication keeps its `configuring_edc`, `pending` or `updating` status. In Docker Compose the worker is the `celery-worker` service. It starts with the `dataspace` profile and with the `magic-import` profile, and it reads `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend does. Set them in `.env` or for every `docker compose` command that starts one of the two, as the Quick Start does, so that both services get the same values.
 
 If Redis cannot be reached, the request still succeeds. For a connection or a new publication, the `message` of the response then says that the work was not started. Reconnect, or send the publication again with `PUT /api/dataspace/publications/{id}`, once Redis is back.
 
