@@ -30,7 +30,17 @@ DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose up -d backend
 docker compose --profile dataspace up -d vault
 ```
 
-In the editor, the **Dataspace Publishing** card stores the switch for this backend. Outside development, only an administrator can change it. The stored setting takes precedence over `DATASPACE_ENABLED`. The list of tools follows the stored setting when the backend restarts, so the card and the wizard step keep their earlier state until then. If the tool has become unavailable while its step is open, the step explains why. **Back** returns to **Review & Export**.
+In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
+
+The stored switch does not reach every part of a running backend:
+
+- The backend process that stores the switch applies it to dataspace requests at once.
+- Every other backend process keeps the value it read earlier and accepts or refuses dataspace requests by that value until it restarts. The Kubernetes base runs three backend replicas, so two of them stay as they were.
+- The list of tools follows the stored setting only when a backend process restarts, so the card and the wizard step keep their earlier state until then.
+
+To switch dataspace off or on everywhere, store the setting and then restart every backend process. Reload the editor afterwards to see the card and the step change.
+
+If the tool has become unavailable while its step is open, the step explains why. **Back** returns to **Review & Export**.
 
 ## Full Dataspace Stack (EDC + DTR + BaSyx)
 

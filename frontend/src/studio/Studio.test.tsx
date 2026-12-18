@@ -423,6 +423,15 @@ describe('Studio corrections', () => {
     expect(picker()).not.toHaveTextContent('Add marking');
   });
 
+  it('returns to the field when the same check is selected again', () => {
+    start();
+    open(/Template fields/);
+    expect(picker()).toHaveFocus();
+    screen.getByDisplayValue('CE').focus();
+    open(/Template fields/);
+    expect(picker()).toHaveFocus();
+  });
+
   it('leaves focus on the next field the user edits after a correction', () => {
     start();
     open(/Template fields/);

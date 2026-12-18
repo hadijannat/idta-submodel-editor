@@ -47,7 +47,7 @@ function Page() {
 }
 
 beforeEach(() => {
-  scrolled.mockClear();
+  scrolled.mockReset();
   Element.prototype.scrollIntoView = scrolled;
   render(<Page />);
 });
@@ -149,5 +149,16 @@ describe('useEditorFocus', () => {
     expect(document.activeElement).toBe(document.body);
     act(() => setMarkings(true));
     expect(screen.getByLabelText('Regulation')).toHaveFocus();
+  });
+
+  it('returns to a field that is removed and shown again', () => {
+    act(() => setMarkings(true));
+    act(() => ask('TypeOfConformityRegulation'));
+    screen.getByLabelText('Logo').focus();
+    act(() => setMarkings(false));
+    expect(screen.getByLabelText('Logo')).toHaveFocus();
+    act(() => setMarkings(true));
+    expect(screen.getByLabelText('Regulation')).toHaveFocus();
+    expect(scrolled).toHaveBeenCalledTimes(2);
   });
 });
