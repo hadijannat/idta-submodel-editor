@@ -11,12 +11,13 @@ import type {
   ValidationResult,
 } from '../types/ui-schema';
 import type { SubmodelFormData, UploadResponse } from '../types/aas-elements';
+import { API_BASE_URL } from './apiBase';
 
 /**
- * API configuration.
+ * API configuration. The address lives in `apiBase.ts` and is still exported
+ * from here for the modules that import it with the client.
  */
-export const API_BASE_URL =
-  (import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '' : 'http://localhost:8000')).replace(/\/$/, '');
+export { API_BASE_URL };
 
 /**
  * Custom error class for API errors.
