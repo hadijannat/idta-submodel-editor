@@ -12,6 +12,7 @@ from app.services.template_constraints import (
     parse_allowed_value,
     qualifier_family,
 )
+from app.utils.exact_numbers import exact_number, plain_number
 
 
 def q(qualifier_type: str, value: str) -> dict:
@@ -129,10 +130,101 @@ def test_parse_allowed_range(value, expected):
         # A decimal comma is read as the separator of two limits, as before.
         (">= 0,5", {"min": None, "max": "5"}),
         (">= 0.5", {"min": "0.5", "max": None}),
+        # Read as it stands, and one character too long once it is written
+        # out with its zero: validation and the browser could not read it.
+        ("[-." + "1" * 4300 + ", 5]", {"min": None, "max": "5"}),
+        ("[-5, -." + "1" * 4300 + "]", {"min": "-5", "max": None}),
+        ("[-.0" + "1" * 4295 + "e-4, 5]", {"min": None, "max": "5"}),
+        (">= -." + "1" * 4300, None),
+        ("<-." + "1" * 4300, None),
+        ("-." + "1" * 4300 + "..-." + "2" * 4300, None),
+        # One character shorter, it is a limit.
+        ("[." + "1" * 4300 + ", 5]", {"min": "0." + "1" * 4300, "max": "5"}),
+        ("[-." + "1" * 4299 + ", 5]", {"min": "-0." + "1" * 4299, "max": "5"}),
     ],
 )
 def test_a_limit_that_cannot_be_read_is_left_out(value, expected):
     assert parse_allowed_range(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("> 5", {"min": "5", "max": None}),
+        (">= 5", {"min": "5", "max": None}),
+        (">5", {"min": "5", "max": None}),
+        ("< 5", {"min": None, "max": "5"}),
+        ("<= 5", {"min": None, "max": "5"}),
+        ("<=-5", {"min": None, "max": "-5"}),
+        ("[-0x10, 0x10]", {"min": "-16", "max": "16"}),
+        ("[+0x10, +0xFF]", {"min": "16", "max": "255"}),
+        (">= -0xff", {"min": "-255", "max": None}),
+        ("= 5", None),
+        ("=> 5", None),
+    ],
+)
+def test_one_sided_and_signed_hexadecimal_limits(value, expected):
+    assert parse_allowed_range(value) == expected
+
+
+def _spellings():
+    longest = {
+        "9" * 4300,
+        "0" * 4301 + "1",
+        "1" + "0" * 3899 + "e400",
+        "." + "1" * 4300,
+        "0." + "1" * 4300,
+        "0." + "1" * 4299,
+        "1." + "0" * 4299 + "1",
+        "." + "1" * 3900 + "e-400",
+        ".0" + "1" * 4295 + "e-4",
+        "12." + "3" * 4296 + "e-4",
+        "1" * 2150 + "." + "1" * 2150,
+        "1e400",
+        "1e-400",
+        "0x" + "f" * 3570,
+        "0x" + "f" * 3571,
+        "0",
+        "5",
+        "0.5",
+        "0,5",
+    }
+    for text in sorted(longest):
+        for sign in ("", "-", "+"):
+            yield sign + text
+
+
+@pytest.mark.parametrize(
+    "shape", ["[{}, {}]", "{}..{}", "({};{})", ">= {}", "<{}"], ids=str
+)
+def test_every_limit_that_is_declared_can_be_read_again(shape):
+    """
+    A limit goes to validation and to the browser as text. One that they
+    cannot read bounds nothing, so none may be declared.
+    """
+    declared = 0
+    for text in _spellings():
+        read = parse_allowed_range(shape.format(text, text))
+        for limit in (read or {}).values():
+            if limit is None:
+                continue
+            declared += 1
+            again = exact_number(limit)
+            assert again is not None, (shape, text[:20], len(text), len(limit))
+            assert plain_number(again) == limit
+    assert declared > 30
+
+
+@pytest.mark.parametrize("length", [8664, 8665, 9000, 100_000])
+def test_a_qualifier_longer_than_two_full_numbers_is_not_read(length):
+    text = "[0," + " " * (length - 6) + "10]"
+    assert len(text) == length
+
+    started = time.perf_counter()
+    read = parse_allowed_range(text)
+
+    assert time.perf_counter() - started < 1
+    assert read == ({"min": "0", "max": "10"} if length == 8664 else None)
 
 
 @pytest.mark.parametrize("digits", [3000, 8660, 8661, 100_000])
@@ -148,6 +240,31 @@ def test_a_long_hexadecimal_limit_is_decided_at_once(digits):
         assert read == {"min": str(16**3000 - 1), "max": None}
     else:
         assert read is None
+
+
+def test_a_hexadecimal_limit_too_long_to_be_a_number_is_not_written_out(monkeypatch):
+    from app.services import template_constraints
+
+    written = []
+    plain = template_constraints.plain_number
+    monkeypatch.setattr(
+        template_constraints,
+        "plain_number",
+        lambda number: written.append(number) or plain(number),
+    )
+
+    # 3572 hexadecimal digits are 4301 decimal ones. The limit is refused as
+    # an integer, before it becomes a decimal and its digits are written.
+    assert 16**3571 - 1 < 10**4300 <= 16**3572 - 1
+    assert parse_allowed_range(">=0x" + "f" * 3572) is None
+    assert parse_allowed_range("[0x" + "f" * 5000 + ", 0x" + "f" * 3572 + "]") is None
+    assert written == []
+
+    longest = parse_allowed_range(">=0x" + "f" * 3571)
+    assert longest is not None and longest["max"] is None
+    assert longest["min"] is not None and len(longest["min"]) == 4300
+    assert int(longest["min"][:18]) == (16**3571 - 1) // 10**4282
+    assert len(written) == 1
 
 
 @pytest.mark.parametrize(

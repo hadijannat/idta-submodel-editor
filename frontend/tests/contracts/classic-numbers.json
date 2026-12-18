@@ -1256,6 +1256,37 @@
     "plain": null
    },
    {
+    "name": "a sign, no zero and the most places is read, and written out it is too long to read",
+    "text": [
+     [
+      "-.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ],
+    "plain": [
+     [
+      "-0.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ]
+   },
+   {
     "name": "digits and the most places is a text too long",
     "text": [
      [

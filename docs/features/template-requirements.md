@@ -116,7 +116,12 @@ value near its limit. The editor therefore does this:
   expanded, and so are `1_000` and digits of other scripts. A sign counts
   towards the 4302 characters, so `-0.` followed by 4300 places is refused.
   Such a value is reported as not matching the type. The limits of an `SMT/AllowedRange` are read the same
-  way, also when they are written in hexadecimal. Where Python runs with a
+  way, also when they are written in hexadecimal. A limit that cannot be read
+  this way is left out and bounds nothing. That includes a negative limit
+  with exactly 4300 places that is written without its zero or with an
+  exponent, such as `-.` followed by 4300 digits: written out in plain
+  digits it would be one character too long. A qualifier of more than 8664
+  characters is not read at all and bounds nothing. Where Python runs with a
   lower limit for integer digits (`PYTHONINTMAXSTRDIGITS`), the server uses
   that lower limit.
 - **`xs:double` and `xs:float`.** These values have no digit limit. A double

@@ -139,7 +139,9 @@ def parse_allowed_range(value: Any) -> dict[str, str | None] | None:
     Parse ``[0,63]``, ``[0x00 , 0xff]``, ``0..100`` or ``>= 0``.
 
     The limits are returned as plain decimal digits, so that no limit is
-    rounded: ``{"min": "0", "max": "18446744073709551615"}``.
+    rounded: ``{"min": "0", "max": "18446744073709551615"}``. A qualifier
+    longer than two full numbers and what stands around them is not read,
+    and a limit that cannot be read is left out.
     """
     if value is None:
         return None
@@ -148,23 +150,31 @@ def parse_allowed_range(value: Any) -> dict[str, str | None] | None:
     if not text or len(text) > 2 * MAX_DIGITS + 64:
         return None
 
-    def digits(number: Decimal | None) -> str | None:
-        return None if number is None else plain_number(number)
+    def digits(token: str) -> str | None:
+        number = _parse_number(token)
+        if number is None:
+            return None
+        written = plain_number(number)
+        # ``-.`` and 4300 places is read, and written out as ``-0.`` and 4300
+        # places it is one character longer than a number may be. Validation
+        # and the browser could not read that limit, so it is left out here
+        # like any other limit that cannot be read.
+        return written if exact_number(written) is not None else None
 
     ends = _two_ends(text)
     if ends:
-        low, high = _parse_number(ends[0]), _parse_number(ends[1])
+        low, high = digits(ends[0]), digits(ends[1])
         if low is not None or high is not None:
-            return {"min": digits(low), "max": digits(high)}
+            return {"min": low, "max": high}
 
     match = re.fullmatch(r"(>=|<=|>|<)\s*(\S+)", text)
     if match:
-        number = _parse_number(match.group(2))
-        if number is not None:
+        limit = digits(match.group(2))
+        if limit is not None:
             return (
-                {"min": digits(number), "max": None}
+                {"min": limit, "max": None}
                 if match.group(1).startswith(">")
-                else {"min": None, "max": digits(number)}
+                else {"min": None, "max": limit}
             )
     return None
 

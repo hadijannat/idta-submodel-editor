@@ -95,6 +95,41 @@ def test_the_integer_types_have_the_same_limits():
     } == CASES["integerLimits"]
 
 
+@pytest.mark.parametrize("xsd_type", sorted(CASES["integerLimits"]))
+@pytest.mark.parametrize("as_text", [False, True], ids=["number", "text"])
+def test_each_integer_type_is_held_to_both_of_its_limits(xsd_type, as_text):
+    # The limit itself and its neighbours on both sides, as a JSON number
+    # and as text, through validation and not only through the table.
+    element = {
+        "idShort": "Value",
+        "modelType": "Property",
+        "valueType": xsd_type,
+        "cardinality": "[0..1]",
+    }
+    limits = CASES["integerLimits"][xsd_type]
+    checked = 0
+    for end, word, outside in (("min", "least", -1), ("max", "most", 1)):
+        if limits[end] is None:
+            continue
+        limit = int(limits[end])
+        for value, refused in (
+            (limit + outside, True),
+            (limit, False),
+            (limit - outside, False),
+        ):
+            errors, _ = validate_form_data(
+                {"elements": [element]},
+                {"elements": {"Value": {"value": str(value) if as_text else value}}},
+            )
+            assert [(error.code, error.message.split(" (")[0]) for error in errors] == (
+                [("out_of_range", f"Value must be at {word} {limit}")]
+                if refused
+                else []
+            ), value
+            checked += 1
+    assert checked == 3 * sum(limit is not None for limit in limits.values())
+
+
 @pytest.mark.parametrize("xsd_type", CASES["notIntegerTypes"])
 def test_the_other_types_have_no_integer_limits(xsd_type):
     assert get_integer_bounds(xsd_type) is None

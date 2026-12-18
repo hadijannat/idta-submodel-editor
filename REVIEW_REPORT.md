@@ -45,13 +45,20 @@ a number is refused as quickly: the pattern takes a run of digits whole, so
 4,301 digits and a letter are not tried again at every digit.
 Review found that an integer sent as a JSON number took another path: 20,000
 integers of 4300 digits took 14 seconds to check, because each was written
-out as text and turned into a decimal, where `main` refused them in a tenth
-of a second. Such an integer is now held to the 4300 digits by two
-comparisons, stays an integer while it is compared, and is written out only
-when it is short enough to equal the pattern, allowed value or example it is
-compared with. A limit is read once and kept for the next value. The same
-list now takes a tenth of a second, and 1.5 seconds when the integers are
-sent as text.
+out as text and turned into a decimal. `main` refused them as `xs:integer`
+in a tenth of a second and took more than eight seconds for them as
+`xs:long` or `xs:string`. Such an integer is now held to the 4300 digits by
+two comparisons, stays an integer while it is compared with a limit, and is
+written out only when it is short enough to equal the pattern, allowed value
+or example it is compared with. A limit is read once and kept for the next
+value, and a value is read as a number only where its element has a limit.
+The same list now takes a tenth of a second, and 0.8 seconds when the
+integers are sent as text.
+A later review found one comparison that still turned such an integer into a
+decimal: 20,000 Ranges with one end sent as a number and the other as text
+of the same length took six seconds. Beside a long integer the decimal is
+now rounded to a whole number through its digits instead. Such Ranges take
+about three seconds, as Ranges of two texts do.
 `xs:double` and `xs:float` values have no digit limit and are rounded by a
 double as before. The server used to accept `1_000` and digits of other
 scripts as numbers. It now refuses them, as the browser did.
@@ -59,8 +66,13 @@ scripts as numbers. It now refuses them, as the browser did.
 qualifier took time that grew with the cube of its length: a bracket, 2,000
 spaces and a digit took about eight seconds, on `main` as well. The qualifier comes from the uploaded
 package. It is now split in one pass, each end is read as any other number,
-and a qualifier longer than two numbers can be is not read at all. The new reader and the old pattern agree on
+and a qualifier longer than two numbers can be (8664 characters) is not read at all. The new reader and the old pattern agree on
 4,043,873 generated texts.
+Review found a limit that was read and then ignored without notice: `-.`
+followed by 4300 places is a number, and written out as `-0.` and 4300
+places it is one character longer than validation and the browser read.
+Such a limit is now left out when the template is read, like any other limit
+that cannot be read, and a test reads every declared limit again.
 **P3 · Template audit.** `backend/scripts/audit_template_coverage.py`
 compared its sample value with the allowed range as numbers and would have
 failed on the new text limits. It also gave the text `Example` to a required
@@ -86,9 +98,9 @@ the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
 checks of values, the order of the repeated ranges, identifiers, references,
 semantics and the file hash passed. The test suite sends the same package
-through the upload, export and validation routes. Of 124 single faults tried
-in the changed code, all 124 fail a test. The browser and the server decide
-the 181 cases of one shared file alike: 90 numbers, 20 long numbers, 22
+through the upload, export and validation routes. Of 145 single faults tried
+in the changed code, all 145 fail a test. The browser and the server decide
+the 182 cases of one shared file alike: 90 numbers, 21 long numbers, 22
 orderings and 49 limits. The two readers remove the same space around a
 number. Firefox
 and WebKit were not available for the browser run, and the two new browser

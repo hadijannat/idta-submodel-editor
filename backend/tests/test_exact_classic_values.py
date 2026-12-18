@@ -1278,6 +1278,323 @@ class TestLongInput:
             _save(form)
 
 
+class TestANumberBesideItsText:
+    """One end of a Range as a JSON number and the other as text, and the bounds of the shortcuts."""
+
+    @staticmethod
+    def _numbers():
+        for digits in (0, 1, 2, 17, 76, 77, 78, 79, 100, 4299):
+            for whole in (10**digits - 1, 10**digits, 10**digits + 1, 3 * 10**digits):
+                yield from (whole, -whole)
+        yield from (2**256 - 1, 2**256, -(2**256), 10**4300 - 1, -(10**4300) + 1)
+
+    def test_an_integer_and_a_decimal_are_ordered_exactly(self):
+        from app.services import validation
+
+        compared = 0
+        for whole in self._numbers():
+            for other in self._numbers():
+                for places in ("", ".5", ".0", "e0"):
+                    text = str(other) + places
+                    if len(text) > 4302:
+                        continue
+                    number = validation._as_number(text)
+                    if isinstance(number, int):
+                        continue
+                    assert isinstance(number, Decimal)
+                    exact = Decimal(whole)
+                    assert validation._exceeds(whole, number) is (exact > number)
+                    assert validation._exceeds(number, whole) is (number > exact)
+                    compared += 2
+        assert compared > 10_000
+
+    @pytest.mark.parametrize("whole", [0, 5, -5, 2**300, -(2**300)])
+    def test_an_integer_beside_a_number_beyond_every_number(self, whole):
+        from app.services import validation
+
+        beyond, below = (
+            validation._as_number("1e5000"),
+            validation._as_number("-1e5000"),
+        )
+
+        assert (beyond, below) == (Decimal("Infinity"), Decimal("-Infinity"))
+        assert validation._exceeds(whole, beyond) is False
+        assert validation._exceeds(beyond, whole) is True
+        assert validation._exceeds(whole, below) is True
+        assert validation._exceeds(below, whole) is False
+
+    def test_a_decimal_is_rounded_to_a_whole_number_through_its_digits(self):
+        import math
+        from decimal import ROUND_CEILING, ROUND_FLOOR
+
+        from app.services import validation
+
+        for text in (
+            "0",
+            "-0",
+            "0.5",
+            "-0.5",
+            "0.000",
+            "2.5",
+            "-2.5",
+            "7",
+            "-7.00",
+            "1E+400",
+            "-1E+400",
+            "1E-400",
+            "-1E-400",
+            "9" * 4299 + ".5",
+            "-" + "9" * 4299 + ".5",
+            "9" * 4300,
+            "1" * 2000 + "." + "9" * 2000,
+        ):
+            number = Decimal(text)
+            assert validation._whole(number, ROUND_FLOOR) == math.floor(number), text
+            assert validation._whole(number, ROUND_CEILING) == math.ceil(number), text
+
+        # Rounded to 4301 digits, which Python would not read from text.
+        above = Decimal("9" * 4300 + ".5")
+        assert validation._whole(above, ROUND_CEILING) == 10**4300
+        assert validation._whole(above, ROUND_FLOOR) == 10**4300 - 1
+        # ``-above`` would round to the precision of the context.
+        below = above.copy_negate()
+        assert validation._whole(below, ROUND_FLOOR) == -(10**4300)
+        assert validation._whole(below, ROUND_CEILING) == -(10**4300) + 1
+
+    def test_a_decimal_rounded_to_one_digit_more_is_still_ordered(self):
+        from app.services import validation
+
+        # The longest integer and the half above it, which rounds up to a
+        # number of 4301 digits.
+        longest = 10**4300 - 1
+        above = validation._as_number("9" * 4300 + ".5")
+
+        assert isinstance(above, Decimal)
+        assert validation._exceeds(above, longest) is True
+        assert validation._exceeds(longest, above) is False
+        assert validation._exceeds(above, -longest) is True
+        assert validation._exceeds(-longest, above) is False
+
+    @pytest.mark.parametrize("value_type", ["xs:integer", "xs:decimal"])
+    def test_a_range_of_a_number_and_a_text_is_decided_as_two_texts_are(
+        self, value_type
+    ):
+        element = {
+            "idShort": "Span",
+            "modelType": "Range",
+            "valueType": value_type,
+            "cardinality": "[0..1]",
+        }
+        ends = [ABOVE_SAFE, ABOVE_SAFE + 1, 2**300, 2**300 + 1, 10**4300 - 2, 5, -5]
+        decided = set()
+        for low in ends:
+            for high in ends:
+                answers = []
+                for sent in (
+                    {"min": low, "max": high},
+                    {"min": str(low), "max": high},
+                    {"min": low, "max": str(high)},
+                    {"min": str(low), "max": str(high)},
+                ):
+                    errors, _ = validate_form_data(
+                        {"elements": [element]}, {"elements": {"Span": sent}}
+                    )
+                    answers.append([error.code for error in errors])
+                assert answers == [["range_order"] if low > high else []] * 4
+                decided.add(low > high)
+        assert decided == {True, False}
+
+    def test_only_a_long_integer_has_the_decimal_beside_it_rounded(self, monkeypatch):
+        from app.services import validation
+
+        rounded = []
+        whole = validation._whole
+        monkeypatch.setattr(
+            validation,
+            "_whole",
+            lambda number, rounding: (
+                rounded.append(rounding) or whole(number, rounding)
+            ),
+        )
+        long, text = 10**4300 - 2, "9" * 4300
+
+        assert validation._exceeds(long, validation._as_number(text)) is False
+        assert validation._exceeds(validation._as_number(text), long) is True
+        assert rounded == ["ROUND_FLOOR", "ROUND_CEILING"]
+
+        del rounded[:]
+        assert validation._exceeds(2**256 - 1, validation._as_number(text)) is False
+        assert validation._exceeds(validation._as_number("0.5"), 2**256 - 1) is False
+        assert validation._exceeds(long, long - 1) is True
+        assert validation._exceeds(Decimal("2.5"), Decimal("2.25")) is True
+        assert rounded == []
+
+        assert validation._exceeds(2**256, validation._as_number("0.5")) is True
+        assert rounded == ["ROUND_FLOOR"]
+
+    @pytest.mark.parametrize("number_first", [True, False], ids=["number", "text"])
+    @pytest.mark.parametrize("limits", [False, True], ids=["free", "limited"])
+    def test_many_ranges_of_a_long_number_and_a_long_text_at_once(
+        self, number_first, limits
+    ):
+        # The number became a decimal for each comparison: 20,000 such Ranges
+        # took six seconds, twice what two texts take.
+        item = {"idShort": "Item", "modelType": "Range", "valueType": "xs:integer"}
+        if limits:
+            item["allowedRange"] = {"min": "-" + "9" * 4300, "max": "9" * 4300}
+        schema = {
+            "elements": [
+                {
+                    "idShort": "Values",
+                    "modelType": "SubmodelElementList",
+                    "cardinality": "[0..1]",
+                    "itemTemplate": item,
+                }
+            ]
+        }
+        low, high = 10**4300 - 2, 10**4300 - 1
+        one = (
+            {"min": low, "max": str(high)}
+            if number_first
+            else {"min": str(low), "max": high}
+        )
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(
+            schema, {"elements": {"Values": {"items": [one] * 2_000}}}
+        )
+
+        assert errors == []
+        assert time.perf_counter() - started < 3
+
+    @pytest.mark.parametrize("digits", [*range(1, 40), 100, 1999, 2000, 2001, 4299])
+    def test_an_integer_is_written_out_exactly_when_it_may_be_short_enough(
+        self, digits
+    ):
+        from app.services import validation
+
+        # The longest integer of that many digits, and the first that is
+        # longer by a factor the estimate must not miss.
+        for sign in (1, -1):
+            fits = sign * (10**digits - 1)
+            assert validation._as_text(fits, digits) == str(fits)
+            assert validation._as_text(sign * 3 * 10**digits, digits) is None
+            assert validation._as_text(sign * 10 ** (digits + 1), digits) is None
+
+    def test_an_integer_as_long_as_a_pattern_reads_is_not_written_out(self):
+        from app.services import validation
+
+        # A pattern is applied to 2000 characters at most. An estimate of
+        # four bits a digit wrote out integers of up to 2408 digits.
+        assert validation._as_text(10**2001, 2000) is None
+        assert validation._as_text(10**2400, 2000) is None
+        assert validation._as_text(10**2000 - 1, 2000) == "9" * 2000
+
+    @pytest.mark.parametrize("value_type", ["xs:integer", "xs:string"])
+    @pytest.mark.parametrize(
+        ("rules", "refusal"),
+        [
+            (
+                {
+                    "allowedValues": [{"value": "8"}, {"value": "9"}],
+                    "allowedValuesStrict": True,
+                },
+                "not_allowed",
+            ),
+            (
+                {"allowedValues": [{"value": "8"}, {"value": "9"}]},
+                "not_in_value_list",
+            ),
+            ({"exampleValues": ["8", "9"]}, None),
+            ({"pattern": "[89]"}, "pattern_mismatch"),
+        ],
+        ids=["strict", "list", "examples", "pattern"],
+    )
+    def test_a_one_digit_number_meets_one_character_texts(
+        self, value_type, rules, refusal
+    ):
+        # Eight and nine are the largest numbers of four bits and of one digit.
+        element = {
+            "idShort": "Value",
+            "modelType": "Property",
+            "valueType": value_type,
+            "cardinality": "[0..1]",
+            **rules,
+        }
+
+        def codes(value):
+            errors, warnings = validate_form_data(
+                {"elements": [element]}, {"elements": {"Value": {"value": value}}}
+            )
+            return [problem.code for problem in errors + warnings]
+
+        for value in (8, 9, "8", "9"):
+            assert codes(value) == ([] if refusal else ["example_value"]), value
+        for value in (7, -9, 10, 15, 16, 99, 10**20, "7", "10"):
+            assert codes(value) == ([refusal] if refusal else []), value
+
+    def test_a_value_without_limits_is_not_read_as_a_number(self, monkeypatch):
+        from app.services import validation
+
+        read = []
+        as_number = validation._as_number
+        monkeypatch.setattr(
+            validation,
+            "_as_number",
+            lambda value: read.append(value) or as_number(value),
+        )
+
+        def check(value_type, value, **rules):
+            del read[:]
+            element = {
+                "idShort": "Value",
+                "modelType": "Property",
+                "valueType": value_type,
+                "cardinality": "[0..1]",
+                **rules,
+            }
+            errors, _ = validate_form_data(
+                {"elements": [element]}, {"elements": {"Value": {"value": value}}}
+            )
+            return [error.code for error in errors], len(read)
+
+        assert check("xs:string", "9" * 4300) == ([], 0)
+        assert check("xs:double", "9" * 4300) == ([], 0)
+        assert check("xs:integer", "9" * 4300) == ([], 0)
+        assert check("xs:dateTime", "2026-12-18T00:00:00Z") == ([], 0)
+        # A limit of the type, of the template or of the schema asks for one.
+        assert check("xs:byte", "128") == (["out_of_range"], 1)
+        assert check("xs:long", str(LONG_MIN - 1)) == (["out_of_range"], 1)
+        assert check("xs:double", "7", allowedRange={"min": "8", "max": None}) == (
+            ["out_of_range"],
+            1,
+        )
+        assert check("xs:integer", "7", constraints={"min": 8}) == (
+            ["out_of_range"],
+            1,
+        )
+
+    def test_a_length_is_counted_without_the_space_around_a_value(self):
+        element = {
+            "idShort": "Value",
+            "modelType": "Property",
+            "valueType": "xs:string",
+            "cardinality": "[0..1]",
+            "maxLength": 3,
+        }
+
+        def warned(value):
+            _, warnings = validate_form_data(
+                {"elements": [element]}, {"elements": {"Value": {"value": value}}}
+            )
+            return [warning.code for warning in warnings]
+
+        assert warned("  abc  ") == []
+        assert warned("abc") == []
+        assert warned("abcd") == ["value_format"]
+        assert warned("  abcd  ") == ["value_format"]
+
+
 class TestKeptFromBefore:
     """Behaviour this change leaves as it was, and that nothing checked."""
 
@@ -1441,6 +1758,25 @@ class TestOverHttp:
         )
 
         assert 400 <= response.status_code < 500, response.text[:200]
+
+    def test_the_conformance_check_of_a_form_refuses_it_too(self, client):
+        # POST /api/export/batch is declared after /api/export/{template_name}
+        # and is never reached, so there is no third route to ask.
+        form = json.dumps(_form(self._uploaded(client)))
+        long = form.replace(json.dumps(str(ABOVE_SAFE)), "1" + "0" * 4300, 1)
+        assert long != form
+
+        def post(body):
+            return client.post(
+                "/api/conformance/check/form",
+                content='{"template_name": "wide", "form_data": %s}' % body,
+                headers={"Content-Type": "application/json"},
+            )
+
+        # The same request with its own value is taken, so the refusal is
+        # of the number and not of the shape of the request.
+        assert post(form).status_code == 200, post(form).text[:200]
+        assert 400 <= post(long).status_code < 500
 
     @pytest.mark.parametrize("value_type", ["xs:integer", "xs:long", "xs:string"])
     def test_the_longest_json_number_is_decided_by_the_validate_route(

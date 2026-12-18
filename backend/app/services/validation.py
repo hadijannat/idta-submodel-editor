@@ -6,7 +6,7 @@ Keeps API validation logic consistent across validate/export/hydrate endpoints.
 
 import math
 import re
-from decimal import Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from functools import lru_cache
 from typing import Any
 
@@ -29,6 +29,12 @@ _MAX_PATTERN_INPUT = 2000
 # The longest text of a limit that is kept once read: as long as a number
 # can be.
 _MAX_LIMIT_TEXT = MAX_DIGITS + 2
+
+# The first integer with a digit more than a number may have.
+_FIRST_TOO_LONG = 10**MAX_DIGITS
+
+# An integer of up to this many bits is compared with a decimal as it stands.
+_SHORT_BITS = 256
 
 _URI_SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:[^\s]+$")
 _IRDI_PATTERN = re.compile(r"^\d{4}-\d#\d{2}-[A-Z]{3}\d{3}#\d{3}$")
@@ -396,7 +402,7 @@ def _validate_element(
                     )
                 )
             low, high = _as_number(min_val), _as_number(max_val)
-            if low is not None and high is not None and low > high:
+            if low is not None and high is not None and _exceeds(low, high):
                 errors.append(
                     ValidationError(
                         field=elem_path,
@@ -545,6 +551,46 @@ def _as_number(value: Any) -> Decimal | int | None:
     return Decimal(repr(approximate))
 
 
+def _whole(number: Decimal, rounding: str) -> int:
+    """
+    A finite decimal rounded to a whole number, read from its digits.
+
+    Python turns 4300 digits of text into an integer in a third of the time
+    it takes to turn a decimal into one or an integer into a decimal. A
+    number has at most ``MAX_DIGITS`` digits before the point, so one that
+    is rounded to a digit more is the first number of that length.
+    """
+    rounded = number.to_integral_value(rounding=rounding)
+    if rounded.adjusted() >= MAX_DIGITS:
+        return -_FIRST_TOO_LONG if rounded.is_signed() else _FIRST_TOO_LONG
+    return int(format(rounded, "f"))
+
+
+def _exceeds(low: Decimal | int, high: Decimal | int) -> bool:
+    """
+    Whether the first end of a Range is greater than the second.
+
+    One end may be an integer from a JSON number and the other a decimal
+    read from text. Compared as they stand, the integer would become a
+    decimal first, which is the costliest step there is for a long one. An
+    integer is greater than a number exactly when it is greater than that
+    number rounded down, and less when it is less than the number rounded
+    up, so beside a long integer the decimal is rounded instead.
+    """
+    if isinstance(low, int) and isinstance(high, Decimal):
+        if not high.is_finite():
+            return high.is_signed()
+        if low.bit_length() > _SHORT_BITS:
+            return low > _whole(high, ROUND_FLOOR)
+    elif isinstance(low, Decimal) and isinstance(high, int):
+        if not low.is_finite():
+            return not low.is_signed()
+        if high.bit_length() > _SHORT_BITS:
+            return _whole(low, ROUND_CEILING) > high
+    # Two of a kind, or a short integer, which becomes a decimal at once.
+    return low > high
+
+
 @lru_cache(maxsize=128, typed=True)
 def _read_limit(limit: Any) -> tuple[Decimal, int, int] | None:
     number = exact_number(limit)
@@ -584,6 +630,16 @@ def _outside(number: Decimal | int, low: Any, high: Any, label: str) -> str | No
     if highest is not None and number > (highest[2] if whole else highest[0]):
         return f"Value must be at most {high} ({label})"
     return None
+
+
+def _has_limits(schema_elem: dict[str, Any]) -> bool:
+    """Whether ``_range_violation`` has any limit to hold a number to."""
+    if isinstance(schema_elem.get("allowedRange"), dict) or isinstance(
+        schema_elem.get("constraints"), dict
+    ):
+        return True
+    limits = get_integer_bounds(schema_elem.get("valueType"))
+    return limits is not None and (limits[0] is not None or limits[1] is not None)
 
 
 def _range_violation(
@@ -671,7 +727,12 @@ def _validate_property_requirements(
         except re.error:
             pass
 
-    range_message = _range_violation(schema_elem, _as_number(value))
+    # Read as a number only where a limit asks for one.
+    range_message = (
+        _range_violation(schema_elem, _as_number(value))
+        if _has_limits(schema_elem)
+        else None
+    )
     if range_message:
         errors.append(
             ValidationError(field=elem_path, message=range_message, code="out_of_range")
@@ -718,14 +779,15 @@ def _as_text(value: Any, longest: int) -> str | None:
     A value as text, or None for an integer longer than ``longest`` characters.
 
     The text is only compared with texts of at most ``longest`` characters. An
-    integer of more than four bits for each of them has more digits than that
-    and equals none of them. Writing such an integer out to find that it
-    matches nothing would cost more than every other check: 4300 digits take
-    as long as a few hundred ordinary values.
+    integer of ``b`` bits is at least ``2**(b - 1)``, and ten is less than
+    ``2**3.322``, so with ``b - 1`` of at least 3.322 bits for each of them it
+    has more digits than that and equals none of them. Writing such an
+    integer out to find that it matches nothing would cost more than every
+    other check: 4300 digits take as long as a few hundred ordinary values.
     """
     if isinstance(value, bool):
         return str(value).lower()
-    if isinstance(value, int) and value.bit_length() > 4 * longest:
+    if isinstance(value, int) and (value.bit_length() - 1) * 1000 >= 3322 * longest:
         return None
     return str(value).strip()
 
