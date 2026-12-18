@@ -23,9 +23,13 @@ The identity section, the focus rule, product addresses and wizard step
 rules moved to separate modules with their own tests. Product navigation,
 drafts and saved data are unchanged.
 Review of that change found that the checks required for a merge did not
-cover how the Studio uses product addresses. Removing the guard on an edit
-made during Back, or the return to the product list after a deletion, failed
-no unit test. A component test now fails for each of seven such removals.
+cover how the Studio and the classic editor use these modules. Reverting the
+wizard fix, removing the guard on an edit made during Back or removing the
+focus rule from the editor failed no required check. A component test now
+covers the Studio, and the wizard browser test runs in the smoke suite on
+every pull request. Of 34 single faults tried, 32 now fail a required check.
+The two that pass are a dialog close that predates this change and a second
+step check that no control can reach.
 
 ### Product identity and local file checks · 2026-12-17
 

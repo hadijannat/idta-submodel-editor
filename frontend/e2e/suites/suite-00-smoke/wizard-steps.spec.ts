@@ -1,5 +1,8 @@
 /**
- * Leave a wizard step whose tool is switched off while it is on screen.
+ * Wizard steps open only when they can, and a step whose tool is switched off
+ * while it is on screen can be left.
+ *
+ * These run on every PR because no unit test renders the classic editor.
  */
 
 import { test, expect, type Page } from '@playwright/test';
@@ -76,4 +79,16 @@ test('offers no Skip when no step follows the one that was switched off', async 
   const panel = await switchOffCurrentStep(page);
   await expect(panel.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Skip', exact: true })).toHaveCount(0);
+});
+
+test('keeps later steps closed until a template is chosen', async ({ page }) => {
+  await controlDataspace(page);
+  await page.goto('/');
+  const steps = page.locator('.wizard-stepper button.wizard-step');
+  await expect(step(page, 'Dataspace Publishing')).toBeVisible();
+  await expect(steps.and(page.locator(':enabled'))).toHaveText([/Choose Template/]);
+
+  await openNameplateV4(page);
+  await expect(step(page, 'Fill Required Fields')).toBeEnabled();
+  await expect(step(page, 'Dataspace Publishing')).toBeEnabled();
 });

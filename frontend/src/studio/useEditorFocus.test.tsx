@@ -61,7 +61,11 @@ describe('useEditorFocus', () => {
   it('scrolls to the named field before focusing it', () => {
     const focused: Element[] = [];
     scrolled.mockImplementationOnce(() => focused.push(document.activeElement!));
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     act(() => ask('CompanyLogo'));
+    // The jump has already placed the field. Focus must not scroll a second time.
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    focus.mockRestore();
     expect(screen.getByLabelText('Logo')).toHaveFocus();
     expect(scrolled).toHaveBeenCalledWith({ block: 'center', behavior: 'instant' });
     expect(scrolled.mock.contexts).toEqual([screen.getByLabelText('Logo')]);
