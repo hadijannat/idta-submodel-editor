@@ -43,10 +43,10 @@ status published therefore means that the provider call returned.
 A provider has no operation to update an asset, so an update registers the
 publication again. The sandbox provider then issues new asset IDs.
 Docker Compose started its only Celery worker with the `magic-import`
-profile. It now starts it with the `dataspace` profile as well. The worker
-does not get `DATASPACE_ENABLED` or the Vault settings of the backend, and
-the Kubernetes manifests have no worker. Without a worker the tasks wait in
-Redis.
+profile. It now starts it with the `dataspace` profile as well, and the
+worker gets `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend
+does. The Kubernetes manifests have no worker. Without a worker the tasks
+wait in Redis.
 A sandbox connection ends as degraded unless the DTR and the EDC answer, and
 publishing needs a connected connection.
 While Redis is unreachable, each request that queues a task waits about 19
@@ -55,7 +55,7 @@ transfers queue in the same way.
 Not checked: the Docker Compose and Kubernetes deployments, which were read
 and not run, and the Catena-X provider. `docker compose config` lists the
 worker for the `dataspace` and `magic-import` profiles and not without a
-profile.
+profile, and gives the worker and the backend the same three values.
 
 ### Studio model modules · 2026-12-18
 

@@ -216,7 +216,7 @@ curl /api/dataspace/publications?connection_id=conn_123
 
 ### Background Worker
 
-Connecting, reconnecting, publishing and updating are done by a Celery worker, so each request returns before the work is done. Without a running worker the tasks wait in Redis, and the connection or publication keeps its `configuring_edc`, `pending` or `updating` status. In Docker Compose the worker is the `celery-worker` service. It starts with the `dataspace` profile and with the `magic-import` profile. The Quick Start command names only `vault`, so it does not start the worker.
+Connecting, reconnecting, publishing and updating are done by a Celery worker, so each request returns before the work is done. Without a running worker the tasks wait in Redis, and the connection or publication keeps its `configuring_edc`, `pending` or `updating` status. In Docker Compose the worker is the `celery-worker` service. It starts with the `dataspace` profile and with the `magic-import` profile, and it reads `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend does. Set them in `.env` or for every `docker compose` command, so that both services get the same values. The Quick Start command names only `vault`, so it does not start the worker.
 
 If Redis cannot be reached, the request still succeeds. For a connection or a new publication, the `message` of the response then says that the work was not started. Reconnect, or send the publication again with `PUT /api/dataspace/publications/{id}`, once Redis is back.
 

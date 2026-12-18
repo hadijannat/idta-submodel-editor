@@ -104,6 +104,10 @@ services:
       - SECRET_KEY=${SECRET_KEY:-development-secret-key-change-in-production}
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      # Dataspace (same values as the backend)
+      - DATASPACE_ENABLED=${DATASPACE_ENABLED:-false}
+      - VAULT_URL=${VAULT_URL:-http://vault:8200}
+      - VAULT_TOKEN=${VAULT_TOKEN:-}
       - MAGIC_IMPORT_ENABLED=${MAGIC_IMPORT_ENABLED:-true}
       - MAGIC_IMPORT_LLM_PROVIDER=${MAGIC_IMPORT_LLM_PROVIDER:-openai}
       - MAGIC_IMPORT_LLM_MODEL=${MAGIC_IMPORT_LLM_MODEL:-gpt-5.5}
