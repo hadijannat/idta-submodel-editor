@@ -330,8 +330,9 @@ class ConnectionManager:
         dtr_asset_id: str | None = None,
         edc_asset_id: str | None = None,
         error_message: str | None = None,
+        metadata: dict | None = None,
     ) -> AssetRegistration | None:
-        """Update registration state."""
+        """Update registration state. ``metadata`` replaces the stored metadata."""
         registration = self.get_registration(registration_id)
         if registration is None:
             return None
@@ -344,6 +345,8 @@ class ConnectionManager:
             registration.edc_asset_id = edc_asset_id
         if error_message is not None:
             registration.error_message = error_message
+        if metadata is not None:
+            registration.metadata = metadata
 
         registration.updated_at = datetime.now(timezone.utc)
         self._save_registration(registration)

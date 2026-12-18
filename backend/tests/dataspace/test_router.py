@@ -4,13 +4,19 @@ Tests for the dataspace API router.
 Tests all REST API endpoints using FastAPI TestClient with dependency overrides.
 """
 
+import ast
+import inspect
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from celery import Task
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from kombu.exceptions import OperationalError
 
+from app.routers import dataspace as dataspace_router
 from app.services.dataspace.models import (
     AssetRegistration,
     ConnectionState,
@@ -682,3 +688,352 @@ class TestReconnectEndpoint:
             response = client.post("/api/dataspace/connections/nonexistent-id/reconnect")
 
             assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Background Task Tests
+# ---------------------------------------------------------------------------
+
+
+def _request_create(client):
+    return client.post("/api/dataspace/connections", json={"environment": "sandbox"})
+
+
+def _request_reconnect(client):
+    return client.post("/api/dataspace/connections/test-conn-12345/reconnect")
+
+
+def _request_publish(client):
+    return client.post(
+        "/api/dataspace/publications",
+        json={
+            "connection_id": "test-conn-12345",
+            "template_name": "Nameplate",
+            "form_data": {"elements": {}},
+        },
+    )
+
+
+def _request_update(client):
+    return client.put(
+        "/api/dataspace/publications/reg-12345",
+        json={
+            "connection_id": "test-conn-12345",
+            "template_name": "Nameplate",
+            "form_data": {"elements": {"changed": True}},
+        },
+    )
+
+
+# Route, the request that calls it, the task it queues, the identifier it
+# passes, the name the router imports the task under, and the status of a
+# request that went well.
+QUEUEING_ROUTES = [
+    pytest.param(
+        _request_create,
+        "dataspace.onboard",
+        "test-conn-12345",
+        "onboard_to_dataspace",
+        201,
+        id="create-connection",
+    ),
+    pytest.param(
+        _request_reconnect,
+        "dataspace.onboard",
+        "test-conn-12345",
+        "onboard_to_dataspace",
+        200,
+        id="reconnect",
+    ),
+    pytest.param(
+        _request_publish,
+        "dataspace.register_asset",
+        "reg-12345",
+        "register_asset_task",
+        201,
+        id="publish",
+    ),
+    pytest.param(
+        _request_update,
+        "dataspace.update_publication",
+        "reg-12345",
+        "update_publication_task",
+        200,
+        id="update-publication",
+    ),
+]
+
+NOT_QUEUED = "was not queued: the task queue is unreachable"
+
+
+def _redis_result_store_gave_up() -> RuntimeError:
+    """The error Celery's Redis result backend raises when Redis is down."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    error = RuntimeError(
+        "Retry limit exceeded while trying to reconnect to the Celery result "
+        "store backend. The Celery application must be restarted."
+    )
+    error.__cause__ = RedisConnectionError(
+        "Error 111 connecting to 127.0.0.1:6379. Connection refused."
+    )
+    return error
+
+
+class TestBackgroundTasks:
+    """Routes queue tasks that exist and take the arguments passed to them."""
+
+    @pytest.fixture
+    def mock_manager(self, mock_connection, mock_registration):
+        manager = MagicMock()
+        manager.create_connection.return_value = mock_connection
+        manager.get_connection.return_value = mock_connection
+        manager.update_connection.return_value = mock_connection
+        manager.create_registration.return_value = mock_registration
+        manager.get_registration.return_value = mock_registration
+        manager.update_registration.return_value = mock_registration
+        return manager
+
+    @pytest.fixture
+    def client(self, mock_settings, mock_manager):
+        app = create_test_app(mock_settings, mock_manager=mock_manager)
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            yield TestClient(app, raise_server_exceptions=False)
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    def test_route_queues_its_task(
+        self, client, sent_tasks, caplog,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that the route sends the task, with the record it works on."""
+        response = request_route(client)
+
+        assert response.status_code == ok_status
+        sent_tasks.assert_called_once()
+        name, args, kwargs = sent_tasks.call_args.args
+        assert (name, tuple(args), kwargs) == (task_name, (record_id,), {})
+        assert NOT_QUEUED not in caplog.text
+        assert "not started" not in response.json().get("message", "")
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    def test_task_name_that_does_not_exist_fails_the_request(
+        self, client, sent_tasks, caplog, monkeypatch,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that a wrong task name is an error, not an unreachable queue."""
+        from app.services.dataspace import tasks
+
+        monkeypatch.delattr(tasks, imported_as)
+
+        response = request_route(client)
+
+        assert response.status_code == 500
+        sent_tasks.assert_not_called()
+        assert NOT_QUEUED not in caplog.text
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    def test_arguments_the_task_does_not_take_fail_the_request(
+        self, client, sent_tasks, caplog, monkeypatch,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that a task with another signature is an error as well."""
+        from app.services.dataspace import tasks
+
+        # publish_submodel takes a connection ID and a configuration
+        monkeypatch.setattr(tasks, imported_as, tasks.publish_submodel)
+
+        response = request_route(client)
+
+        assert response.status_code == 500
+        sent_tasks.assert_not_called()
+        assert NOT_QUEUED not in caplog.text
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    @pytest.mark.parametrize(
+        "unreachable",
+        [
+            pytest.param(
+                lambda: OperationalError("[Errno 111] Connection refused"),
+                id="broker",
+            ),
+            pytest.param(_redis_result_store_gave_up, id="result-store"),
+        ],
+    )
+    def test_unreachable_queue_does_not_fail_the_request(
+        self, client, sent_tasks, caplog, unreachable,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that the request goes on and says that nothing was queued."""
+        sent_tasks.side_effect = unreachable()
+
+        with caplog.at_level("WARNING", logger="app.routers.dataspace"):
+            response = request_route(client)
+
+        assert response.status_code == ok_status
+        assert f"Task {task_name} {NOT_QUEUED}" in caplog.text
+        assert "Connection refused" in caplog.text
+        data = response.json()
+        if "message" in data:
+            assert "not started: the task queue is unreachable" in data["message"]
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    def test_other_runtime_error_fails_the_request(
+        self, client, sent_tasks, caplog,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that only a failed connection counts as an unreachable queue."""
+        sent_tasks.side_effect = RuntimeError("not a connection error")
+
+        response = request_route(client)
+
+        assert response.status_code == 500
+        assert NOT_QUEUED not in caplog.text
+
+    def test_update_stores_the_new_form_data(self, client, mock_manager):
+        """Test that the task finds the updated form data on the registration."""
+        response = _request_update(client)
+
+        assert response.status_code == 200
+        mock_manager.update_registration.assert_called_once_with(
+            "reg-12345",
+            status=RegistrationStatus.UPDATING,
+            metadata={
+                "template_name": "Nameplate",
+                "form_data": {"elements": {"changed": True}},
+            },
+        )
+
+    def test_disconnect_stops_queueing_when_queue_is_unreachable(
+        self, client, mock_manager, mock_registration, sent_tasks
+    ):
+        """Test that one failed attempt is not repeated for every publication."""
+        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.delete_connection.return_value = True
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = client.request(
+            "DELETE",
+            "/api/dataspace/connections/test-conn-12345",
+            json={"unpublish_all": True},
+        )
+
+        assert response.status_code == 200
+        assert sent_tasks.call_count == 1
+
+
+def _imported_task_names(tree: ast.AST) -> set[str]:
+    """Names a module imports from the dataspace tasks module."""
+    return {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == TASKS_MODULE
+        for alias in node.names
+    }
+
+
+TASKS_MODULE = "app.services.dataspace.tasks"
+APP_ROOT = Path(dataspace_router.__file__).resolve().parents[1]
+APP_TREES = {
+    path.relative_to(APP_ROOT).as_posix(): ast.parse(path.read_text())
+    for path in sorted(APP_ROOT.rglob("*.py"))
+}
+ROUTER_TREE = APP_TREES["routers/dataspace.py"]
+
+
+class TestTaskImports:
+    """Every task the application imports is one the tasks module defines."""
+
+    def test_router_imports_tasks(self):
+        """The checks below must not pass because they found nothing."""
+        assert {
+            "onboard_to_dataspace",
+            "register_asset_task",
+            "update_publication_task",
+        } <= _imported_task_names(ROUTER_TREE)
+
+    @pytest.mark.parametrize(
+        "module, name",
+        [
+            (module, name)
+            for module, tree in APP_TREES.items()
+            for name in sorted(_imported_task_names(tree))
+        ],
+    )
+    def test_imported_task_exists(self, module, name):
+        """Test that the imported name is a Celery task of the tasks module."""
+        from app.services.dataspace import tasks
+
+        assert isinstance(getattr(tasks, name, None), Task), (
+            f"{module} imports {name} from {TASKS_MODULE}, "
+            "which defines no task of that name"
+        )
+
+    def test_tasks_are_imported_by_name_only(self):
+        """
+        Test that no module reaches a task in a way the check above misses.
+
+        ``from ... import tasks`` followed by ``tasks.some_name`` would name
+        a task only where it is used.
+        """
+        for module, tree in APP_TREES.items():
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                    assert TASKS_MODULE not in names, module
+                elif isinstance(node, ast.ImportFrom):
+                    names = [alias.name for alias in node.names]
+                    if node.module == "app.services.dataspace":
+                        assert "tasks" not in names, module
+                    elif node.module == TASKS_MODULE:
+                        assert names != ["*"], module
+                        assert all(alias.asname is None for alias in node.names), module
+
+    def test_router_queues_only_with_queue_task(self):
+        """Test that the single ``.delay(...)`` is the one in _queue_task."""
+        queueing = [
+            node
+            for node in ast.walk(ROUTER_TREE)
+            if isinstance(node, ast.Attribute)
+            and node.attr in {"delay", "apply_async", "send_task"}
+        ]
+        assert len(queueing) == 1
+
+    def test_queued_tasks_take_the_arguments_passed(self):
+        """Test each ``_queue_task(task, ...)`` against the task's signature."""
+        from app.services.dataspace import tasks
+
+        calls = [
+            node
+            for node in ast.walk(ROUTER_TREE)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_queue_task"
+        ]
+        queued = set()
+
+        for call in calls:
+            task_node, *arguments = call.args
+            assert isinstance(task_node, ast.Name), ast.unparse(call)
+            assert not any(isinstance(arg, ast.Starred) for arg in arguments)
+            assert all(keyword.arg for keyword in call.keywords)
+
+            task = getattr(tasks, task_node.id)
+            try:
+                inspect.signature(task.run).bind(
+                    *arguments, **{keyword.arg: keyword.value for keyword in call.keywords}
+                )
+            except TypeError as error:
+                pytest.fail(f"line {call.lineno}: {ast.unparse(call)}: {error}")
+            queued.add(task_node.id)
+
+        assert queued == _imported_task_names(ROUTER_TREE)

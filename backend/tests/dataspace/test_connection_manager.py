@@ -606,6 +606,34 @@ class TestConnectionManagerRegistrations:
         assert updated.status == RegistrationStatus.FAILED
         assert updated.error_message == "DTR unavailable"
 
+    def test_update_registration_stores_metadata(self, mock_connection_manager):
+        """Test that updated metadata is stored with the registration."""
+        manager = mock_connection_manager
+
+        registration = manager.create_registration(
+            connection_id="test-conn",
+            aas_id="urn:aas:1",
+            submodel_id="urn:submodel:1",
+            metadata={"template_name": "Nameplate", "form_data": {"a": 1}},
+        )
+
+        manager.update_registration(
+            registration.registration_id,
+            metadata={"template_name": "Nameplate", "form_data": {"a": 2}},
+        )
+        # An update that names no metadata keeps what is stored
+        manager.update_registration(
+            registration.registration_id,
+            status=RegistrationStatus.UPDATING,
+        )
+
+        stored = manager.get_registration(registration.registration_id)
+        assert stored.status == RegistrationStatus.UPDATING
+        assert stored.metadata == {
+            "template_name": "Nameplate",
+            "form_data": {"a": 2},
+        }
+
     def test_list_registrations(self, mock_connection_manager):
         """Test listing registrations."""
         manager = mock_connection_manager

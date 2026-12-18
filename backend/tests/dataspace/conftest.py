@@ -27,6 +27,23 @@ from app.services.dataspace.models import (
 
 
 # ---------------------------------------------------------------------------
+# Task Queue Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def sent_tasks():
+    """
+    Record the tasks a test queues instead of sending them to a broker.
+
+    Celery still checks the arguments against the task before it sends them,
+    so a route that passes arguments its task does not take fails here too.
+    """
+    with patch("celery.app.base.Celery.send_task") as send_task:
+        yield send_task
+
+
+# ---------------------------------------------------------------------------
 # Temporary Directory Fixtures
 # ---------------------------------------------------------------------------
 
