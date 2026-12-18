@@ -12,8 +12,8 @@ import { openNameplateV4 } from '../../helpers/template-editor';
 // The dataspace tool needs configured services, and the backend applies its switch
 // to the tool list only when it restarts. Here the tool list follows the switch at
 // once, which is what the editor sees after such a restart.
-// The passport step that follows it is kept off, as it is by default.
-async function controlDataspace(page: Page) {
+// The passport step that follows it is off by default. `passport` reports it as on.
+async function controlDataspace(page: Page, passport = false) {
   let enabled = true;
   const reason = (flag: string) => `Feature flag '${flag}' is disabled.`;
   await page.route('**/api/tools/manifest', async (route) => {
@@ -25,9 +25,9 @@ async function controlDataspace(page: Page) {
         if (tool.id === 'dpp-builder')
           return {
             ...tool,
-            enabled: false,
-            initialized: false,
-            disabled_reason: reason('dpp_enabled'),
+            enabled: passport,
+            initialized: passport,
+            disabled_reason: passport ? null : reason('dpp_enabled'),
           };
         if (tool.id !== 'dataspace-connector') return tool;
         return {
@@ -51,8 +51,8 @@ const step = (page: Page, title: string) =>
 const activeStep = (page: Page) =>
   page.locator('.wizard-stepper button.wizard-step.active .wizard-step-title');
 
-async function switchOffCurrentStep(page: Page) {
-  await controlDataspace(page);
+async function switchOffCurrentStep(page: Page, passport = false) {
+  await controlDataspace(page, passport);
   await openNameplateV4(page);
   await step(page, 'Dataspace Publishing').click();
   await expect(activeStep(page)).toHaveText('Dataspace Publishing');
@@ -77,6 +77,12 @@ for (const viewport of [
     await expect(activeStep(page)).toHaveText('Review & Export');
   });
 }
+
+test('Skip leads to the step after the one that was switched off', async ({ page }) => {
+  const panel = await switchOffCurrentStep(page, true);
+  await panel.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(activeStep(page)).toHaveText('DPP Builder');
+});
 
 test('offers no Skip when no step follows the one that was switched off', async ({ page }) => {
   const panel = await switchOffCurrentStep(page);

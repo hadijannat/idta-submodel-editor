@@ -32,14 +32,13 @@ docker compose --profile dataspace up -d vault
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 
-The stored switch does not reach every part of a running backend:
+A running backend does not apply a stored switch completely. After you change it, restart every backend process and then reload the editor. Until every process has restarted:
 
-- The backend process that stores the switch applies it to dataspace requests at once.
-- Every other backend process that has already read the setting keeps that value and accepts or refuses dataspace requests by it until it restarts. The Kubernetes manifests in this repository run several backend replicas under an autoscaler, so this is the normal case there.
-- The list of tools follows the stored setting only when a backend process restarts, so the card and the wizard step keep their earlier state until then.
-- Background tasks that are already queued do not check the switch and still run.
+- Switching off: a backend process that stored the switch refuses dataspace requests at once. Other processes that are already running, such as the other backend replicas in the Kubernetes deployment, go on accepting them.
+- Switching on: a backend process that started with dataspace off has no dataspace API, even the process that stored the switch.
+- The card and the wizard step keep their earlier state, because the list of tools follows the stored setting only when a backend process starts.
 
-To switch dataspace off or on everywhere, store the setting and then restart every backend process. Reload the editor afterwards to see the card and the step change.
+A restart does not remove dataspace tasks that are already queued. They still run.
 
 If the tool has become unavailable while its step is open, the step explains why. **Back** returns to **Review & Export**.
 
