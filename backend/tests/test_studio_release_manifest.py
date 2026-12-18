@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import models, published, releases
+from app.services.studio import model_sources, models, published, releases
 from app.services.studio.models import catalogue
 from scripts.build_studio_guides import CLIENT_PINS, client_contract
 
@@ -35,7 +35,7 @@ def test_v1_does_not_depend_on_quick_starts_added_in_v2(monkeypatch):
     monkeypatch.setitem(
         models.TEMPLATES, "02066", (title, version, "unavailable.json.gz")
     )
-    models._quick_start.cache_clear()
+    model_sources.quick_start.cache_clear()
     client = TestClient(app)
     try:
         assert client.get("/api/studio/templates?guides=v2").status_code == 503
@@ -43,7 +43,7 @@ def test_v1_does_not_depend_on_quick_starts_added_in_v2(monkeypatch):
         assert response.status_code == 200
         assert set(response.json()) == {"02006", "02003", "02004"}
     finally:
-        models._quick_start.cache_clear()
+        model_sources.quick_start.cache_clear()
 
 
 @pytest.mark.parametrize(

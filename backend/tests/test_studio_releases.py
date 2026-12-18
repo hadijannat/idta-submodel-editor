@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import models, published, releases
+from app.services.studio import model_sources, models, published, releases
 from scripts.build_studio_guides import client_contract
 
 from .test_studio import REVIEW, buyer, submit, unit, upload
@@ -29,8 +29,8 @@ def isolated_review_index():
         published._index.cache_clear()
         published.guide.cache_clear()
         published.plan_bytes.cache_clear()
-        models._guide_index.cache_clear()
-        models._quick_start.cache_clear()
+        model_sources._guide_index.cache_clear()
+        model_sources.quick_start.cache_clear()
 
     reset()
     yield reset
