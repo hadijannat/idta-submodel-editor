@@ -52,6 +52,8 @@ services:
       - DATASPACE_ENABLED=${DATASPACE_ENABLED:-false}
       - VAULT_URL=${VAULT_URL:-http://vault:8200}
       - VAULT_TOKEN=${VAULT_TOKEN:-}
+      # The key the EDC control plane below expects
+      - EDC_API_KEY=${EDC_API_KEY:-edc-api-key}
       # Mnestix (browser-accessible URL for AAS Browser iframe)
       - MNESTIX_ENABLED=${MNESTIX_ENABLED:-false}
       - MNESTIX_URL=${MNESTIX_URL:-http://localhost:3001}
@@ -108,6 +110,8 @@ services:
       - DATASPACE_ENABLED=${DATASPACE_ENABLED:-false}
       - VAULT_URL=${VAULT_URL:-http://vault:8200}
       - VAULT_TOKEN=${VAULT_TOKEN:-}
+      # The key the EDC control plane below expects
+      - EDC_API_KEY=${EDC_API_KEY:-edc-api-key}
       - MAGIC_IMPORT_ENABLED=${MAGIC_IMPORT_ENABLED:-true}
       - MAGIC_IMPORT_LLM_PROVIDER=${MAGIC_IMPORT_LLM_PROVIDER:-openai}
       - MAGIC_IMPORT_LLM_MODEL=${MAGIC_IMPORT_LLM_MODEL:-gpt-5.5}
@@ -343,7 +347,8 @@ services:
       postgres-dataspace:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:19192/management/v2/health"]
+      # The image has wget and no curl. The EDC serves its checks on the default port.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:19191/api/check/readiness"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -378,7 +383,8 @@ services:
       edc-control-plane:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:19291/public/health"]
+      # The image has wget and no curl. The EDC serves its checks on the default port.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:19290/api/check/readiness"]
       interval: 30s
       timeout: 10s
       retries: 5

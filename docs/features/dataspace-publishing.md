@@ -32,6 +32,14 @@ DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile datas
 
 The DTR and the EDC need the `postgres-dataspace` service. Compose starts it with them.
 
+!!! warning "The DTR and the EDC do not start yet"
+    With the settings in `docker-compose.yaml`, three of these containers stop when they start:
+
+    - `edc-control-plane` and `edc-data-plane` (Tractus-X EDC 0.7.3) stop with `Mandatory config value missing: 'edc.iam.sts.oauth.client.id'`. More identity settings are missing after that one, and the control plane has no settings that create its database tables.
+    - `dtr` stops with `required a bean of type 'org.springframework.security.oauth2.jwt.JwtDecoder' that could not be found`.
+
+    Until these settings are added, a sandbox connection ends as `degraded`, and publishing needs a `connected` connection. Vault, `postgres-dataspace` and the Celery worker start.
+
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 
 A running backend does not apply a stored switch completely. After you change it, restart every backend process and then reload the editor. Until every process has restarted:
@@ -222,6 +230,18 @@ Connecting, reconnecting, publishing and updating are done by a Celery worker, s
 
 If Redis cannot be reached, the request still succeeds. For a connection or a new publication, the `message` of the response then says that the work was not started. Reconnect, or send the publication again with `PUT /api/dataspace/publications/{id}`, once Redis is back.
 
+### Health Checks
+
+A connection becomes `connected` only when every component answers its health check. Otherwise it becomes `degraded`.
+
+- **DTR**: `GET` on `/health`, then `/actuator/health`, then the URL itself. The first answer below 400 counts.
+- **EDC** (mode `tractus-x`): one asset query, `POST /management/v3/assets/request` on `EDC_CONTROL_PLANE_URL`, with the API key in the `X-Api-Key` header. The Tractus-X EDC has no health path on its management port, so the check uses the API that publishing uses later. The key is the one stored in Vault for the connection, or else `EDC_API_KEY`.
+- **EDC** (mode `aas-extension`): the same three paths as the DTR.
+
+The message of a failed EDC check says whether the EDC rejected the API key, whether no key is set, or which HTTP status the EDC returned.
+
+In Docker Compose, `EDC_API_KEY` goes to the backend, the Celery worker and the EDC control plane, and it defaults to `edc-api-key`. Change it in `.env` so that all three get the same value.
+
 ---
 
 ## Configuration
@@ -236,7 +256,7 @@ If Redis cannot be reached, the request still succeeds. For a connection or a ne
 | `BASYX_REGISTRY_URL` | BaSyx registry URL | http://basyx-registry:4002 |
 | `EDC_CONTROL_PLANE_URL` | EDC control plane URL | http://edc-control-plane:19192 |
 | `EDC_DATA_PLANE_URL` | EDC data plane URL | http://edc-data-plane:19291 |
-| `EDC_API_KEY` | EDC Management API key | - |
+| `EDC_API_KEY` | EDC Management API key, also used by the EDC health check | - (`edc-api-key` in Docker Compose) |
 | `EDC_AAS_EXTENSION_URL` | EDC AAS Extension URL | - |
 | `DTR_URL` | Digital Twin Registry URL | http://dtr:4003 |
 | `VAULT_URL` | Vault URL | http://vault:8200 |

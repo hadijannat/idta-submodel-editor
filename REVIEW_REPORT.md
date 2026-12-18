@@ -48,18 +48,38 @@ worker gets `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend
 does. The Kubernetes manifests have no worker. Without a worker the tasks
 wait in Redis.
 A sandbox connection ends as degraded unless the DTR and the EDC answer, and
-publishing needs a connected connection. The Quick Start now starts both.
-The health check asks the EDC for `/health`, `/actuator/health` and `/` on
-port 19192, and the Compose file puts the management API of the EDC under
-`/management` on that port. Whether the check passes against that EDC was
-not run.
+publishing needs a connected connection. The Quick Start names both, and
+with the settings in the Compose file neither starts. The EDC control plane
+and data plane (Tractus-X EDC 0.7.3) stop on a missing mandatory identity
+setting, and more are missing after it. The control plane has no settings
+that create its database tables. The DTR stops on a missing `JwtDecoder`.
+The docs now say so.
 While Redis is unreachable, each request that queues a task waits about 19
 seconds, and the call blocks inside an `async` route. Unpublishing and
 transfers queue in the same way.
-Not checked: the Docker Compose and Kubernetes deployments, which were read
-and not run, and the Catena-X provider. `docker compose config` lists the
-worker for the `dataspace` and `magic-import` profiles and not without a
-profile, and gives the worker and the backend the same three values.
+**P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
+serve. The EDC containers were started from the Compose file with further
+fictional settings from a file outside the repository. The control plane
+answered 404 to `/health`, `/actuator/health` and `/` on its management
+port, with and without the API key, so the backend counted a running EDC as
+unhealthy. The backend now sends one asset query to the management API with
+the API key from Vault, or else `EDC_API_KEY`. Against that container it
+reports healthy with the right key, and it names a missing or a rejected
+key. The earlier code reports HTTP 404 in all three cases. With a local
+backend and worker, that EDC and a stub for the DTR, a sandbox connection
+ends as connected with the key and as degraded without it. Compose now gives
+`EDC_API_KEY` to the backend and the worker, with the default of the EDC.
+The Compose health checks of both EDC containers ran `curl`, which the
+images do not contain, against paths that answer 404 and 401. They now run
+`wget` against the readiness path on the default port, and both containers
+become healthy. The two EDC addresses in the end-to-end helper answered 404.
+The new ones answer 401, which the helper counts as running.
+Not checked: the Kubernetes deployment, which was read and not run, the
+Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
+and the end-to-end helper, which was not run. The backend and worker images
+of Docker Compose were not built. `docker compose config` lists the worker
+for the `dataspace` and `magic-import` profiles and not without a profile,
+and gives the worker and the backend the same four values.
 
 ### Studio model modules · 2026-12-18
 

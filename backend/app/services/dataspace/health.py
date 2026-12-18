@@ -14,12 +14,21 @@ import time
 from typing import Any
 from datetime import datetime, timezone
 
+from app.config import get_settings
 from app.services.dataspace.models import (
     ConnectionState,
     HealthCheckResult,
 )
 
 logger = logging.getLogger(__name__)
+
+# The asset query of the Tractus-X EDC Management API, limited to one asset.
+EDC_QUERY_PATH = "/management/v3/assets/request"
+EDC_QUERY_BODY = {
+    "@context": {"@vocab": "https://w3id.org/edc/v0.0.1/ns/"},
+    "@type": "QuerySpec",
+    "limit": 1,
+}
 
 
 class DataspaceHealthChecker:
@@ -122,15 +131,19 @@ class DataspaceHealthChecker:
         start_time = time.time()
 
         try:
-            headers = {}
-            api_key = (secrets or {}).get("edc_api_key")
-            if api_key:
-                headers["X-Api-Key"] = api_key
+            api_key = (secrets or {}).get("edc_api_key") or get_settings().edc_api_key
 
-            healthy, message, latency_ms = self._probe_endpoint(
-                connection.edc_url,
-                headers=headers,
-            )
+            if connection.metadata.get("edc_mode", "tractus-x") == "tractus-x":
+                healthy, message, latency_ms = self._probe_edc_management(
+                    connection.edc_url,
+                    api_key,
+                )
+            else:
+                headers = {"X-Api-Key": api_key} if api_key else {}
+                healthy, message, latency_ms = self._probe_endpoint(
+                    connection.edc_url,
+                    headers=headers,
+                )
             return HealthCheckResult(
                 component="edc",
                 healthy=healthy,
@@ -227,6 +240,48 @@ class DataspaceHealthChecker:
                 ]
 
         return results
+
+    def _probe_edc_management(
+        self,
+        base_url: str | None,
+        api_key: str | None,
+    ) -> tuple[bool, str | None, float]:
+        """
+        Ask the EDC Management API for one asset.
+
+        The Tractus-X EDC serves no health path on the management URL. A
+        query is the smallest request it answers there, and it also checks
+        the API key that later requests need.
+
+        Returns:
+            (healthy, message, latency_ms)
+        """
+        import httpx
+
+        if not base_url:
+            return False, "Missing endpoint URL", 0.0
+
+        headers = {"X-Api-Key": api_key} if api_key else {}
+        start_time = time.time()
+        try:
+            with httpx.Client(timeout=5.0) as client:
+                response = client.post(
+                    f"{base_url.rstrip('/')}{EDC_QUERY_PATH}",
+                    json=EDC_QUERY_BODY,
+                    headers=headers,
+                )
+        except httpx.HTTPError as e:
+            return False, str(e), (time.time() - start_time) * 1000
+
+        latency_ms = (time.time() - start_time) * 1000
+        status = response.status_code
+        if status < 400:
+            return True, f"OK ({status})", latency_ms
+        if status in (401, 403):
+            if api_key:
+                return False, f"The EDC rejected the API key (HTTP {status})", latency_ms
+            return False, f"The EDC asks for an API key and none is set (HTTP {status})", latency_ms
+        return False, f"HTTP {status}", latency_ms
 
     def _probe_endpoint(
         self,

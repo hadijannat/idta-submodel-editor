@@ -128,7 +128,7 @@ Security/operations note:
 | `BASYX_REGISTRY_URL` | BaSyx Registry URL | `http://basyx-registry:4002` |
 | `EDC_CONTROL_PLANE_URL` | EDC control plane URL | `http://edc-control-plane:19192` |
 | `EDC_DATA_PLANE_URL` | EDC data plane URL | `http://edc-data-plane:19291` |
-| `EDC_API_KEY` | EDC API key | unset |
+| `EDC_API_KEY` | EDC Management API key, also used by the EDC health check | unset (`edc-api-key` in Docker Compose) |
 | `EDC_AAS_EXTENSION_URL` | Alternate AAS extension URL | unset |
 | `DTR_URL` | Digital Twin Registry URL | `http://dtr:4003` |
 | `VAULT_URL` | Vault URL | `http://vault:8200` |
