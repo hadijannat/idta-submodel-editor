@@ -9,9 +9,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openNameplateV4 } from '../../helpers/template-editor';
 
-// The dataspace tool needs configured services, and the backend applies its switch
-// to the tool list only when it restarts. Here the tool list follows the switch at
-// once, which is what the editor sees after such a restart.
+// The backend stores the dataspace switch for every browser that uses it. Here the
+// switch and the tool list that follows it belong to one page, so tests that run
+// side by side do not switch each other's step off.
 // The passport step that follows it is off by default. `passport` reports it as on.
 async function controlDataspace(page: Page, passport = false) {
   let enabled = true;
@@ -40,9 +40,9 @@ async function controlDataspace(page: Page, passport = false) {
     });
   });
   await page.route('**/api/settings/features', async (route) => {
-    if (route.request().method() !== 'PUT') return route.fallback();
-    enabled = !!route.request().postDataJSON().dataspace_enabled;
-    await route.fulfill({ json: { dataspace_enabled: enabled } });
+    if (route.request().method() === 'PUT')
+      enabled = !!route.request().postDataJSON().dataspace_enabled;
+    await route.fulfill({ json: { dataspace_enabled: enabled, source: 'settings' } });
   });
 }
 

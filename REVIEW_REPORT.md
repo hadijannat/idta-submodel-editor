@@ -9,6 +9,45 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Dataspace switch · 2026-12-18
+
+**P2 · Dataspace switch.** The switch on the Dataspace Publishing card now
+takes effect in every running backend process and worker without a restart.
+This closes the open finding of the entry below. Two local backend processes
+sharing one settings folder reproduced it first in both directions. After one
+had stored the switch as off, the other still answered a dataspace request and
+still reported the switch as on. Two processes that had started with
+dataspace off answered 404 after the switch was stored as on, and their tool
+list did not change.
+Each process now checks the stored file on every read and reads it again
+when it has changed or its copy is older than five seconds. The file is
+replaced in one step, so another process never reads half of it. The
+dataspace routes are always mounted and check the switch before anything
+else in a request. The 32 checks inside the routes became one on the router,
+so a new route cannot be left without it. The tool list is built on each
+request, and the tool is started whether or not dataspace is on. All twelve
+dataspace tasks read the switch when they start. The card reads the stored
+switch and stores the value its button names. The two places that read
+`DATASPACE_ENABLED` directly now ask the settings service.
+A test stores the switch from a second process while a backend is running
+and checks the API, the stored value and the tool list in both directions.
+Further tests cover each of the 32 routes, each task in both directions, the
+five-second limit and a failed write. Of these, 47 fail on the earlier code.
+A browser check without mocks switched a backend that had started with
+dataspace off on and off again from the card.
+Not checked: a settings folder on a network volume. All runs used a local
+disk. The five-second limit is there for volumes that report a change late,
+and it is tested only with a simulated volume.
+A task that starts while dataspace is off is skipped, including unpublishing
+and ending a transfer. The request has to be repeated after switching on.
+The routes for creating a connection, publishing and updating a publication
+queue tasks under names that `tasks.py` does not define. The failed import is
+logged as "Celery unavailable". This predates the change and is not part of
+it. The code is in `backend/app/services/settings_service.py`,
+`backend/app/routers/dataspace.py`, `backend/app/services/tools/registry.py`,
+`backend/app/services/dataspace/tasks.py` and
+`frontend/src/hooks/useDataspaceSwitch.ts`.
+
 ### Editor focus and wizard steps · 2026-12-18
 
 **P2 · Classic editor.** When the tool list reported a tool as unavailable
@@ -16,8 +55,9 @@ while its wizard step was open, Back and Skip did nothing. Only the step
 list still led away. Both buttons now lead to the nearest step that can
 open, and Skip is hidden when no step follows. A browser test reproduced the
 fault at two widths with a replaced tool list.
-**P2 · Open · Dataspace switch.** The switch on the Dataspace Publishing
-card stores the setting, but a running backend applies it only in part. Each
+**P2 · Dataspace switch.** Resolved in the entry above. The switch on the
+Dataspace Publishing card stores the setting, but a running backend applied
+it only in part when this entry was written. Each
 backend process reads the setting once and keeps it, so a process that read
 it before the switch was stored by another goes on refusing or accepting
 dataspace requests by the old value. With two local processes sharing one

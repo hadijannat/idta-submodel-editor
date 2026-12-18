@@ -10,6 +10,7 @@ import type { SpecificationNote, TemplateInfo } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
 import { useTemplateSelection } from './hooks/useTemplateSelection';
+import { useDataspaceSwitch } from './hooks/useDataspaceSwitch';
 import TemplateSelector from './components/TemplateSelector';
 import VersionPicker from './components/TemplateSelector/VersionPicker';
 import AASRenderer from './components/AASRenderer';
@@ -26,7 +27,6 @@ import {
 } from './services/api';
 import { FormOptionsContext } from './components/AASRenderer/FormOptionsContext';
 import { findExampleFields } from './utils/exampleValues';
-import { updateFeatureFlags } from './services/settingsApi';
 import { computeCompletion } from './utils/completion';
 import { useTools } from './tools/hooks/useTools';
 import { getToolLaunchBlocker, toolRegistry } from './tools';
@@ -66,8 +66,7 @@ function App() {
     loading: toolsLoading,
   } = useTools();
   const [activeUtilityTool, setActiveUtilityTool] = useState<string | null>(null);
-  const [dataspaceToggleLoading, setDataspaceToggleLoading] = useState(false);
-  const [dataspaceToggleError, setDataspaceToggleError] = useState<string | null>(null);
+  const dataspaceSwitch = useDataspaceSwitch(refreshTools);
   const activeUtilityToolTitleId = activeUtilityTool
     ? `utility-tool-title-${activeUtilityTool}`
     : undefined;
@@ -228,23 +227,6 @@ function App() {
     },
     [openSteps, progress]
   );
-
-  const handleDataspaceToggle = useCallback(async () => {
-    const nextValue = !isToolEnabled('dataspace-connector');
-    setDataspaceToggleLoading(true);
-    setDataspaceToggleError(null);
-
-    try {
-      await updateFeatureFlags({ dataspace_enabled: nextValue });
-      await refreshTools();
-    } catch (err) {
-      setDataspaceToggleError(
-        err instanceof Error ? err.message : 'Failed to update dataspace setting'
-      );
-    } finally {
-      setDataspaceToggleLoading(false);
-    }
-  }, [isToolEnabled, refreshTools]);
 
   useEffect(() => {
     if (!selectedTemplate) {
@@ -922,7 +904,8 @@ function App() {
     );
   }
 
-  const dataspaceEnabled = isToolEnabled('dataspace-connector');
+  // Until the stored switch is known, the card shows what the tool list says.
+  const dataspaceEnabled = dataspaceSwitch.enabled ?? isToolEnabled('dataspace-connector');
 
   return (
     <div className="app">
@@ -1015,10 +998,10 @@ function App() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={handleDataspaceToggle}
-                disabled={dataspaceToggleLoading || toolsLoading}
+                onClick={() => void dataspaceSwitch.store(!dataspaceEnabled)}
+                disabled={dataspaceSwitch.updating || toolsLoading}
               >
-                {dataspaceToggleLoading
+                {dataspaceSwitch.updating
                   ? 'Updating...'
                   : dataspaceEnabled
                     ? 'Disable'
@@ -1027,8 +1010,8 @@ function App() {
               <p className="dataspace-toggle-hint">
                 Requires dataspace services to be configured on the backend.
               </p>
-              {dataspaceToggleError && (
-                <p className="dataspace-toggle-error">{dataspaceToggleError}</p>
+              {dataspaceSwitch.error && (
+                <p className="dataspace-toggle-error">{dataspaceSwitch.error}</p>
               )}
             </div>
           )}

@@ -408,6 +408,8 @@ explains which submodel is edited and what to check before sharing.
 
 ## Dataspace
 
+These routes exist whether or not dataspace is enabled. While it is off, each answers `503` with the code `FEATURE_DISABLED` before it reads the request. The [stored switch](../features/dataspace-publishing.md#quick-start-local) decides on every request.
+
 ### Connections
 
 | Endpoint | Description | Auth |

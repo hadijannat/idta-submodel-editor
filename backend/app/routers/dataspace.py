@@ -83,7 +83,28 @@ from app.services.dataspace.policy.templates import PolicyTemplates
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/dataspace", tags=["dataspace"])
+
+def _check_dataspace_enabled() -> None:
+    """Check if dataspace feature is enabled, raise error if not."""
+    from app.services import settings_service
+    settings = get_settings()
+
+    if not settings_service.get_effective_feature_flag("dataspace_enabled", settings=settings):
+        raise APIError(
+            code=ErrorCode.FEATURE_DISABLED,
+            message="Dataspace integration is disabled",
+            detail={"hint": "Enable Dataspace in Settings or set DATASPACE_ENABLED=true"},
+        )
+
+
+# These routes are mounted whether or not dataspace is enabled, because the
+# switch can be stored while the app runs. The check runs first on every
+# request, before any other dependency of a route.
+router = APIRouter(
+    prefix="/api/dataspace",
+    tags=["dataspace"],
+    dependencies=[Depends(_check_dataspace_enabled)],
+)
 
 
 # ---------------------------------------------------------------------------
@@ -119,19 +140,6 @@ def get_catalog_service() -> CatalogService:
 def get_audit_service() -> AuditService:
     """Get audit service instance."""
     return AuditService()
-
-
-def _check_dataspace_enabled() -> None:
-    """Check if dataspace feature is enabled, raise error if not."""
-    from app.services import settings_service
-    settings = get_settings()
-
-    if not settings_service.get_effective_feature_flag("dataspace_enabled", settings=settings):
-        raise APIError(
-            code=ErrorCode.FEATURE_DISABLED,
-            message="Dataspace integration is disabled",
-            detail={"hint": "Enable Dataspace in Settings or set DATASPACE_ENABLED=true"},
-        )
 
 
 def _get_owner_id(user: dict | None) -> str | None:
@@ -257,7 +265,6 @@ async def create_connection(
 
     Returns a job_id that can be polled for progress.
     """
-    _check_dataspace_enabled()
     settings = get_settings()
 
     try:
@@ -366,8 +373,6 @@ async def list_connections(
 
     Returns all connections with their current status and configuration.
     """
-    _check_dataspace_enabled()
-
     try:
         owner_id = _get_owner_id(user)
         connections = conn_manager.list_connections(limit=limit, owner_id=owner_id)
@@ -395,8 +400,6 @@ async def get_connection(
 
     Returns full connection details including recent health check results.
     """
-    _check_dataspace_enabled()
-
     connection = conn_manager.get_connection(connection_id)
     if connection is None:
         raise APIError(
@@ -456,8 +459,6 @@ async def get_self_description(
     Returns IDS/Gaia-X style self-description with connector info,
     endpoints, and capabilities.
     """
-    _check_dataspace_enabled()
-
     connection = conn_manager.get_connection(connection_id)
     if connection is None:
         raise APIError(
@@ -563,8 +564,6 @@ async def disconnect(
 
     Optionally unpublishes all assets and cleans up EDC configuration.
     """
-    _check_dataspace_enabled()
-
     if request is None:
         request = DisconnectRequest()
 
@@ -642,8 +641,6 @@ async def reconnect(
 
     Re-runs the onboarding workflow to restore connectivity.
     """
-    _check_dataspace_enabled()
-
     connection = conn_manager.get_connection(connection_id)
     if connection is None:
         raise APIError(
@@ -699,8 +696,6 @@ async def publish_submodel(
     Creates an AAS in BaSyx, registers in DTR, creates EDC asset with policy.
     Returns immediately with publication ID; actual publishing happens in background.
     """
-    _check_dataspace_enabled()
-
     # Verify connection exists and is connected
     connection = conn_manager.get_connection(request.connection_id)
     if connection is None:
@@ -788,8 +783,6 @@ async def list_publications(
 
     Supports filtering by connection, template, and status.
     """
-    _check_dataspace_enabled()
-
     try:
         owner_id = _get_owner_id(user)
         allowed_connection_ids = None
@@ -884,8 +877,6 @@ async def get_publication(
     """
     Get details of a specific publication.
     """
-    _check_dataspace_enabled()
-
     registration = conn_manager.get_registration(publication_id)
     if registration is None:
         raise APIError(
@@ -929,8 +920,6 @@ async def update_publication(
 
     Re-hydrates and re-publishes the submodel with new form data.
     """
-    _check_dataspace_enabled()
-
     registration = conn_manager.get_registration(publication_id)
     if registration is None:
         raise APIError(
@@ -1000,8 +989,6 @@ async def unpublish(
 
     Removes the asset from EDC and optionally from DTR.
     """
-    _check_dataspace_enabled()
-
     if request is None:
         request = UnpublishRequest()
 
@@ -1071,8 +1058,6 @@ async def get_policy_templates(
 
     Returns a list of pre-built policy templates for common use cases.
     """
-    _check_dataspace_enabled()
-
     return [
         {
             "id": "unrestricted",
@@ -1124,8 +1109,6 @@ async def preview_policy(
 
     Returns the full ODRL policy document without actually creating it.
     """
-    _check_dataspace_enabled()
-
     try:
         # Build ODRL based on access type and configuration
         if policy_config.access_type == AccessType.PUBLIC:
@@ -1190,8 +1173,6 @@ async def create_policy(
 
     Generates ODRL policy and stores it for use with publications.
     """
-    _check_dataspace_enabled()
-
     import uuid
 
     try:
@@ -1247,8 +1228,6 @@ async def get_policy(
 
     Returns the ODRL policy document and configuration.
     """
-    _check_dataspace_enabled()
-
     record = policy_store.get(policy_id)
     if record is None:
         raise APIError(
@@ -1278,8 +1257,6 @@ async def update_policy(
 
     Regenerates the ODRL policy with new configuration.
     """
-    _check_dataspace_enabled()
-
     record = policy_store.get(policy_id)
     if record is None:
         raise APIError(
@@ -1332,8 +1309,6 @@ async def delete_policy(
 
     Policies in use by active publications cannot be deleted.
     """
-    _check_dataspace_enabled()
-
     record = policy_store.get(policy_id)
     if record is None:
         raise APIError(
@@ -1386,7 +1361,6 @@ async def check_health(
     If connection_id is provided, checks that specific connection.
     Otherwise, returns general dataspace subsystem health.
     """
-    _check_dataspace_enabled()
     settings = get_settings()
     from app.services import settings_service
 
@@ -1477,7 +1451,6 @@ async def get_environments(
 
     Returns configured environments that can be connected to.
     """
-    _check_dataspace_enabled()
     settings = get_settings()
 
     environments = [
@@ -1527,7 +1500,6 @@ async def get_edc_modes(
 
     Returns the EDC integration modes supported by the system.
     """
-    _check_dataspace_enabled()
     settings = get_settings()
 
     modes = [
@@ -1567,8 +1539,6 @@ async def search_catalog(
     Queries the specified provider's EDC catalog and returns matching offers.
     Requires a provider_address to be specified in the request.
     """
-    _check_dataspace_enabled()
-
     # Verify connection exists and is owned by user
     connection = conn_manager.get_connection(request.connection_id)
     if connection is None:
@@ -1669,8 +1639,6 @@ async def list_catalog_providers(
 
     Returns providers that have been previously added or discovered.
     """
-    _check_dataspace_enabled()
-
     # Verify connection exists and is owned by user
     connection = conn_manager.get_connection(connection_id)
     if connection is None:
@@ -1716,8 +1684,6 @@ async def add_catalog_provider(
 
     The provider's address is needed to query their catalog.
     """
-    _check_dataspace_enabled()
-
     # Verify connection exists and is owned by user
     connection = conn_manager.get_connection(connection_id)
     if connection is None:
@@ -1772,8 +1738,6 @@ async def initiate_catalog_negotiation(
     Starts the EDC contract negotiation process. The negotiation_id can be
     used to poll for status updates until the contract is finalized.
     """
-    _check_dataspace_enabled()
-
     # Verify connection exists and is owned by user
     connection = conn_manager.get_connection(request.connection_id)
     if connection is None:
@@ -1858,8 +1822,6 @@ async def get_negotiation_status(
 
     Polls the EDC for the latest negotiation state.
     """
-    _check_dataspace_enabled()
-
     negotiation = await catalog_service.get_negotiation_status(negotiation_id)
     if negotiation is None:
         raise APIError(
@@ -1915,8 +1877,6 @@ async def initiate_transfer(
     Starts the EDC transfer process using a finalized contract agreement.
     The transfer uses the specified transfer type (HttpData-PULL or HttpData-PUSH).
     """
-    _check_dataspace_enabled()
-
     # Verify connection exists and is owned by user
     connection = conn_manager.get_connection(request.connection_id)
     if connection is None:
@@ -2003,8 +1963,6 @@ async def list_transfers(
 
     Supports filtering by connection ID and transfer status.
     """
-    _check_dataspace_enabled()
-
     try:
         owner_id = _get_owner_id(user)
         allowed_connection_ids = None
@@ -2077,8 +2035,6 @@ async def get_transfer(
     """
     Get details of a specific transfer.
     """
-    _check_dataspace_enabled()
-
     transfer = conn_manager.get_transfer(transfer_id)
     if transfer is None:
         raise APIError(
@@ -2107,8 +2063,6 @@ async def get_transfer_edr(
     The EDR contains the authentication credentials and endpoint URL
     needed to access the data from the provider.
     """
-    _check_dataspace_enabled()
-
     transfer = conn_manager.get_transfer(transfer_id)
     if transfer is None:
         raise APIError(
@@ -2165,8 +2119,6 @@ async def terminate_transfer(
 
     Stops the transfer process and releases any resources.
     """
-    _check_dataspace_enabled()
-
     transfer = conn_manager.get_transfer(transfer_id)
     if transfer is None:
         raise APIError(
@@ -2253,8 +2205,6 @@ async def list_audit_logs(
     Returns audit events for dataspace operations with support for
     filtering by connection, event type, date range, and success status.
     """
-    _check_dataspace_enabled()
-
     try:
         # If user auth is enabled, filter by owned connections
         owner_id = _get_owner_id(user)
@@ -2345,8 +2295,6 @@ async def get_audit_entry(
     """
     Get a specific audit log entry.
     """
-    _check_dataspace_enabled()
-
     entry = audit_service.get_entry(entry_id)
     if entry is None:
         raise APIError(
