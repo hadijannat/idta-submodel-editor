@@ -26,9 +26,11 @@ docker compose up -d
 # Enable dataspace in backend + configure Vault token
 DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose up -d backend
 
-# Start Vault and the Celery worker (dataspace profile), with the same settings
-DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d vault celery-worker
+# Start Vault, the DTR, the EDC and the Celery worker (dataspace profile), with the same settings
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d vault dtr edc-control-plane edc-data-plane celery-worker
 ```
+
+The DTR and the EDC need the `postgres-dataspace` service. Compose starts it with them.
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 

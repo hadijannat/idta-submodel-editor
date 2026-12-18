@@ -48,7 +48,11 @@ worker gets `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend
 does. The Kubernetes manifests have no worker. Without a worker the tasks
 wait in Redis.
 A sandbox connection ends as degraded unless the DTR and the EDC answer, and
-publishing needs a connected connection.
+publishing needs a connected connection. The Quick Start now starts both.
+The health check asks the EDC for `/health`, `/actuator/health` and `/` on
+port 19192, and the Compose file puts the management API of the EDC under
+`/management` on that port. Whether the check passes against that EDC was
+not run.
 While Redis is unreachable, each request that queues a task waits about 19
 seconds, and the call blocks inside an `async` route. Unpublishing and
 transfers queue in the same way.
