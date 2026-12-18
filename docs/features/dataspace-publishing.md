@@ -30,7 +30,7 @@ DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose up -d backend
 docker compose --profile dataspace up -d vault
 ```
 
-In the editor, the **Dataspace Publishing** card switches the tool on or off for everyone who uses this backend. Outside development, only an administrator can change it. The setting is stored and takes precedence over `DATASPACE_ENABLED` until someone changes it again. If you select **Disable** while the Dataspace Publishing step is open, the step explains why the tool is unavailable. **Back** returns to **Review & Export**.
+In the editor, the **Dataspace Publishing** card stores the switch for this backend. Outside development, only an administrator can change it. The stored setting takes precedence over `DATASPACE_ENABLED`. The list of tools follows the stored setting when the backend restarts, so the card and the wizard step keep their earlier state until then. If the tool has become unavailable while its step is open, the step explains why. **Back** returns to **Review & Export**.
 
 ## Full Dataspace Stack (EDC + DTR + BaSyx)
 

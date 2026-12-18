@@ -11,10 +11,17 @@ Use this file to record prioritized review findings and remediation status for e
 
 ### Editor focus and wizard steps · 2026-12-18
 
-**P2 · Classic editor.** When a tool was switched off while its wizard step
-was open, Back and Skip did nothing. Only the step list still led away. Both
-buttons now lead to the nearest step that can open, and Skip is hidden when
-no step follows. A browser test reproduced the fault at two widths.
+**P2 · Classic editor.** When the tool list reported a tool as unavailable
+while its wizard step was open, Back and Skip did nothing. Only the step
+list still led away. Both buttons now lead to the nearest step that can
+open, and Skip is hidden when no step follows. A browser test reproduced the
+fault at two widths with a replaced tool list.
+**P2 · Open · Tool list.** The switch on the Dataspace Publishing card
+stores the setting, but the backend keeps its cached tool list and does not
+start the tool. The card and the step change only after a restart, and
+replicas can disagree until then. A local request sequence showed the tool
+list unchanged after the setting was stored. This change leaves the backend
+as it is and corrects the guide.
 **P3 · Supplier Studio.** After Fix had moved focus to a field, adding or
 removing a marking moved focus back to that field. Focus now follows a
 request again only when the request is repeated or its field has become a
@@ -27,9 +34,10 @@ cover how the Studio and the classic editor use these modules. Reverting the
 wizard fix, removing the guard on an edit made during Back or removing the
 focus rule from the editor failed no required check. A component test now
 covers the Studio, and the wizard browser test runs in the smoke suite on
-every pull request. Of 34 single faults tried, 32 now fail a required check.
-The two that pass are a dialog close that predates this change and a second
-step check that no control can reach.
+every pull request. Of 36 single faults tried, 33 now fail a required check.
+The three that pass are a dialog close that predates this change, a second
+step check that no control can reach and a part of the focus layout name
+that every change of section already accompanies with a new request.
 
 ### Product identity and local file checks · 2026-12-17
 

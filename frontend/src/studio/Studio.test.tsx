@@ -220,7 +220,8 @@ afterEach(() => {
     if (browser[name]) Object.defineProperty(HTMLDialogElement.prototype, name, browser[name]);
     else Reflect.deleteProperty(HTMLDialogElement.prototype, name);
   }
-  Element.prototype.scrollIntoView = browser.scrollIntoView;
+  if (browser.scrollIntoView) Element.prototype.scrollIntoView = browser.scrollIntoView;
+  else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   window.scrollTo = browser.scrollTo;
 });
 
@@ -420,6 +421,17 @@ describe('Studio corrections', () => {
     open('Add marking');
     expect(picker()).toHaveFocus();
     expect(picker()).not.toHaveTextContent('Add marking');
+  });
+
+  it('leaves focus on the next field the user edits after a correction', () => {
+    start();
+    open(/Template fields/);
+    expect(picker()).toHaveFocus();
+    const regulation = screen.getByDisplayValue('CE');
+    regulation.focus();
+    fireEvent.change(regulation, { target: { value: 'UKCA' } });
+    expect(updateDraft).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('UKCA')).toHaveFocus();
   });
 
   it.each([

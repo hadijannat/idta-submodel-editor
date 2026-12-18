@@ -6,6 +6,7 @@ import { useEditorFocus, type FocusRequest } from './useEditorFocus';
 let ask: (key: string) => void;
 let setMarkings: (value: boolean) => void;
 const scrolled = vi.fn();
+const scrollIntoView = Element.prototype.scrollIntoView;
 
 function Page() {
   const [request, setRequest] = useState<FocusRequest>({ key: '', sequence: 0 });
@@ -50,7 +51,12 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = scrolled;
   render(<Page />);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  if (scrollIntoView) Element.prototype.scrollIntoView = scrollIntoView;
+  else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+});
 
 describe('useEditorFocus', () => {
   it('does nothing without a request', () => {
@@ -65,7 +71,6 @@ describe('useEditorFocus', () => {
     act(() => ask('CompanyLogo'));
     // The jump has already placed the field. Focus must not scroll a second time.
     expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
-    focus.mockRestore();
     expect(screen.getByLabelText('Logo')).toHaveFocus();
     expect(scrolled).toHaveBeenCalledWith({ block: 'center', behavior: 'instant' });
     expect(scrolled.mock.contexts).toEqual([screen.getByLabelText('Logo')]);
@@ -110,7 +115,6 @@ describe('useEditorFocus', () => {
       ['[data-tree="element-9-9"] input:not([hidden]), [data-tree="element-9-9"] select'],
     ]);
     expect(document.activeElement).toBe(document.body);
-    search.mockRestore();
   });
 
   it('returns to the same field when the request is repeated', () => {

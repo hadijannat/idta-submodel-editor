@@ -8,7 +8,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openNameplateV4 } from '../../helpers/template-editor';
 
-// The dataspace tool needs configured services. Only its switch is replaced here.
+// The dataspace tool needs configured services, and the backend applies its switch
+// to the tool list only when it restarts. Here the tool list follows the switch at
+// once, which is what the editor sees after such a restart.
 // The passport step that follows it is kept off, as it is by default.
 async function controlDataspace(page: Page) {
   let enabled = true;
