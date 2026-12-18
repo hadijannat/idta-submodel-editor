@@ -42,16 +42,21 @@ simulates the registration, and the Catena-X provider is a placeholder. The
 status published therefore means that the provider call returned.
 A provider has no operation to update an asset, so an update registers the
 publication again. The sandbox provider then issues new asset IDs.
-Docker Compose starts the only Celery worker with the `magic-import`
-profile, and the Kubernetes manifests have no worker. Without a worker the
-tasks wait in Redis.
+Docker Compose started its only Celery worker with the `magic-import`
+profile. It now starts it with the `dataspace` profile as well. The worker
+does not get `DATASPACE_ENABLED` or the Vault settings of the backend, and
+the Kubernetes manifests have no worker. Without a worker the tasks wait in
+Redis.
 A sandbox connection ends as degraded unless the DTR and the EDC answer, and
 publishing needs a connected connection.
 While Redis is unreachable, each request that queues a task waits about 19
 seconds, and the call blocks inside an `async` route. Unpublishing and
 transfers queue in the same way.
 Not checked: the Docker Compose and Kubernetes deployments, which were read
-and not run, and the Catena-X provider.
+and not run, and the Catena-X provider. `docker compose config` lists the
+worker for the `dataspace` and `magic-import` profiles and not without a
+profile.
+
 ### Studio model modules · 2026-12-18
 
 **P3 · Supplier Studio service.** The functions that read, write and verify

@@ -93,7 +93,7 @@ services:
     networks:
       - idta-network
 
-  # Celery worker for background jobs (Magic Import)
+  # Celery worker for background jobs (Magic Import, Dataspace)
   celery-worker:
     build:
       context: ./backend
@@ -123,8 +123,9 @@ services:
       - redis
     networks:
       - idta-network
-    profiles:
-      - magic-import  # Only start with: docker compose --profile magic-import up
+    profiles:  # Only start with: docker compose --profile magic-import up, or --profile dataspace up
+      - magic-import
+      - dataspace
 
   # Redis for caching (optional)
   redis:

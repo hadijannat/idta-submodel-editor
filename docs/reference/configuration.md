@@ -166,7 +166,7 @@ Security/operations note:
 
 - `docker compose up` starts backend, frontend, and Redis.
 - `--profile magic-import` adds a Celery worker.
-- `--profile dataspace` adds dataspace infrastructure.
+- `--profile dataspace` adds dataspace infrastructure and the same Celery worker.
 - `--profile dataspace --profile mnestix` additionally starts Mnestix on `127.0.0.1:3001`; set `MNESTIX_ENABLED=true` to expose the AAS Browser in the app UI.
 - `--profile plc` adds PLC4X bridge plus required BaSyx services.
 - `--profile auth` starts Keycloak. The development Compose file sets `OIDC_ENABLED=false` explicitly. A shell variable alone cannot override that literal. Override the backend service environment in your deployment, verify the resolved service settings and test access with and without a token.
