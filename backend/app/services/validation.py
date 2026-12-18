@@ -4,7 +4,9 @@ Shared validation helpers for submodel form data.
 Keeps API validation logic consistent across validate/export/hydrate endpoints.
 """
 
+import math
 import re
+from decimal import Decimal
 from typing import Any
 
 from app.schemas.form_data import ValidationError
@@ -16,6 +18,8 @@ from app.services.occurrences import (
     is_repeatable,
     max_occurrences,
 )
+from app.utils.exact_numbers import exact_integer, exact_number
+from app.utils.xsd_mapping import get_integer_bounds
 
 # Longest value a template-supplied regular expression is applied to. Keeps
 # pathological patterns from stalling a request.
@@ -511,16 +515,37 @@ def _base_language(lang: str) -> str:
     return str(lang).strip().lower().split("-", 1)[0]
 
 
-def _as_number(value: Any) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
+def _as_number(value: Any) -> Decimal | None:
+    """
+    Return a value as a number that compares exactly.
+
+    A number too long to read exactly is compared as the float it rounds to,
+    as before, so that a value such as ``1e5000`` still exceeds every maximum.
+    """
+    number = exact_number(value)
+    if number is not None or value is None or isinstance(value, bool):
+        return number
     try:
-        return float(str(value).strip())
-    except (TypeError, ValueError):
+        approximate = float(str(value).strip())
+    except (TypeError, ValueError, OverflowError):
         return None
+    if math.isnan(approximate):
+        return None
+    if math.isinf(approximate):
+        return Decimal("Infinity") if approximate > 0 else Decimal("-Infinity")
+    return Decimal(repr(approximate))
 
 
-def _range_violation(schema_elem: dict[str, Any], number: float | None) -> str | None:
+def _outside(number: Decimal, low: Any, high: Any, label: str) -> str | None:
+    low_number, high_number = exact_number(low), exact_number(high)
+    if low_number is not None and number < low_number:
+        return f"Value must be at least {low} ({label})"
+    if high_number is not None and number > high_number:
+        return f"Value must be at most {high} ({label})"
+    return None
+
+
+def _range_violation(schema_elem: dict[str, Any], number: Decimal | None) -> str | None:
     """Check a number against SMT/AllowedRange and the XSD type bounds."""
     if number is None:
         return None
@@ -528,11 +553,14 @@ def _range_violation(schema_elem: dict[str, Any], number: float | None) -> str |
         bounds = schema_elem.get(key)
         if not isinstance(bounds, dict):
             continue
-        low, high = bounds.get("min"), bounds.get("max")
-        if low is not None and number < low:
-            return f"Value must be at least {low} ({label})"
-        if high is not None and number > high:
-            return f"Value must be at most {high} ({label})"
+        message = _outside(number, bounds.get("min"), bounds.get("max"), label)
+        if message:
+            return message
+    # The limits of the 64-bit types are not in "constraints": a browser
+    # cannot hold them as numbers.
+    limits = get_integer_bounds(schema_elem.get("valueType"))
+    if limits:
+        return _outside(number, limits[0], limits[1], "range of the value type")
     return None
 
 
@@ -656,10 +684,14 @@ def _value_matches_type(value: Any, value_type: str | None) -> bool:
     type_str = str(value_type).lower()
     normalized_value = value.strip() if isinstance(value, str) else value
     try:
-        if "int" in type_str or "integer" in type_str:
-            num = float(normalized_value)
-            return num.is_integer()
-        if any(t in type_str for t in ("float", "double", "decimal")):
+        if get_integer_bounds(str(value_type)) is not None or "int" in type_str:
+            # Read exactly: a float rounds integers above 2**53 and would take
+            # 9007199254740993.5 for a whole number.
+            return isinstance(normalized_value, bool) or exact_integer(normalized_value) is not None
+        if "decimal" in type_str:
+            # xs:decimal has neither infinity nor NaN.
+            return exact_number(normalized_value) is not None
+        if any(t in type_str for t in ("float", "double")):
             float(normalized_value)
             return True
         if "bool" in type_str:

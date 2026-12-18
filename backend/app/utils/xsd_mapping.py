@@ -94,6 +94,44 @@ XSD_RANGE_CONSTRAINTS: dict[str, dict[str, int | None]] = {
 }
 
 
+# Limits of every integer type, as exact integers. ``XSD_RANGE_CONSTRAINTS``
+# above is sent to the browser as JSON numbers, which cannot hold the limits
+# of the 64-bit types, so those are listed only here.
+XSD_INTEGER_BOUNDS: dict[str, tuple[int | None, int | None]] = {
+    "xs:integer": (None, None),
+    "xs:long": (-(2**63), 2**63 - 1),
+    "xs:int": (-(2**31), 2**31 - 1),
+    "xs:short": (-(2**15), 2**15 - 1),
+    "xs:byte": (-(2**7), 2**7 - 1),
+    "xs:unsignedLong": (0, 2**64 - 1),
+    "xs:unsignedInt": (0, 2**32 - 1),
+    "xs:unsignedShort": (0, 2**16 - 1),
+    "xs:unsignedByte": (0, 2**8 - 1),
+    "xs:nonNegativeInteger": (0, None),
+    "xs:positiveInteger": (1, None),
+    "xs:nonPositiveInteger": (None, 0),
+    "xs:negativeInteger": (None, -1),
+}
+
+
+def _normalized(xsd_type: str) -> str:
+    type_str = str(xsd_type).strip()
+    return "xs:" + type_str[4:] if type_str.startswith("xsd:") else type_str
+
+
+def get_integer_bounds(xsd_type: str | None) -> tuple[int | None, int | None] | None:
+    """
+    Get the exact limits of an integer type.
+
+    Returns:
+        ``(min, max)`` with None for an open end, or None when the type is
+        not an integer type.
+    """
+    if xsd_type is None:
+        return None
+    return XSD_INTEGER_BOUNDS.get(_normalized(xsd_type))
+
+
 def get_input_type(xsd_type: str | None) -> str:
     """
     Get HTML input type for an XSD datatype.

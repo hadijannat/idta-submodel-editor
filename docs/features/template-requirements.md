@@ -48,7 +48,7 @@ Types are matched by family.
 | `SMT/Cardinality`, `Cardinality`, `Multiplicity` | Required marker, optional hint | Error when a required value is missing |
 | `SMT/AllowedValue` (enumeration such as `pass;fail`) | Dropdown | Error when the value is not listed |
 | `SMT/AllowedValue` (regular expression) | Pattern shown as constraint | Error when the value does not match |
-| `SMT/AllowedRange` | `min`/`max` on the input | Error when out of range |
+| `SMT/AllowedRange` | `min`/`max` on the input | Error when out of range. The limits are compared exactly. See [Exact numbers](#exact-numbers) |
 | `SMT/RequiredLang` | Required languages listed first | Error when a required translation is missing |
 | `SMT/EitherOr` | Constraint shown on each alternative | Error when none of the alternatives is provided |
 | `SMT/ExampleValue`, `ExampleValue` | Placeholder and example line | Warning while the example is still in the field |
@@ -73,6 +73,50 @@ Types are matched by family.
 XSD value types select the input control (date picker, number input,
 checkbox) and are checked on validation, including the bounds of the integer
 types and the lexical form of `xs:duration` and `xs:gYearMonth`.
+
+### Exact numbers
+
+Numbers keep every digit between the package, the form and the export.
+
+A browser reads a JSON number as a double, which holds every integer only up
+to 2^53 (9007199254740992). The next integer, 9007199254740993, would come
+back as 9007199254740992, and so would any `xs:long` or `xs:unsignedLong`
+value near its limit. The editor therefore does this:
+
+- **Values.** The UI schema sends an integer beyond ±9007199254740991 as its
+  digits in a string (`"value": "9007199254740993"`). Smaller integers and
+  `xs:double` values stay JSON numbers. `xs:decimal` values are strings, as
+  before. The same holds for the `min` and `max` of a Range.
+- **Form data.** The form sends a number when a double holds the typed text
+  exactly and the typed digits as a string otherwise. The server accepts
+  both for every numeric type.
+- **Allowed ranges.** `allowedRange.min` and `allowedRange.max` in the UI
+  schema are strings of plain decimal digits, for example
+  `{"min": "0", "max": "18446744073709551615"}` or `{"min": "0.5", "max": null}`.
+  They were JSON numbers before. A range written in hexadecimal or with an
+  exponent is sent in plain digits. A limit that is not a finite number
+  (`inf`, `1e400000`) bounds nothing; when neither limit can be read, the
+  range is shown as a note.
+- **Integer types.** Every integer type is checked as a whole number and
+  against its limits, including `xs:long`
+  (−9223372036854775808 to 9223372036854775807) and `xs:unsignedLong`
+  (0 to 18446744073709551615). `constraints` in the UI schema still carries
+  the limits of the smaller types as numbers and none for the 64-bit types.
+- **Ranges.** The order of `min` and `max` is compared exactly. A Range may
+  leave one end blank.
+- **Blank values.** A numeric value of spaces only is a blank, in validation
+  and in the export.
+- **Long input.** A number is read only when it has at most 4300 digits
+  before and 4300 after the decimal point, once any exponent is applied.
+  `1e2000000` is refused instead of being expanded. A longer value is
+  reported as not matching the type.
+- **`xs:decimal`.** `NaN` and `Infinity` are not decimals and are refused.
+  `xs:double` and `xs:float` still accept `INF`, `-INF` and `NaN`.
+
+The browser gives early feedback on the limits of the value type and of
+`SMT/AllowedRange`, for a Property and for each end of a Range. It does not
+check the order of the two ends of a Range. The server checks every value
+again when it validates and when it exports.
 
 ### Lists
 

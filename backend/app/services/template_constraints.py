@@ -24,7 +24,10 @@ for the UI schema and for validation.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import Any
+
+from app.utils.exact_numbers import MAX_DIGITS, exact_number, plain_number
 
 CARDINALITY_VALUES = {
     "zerotoone": "[0..1]",
@@ -98,41 +101,45 @@ def _split_choices(value: str, separators: str) -> list[str]:
     return result
 
 
-def _parse_number(token: str) -> float | int | None:
+def _parse_number(token: str) -> Decimal | None:
     text = token.strip()
-    if not text:
+    if not text or len(text) > MAX_DIGITS:
         return None
-    try:
-        if re.fullmatch(r"[+-]?0[xX][0-9a-fA-F]+", text):
-            return int(text, 16)
-        number = float(text.replace(",", "."))
-    except ValueError:
-        return None
-    return int(number) if number.is_integer() else number
+    if re.fullmatch(r"[+-]?0[xX][0-9a-fA-F]+", text):
+        return Decimal(int(text, 16))
+    return exact_number(text.replace(",", "."))
 
 
-def parse_allowed_range(value: Any) -> dict[str, float | int | None] | None:
-    """Parse ``[0,63]``, ``[0x00 , 0xff]``, ``0..100`` or ``>= 0``."""
+def parse_allowed_range(value: Any) -> dict[str, str | None] | None:
+    """
+    Parse ``[0,63]``, ``[0x00 , 0xff]``, ``0..100`` or ``>= 0``.
+
+    The limits are returned as plain decimal digits, so that no limit is
+    rounded: ``{"min": "0", "max": "18446744073709551615"}``.
+    """
     if value is None:
         return None
     text = str(value).strip()
     if not text:
         return None
 
+    def digits(number: Decimal | None) -> str | None:
+        return None if number is None else plain_number(number)
+
     match = re.fullmatch(r"[\[(]?\s*([^,;\]\[()]*?)\s*(?:,|;|\.\.)\s*([^,;\]\[()]*?)\s*[\])]?", text)
     if match:
         low, high = _parse_number(match.group(1)), _parse_number(match.group(2))
         if low is not None or high is not None:
-            return {"min": low, "max": high}
+            return {"min": digits(low), "max": digits(high)}
 
     match = re.fullmatch(r"(>=|<=|>|<)\s*(\S+)", text)
     if match:
         number = _parse_number(match.group(2))
         if number is not None:
             return (
-                {"min": number, "max": None}
+                {"min": digits(number), "max": None}
                 if match.group(1).startswith(">")
-                else {"min": None, "max": number}
+                else {"min": None, "max": digits(number)}
             )
     return None
 

@@ -166,7 +166,7 @@ describe('requirementError', () => {
   it('enforces allowed ranges and value type bounds', () => {
     const schema = element({
       valueType: 'xs:unsignedByte',
-      allowedRange: { min: 0, max: 63 },
+      allowedRange: { min: '0', max: '63' },
       constraints: { min: 0, max: 255 },
     });
     expect(requirementError(schema, 10)).toBeNull();

@@ -8,6 +8,7 @@ import React from 'react';
 import { useFormContext, Controller } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
 import DescriptionText from './DescriptionText';
+import { compareToLimit, integerLimits, numberForForm } from '../../utils/exactNumbers';
 
 interface RangeFieldProps {
   /** Form path for the range element */
@@ -32,7 +33,8 @@ export const RangeField: React.FC<RangeFieldProps> = ({
   const { control, watch } = useFormContext();
 
   const valueType = schema.valueType || 'xs:double';
-  const isInteger = valueType.includes('int') || valueType.includes('Integer');
+  // xs:long, xs:short and xs:byte are integer types without "int" in the name.
+  const isInteger = integerLimits(valueType) !== null || valueType.includes('int');
   const step = isInteger ? '1' : 'any';
   const unit = schema.unit;
 
@@ -65,12 +67,9 @@ export const RangeField: React.FC<RangeFieldProps> = ({
             rules={{
               required: required ? 'Minimum value is required' : false,
               validate: (value) => {
-                if (value !== '' && maxValue !== '' && value !== null && maxValue !== null) {
-                  const numValue = parseFloat(value);
-                  const numMax = parseFloat(maxValue);
-                  if (!isNaN(numValue) && !isNaN(numMax) && numValue > numMax) {
-                    return 'Minimum must be less than or equal to maximum';
-                  }
+                // Compared digit by digit: wide integers differ past 2^53.
+                if ((compareToLimit(value, maxValue) ?? 0) > 0) {
+                  return 'Minimum must be less than or equal to maximum';
                 }
                 return true;
               },
@@ -86,7 +85,7 @@ export const RangeField: React.FC<RangeFieldProps> = ({
                   className={`aas-input ${fieldState.error ? 'aas-input-error' : ''}`}
                   onChange={(e) => {
                     const value = e.target.value;
-                    field.onChange(value === '' ? '' : parseFloat(value));
+                    field.onChange(value === '' ? '' : numberForForm(value));
                   }}
                 />
                 {fieldState.error && (
@@ -112,12 +111,8 @@ export const RangeField: React.FC<RangeFieldProps> = ({
             rules={{
               required: required ? 'Maximum value is required' : false,
               validate: (value) => {
-                if (value !== '' && minValue !== '' && value !== null && minValue !== null) {
-                  const numValue = parseFloat(value);
-                  const numMin = parseFloat(minValue);
-                  if (!isNaN(numValue) && !isNaN(numMin) && numValue < numMin) {
-                    return 'Maximum must be greater than or equal to minimum';
-                  }
+                if ((compareToLimit(value, minValue) ?? 0) < 0) {
+                  return 'Maximum must be greater than or equal to minimum';
                 }
                 return true;
               },
@@ -133,7 +128,7 @@ export const RangeField: React.FC<RangeFieldProps> = ({
                   className={`aas-input ${fieldState.error ? 'aas-input-error' : ''}`}
                   onChange={(e) => {
                     const value = e.target.value;
-                    field.onChange(value === '' ? '' : parseFloat(value));
+                    field.onChange(value === '' ? '' : numberForForm(value));
                   }}
                 />
                 {fieldState.error && (

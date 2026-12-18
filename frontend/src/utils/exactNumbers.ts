@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: MPL-2.0
+/**
+ * Numbers in the classic editor, without rounding.
+ *
+ * A JavaScript number holds every integer only up to 2^53. `9007199254740993`
+ * becomes `9007199254740992`, and so does any xs:long or xs:unsignedLong near
+ * its limit. Numbers are therefore read and compared digit by digit, and a
+ * value the browser cannot hold exactly stays the text the user typed.
+ *
+ * The server checks every value again. These checks only give early feedback.
+ */
+
+/** A finite decimal number: `-12.5` is `{ negative: true, whole: '12', fraction: '5' }`. */
+export interface ExactNumber {
+  negative: boolean;
+  /** Digits before the point, without leading zeros. Empty for less than one. */
+  whole: string;
+  /** Digits after the point, without trailing zeros. */
+  fraction: string;
+}
+
+/** The server reads no number with more digits than this before or after the point. */
+export const MAX_DIGITS = 4300;
+
+const NUMBER = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]{1,6}))?$/;
+
+/**
+ * Read a number exactly. Returns null for a blank, for text that is not a
+ * plain or scientific decimal number, for Infinity and NaN, and for a number
+ * longer than the server reads.
+ */
+export function exactNumber(value: unknown): ExactNumber | null {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return null;
+  } else if (typeof value !== 'string') {
+    return null;
+  }
+  const text = String(value).trim();
+  if (!text || text.length > MAX_DIGITS + 2) return null;
+  const match = NUMBER.exec(text);
+  if (!match || (!match[2] && !match[3])) return null;
+
+  const digits = match[2] + (match[3] ?? '');
+  // The exponent only moves the point. Check where it lands before padding.
+  const point = match[2].length + Number(match[4] ?? 0);
+  if (point > MAX_DIGITS + 1 || digits.length - point > MAX_DIGITS) return null;
+
+  let whole: string;
+  let fraction: string;
+  if (point <= 0) {
+    whole = '';
+    fraction = '0'.repeat(-point) + digits;
+  } else if (point >= digits.length) {
+    whole = digits + '0'.repeat(point - digits.length);
+    fraction = '';
+  } else {
+    whole = digits.slice(0, point);
+    fraction = digits.slice(point);
+  }
+  whole = whole.replace(/^0+/, '');
+  fraction = fraction.replace(/0+$/, '');
+  if (whole.length > MAX_DIGITS || fraction.length > MAX_DIGITS) return null;
+  return { negative: match[1] === '-' && (whole !== '' || fraction !== ''), whole, fraction };
+}
+
+function compareMagnitude(a: ExactNumber, b: ExactNumber): number {
+  if (a.whole.length !== b.whole.length) return a.whole.length < b.whole.length ? -1 : 1;
+  if (a.whole !== b.whole) return a.whole < b.whole ? -1 : 1;
+  if (a.fraction === b.fraction) return 0;
+  // Digit strings of unequal length compare correctly after the point.
+  return a.fraction < b.fraction ? -1 : 1;
+}
+
+/** Order two numbers: negative when `a` is smaller, zero when they are equal. */
+export function compareExact(a: ExactNumber, b: ExactNumber): number {
+  if (a.negative !== b.negative) return a.negative ? -1 : 1;
+  const order = compareMagnitude(a, b);
+  return a.negative ? -order : order;
+}
+
+/** Write a number in plain digits: `1e2` is `100` and `0.50` is `0.5`. */
+export function plainNumber(number: ExactNumber): string {
+  return (
+    (number.negative ? '-' : '') +
+    (number.whole || '0') +
+    (number.fraction ? `.${number.fraction}` : '')
+  );
+}
+
+/**
+ * Order a form value against a limit. Returns null when either is not a
+ * number. A value too large to read exactly is taken as infinite, as the
+ * server does, so that `1e5000` still exceeds every maximum.
+ */
+export function compareToLimit(value: unknown, limit: unknown): number | null {
+  const bound = exactNumber(limit);
+  if (!bound) return null;
+  const exact = exactNumber(value);
+  if (exact) return compareExact(exact, bound);
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  const rounded = Number(text);
+  if (rounded === Infinity) return 1;
+  if (rounded === -Infinity) return -1;
+  const approximate = exactNumber(rounded);
+  return approximate ? compareExact(approximate, bound) : null;
+}
+
+/**
+ * What a number input stores for the text it holds. The number, when a
+ * JavaScript number holds it exactly. Otherwise the text itself, so that the
+ * digits reach the server unchanged.
+ */
+export function numberForForm(text: string): number | string {
+  const exact = exactNumber(text);
+  const number = Number(text);
+  const held = exactNumber(number);
+  if (exact && held && compareExact(exact, held) === 0) return number;
+  if (exact) return text.trim();
+  const parsed = parseFloat(text);
+  return Number.isNaN(parsed) ? text : parsed;
+}
+
+const MAX_SAFE_INTEGER = String(Number.MAX_SAFE_INTEGER);
+
+/**
+ * Whether a form value is a whole number beyond what a JavaScript number
+ * holds exactly. A validator built on JavaScript numbers cannot judge it.
+ */
+export function isWideInteger(value: unknown): boolean {
+  const exact = exactNumber(value);
+  if (!exact || exact.fraction) return false;
+  return (
+    exact.whole.length > MAX_SAFE_INTEGER.length ||
+    (exact.whole.length === MAX_SAFE_INTEGER.length && exact.whole > MAX_SAFE_INTEGER)
+  );
+}
+
+type Limits = { min: string | null; max: string | null };
+
+/**
+ * The limits of every integer type, as digits. The schema sends limits as
+ * JSON numbers in `constraints`, which cannot hold those of the 64-bit types.
+ */
+const INTEGER_LIMITS: Record<string, Limits> = {
+  'xs:integer': { min: null, max: null },
+  'xs:long': { min: '-9223372036854775808', max: '9223372036854775807' },
+  'xs:int': { min: '-2147483648', max: '2147483647' },
+  'xs:short': { min: '-32768', max: '32767' },
+  'xs:byte': { min: '-128', max: '127' },
+  'xs:unsignedLong': { min: '0', max: '18446744073709551615' },
+  'xs:unsignedInt': { min: '0', max: '4294967295' },
+  'xs:unsignedShort': { min: '0', max: '65535' },
+  'xs:unsignedByte': { min: '0', max: '255' },
+  'xs:nonNegativeInteger': { min: '0', max: null },
+  'xs:positiveInteger': { min: '1', max: null },
+  'xs:nonPositiveInteger': { min: null, max: '0' },
+  'xs:negativeInteger': { min: null, max: '-1' },
+};
+
+/** The exact limits of an integer type, or null for any other type. */
+export function integerLimits(valueType: string | null | undefined): Limits | null {
+  if (!valueType) return null;
+  const name = valueType.trim().replace(/^xsd:/, 'xs:');
+  return Object.prototype.hasOwnProperty.call(INTEGER_LIMITS, name) ? INTEGER_LIMITS[name] : null;
+}

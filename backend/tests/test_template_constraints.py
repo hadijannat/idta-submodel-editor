@@ -103,12 +103,12 @@ def test_form_choices_and_enumeration_are_suggestions():
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("[0,63]", {"min": 0, "max": 63}),
-        ("[0x00000000 , 0x1fffffff]", {"min": 0, "max": 536870911}),
-        ("0..100", {"min": 0, "max": 100}),
-        ("[0.5;2.5]", {"min": 0.5, "max": 2.5}),
-        (">= 1", {"min": 1, "max": None}),
-        ("< 10", {"min": None, "max": 10}),
+        ("[0,63]", {"min": "0", "max": "63"}),
+        ("[0x00000000 , 0x1fffffff]", {"min": "0", "max": "536870911"}),
+        ("0..100", {"min": "0", "max": "100"}),
+        ("[0.5;2.5]", {"min": "0.5", "max": "2.5"}),
+        (">= 1", {"min": "1", "max": None}),
+        ("< 10", {"min": None, "max": "10"}),
         ("positive numbers", None),
     ],
 )
@@ -144,7 +144,7 @@ def test_examples_defaults_languages_and_groups():
     assert result["initialValue"] == "0"
     assert result["requiredLanguages"] == ["en", "de"]
     assert result["eitherOr"] == "Location"
-    assert result["allowedRange"] == {"min": 1, "max": 64}
+    assert result["allowedRange"] == {"min": "1", "max": "64"}
     assert result["allowedIdShort"] == r"Policy[\d]{2,3}"
     assert result["editIdShort"] is True
     assert result["readOnly"] is True

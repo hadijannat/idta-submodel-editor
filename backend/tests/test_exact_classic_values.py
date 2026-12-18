@@ -1,0 +1,696 @@
+# SPDX-License-Identifier: MPL-2.0
+"""
+Numbers in the classic editor keep every digit.
+
+A browser reads a JSON number as a double, which holds integers exactly only
+up to 2**53. These tests send a template through the parser, through JSON as
+a browser reads it, back through validation and the hydrator, and read the
+written package with BaSyx.
+"""
+
+import json
+import time
+from decimal import Decimal
+from io import BytesIO
+
+import pytest
+from basyx.aas import model
+from basyx.aas.adapter import aasx
+
+from app.schemas.ui_schema import AllowedRangeSchema, ElementSchema
+from app.services.hydrator import HydratorService
+from app.services.parser import ParserService
+from app.services.template_constraints import extract_constraints, parse_allowed_range
+from app.services.validation import validate_form_data
+
+D = model.datatypes
+ABOVE_SAFE = 9007199254740993  # 2**53 + 1: the first integer a double cannot hold
+LONG_MIN, LONG_MAX = -(2**63), 2**63 - 1
+UNSIGNED_LONG_MAX = 2**64 - 1
+TEMPLATE_ID = "https://example.org/SubmodelTemplate/Exact/1/0"
+SHELL_ID = "urn:test:exact:aas"
+DEFINITION_ID = "0173-1#02-AAA001#001"
+SUPPLEMENT = b"%PDF-1.4 exact values"
+
+
+def _ref(value: str) -> model.ExternalReference:
+    return model.ExternalReference(
+        key=(model.Key(model.KeyTypes.GLOBAL_REFERENCE, value),)
+    )
+
+
+def _qualifier(type_: str, value: str) -> model.Qualifier:
+    return model.Qualifier(type_=type_, value_type=D.String, value=value)
+
+
+def _property(id_short, value_type, value=None, *qualifiers, semantic_id=None):
+    return model.Property(
+        id_short=id_short,
+        value_type=value_type,
+        value=value,
+        semantic_id=_ref(semantic_id or f"urn:test:exact:{id_short}"),
+        qualifier=list(qualifiers),
+    )
+
+
+def _elements():
+    def optional():
+        return _qualifier("SMT/Cardinality", "ZeroToOne")
+
+    return [
+        _property("Serial", D.Long, D.Long(ABOVE_SAFE), semantic_id=DEFINITION_ID),
+        _property("Counter", D.UnsignedLong, D.UnsignedLong(UNSIGNED_LONG_MAX)),
+        _property("Lowest", D.Long, D.Long(LONG_MIN)),
+        _property("Whole", D.Integer, 12345678901234567890123),
+        _property("Small", D.Int, 42),
+        _property(
+            "Limited",
+            D.UnsignedLong,
+            None,
+            _qualifier("SMT/AllowedRange", f"[{ABOVE_SAFE - 1}, {ABOVE_SAFE}]"),
+            optional(),
+        ),
+        _property("Ratio", D.Decimal, Decimal("0.1000000000000000055511151231257827")),
+        _property("Reading", D.Double, 2.5),
+        _property("Short", D.Short, None, optional()),
+        _property("Byte", D.Byte, None, optional()),
+        _property("Positive", D.PositiveInteger, None, optional()),
+        _property("Factor", D.Decimal, None, optional()),
+        _property("Level", D.Double, None, optional()),
+        _property("Note", D.String, None, optional()),
+        model.Range(
+            id_short="Window",
+            value_type=D.Long,
+            min=D.Long(ABOVE_SAFE),
+            max=D.Long(LONG_MAX),
+            semantic_id=_ref("urn:test:exact:Window"),
+        ),
+        model.Range(
+            id_short="Span",
+            value_type=D.UnsignedLong,
+            semantic_id=_ref("urn:test:exact:Span"),
+            qualifier=[_qualifier("SMT/Cardinality", "ZeroToMany")],
+        ),
+        model.File(
+            id_short="Manual",
+            content_type="application/pdf",
+            value="/aasx/files/manual.pdf",
+            semantic_id=_ref("urn:test:exact:Manual"),
+        ),
+    ]
+
+
+def _template() -> bytes:
+    submodel = model.Submodel(
+        id_=TEMPLATE_ID,
+        id_short="ExactValues",
+        kind=model.ModellingKind.TEMPLATE,
+        semantic_id=_ref("urn:test:exact:submodel"),
+        submodel_element=_elements(),
+    )
+    shell = model.AssetAdministrationShell(
+        id_=SHELL_ID,
+        id_short="ExactShell",
+        asset_information=model.AssetInformation(
+            asset_kind=model.AssetKind.TYPE, global_asset_id="urn:test:exact:asset"
+        ),
+        submodel={model.ModelReference.from_referable(submodel)},
+    )
+    definition = model.ConceptDescription(
+        id_=DEFINITION_ID,
+        id_short="SerialDefinition",
+        embedded_data_specifications=[
+            model.EmbeddedDataSpecification(
+                data_specification=_ref(
+                    "https://admin-shell.io/DataSpecificationTemplates/DataSpecificationIEC61360/3"
+                ),
+                data_specification_content=model.DataSpecificationIEC61360(
+                    preferred_name=model.PreferredNameTypeIEC61360({"en": "Serial"}),
+                    definition=model.DefinitionTypeIEC61360(
+                        {"en": "The serial number."}
+                    ),
+                ),
+            )
+        ],
+    )
+    files = aasx.DictSupplementaryFileContainer()
+    files.add_file("/aasx/files/manual.pdf", BytesIO(SUPPLEMENT), "application/pdf")
+    output = BytesIO()
+    with aasx.AASXWriter(output) as writer:
+        writer.write_all_aas_objects(
+            "/aasx/data.xml",
+            model.DictObjectStore([shell, submodel, definition]),
+            files,
+            write_json=False,
+        )
+    return output.getvalue()
+
+
+def _as_a_browser_reads(data):
+    """JSON.parse keeps a number as a double. Text is left alone."""
+
+    def rounded(digits: str) -> int:
+        number = int(digits)
+        return number if abs(number) <= 2**53 else int(float(digits))
+
+    return json.loads(json.dumps(data, allow_nan=False), parse_int=rounded)
+
+
+def _schema(package: bytes | None = None) -> dict:
+    return ParserService().parse_aasx_to_ui_schema(package or _template())
+
+
+def _by_id(schema: dict) -> dict:
+    return {element["idShort"]: element for element in schema["elements"]}
+
+
+def _form(schema: dict) -> dict:
+    """The values the editor holds after it loads a schema and nothing is typed."""
+    elements = {}
+    for element in schema["elements"]:
+        if element["modelType"] == "Range":
+            elements[element["idShort"]] = {
+                "min": element.get("min"),
+                "max": element.get("max"),
+            }
+        elif element["modelType"] == "File":
+            elements[element["idShort"]] = {
+                "value": element.get("value"),
+                "contentType": element.get("contentType"),
+            }
+        else:
+            elements[element["idShort"]] = {"value": element.get("value")}
+    return {"elements": elements}
+
+
+def _read_back(package: bytes):
+    """Read a written package with BaSyx, failing on anything it cannot read."""
+    store: model.DictObjectStore = model.DictObjectStore()
+    files = aasx.DictSupplementaryFileContainer()
+    with aasx.AASXReader(BytesIO(package), failsafe=False) as reader:
+        reader.read_into(store, files)
+    submodel = next(item for item in store if isinstance(item, model.Submodel))
+    return (
+        store,
+        files,
+        {element.id_short: element for element in submodel.submodel_element},
+    )
+
+
+def _save(form: dict, kind="template") -> bytes:
+    return HydratorService().hydrate_submodel(_template(), form, kind)
+
+
+def _codes(form: dict, schema: dict | None = None) -> set[tuple[str, str]]:
+    errors, _ = validate_form_data(schema or _schema(), form)
+    return {(error.field, error.code) for error in errors}
+
+
+def _with(**values) -> dict:
+    form = _form(_as_a_browser_reads(_schema()))
+    for id_short, value in values.items():
+        form["elements"][id_short] = (
+            value if isinstance(value, dict) else {"value": value}
+        )
+    return form
+
+
+class TestTheSchemaABrowserReads:
+    def test_a_wide_integer_is_sent_as_its_digits(self):
+        elements = _by_id(_schema())
+
+        assert elements["Serial"]["value"] == str(ABOVE_SAFE)
+        assert elements["Counter"]["value"] == str(UNSIGNED_LONG_MAX)
+        assert elements["Lowest"]["value"] == str(LONG_MIN)
+        assert elements["Whole"]["value"] == "12345678901234567890123"
+        assert elements["Window"]["min"] == str(ABOVE_SAFE)
+        assert elements["Window"]["max"] == str(LONG_MAX)
+
+    def test_an_ordinary_number_is_still_a_number(self):
+        elements = _by_id(_schema())
+
+        assert elements["Small"]["value"] == 42
+        assert elements["Small"]["inputType"] == "number"
+        assert elements["Small"]["constraints"] == {"min": -(2**31), "max": 2**31 - 1}
+        assert elements["Reading"]["value"] == 2.5
+        assert elements["Serial"]["inputType"] == "number"
+        assert elements["Serial"]["step"] == "1"
+
+    @pytest.mark.parametrize("number", [2**53 - 1, -(2**53) + 1, 0, -1])
+    def test_the_largest_safe_integers_stay_numbers(self, number):
+        package = _save(_with(Whole=str(number)))
+
+        assert _by_id(_schema(package))["Whole"]["value"] == number
+
+    @pytest.mark.parametrize("number", [2**53, -(2**53), 2**53 + 1])
+    def test_the_first_unsafe_integers_become_digits(self, number):
+        package = _save(_with(Whole=str(number)))
+
+        assert _by_id(_schema(package))["Whole"]["value"] == str(number)
+
+    def test_nothing_in_the_schema_is_rounded_by_a_browser(self):
+        schema = _schema()
+
+        assert _as_a_browser_reads(schema) == json.loads(json.dumps(schema))
+
+    def test_the_allowed_range_keeps_every_digit(self):
+        limited = _by_id(_schema())["Limited"]
+
+        assert limited["allowedRange"] == {
+            "min": str(ABOVE_SAFE - 1),
+            "max": str(ABOVE_SAFE),
+        }
+
+    def test_the_api_model_carries_the_range_as_text(self):
+        limited = _by_id(_schema())["Limited"]
+
+        sent = ElementSchema.model_validate(limited).model_dump(mode="json")
+
+        assert sent["allowedRange"] == {
+            "min": str(ABOVE_SAFE - 1),
+            "max": str(ABOVE_SAFE),
+        }
+
+    def test_the_api_model_reads_a_range_that_was_stored_as_numbers(self):
+        assert AllowedRangeSchema(min=0, max=63).model_dump() == {
+            "min": "0",
+            "max": "63",
+        }
+        assert AllowedRangeSchema(min=0.5, max=None).model_dump() == {
+            "min": "0.5",
+            "max": None,
+        }
+        # Plain digits, not the way Python prints the number.
+        assert AllowedRangeSchema(min=2.0, max=1e22).model_dump() == {
+            "min": "2",
+            "max": "10000000000000000000000",
+        }
+        assert AllowedRangeSchema(min=Decimal("1E+2"), max=2**64 - 1).model_dump() == {
+            "min": "100",
+            "max": "18446744073709551615",
+        }
+        assert AllowedRangeSchema(min=float("inf"), max=None).min is None
+        assert AllowedRangeSchema(min=UNSIGNED_LONG_MAX).min == str(UNSIGNED_LONG_MAX)
+        assert AllowedRangeSchema(min="0", max="63").model_dump() == {
+            "min": "0",
+            "max": "63",
+        }
+
+
+class TestSavingWithoutTyping:
+    def test_wide_integers_are_written_unchanged(self):
+        form = _form(_as_a_browser_reads(_schema()))
+
+        assert _codes(form) == set()
+        _, _, written = _read_back(_save(form))
+
+        assert written["Serial"].value == ABOVE_SAFE
+        assert written["Counter"].value == UNSIGNED_LONG_MAX
+        assert written["Lowest"].value == LONG_MIN
+        assert written["Whole"].value == 12345678901234567890123
+        assert written["Small"].value == 42
+        assert written["Reading"].value == 2.5
+        assert (written["Window"].min, written["Window"].max) == (ABOVE_SAFE, LONG_MAX)
+        assert written["Ratio"].value == Decimal("0.1000000000000000055511151231257827")
+
+    def test_the_written_types_are_the_template_types(self):
+        _, _, written = _read_back(_save(_form(_as_a_browser_reads(_schema()))))
+
+        assert written["Serial"].value_type is D.Long
+        assert written["Counter"].value_type is D.UnsignedLong
+        assert written["Whole"].value_type is D.Integer
+        assert written["Window"].value_type is D.Long
+
+    def test_identity_definitions_and_files_are_kept(self):
+        store, files, written = _read_back(_save(_form(_as_a_browser_reads(_schema()))))
+
+        submodel = next(item for item in store if isinstance(item, model.Submodel))
+        shell = next(
+            item for item in store if isinstance(item, model.AssetAdministrationShell)
+        )
+        definition = store.get_identifiable(DEFINITION_ID)
+        assert submodel.id == TEMPLATE_ID
+        assert shell.id == SHELL_ID
+        assert [reference.key[-1].value for reference in shell.submodel] == [
+            TEMPLATE_ID
+        ]
+        assert written["Serial"].semantic_id == _ref(DEFINITION_ID)
+        assert written["Window"].semantic_id == _ref("urn:test:exact:Window")
+        content = definition.embedded_data_specifications[0].data_specification_content
+        assert dict(content.definition) == {"en": "The serial number."}
+        assert written["Manual"].value == "/aasx/files/manual.pdf"
+        manual = BytesIO()
+        files.write_file("/aasx/files/manual.pdf", manual)
+        assert manual.getvalue() == SUPPLEMENT
+
+    def test_an_instance_keeps_the_values_too(self):
+        _, _, written = _read_back(
+            _save(_form(_as_a_browser_reads(_schema())), "instance")
+        )
+
+        assert written["Serial"].value == ABOVE_SAFE
+        assert written["Counter"].value == UNSIGNED_LONG_MAX
+        assert (written["Window"].min, written["Window"].max) == (ABOVE_SAFE, LONG_MAX)
+
+    def test_a_second_save_changes_nothing(self):
+        first = _save(_form(_as_a_browser_reads(_schema())))
+        second_schema = _as_a_browser_reads(_schema(first))
+
+        _, _, written = _read_back(
+            HydratorService().hydrate_submodel(first, _form(second_schema), "template")
+        )
+
+        assert written["Serial"].value == ABOVE_SAFE
+        assert written["Counter"].value == UNSIGNED_LONG_MAX
+        assert written["Lowest"].value == LONG_MIN
+
+
+class TestTypedValues:
+    @pytest.mark.parametrize(
+        ("id_short", "typed", "expected"),
+        [
+            ("Serial", str(ABOVE_SAFE + 2), ABOVE_SAFE + 2),
+            ("Serial", str(LONG_MAX), LONG_MAX),
+            ("Serial", str(LONG_MIN), LONG_MIN),
+            ("Counter", "0", 0),
+            ("Counter", str(UNSIGNED_LONG_MAX), UNSIGNED_LONG_MAX),
+            ("Counter", str(LONG_MAX + 1), LONG_MAX + 1),
+            ("Whole", "-" + "9" * 40, -int("9" * 40)),
+            ("Small", 7, 7),
+            ("Small", "7", 7),
+            ("Small", " 7 ", 7),
+            ("Small", "7.0", 7),
+            ("Small", "1e3", 1000),
+            ("Short", "-32768", -32768),
+            ("Byte", "127", 127),
+            ("Positive", "1", 1),
+            ("Limited", str(ABOVE_SAFE), ABOVE_SAFE),
+            ("Limited", str(ABOVE_SAFE - 1), ABOVE_SAFE - 1),
+            ("Ratio", "0.30000000000000000001", Decimal("0.30000000000000000001")),
+            ("Ratio", 0.1, Decimal("0.1")),
+            ("Reading", "1e3", 1000.0),
+        ],
+    )
+    def test_a_value_within_the_limits_is_written_exactly(
+        self, id_short, typed, expected
+    ):
+        form = _with(**{id_short: typed})
+
+        assert _codes(form) == set()
+        _, _, written = _read_back(_save(form))
+
+        assert written[id_short].value == expected
+        assert type(written[id_short].value) is type(
+            _read_back(_template())[2][id_short].value
+        ) or (_read_back(_template())[2][id_short].value is None)
+
+    @pytest.mark.parametrize(
+        ("id_short", "typed", "code"),
+        [
+            ("Serial", str(LONG_MAX + 1), "out_of_range"),
+            ("Serial", str(LONG_MIN - 1), "out_of_range"),
+            ("Serial", str(UNSIGNED_LONG_MAX), "out_of_range"),
+            ("Counter", "-1", "out_of_range"),
+            ("Counter", str(UNSIGNED_LONG_MAX + 1), "out_of_range"),
+            ("Small", str(2**31), "out_of_range"),
+            ("Small", str(-(2**31) - 1), "out_of_range"),
+            ("Short", "32768", "out_of_range"),
+            ("Short", "-32769", "out_of_range"),
+            ("Byte", "128", "out_of_range"),
+            ("Byte", "-129", "out_of_range"),
+            ("Positive", "0", "out_of_range"),
+            ("Serial", f"{ABOVE_SAFE}.5", "type_mismatch"),
+            ("Serial", "abc", "type_mismatch"),
+            ("Serial", "Infinity", "type_mismatch"),
+            ("Serial", "NaN", "type_mismatch"),
+            ("Counter", "12.5", "type_mismatch"),
+            ("Short", "1.5", "type_mismatch"),
+            ("Byte", "x", "type_mismatch"),
+            ("Small", "0x10", "type_mismatch"),
+            ("Ratio", "NaN", "type_mismatch"),
+            ("Ratio", "Infinity", "type_mismatch"),
+            ("Ratio", "abc", "type_mismatch"),
+        ],
+    )
+    def test_a_value_outside_the_limits_is_refused(self, id_short, typed, code):
+        form = _with(**{id_short: typed})
+
+        assert _codes(form) == {(id_short, code)}
+        with pytest.raises(ValueError):
+            _save(form)
+
+    @pytest.mark.parametrize(
+        "typed", [ABOVE_SAFE + 1, ABOVE_SAFE - 2, 0, UNSIGNED_LONG_MAX]
+    )
+    def test_a_value_outside_the_declared_range_is_refused(self, typed):
+        assert _codes(_with(Limited=str(typed))) == {("Limited", "out_of_range")}
+
+    def test_the_refusal_names_the_exact_limit(self):
+        errors, _ = validate_form_data(_schema(), _with(Serial=str(LONG_MAX + 1)))
+        assert [error.message for error in errors] == [
+            f"Value must be at most {LONG_MAX} (range of the value type)"
+        ]
+
+        errors, _ = validate_form_data(_schema(), _with(Limited=str(ABOVE_SAFE + 1)))
+        assert [error.message for error in errors] == [
+            f"Value must be at most {ABOVE_SAFE} (allowed range)"
+        ]
+
+        errors, _ = validate_form_data(_schema(), _with(Small=str(2**31)))
+        assert [error.message for error in errors] == [
+            f"Value must be at most {2**31 - 1} (range of the value type)"
+        ]
+
+    def test_a_double_may_still_be_infinite_and_is_checked_against_a_range(self):
+        schema = _schema()
+        _by_id(schema)["Reading"]["allowedRange"] = {"min": "0", "max": "63"}
+
+        assert _codes(_with(Reading="INF"), schema) == {("Reading", "out_of_range")}
+        assert _codes(_with(Reading="-INF"), schema) == {("Reading", "out_of_range")}
+        assert _codes(_with(Reading="1e5000"), schema) == {("Reading", "out_of_range")}
+        assert _codes(_with(Reading="63.5"), schema) == {("Reading", "out_of_range")}
+        assert _codes(_with(Reading="63"), schema) == set()
+        assert _codes(_with(Reading="NaN"), schema) == set()
+
+    def test_a_range_stored_as_numbers_is_still_enforced(self):
+        schema = _schema()
+        _by_id(schema)["Small"]["allowedRange"] = {"min": 0, "max": 63}
+
+        assert _codes(_with(Small=64), schema) == {("Small", "out_of_range")}
+        assert _codes(_with(Small=63), schema) == set()
+
+
+class TestOptionalBlanks:
+    @pytest.mark.parametrize("blank", [None, "", "   "])
+    def test_a_blank_optional_value_is_not_checked_and_stays_empty(self, blank):
+        form = _with(
+            Limited=blank,
+            Short=blank,
+            Byte=blank,
+            Positive=blank,
+            Note=blank,
+            Factor=blank,
+            Level=blank,
+            Span={"min": blank, "max": blank},
+        )
+
+        assert _codes(form) == set()
+        _, _, written = _read_back(_save(form))
+
+        for id_short in ("Limited", "Short", "Byte", "Positive", "Factor", "Level"):
+            assert written[id_short].value is None, id_short
+        assert (written["Span"].min, written["Span"].max) == (None, None)
+        # Text is written as typed.
+        assert written["Note"].value in (None, blank)
+
+    def test_a_wide_value_can_be_cleared(self):
+        _, _, written = _read_back(
+            _save(_with(Serial="", Window={"min": "", "max": ""}))
+        )
+
+        assert written["Serial"].value is None
+        assert (written["Window"].min, written["Window"].max) == (None, None)
+
+    def test_a_range_may_have_one_blank_end(self):
+        form = _with(Span={"min": str(ABOVE_SAFE), "max": ""})
+
+        assert _codes(form) == set()
+        _, _, written = _read_back(_save(form))
+
+        assert (written["Span"].min, written["Span"].max) == (ABOVE_SAFE, None)
+
+
+class TestRanges:
+    def test_the_order_of_wide_ends_is_checked_exactly(self):
+        swapped = _with(Window={"min": str(ABOVE_SAFE), "max": str(ABOVE_SAFE - 1)})
+        equal = _with(Window={"min": str(ABOVE_SAFE), "max": str(ABOVE_SAFE)})
+        ordered = _with(Window={"min": str(ABOVE_SAFE - 1), "max": str(ABOVE_SAFE)})
+
+        assert _codes(swapped) == {("Window", "range_order")}
+        assert _codes(equal) == set()
+        assert _codes(ordered) == set()
+
+    def test_each_end_is_checked_against_the_type(self):
+        form = _with(Window={"min": str(LONG_MIN - 1), "max": str(LONG_MAX + 1)})
+
+        assert _codes(form) == {
+            ("Window.min", "out_of_range"),
+            ("Window.max", "out_of_range"),
+        }
+
+    def test_an_end_that_is_not_a_whole_number_is_refused(self):
+        form = _with(Window={"min": f"{ABOVE_SAFE}.5", "max": "abc"})
+
+        assert _codes(form) == {
+            ("Window.min", "type_mismatch"),
+            ("Window.max", "type_mismatch"),
+        }
+
+    def test_repeated_ranges_each_keep_their_ends(self):
+        form = _with(
+            Span={
+                "min": "0",
+                "max": str(UNSIGNED_LONG_MAX),
+                "occurrences": [
+                    {"min": str(ABOVE_SAFE), "max": str(ABOVE_SAFE + 2)},
+                    {"min": str(LONG_MAX), "max": str(LONG_MAX + 1)},
+                ],
+            }
+        )
+
+        assert _codes(form) == set()
+        package = _save(form)
+        _, _, written = _read_back(package)
+
+        spans = sorted(
+            (element.min, element.max)
+            for id_short, element in written.items()
+            if id_short.startswith("Span")
+        )
+        assert spans == [
+            (0, UNSIGNED_LONG_MAX),
+            (ABOVE_SAFE, ABOVE_SAFE + 2),
+            (LONG_MAX, LONG_MAX + 1),
+        ]
+
+    def test_repeated_ranges_come_back_exactly_and_save_again(self):
+        package = _save(
+            _with(
+                Span={
+                    "min": str(ABOVE_SAFE),
+                    "max": str(UNSIGNED_LONG_MAX),
+                    "occurrences": [
+                        {"min": str(ABOVE_SAFE + 2), "max": str(ABOVE_SAFE + 4)}
+                    ],
+                }
+            )
+        )
+        schema = _as_a_browser_reads(_schema(package))
+        spans = [e for e in schema["elements"] if e["idShort"].startswith("Span")]
+
+        assert sorted((span["min"], span["max"]) for span in spans) == [
+            (str(ABOVE_SAFE), str(UNSIGNED_LONG_MAX)),
+            (str(ABOVE_SAFE + 2), str(ABOVE_SAFE + 4)),
+        ]
+
+    def test_a_swapped_repeated_range_is_refused_where_it_is(self):
+        form = _with(
+            Span={
+                "min": "0",
+                "max": "1",
+                "occurrences": [{"min": str(ABOVE_SAFE), "max": str(ABOVE_SAFE - 1)}],
+            }
+        )
+
+        assert {code for _, code in _codes(form)} == {"range_order"}
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (f"[0, {UNSIGNED_LONG_MAX}]", {"min": "0", "max": str(UNSIGNED_LONG_MAX)}),
+            (f"[{LONG_MIN}, {LONG_MAX}]", {"min": str(LONG_MIN), "max": str(LONG_MAX)}),
+            (f">= {ABOVE_SAFE}", {"min": str(ABOVE_SAFE), "max": None}),
+            (f"<= {ABOVE_SAFE}", {"min": None, "max": str(ABOVE_SAFE)}),
+            ("[0x0, 0xffffffffffffffff]", {"min": "0", "max": str(UNSIGNED_LONG_MAX)}),
+            ("[0.1, 0.3]", {"min": "0.1", "max": "0.3"}),
+            ("[0.50; 2.500]", {"min": "0.5", "max": "2.5"}),
+            ("[1.0, 64.0]", {"min": "1", "max": "64"}),
+            ("1e2..1E3", {"min": "100", "max": "1000"}),
+            ("[-0, 5]", {"min": "0", "max": "5"}),
+            ("[0,]", {"min": "0", "max": None}),
+            ("[,5]", {"min": None, "max": "5"}),
+        ],
+    )
+    def test_a_declared_range_is_read_exactly(self, text, expected):
+        assert parse_allowed_range(text) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "[0, 1e400000]",
+            "[0, inf]",
+            "nan..5",
+            "[0, 1e-400000]",
+            f"[0, {'9' * 5000}]",
+            "[0, 0x" + "f" * 5000 + "]",
+        ],
+    )
+    def test_a_limit_that_cannot_be_read_exactly_bounds_nothing(self, text):
+        declared = parse_allowed_range(text)
+
+        assert declared == {"min": "0", "max": None} or declared == {
+            "min": None,
+            "max": "5",
+        }
+        json.dumps(declared, allow_nan=False)
+
+    @pytest.mark.parametrize("text", ["inf..nan", "[1e400000, 1e500000]"])
+    def test_a_range_without_a_readable_limit_becomes_a_note(self, text):
+        declared = extract_constraints(
+            [
+                {
+                    "type": "SMT/AllowedRange",
+                    "value": text,
+                    "valueType": "xs:string",
+                    "kind": None,
+                }
+            ]
+        )
+
+        assert "allowedRange" not in declared
+        assert declared["notes"] == [f"Allowed range: {text}"]
+
+
+class TestLongInput:
+    @pytest.mark.parametrize(
+        "typed", ["1e300000", "1e2000000", "9" * 5000, "1e-300000", "1" + "0" * 4300]
+    )
+    def test_an_integer_that_would_expand_is_refused_at_once(self, typed):
+        form = _with(Whole=typed)
+        started = time.perf_counter()
+
+        assert _codes(form) == {("Whole", "type_mismatch")}
+        with pytest.raises(ValueError):
+            _save(form)
+
+        # On the old code 1e300000 took over a second and 1e2000000 over 40.
+        assert time.perf_counter() - started < 5
+
+    @pytest.mark.parametrize("typed", ["9" * 4300, "-" + "9" * 4300, "1e4299"])
+    def test_the_longest_integer_that_can_be_written_is_accepted(self, typed):
+        form = _with(Whole=typed)
+
+        assert _codes(form) == set()
+        _, _, written = _read_back(_save(form))
+
+        assert written["Whole"].value == int(Decimal(typed))
+
+    @pytest.mark.parametrize(
+        "typed", ["1e999999999", "9" * 5000, "0." + "0" * 5000 + "1"]
+    )
+    def test_a_decimal_that_cannot_be_written_in_digits_is_refused(self, typed):
+        form = _with(Ratio=typed)
+
+        assert _codes(form) == {("Ratio", "type_mismatch")}
+        with pytest.raises(ValueError):
+            _save(form)

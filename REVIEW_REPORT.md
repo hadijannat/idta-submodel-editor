@@ -9,6 +9,51 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Exact numbers in the classic editor · 2026-12-18
+
+**P1 · Classic editor.** An integer beyond 2^53 was changed when a template
+or product went through the editor, even when nobody edited it. The UI
+schema sent the value as a JSON number, the browser read it as a double, and
+the export wrote the rounded value back. `9007199254740993` came back as
+`9007199254740992`. The largest `xs:unsignedLong` came back one too high and
+the export failed. The form marked every such value as too big. The schema
+now sends an integer beyond ±9007199254740991 as its digits, the form keeps
+the digits the user typed when a double cannot hold them, and the server
+reads, compares and writes numbers as decimals.
+**P2 · Classic editor.** Validation did not check `xs:long`,
+`xs:unsignedLong`, `xs:short` or `xs:byte` values at all, compared the others
+as floats and took `NaN` for an `xs:decimal`. `9007199254740993.5` passed as
+a whole number, and a Range whose ends differed only beyond 2^53 passed with
+the larger end first. `SMT/AllowedRange` limits were read through a float,
+so `[0, 18446744073709551615]` allowed one more than it says. Every integer
+type is now checked as a whole number against its exact limits, and
+`allowedRange.min` and `allowedRange.max` in the UI schema are strings of
+decimal digits. This changes the API and the TypeScript type.
+**P2 · Classic editor.** `1e2000000` in an integer field kept one server
+worker busy for 43 seconds, because the nine characters were expanded to two
+million digits. A number is now read only when it has at most 4300 digits
+before and after the decimal point once the exponent is applied, and that is
+decided before anything is expanded.
+**P3 · Open · Smart Mapper.** The CSV and spreadsheet mapper in
+`backend/app/services/mapper/apply.py` still reads numbers through a float
+and returns them as JSON numbers, so an integer beyond 2^53 in a mapped
+column is rounded before it reaches the form. This change does not touch the
+mapper.
+**P3 · Open · Decimal notation.** An `xs:decimal` value such as `1e3` or
+`0.0000001` is written to the package as `1E+3` or `1E-7`, which is not a
+valid `xs:decimal` literal. BaSyx writes the value the way Python prints it.
+The value itself is exact, and the fault predates this change.
+The form does not check the order of the two ends of a Range in the browser.
+The rule in the range field does not run, because the form validates through
+a schema. The server refuses a swapped Range.
+Evidence: a synthetic package with wide values, a repeated Range, optional
+blanks, a shell, a concept description and a supplementary file was opened in
+the real form in Chromium, exported untouched, with typed values and with
+replaced values, and read back with the BaSyx SDK in strict mode. All 200
+checks of values, order, identifiers, references, semantics and the file
+hash passed. Of 62 single faults tried in the changed code, all 62 fail a
+test. Firefox and WebKit were not available for the browser run.
+
 ### Studio model modules · 2026-12-18
 
 **P3 · Supplier Studio service.** The functions that read, write and verify
