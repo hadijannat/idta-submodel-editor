@@ -12,7 +12,7 @@ from typing import Any
 from basyx.aas import model
 from basyx.aas.adapter import aasx, json as basyx_json
 
-from .models import compact, nodes
+from .model_data import compact, nodes
 from .package import Part
 from .safety import digest, read_json, safe_path
 
