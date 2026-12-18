@@ -37,13 +37,19 @@ seven are the five codec functions, the engine table and one check that now
 asks `model_sources` whether a semantic ID has a guide. The earlier and the
 new functions gave the same result or the same error in 29,238 calls on the
 five quick starts and 2,000 seeded variants, for both versions. That
-comparison does not reach the changed check, unknown versions, AASX or
-released guides. Tests cover those.
+comparison barely reaches the changed check. With the guide lookup made to
+answer yes for every semantic ID, 6 of its 2,005 field-check results differ.
+With the lookup made to answer no, none differ. Unknown versions, AASX and
+released guides are outside the comparison. Tests cover all of these.
 Review found that no test covered the size limit, the error branches, the
 read-back comparison or the limit of 100 reported errors in the rewritten
-functions. Tests now cover them. Of 44 single faults tried in the Studio
-model modules, the reader, the review entry point and one module the codecs
-import, all 44 fail a test.
+functions, and that the test of what the codecs import followed relative
+imports only. Tests now cover the first four, and the import test follows an
+absolute import of a Studio module too. It reads import statements, so it
+does not see a module that is imported by name while the code runs. Of
+61 single faults tried in the Studio model modules, the reader, the
+review entry point and one module the codecs import, all 61 fail a
+test.
 
 ### Editor focus and wizard steps · 2026-12-18
 

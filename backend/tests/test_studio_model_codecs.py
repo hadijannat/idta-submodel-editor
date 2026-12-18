@@ -4,11 +4,14 @@
 from __future__ import annotations
 
 import ast
+import os
 import subprocess
 import sys
 from copy import deepcopy
 from pathlib import Path
 
+import aas_core3
+import aas_core3_1
 import pytest
 from fastapi.testclient import TestClient
 
@@ -158,8 +161,12 @@ def xml_with_element(version: str, tag: str) -> bytes:
 
 def test_the_engine_table_names_exactly_the_two_supported_versions():
     assert list(models.ENGINES) == ["3.1", "3.0"]
-    assert models.ENGINES["3.1"].startswith("aas-core3.1 ")
-    assert models.ENGINES["3.0"].startswith("aas-core3.0 ")
+    # Each label carries the version of its own SDK, which differ.
+    assert models.ENGINES == {
+        "3.1": f"aas-core3.1 {aas_core3_1.__version__}",
+        "3.0": f"aas-core3.0 {aas_core3.__version__}",
+    }
+    assert aas_core3_1.__version__ != aas_core3.__version__
     assert models.FORMATS == {"aasx-json", "aasx-xml", "json", "xml"}
     assert model_codecs.ENCODINGS == {"json", "xml"}
 
@@ -181,6 +188,25 @@ def test_an_unknown_version_is_refused_by_every_codec_function(target):
         with pytest.raises(StudioError, match=r"^Select AAS 3\.0 or 3\.1\.$"):
             call()
     assert obj == environment()
+
+
+def test_text_of_a_str_subclass_is_taken_for_the_version_and_encoding_it_spells():
+    class Text(str):
+        pass
+
+    obj = environment()
+
+    assert serialize(obj, Text("json"), Text("3.1")) == serialize(obj, "json", "3.1")
+    assert serialize(obj, Text("xml"), Text("3.0")) == serialize(obj, "xml", "3.0")
+    assert verify_model(obj, Text("3.1")) == verify_model(obj, "3.1")
+    assert (
+        parse_model(serialize(obj, "json", "3.1"), Text("json"), Text("3.1"))[1]
+        == "3.1"
+    )
+    with pytest.raises(StudioError, match=r"^Select AAS 3\.0 or 3\.1\.$"):
+        verify_model(obj, Text("3.2"))
+    with pytest.raises(StudioError, match=r"^Select JSON or XML for the AAS model\.$"):
+        serialize(obj, Text("yaml"), "3.1")
 
 
 @pytest.mark.parametrize("fmt", UNKNOWN_ENCODINGS)
@@ -322,14 +348,52 @@ def test_a_semantic_id_has_a_guide_only_when_a_released_source_uses_it():
     assert (after.misses, after.hits) == (before.misses, before.hits + 2)
 
 
+def test_a_submodel_without_a_template_is_reported_by_what_its_semantic_id_is_known_for():
+    def submodel(semantic_id: str) -> dict:
+        return {
+            "id": "urn:example:submodel",
+            "idShort": "Unpinned",
+            "semanticId": {
+                "type": "ExternalReference",
+                "keys": [{"type": "GlobalReference", "value": semantic_id}],
+            },
+        }
+
+    nameplate = models.catalogue()["02006"]["semanticId"]
+    shared = model_checks.check_guide(
+        model_checks.GuideMatch(3, submodel(nameplate), None)
+    )
+    unknown = model_checks.check_guide(
+        model_checks.GuideMatch(4, submodel("urn:example:no-guide"), None)
+    )
+
+    assert shared == [
+        {
+            "group": "template",
+            "message": "This semantic ID is shared. Check the full reference and the exact template ID.",
+            "path": "submodels[3].administration.templateId",
+            "severity": "error",
+        }
+    ]
+    assert unknown == [
+        {
+            "group": "template",
+            "message": "No pinned template for Unpinned. Field rules were not checked.",
+            "path": "submodels[4]",
+            "severity": "warning",
+        }
+    ]
+
+
 def test_each_quick_start_is_read_once_and_then_served_from_the_cache():
     reader = model_sources.quick_start
-    assert reader.cache_parameters()["maxsize"] == len(models.TEMPLATES) == 5
+    count = len(models.TEMPLATES)
+    assert reader.cache_parameters()["maxsize"] == count > 0
     first = models.catalogue()
     before = reader.cache_info()
     second = models.catalogue()
     after = reader.cache_info()
-    assert (after.misses, after.hits) == (before.misses, before.hits + 5)
+    assert (after.misses, after.hits) == (before.misses, before.hits + count)
     assert all(second[code] is first[code] for code in models.TEMPLATES)
     assert models.source_for("02006") is first["02006"]
 
@@ -371,7 +435,41 @@ def test_a_model_that_would_change_on_read_back_is_refused(monkeypatch, target):
 
 
 @pytest.mark.parametrize("target", ["3.0", "3.1"])
-@pytest.mark.parametrize("error", [TypeError, KeyError, RecursionError, OverflowError])
+@pytest.mark.parametrize("obj", [{}, {"x": 1}, {"modelType": "Submodel"}])
+def test_an_object_without_shells_submodels_or_definitions_is_not_an_environment(
+    target, obj
+):
+    for call in (model_from_json, verify_model):
+        with pytest.raises(
+            StudioError, match="^Expected an AAS environment"
+        ) as refused:
+            call(obj, target)
+        assert not isinstance(refused.value, ModelError)
+    with pytest.raises(StudioError, match="^Expected an AAS environment"):
+        serialize(obj, "json", target)
+
+
+@pytest.mark.parametrize("target", ["3.0", "3.1"])
+def test_an_error_at_the_top_of_the_environment_is_placed_at_the_root(target):
+    with pytest.raises(ModelError) as refused:
+        model_from_json({"submodels": [], "extra": 1}, target)
+    assert refused.value.path == ""
+    assert str(refused.value) == f"AAS {target} at root · Unexpected property: extra"
+
+
+@pytest.mark.parametrize("target", ["3.0", "3.1"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        TypeError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        RecursionError,
+        ValueError,
+        OverflowError,
+    ],
+)
 def test_an_unexpected_sdk_error_becomes_a_studio_error(monkeypatch, target, error):
     version = model_codecs._VERSIONS[target]
     xml = serialize(environment(), "xml", target)
@@ -394,7 +492,8 @@ def test_an_unexpected_sdk_error_becomes_a_studio_error(monkeypatch, target, err
             parse_model(xml, "xml")
     with monkeypatch.context() as patched:
         patched.setattr(version.verification, "verify", fail)
-        if error is not KeyError:
+        # Verification passes a KeyError or AttributeError on, as it did before.
+        if error not in (KeyError, AttributeError):
             with pytest.raises(StudioError, match="^Model verification did not finish"):
                 verify_model(environment(), target)
 
@@ -412,8 +511,11 @@ def test_more_than_100_model_errors_end_with_a_note():
     assert rows[100] == models.issue(
         "model", "More than 100 model errors. Fix these and run the checks again."
     )
+    # Exactly 100 errors are all reported. None gives way to the note.
     obj["submodels"] = obj["submodels"][:100]
-    assert len(verify_model(obj, "3.1")) == 100
+    rows = verify_model(obj, "3.1")
+    assert len(rows) == 100
+    assert all(row["path"].endswith(".id_short") for row in rows)
 
 
 def test_verification_uses_the_rules_of_the_requested_version():
@@ -525,6 +627,36 @@ def test_the_legacy_definition_note_is_given_for_3_1_only():
     assert legacy_iec_count(obj, "3.0") == 0
 
 
+def test_the_legacy_definition_note_counts_only_the_published_reference_form():
+    alias = sorted(models.IEC61360_ALIASES)[0]
+    key = {"type": "GlobalReference", "value": alias}
+
+    def count(ref: dict, content: str = "DataSpecificationIec61360") -> int:
+        entry = {
+            "dataSpecification": ref,
+            "dataSpecificationContent": {"modelType": content},
+        }
+        obj = {"conceptDescriptions": [{"embeddedDataSpecifications": [entry]}]}
+        return legacy_iec_count(obj, "3.1")
+
+    assert count({"type": "ExternalReference", "keys": [key]}) == 1
+    assert count({"type": "ExternalReference", "keys": [key, key]}) == 0
+    assert count({"type": "ExternalReference", "keys": []}) == 0
+    assert count({"type": "ModelReference", "keys": [key]}) == 0
+    assert (
+        count({"type": "ExternalReference", "keys": [key], "referredSemanticId": {}})
+        == 0
+    )
+    assert (
+        count({"type": "ExternalReference", "keys": [{**key, "type": "Submodel"}]}) == 0
+    )
+    assert (
+        count({"type": "ExternalReference", "keys": [{**key, "value": alias + "/x"}]})
+        == 0
+    )
+    assert count({"type": "ExternalReference", "keys": [key]}, "Other") == 0
+
+
 OWNERS = {
     model_data: ["compact", "field", "issue", "nodes", "semantic"],
     model_codecs: [
@@ -596,6 +728,8 @@ def loaded_after_import(module: str) -> set[str]:
     result = subprocess.run(
         [sys.executable, "-c", code],
         cwd=BACKEND,
+        # The tree under test, whatever PYTHONPATH the caller has.
+        env={**os.environ, "PYTHONPATH": str(BACKEND)},
         capture_output=True,
         text=True,
         timeout=120,
@@ -604,23 +738,98 @@ def loaded_after_import(module: str) -> set[str]:
     return set(result.stdout.split())
 
 
-def studio_imports(name: str, seen: dict[str, set[str]]) -> dict[str, set[str]]:
-    """Collect the imports of one studio module and of the studio modules it uses."""
+PACKAGE = "app.services.studio"
+
+
+def studio_source(name: str) -> str:
+    return (STUDIO / f"{name}.py").read_text(encoding="utf-8")
+
+
+def studio_imports(
+    name: str, seen: dict[str, set[str]], source=studio_source
+) -> dict[str, set[str]]:
+    """
+    Collect the imports of one studio module and of the studio modules it uses.
+
+    The result maps each studio module reached to what it imports from outside
+    the package. A studio module counts as reached whether it is imported as
+    ``from .reader import x``, ``from . import reader``,
+    ``from app.services.studio import reader``,
+    ``from app.services.studio.reader import x`` or
+    ``import app.services.studio.reader``, at any depth in the source.
+    """
     if name in seen:
         return seen
-    tree = ast.parse((STUDIO / f"{name}.py").read_text(encoding="utf-8"))
+    tree = ast.parse(source(name))
     seen[name] = set()
+
+    def absolute(module: str, names: list[str]) -> list[str] | None:
+        if module == PACKAGE:
+            return names
+        if module.startswith(PACKAGE + "."):
+            return [module[len(PACKAGE) + 1 :]]
+        return None
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            seen[name].update(alias.name for alias in node.names)
+            found = [(alias.name, absolute(alias.name, [])) for alias in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            seen[name].add(node.module or "")
+            module = node.module or ""
+            found = [(module, absolute(module, [alias.name for alias in node.names]))]
         elif isinstance(node, ast.ImportFrom):
             assert node.level == 1, f"{name} imports from outside the studio package"
-            local = [node.module] if node.module else [a.name for a in node.names]
-            for module in local:
-                studio_imports(module.split(".")[0], seen)
+            found = [
+                ("", [node.module] if node.module else [a.name for a in node.names])
+            ]
+        else:
+            continue
+        for module, local in found:
+            if local is None:
+                seen[name].add(module)
+                continue
+            for studio_module in local:
+                studio_imports(studio_module.split(".")[0], seen, source)
     return seen
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from .reader import read",
+        "from . import reader",
+        "from . import safety, reader",
+        "from app.services.studio import reader",
+        "from app.services.studio.reader import read",
+        "import app.services.studio.reader",
+        "import json, app.services.studio.reader as again",
+    ],
+)
+@pytest.mark.parametrize("inside_a_function", [False, True])
+def test_the_source_check_follows_every_way_to_import_a_studio_module(
+    statement, inside_a_function
+):
+    sources = {
+        "first": "import json\nfrom . import second\n",
+        "second": f"def late():\n    {statement}\n"
+        if inside_a_function
+        else f"{statement}\n",
+        "reader": "import basyx.aas.model\nfrom os import path\n",
+        "safety": "",
+    }
+
+    imports = studio_imports("first", {}, sources.__getitem__)
+
+    assert {"first", "second", "reader"} <= set(imports)
+    assert imports["reader"] == {"basyx.aas.model", "os"}
+    assert imports["first"] == {"json"}
+
+
+def test_the_source_check_does_not_follow_an_import_made_by_name():
+    sources = {
+        "first": "import importlib\nimportlib.import_module('.reader', __package__)\n"
+    }
+
+    assert studio_imports("first", {}, sources.__getitem__) == {"first": {"importlib"}}
 
 
 def test_the_read_back_module_loads_no_aas_core_sdk_and_no_codec_module():
