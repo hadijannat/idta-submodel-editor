@@ -116,10 +116,10 @@ def model_from_json(obj: dict, target: str) -> Any:
 
 def parse_model(data: bytes, fmt: str, target: str = "3.1") -> tuple[dict, str]:
     """Read one model. JSON is read as ``target``. XML selects its own namespace."""
-    fmt = _encoding(fmt)
-    _version(target)
     if len(data) > MAX_MODEL:
         raise StudioError("Choose an AAS environment under 6 MiB.")
+    fmt = _encoding(fmt)
+    _version(target)
     if fmt == "json":
         obj = read_json(data)
         if obj.get("modelType") == "Submodel":

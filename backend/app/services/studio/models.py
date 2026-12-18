@@ -7,8 +7,8 @@ The code lives in four modules. Import from the one you need in new code:
 - ``model_sources``: quick starts, released guides and template matching.
 - ``model_checks``: field-level checks against a quick start or guide.
 
-A test that replaces a function must patch it in the module that defines it.
-Replacing a name here does not change what the other modules call.
+Each module looks a name up in itself. A test that replaces a function must
+patch the module whose code calls it. Replacing a name here changes nothing.
 """
 
 from .model_checks import (

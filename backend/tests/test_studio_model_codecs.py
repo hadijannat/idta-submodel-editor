@@ -10,8 +10,11 @@ from copy import deepcopy
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.services.studio import (
+    delivery,
     model_checks,
     model_codecs,
     model_data,
@@ -28,7 +31,7 @@ from app.services.studio.model_codecs import (
 )
 from app.services.studio.package import pack, unpack
 from app.services.studio.product_checks import read_product
-from app.services.studio.safety import StudioError
+from app.services.studio.safety import MAX_MODEL, StudioError
 
 BACKEND = Path(__file__).resolve().parents[1]
 STUDIO = BACKEND / "app" / "services" / "studio"
@@ -36,8 +39,19 @@ NAMESPACE = {
     "3.0": "https://admin-shell.io/aas/3/0",
     "3.1": "https://admin-shell.io/aas/3/1",
 }
-UNKNOWN_VERSIONS = ["3.2", "2.0", "3", "", "3.1 ", " 3.0", None, 3.1, ["3.1"]]
-UNKNOWN_ENCODINGS = ["aasx-json", "aasx-xml", "aasx", "yaml", "", "XML", "Json", None]
+UNKNOWN_VERSIONS = ["3.2", "2.0", "3", "", "3.1 ", " 3.0", None, 3.1, ["3.1"], {"3.1"}]
+UNKNOWN_ENCODINGS = [
+    "aasx-json",
+    "aasx-xml",
+    "aasx",
+    "yaml",
+    "",
+    "XML",
+    "Json",
+    None,
+    ["json"],
+    {"xml"},
+]
 MEDIA_TYPE_HINT = "AAS 3.0 requires a media type here."
 
 
@@ -179,6 +193,40 @@ def test_an_unknown_encoding_is_refused_instead_of_being_read_as_xml(fmt):
         serialize(obj, fmt, "3.1")
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"target": "3.2"}, "Select an AAS version and a supported serialization."),
+        ({"target": ""}, "Select an AAS version and a supported serialization."),
+        ({"target": None}, "Select an AAS version and a supported serialization."),
+        ({"target": 3.1}, "Select an AAS version and a supported serialization."),
+        ({"format": "yaml"}, "Select an AAS version and a supported serialization."),
+        ({"format": "aasx"}, "Select an AAS version and a supported serialization."),
+        ({"format": None}, "Select an AAS version and a supported serialization."),
+        (
+            {"target": ["3.1"]},
+            "The submitted model or buyer request has an unexpected structure.",
+        ),
+        (
+            {"format": ["json"]},
+            "The submitted model or buyer request has an unexpected structure.",
+        ),
+    ],
+)
+def test_a_review_request_is_refused_before_any_codec_runs(
+    change, message, monkeypatch
+):
+    def unexpected(*args, **kwargs):
+        pytest.fail("A codec ran for a version or format the review must refuse")
+
+    for name in ("verify_model", "serialize", "parse_model"):
+        monkeypatch.setattr(delivery, name, unexpected)
+    payload = {"environment": environment(), "files": [], **change}
+    response = TestClient(app).post("/api/studio/review", json=payload)
+    assert response.status_code == 422
+    assert response.json()["message"] == message
+
+
 @pytest.mark.parametrize("target", ["3.0", "3.1"])
 @pytest.mark.parametrize("encoding", ["json", "xml"])
 def test_each_version_and_encoding_reads_back_what_it_wrote(target, encoding):
@@ -236,6 +284,138 @@ def test_xml_in_another_namespace_is_refused(namespace):
         parse_model(data, "xml")
 
 
+def test_the_xml_version_comes_from_the_namespace_of_the_root_only():
+    body = (
+        "<a:submodels><a:submodel><a:idShort>Unlinked</a:idShort>"
+        "<a:id>urn:example:submodel:2</a:id></a:submodel></a:submodels>"
+    )
+    prefixed = f'<a:environment xmlns:a="{NAMESPACE["3.0"]}">{body}</a:environment>'
+    expected = {"submodels": [environment()["submodels"][1]]}
+    assert parse_model(prefixed.encode(), "xml", "3.1") == (expected, "3.0")
+
+    # A child in the namespace of the other version does not belong to the model.
+    mixed = (
+        f'<environment xmlns="{NAMESPACE["3.1"]}" xmlns:a="{NAMESPACE["3.0"]}">'
+        f"{body}</environment>"
+    )
+    with pytest.raises(StudioError, match="^Unable to read XML at "):
+        parse_model(mixed.encode(), "xml", "3.0")
+
+    for root in ("assetAdministrationShell", "conceptDescription"):
+        other = f'<{root} xmlns="{NAMESPACE["3.1"]}"><id>urn:example:1</id></{root}>'
+        with pytest.raises(StudioError, match="^Unable to read XML at "):
+            parse_model(other.encode(), "xml")
+
+
+def test_a_semantic_id_has_a_guide_only_when_a_released_source_uses_it():
+    nameplate = models.catalogue()["02006"]["semanticId"]
+    assert model_sources.has_guide(nameplate)
+    assert not model_sources.has_guide(nameplate + "/")
+    assert not model_sources.has_guide(nameplate.upper())
+    assert not model_sources.has_guide("")
+
+    # The lookup reads the cached index. It never builds the index again.
+    before = model_sources._guide_index.cache_info()
+    assert model_sources.has_guide(nameplate)
+    assert not model_sources.has_guide("urn:example:no-guide")
+    after = model_sources._guide_index.cache_info()
+    assert (after.misses, after.hits) == (before.misses, before.hits + 2)
+
+
+def test_each_quick_start_is_read_once_and_then_served_from_the_cache():
+    reader = model_sources.quick_start
+    assert reader.cache_parameters()["maxsize"] == len(models.TEMPLATES) == 5
+    first = models.catalogue()
+    before = reader.cache_info()
+    second = models.catalogue()
+    after = reader.cache_info()
+    assert (after.misses, after.hits) == (before.misses, before.hits + 5)
+    assert all(second[code] is first[code] for code in models.TEMPLATES)
+    assert models.source_for("02006") is first["02006"]
+
+
+@pytest.mark.parametrize("fmt", ["json", "xml", "yaml"])
+def test_an_oversized_model_is_refused_before_it_is_read(fmt):
+    with pytest.raises(StudioError, match="under 6 MiB"):
+        parse_model(b" " * (MAX_MODEL + 1), fmt)
+    with pytest.raises(StudioError, match="under 6 MiB"):
+        parse_model(b" " * (MAX_MODEL + 1), fmt, "3.2")
+
+
+@pytest.mark.parametrize("target", ["3.0", "3.1"])
+def test_xml_with_a_byte_order_mark_and_other_scripts_reads_back(target):
+    obj = with_element(
+        {
+            "modelType": "Property",
+            "idShort": "Note",
+            "valueType": "xs:string",
+            "value": "Pumpe für Wärme, 泵",
+        }
+    )
+    data = serialize(obj, "xml", target)
+    assert parse_model(data, "xml") == (obj, target)
+    assert parse_model(b"\xef\xbb\xbf" + data, "xml") == (obj, target)
+
+
+@pytest.mark.parametrize("target", ["3.0", "3.1"])
+def test_a_model_that_would_change_on_read_back_is_refused(monkeypatch, target):
+    codec = model_codecs._VERSIONS[target].json
+    written = codec.to_jsonable
+    monkeypatch.setattr(
+        codec, "to_jsonable", lambda model: {**written(model), "changed": True}
+    )
+    for call in (model_from_json, verify_model):
+        with pytest.raises(StudioError, match="would change on read-back") as refused:
+            call(environment(), target)
+        assert not isinstance(refused.value, ModelError)
+
+
+@pytest.mark.parametrize("target", ["3.0", "3.1"])
+@pytest.mark.parametrize("error", [TypeError, KeyError, RecursionError, OverflowError])
+def test_an_unexpected_sdk_error_becomes_a_studio_error(monkeypatch, target, error):
+    version = model_codecs._VERSIONS[target]
+    xml = serialize(environment(), "xml", target)
+
+    def fail(*args, **kwargs):
+        raise error("inside the SDK")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(version.json, "environment_from_jsonable", fail)
+        with pytest.raises(
+            StudioError, match=f"^The model could not be decoded as AAS {target}"
+        ) as refused:
+            model_from_json(environment(), target)
+        assert not isinstance(refused.value, ModelError)
+    with monkeypatch.context() as patched:
+        patched.setattr(version.xml, "environment_from_str", fail)
+        with pytest.raises(
+            StudioError, match="^The AAS XML structure could not be read"
+        ):
+            parse_model(xml, "xml")
+    with monkeypatch.context() as patched:
+        patched.setattr(version.verification, "verify", fail)
+        if error is not KeyError:
+            with pytest.raises(StudioError, match="^Model verification did not finish"):
+                verify_model(environment(), target)
+
+
+def test_more_than_100_model_errors_end_with_a_note():
+    obj = {
+        "submodels": [
+            {"modelType": "Submodel", "id": f"urn:example:submodel:{i}", "idShort": "A"}
+            for i in range(150)
+        ]
+    }
+    rows = verify_model(obj, "3.1")
+    assert len(rows) == 101
+    assert all(row["path"].endswith(".id_short") for row in rows[:100])
+    assert rows[100] == models.issue(
+        "model", "More than 100 model errors. Fix these and run the checks again."
+    )
+    obj["submodels"] = obj["submodels"][:100]
+    assert len(verify_model(obj, "3.1")) == 100
+
+
 def test_verification_uses_the_rules_of_the_requested_version():
     # AAS 3.1 requires at least two characters in an idShort. AAS 3.0 does not.
     obj = with_element({"modelType": "Property", "idShort": "A", "valueType": "xs:int"})
@@ -269,6 +449,9 @@ def test_a_file_without_a_media_type_follows_the_rule_of_its_version(model_type)
     with pytest.raises(StudioError, match="contentType") as unread:
         parse_model(xml_with_element("3.0", tag), "xml")
     assert not isinstance(unread.value, ModelError)
+    assert str(unread.value).startswith(
+        "Unable to read XML at environment/submodels/*[0]/submodelElements/*[0] · "
+    )
     reopened, version = parse_model(xml_with_element("3.1", tag), "xml")
     assert version == "3.1"
     assert reopened["submodels"][0]["submodelElements"] == [element]
@@ -276,10 +459,30 @@ def test_a_file_without_a_media_type_follows_the_rule_of_its_version(model_type)
 
 def test_another_missing_property_keeps_the_general_message_in_both_versions():
     obj = with_element({"modelType": "Property", "idShort": "Mass"})
+    path = "submodels[0].submodelElements[0]"
     for target in ("3.0", "3.1"):
         with pytest.raises(ModelError, match=f"^AAS {target} at ") as refused:
             model_from_json(obj, target)
+        assert refused.value.path == path
+        assert str(refused.value).startswith(f"AAS {target} at {path} · ")
         assert "valueType" in str(refused.value)
+        assert MEDIA_TYPE_HINT not in str(refused.value)
+
+    # The name of this property contains "Content" but is not the media type.
+    definition = {
+        "conceptDescriptions": [
+            {
+                "modelType": "ConceptDescription",
+                "id": "urn:example:definition:1",
+                "embeddedDataSpecifications": [
+                    {"dataSpecification": reference("urn:example:specification")}
+                ],
+            }
+        ]
+    }
+    for target in ("3.0", "3.1"):
+        with pytest.raises(ModelError, match="dataSpecificationContent") as refused:
+            model_from_json(definition, target)
         assert MEDIA_TYPE_HINT not in str(refused.value)
 
 
@@ -366,6 +569,21 @@ def test_the_earlier_import_path_gives_the_same_objects_as_the_new_modules():
     for owner, names in OWNERS.items():
         for name in names:
             assert getattr(models, name) is getattr(owner, name), name
+    # Tests clear these caches on model_sources. The checks must use the same ones.
+    assert model_checks.quick_start is model_sources.quick_start
+    assert not hasattr(model_checks, "_guide_index")
+
+
+def test_a_replaced_function_takes_effect_only_in_the_module_that_calls_it(
+    monkeypatch,
+):
+    handover = models.catalogue()["02004"]["environment"]["submodels"][0]
+    monkeypatch.setattr(models, "template_of", lambda sm: "replaced on models")
+    monkeypatch.setattr(model_sources, "template_of", lambda sm: "replaced on sources")
+    assert model_checks.match_guides({"submodels": [handover]})[0].code == "02004"
+    monkeypatch.setattr(model_checks, "template_of", lambda sm: "replaced on checks")
+    replaced = model_checks.match_guides({"submodels": [handover]})[0].code
+    assert replaced == "replaced on checks"
 
 
 def loaded_after_import(module: str) -> set[str]:
@@ -380,9 +598,9 @@ def loaded_after_import(module: str) -> set[str]:
         cwd=BACKEND,
         capture_output=True,
         text=True,
-        check=True,
         timeout=120,
     )
+    assert result.returncode == 0, result.stderr
     return set(result.stdout.split())
 
 

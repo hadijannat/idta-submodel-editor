@@ -23,17 +23,27 @@ The 668-line `models.py` is now four modules: plain helpers
 (`model_data.py`), codecs (`model_codecs.py`), quick starts and template
 matching (`model_sources.py`) and field checks (`model_checks.py`).
 `models.py` still offers the same 31 public names, and each is the same
-object as in its new module. A test that replaces a function must now patch
-the module that defines it. Three test files changed for that reason.
+object as in its new module. Each module looks a name up in itself, so a
+test that replaces a function must patch the module whose code calls it.
+Replacing a name on `models` changes nothing. Three test files changed for
+that reason, and the test that counts index lookups now reads the cache
+statistics, which count a lookup from any module.
 `reader.py`, which reopens an export with BaSyx, now imports only the plain
 helpers. Importing it loads no aas-core SDK and none of the other three
 modules.
 Of the 36 definitions in the earlier file, 29 moved with an identical syntax
-tree. The other seven are the five codec functions, the engine table and one
-check that now asks `model_sources` whether a semantic ID has a guide. The
-earlier and the new functions gave the same result or the same error in
-29,238 calls on the five quick starts and 2,000 seeded variants, for both
-versions. Of 25 single faults tried in the new modules, all 25 fail a test.
+tree, apart from the rename of `_quick_start` to `quick_start`. The other
+seven are the five codec functions, the engine table and one check that now
+asks `model_sources` whether a semantic ID has a guide. The earlier and the
+new functions gave the same result or the same error in 29,238 calls on the
+five quick starts and 2,000 seeded variants, for both versions. That
+comparison does not reach the changed check, unknown versions, AASX or
+released guides. Tests cover those.
+Review found that no test covered the size limit, the error branches, the
+read-back comparison or the limit of 100 reported errors in the rewritten
+functions. Tests now cover them. Of 44 single faults tried in the Studio
+model modules, the reader, the review entry point and one module the codecs
+import, all 44 fail a test.
 
 ### Editor focus and wizard steps · 2026-12-18
 
