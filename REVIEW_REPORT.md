@@ -59,9 +59,10 @@ seconds. Unpublishing and transfers queue in the same way.
 A task that starts while dataspace is switched off returns without a change,
 so a publication whose update was queued stays updating. The tasks of the
 switch change do the same with their records.
-An update and an unpublish of the same publication can finish in either
-order, and the later write wins. The stored files have no lock. The update
-route also accepts a publication in any status.
+An update task and an unpublish task of the same publication can finish in
+either order, and the later write wins. The stored files have no lock, so
+tasks and several backend processes write without one. The update route also
+accepts a publication in any status.
 Disconnecting with `unpublish_all` queues the unpublish tasks and deletes
 the connection and its publications in the same request. A task that starts
 after that finds no record and unpublishes nothing. The earlier code has the
@@ -121,6 +122,21 @@ unpublished. It now counts the tasks it queued and says for how many
 publications unpublishing was not started. The connection is still removed.
 Since queueing runs in a thread, a record can be deleted while a request
 waits. Reconnecting and updating then answered 500. They now answer 404.
+**P2 · Dataspace.** Putting the earlier status back could store the wrong
+one. With Redis stopped, a second update was sent two seconds after the
+first. The second request read the status the first had stored, which was
+updating, and put that back after the first had put back published. The
+publication stayed updating with the form data of the first request. The
+update and unpublish routes now hold one lock for each publication from
+reading it until the status is put back, so the second request waits for
+the first. The same run now ends as published with the earlier form data,
+and the second request waits 36 seconds, not 19.
+A task queued earlier can end while a request waits. The routes then put
+back the status from before that task ended. They now read the publication
+again and keep a status that is no longer the one they stored.
+The lock orders the requests of one backend process. Docker Compose starts
+one. The Kubernetes manifests start three backend replicas, and requests
+that reach different replicas are not ordered.
 Not checked: the Kubernetes deployment, which was read and not run, the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend and worker images

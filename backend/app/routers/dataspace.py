@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import weakref
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -194,6 +195,32 @@ async def _queue_task(task, *args, **kwargs) -> bool:
         reason,
     )
     return False
+
+
+# One lock for each publication a request is changing. A lock that no
+# request holds or waits for is dropped.
+_publication_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def _publication_lock(publication_id: str) -> asyncio.Lock:
+    """
+    The lock a route holds while it changes a publication and queues its task.
+
+    The route stores the new status, waits for the task queue, and puts the
+    earlier status back when nothing was queued. A second request for the
+    same publication that ran during that wait would take the unfinished
+    status for the earlier one, and put that back.
+
+    The lock orders the requests of this process only. Tasks and other
+    backend processes still write without it.
+    """
+    lock = _publication_locks.get(publication_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _publication_locks[publication_id] = lock
+    return lock
 
 
 def _map_internal_status(status: InternalConnectionStatus) -> DataspaceConnectionStatus:
@@ -999,50 +1026,58 @@ async def update_publication(
     """
     _check_dataspace_enabled()
 
-    registration = conn_manager.get_registration(publication_id)
-    if registration is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Publication not found",
-            detail={"publication_id": publication_id},
-        )
-    connection = conn_manager.get_connection(registration.connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": registration.connection_id},
-        )
-    _assert_owner(connection, user)
-
-    # Store the new form data with the registration
     from app.services.dataspace.models import RegistrationStatus
-
-    previous_status = registration.status
-    previous_metadata = registration.metadata
-    metadata = {**previous_metadata, "form_data": request.form_data}
-    if request.policy:
-        metadata["policy"] = request.policy.model_dump()
-
-    conn_manager.update_registration(
-        publication_id,
-        status=RegistrationStatus.UPDATING,
-        metadata=metadata,
-    )
-
-    # Queue background update task
     from app.services.dataspace.tasks import update_publication_task
 
-    if await _queue_task(update_publication_task, publication_id):
-        logger.info("Queued update for publication %s", publication_id)
-    else:
-        # No task will move the publication out of updating. The response has
-        # no message, so it shows the publication as it was before.
+    async with _publication_lock(publication_id):
+        registration = conn_manager.get_registration(publication_id)
+        if registration is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Publication not found",
+                detail={"publication_id": publication_id},
+            )
+        connection = conn_manager.get_connection(registration.connection_id)
+        if connection is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Connection not found",
+                detail={"connection_id": registration.connection_id},
+            )
+        _assert_owner(connection, user)
+
+        # Store the new form data with the registration
+        previous_status = registration.status
+        previous_metadata = registration.metadata
+        metadata = {**previous_metadata, "form_data": request.form_data}
+        if request.policy:
+            metadata["policy"] = request.policy.model_dump()
+
         conn_manager.update_registration(
             publication_id,
-            status=previous_status,
-            metadata=previous_metadata,
+            status=RegistrationStatus.UPDATING,
+            metadata=metadata,
         )
+
+        # Queue background update task
+        if await _queue_task(update_publication_task, publication_id):
+            logger.info("Queued update for publication %s", publication_id)
+        else:
+            # No task will move the publication out of updating. The response
+            # has no message, so it shows the publication as it was before.
+            # A task queued earlier can have ended during the wait: the
+            # status it stored is kept.
+            current = conn_manager.get_registration(publication_id)
+            if current is not None:
+                conn_manager.update_registration(
+                    publication_id,
+                    status=(
+                        previous_status
+                        if current.status == RegistrationStatus.UPDATING
+                        else None
+                    ),
+                    metadata=previous_metadata,
+                )
 
     # Refresh registration. It can be deleted while this request waits.
     registration = conn_manager.get_registration(publication_id)
@@ -1086,43 +1121,56 @@ async def unpublish(
     if request is None:
         request = UnpublishRequest()
 
-    registration = conn_manager.get_registration(publication_id)
-    if registration is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Publication not found",
-            detail={"publication_id": publication_id},
-        )
-    connection = conn_manager.get_connection(registration.connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": registration.connection_id},
-        )
-    _assert_owner(connection, user)
-
-    # TODO: Implement actual unpublishing via EDC/DTR clients
     from app.services.dataspace.models import RegistrationStatus
-
-    previous_status = registration.status
-    conn_manager.update_registration(
-        publication_id,
-        status=RegistrationStatus.UNPUBLISHING,
-    )
-
     from app.services.dataspace.tasks import unpublish_publication_task
 
-    if await _queue_task(
-        unpublish_publication_task,
-        publication_id,
-        remove_from_registry=request.remove_from_registry if request else True,
-        remove_from_edc=request.remove_from_edc if request else True,
-    ):
-        logger.info("Queued unpublish for publication %s", publication_id)
-    else:
-        # No task will move the publication out of unpublishing
-        conn_manager.update_registration(publication_id, status=previous_status)
+    async with _publication_lock(publication_id):
+        registration = conn_manager.get_registration(publication_id)
+        if registration is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Publication not found",
+                detail={"publication_id": publication_id},
+            )
+        connection = conn_manager.get_connection(registration.connection_id)
+        if connection is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Connection not found",
+                detail={"connection_id": registration.connection_id},
+            )
+        _assert_owner(connection, user)
+
+        # TODO: Implement actual unpublishing via EDC/DTR clients
+        previous_status = registration.status
+        conn_manager.update_registration(
+            publication_id,
+            status=RegistrationStatus.UNPUBLISHING,
+        )
+
+        queued = await _queue_task(
+            unpublish_publication_task,
+            publication_id,
+            remove_from_registry=request.remove_from_registry if request else True,
+            remove_from_edc=request.remove_from_edc if request else True,
+        )
+        if queued:
+            logger.info("Queued unpublish for publication %s", publication_id)
+        else:
+            # No task will move the publication out of unpublishing. A task
+            # queued earlier can have ended during the wait: the status it
+            # stored is kept.
+            status_now = previous_status
+            current = conn_manager.get_registration(publication_id)
+            if current is not None:
+                if current.status == RegistrationStatus.UNPUBLISHING:
+                    conn_manager.update_registration(
+                        publication_id, status=previous_status
+                    )
+                else:
+                    status_now = current.status
+
+    if not queued:
         reason = "The task queue is unreachable"
         audit_service.log_event(
             event_type=InternalAuditEventType.PUBLICATION_UNPUBLISHED,
@@ -1136,7 +1184,7 @@ async def unpublish(
         )
         return UnpublishResponse(
             publication_id=publication_id,
-            status=_map_registration_status(previous_status),
+            status=_map_registration_status(status_now),
             message=(
                 "Unpublishing was not started: the task queue is unreachable. "
                 "Try again later."

@@ -10,7 +10,7 @@ import inspect
 import threading
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from celery import Task
@@ -1022,22 +1022,6 @@ class TestBackgroundTasks:
         assert data["unpublished_count"] == 3
         assert data["message"] == "Connection disconnected successfully."
 
-    def test_update_changes_nothing_when_queue_is_unreachable(
-        self, client, mock_manager, sent_tasks
-    ):
-        """Test that a publication does not stay updating with no task to end it."""
-        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
-
-        response = _request_update(client)
-
-        assert response.status_code == 200
-        assert response.json()["status"] == "published"
-        assert mock_manager.update_registration.call_args_list[-1] == call(
-            "reg-12345",
-            status=RegistrationStatus.REGISTERED,
-            metadata={"template_name": "Nameplate"},
-        )
-
     @pytest.fixture
     def audit_client(self, mock_settings, mock_manager):
         """A client whose audit service records the events it is given."""
@@ -1048,26 +1032,6 @@ class TestBackgroundTasks:
         app.dependency_overrides[get_audit_service] = lambda: audit
         with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
             yield TestClient(app, raise_server_exceptions=False), audit
-
-    def test_unpublish_says_when_nothing_was_queued(
-        self, audit_client, mock_manager, sent_tasks
-    ):
-        """Test that an unpublish that was not queued is not reported as started."""
-        client, audit = audit_client
-        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
-
-        response = client.delete("/api/dataspace/publications/reg-12345")
-
-        assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "published"
-        assert "not started: the task queue is unreachable" in data["message"]
-        assert mock_manager.update_registration.call_args_list == [
-            call("reg-12345", status=RegistrationStatus.UNPUBLISHING),
-            call("reg-12345", status=RegistrationStatus.REGISTERED),
-        ]
-        audit.log_event.assert_called_once()
-        assert audit.log_event.call_args.kwargs["success"] is False
 
     def test_unpublish_queued(self, audit_client, mock_manager, sent_tasks):
         """Test the answer when the unpublish task was queued."""
@@ -1105,6 +1069,196 @@ class TestBackgroundTasks:
         response = _request_update(client)
 
         assert response.status_code == 404
+
+
+class TestQueueUnreachableWithStoredRecords:
+    """
+    What a publication holds after its task could not be queued.
+
+    The records are stored by a real connection manager, so that the tests
+    see what a later request would read.
+    """
+
+    FORM_DATA = {"elements": {"first": True}}
+
+    @pytest.fixture
+    def manager(self, tmp_path, mock_settings):
+        from app.services.dataspace.connection_manager import ConnectionManager
+
+        mock_settings.cache_dir = tmp_path / "cache"
+        with patch(
+            "app.services.dataspace.connection_manager.get_settings",
+            return_value=mock_settings,
+        ):
+            return ConnectionManager()
+
+    @pytest.fixture
+    def publication_id(self, manager):
+        """A published publication."""
+        connection = manager.create_connection(
+            DataspaceType.SANDBOX, dtr_url="http://dtr:4003", edc_url="http://edc:8080"
+        )
+        registration = manager.create_registration(
+            connection.connection_id,
+            "urn:example:aas:1",
+            "urn:example:submodel:1",
+            metadata={"template_name": "Nameplate", "form_data": self.FORM_DATA},
+        )
+        manager.update_registration(
+            registration.registration_id, status=RegistrationStatus.REGISTERED
+        )
+        return registration.registration_id
+
+    @pytest.fixture
+    def audit(self):
+        """An audit service that records the events it is given."""
+        return MagicMock()
+
+    @pytest.fixture
+    def client(self, mock_settings, manager, audit):
+        from app.routers.dataspace import get_audit_service
+
+        app = create_test_app(mock_settings, mock_manager=manager)
+        app.dependency_overrides[get_audit_service] = lambda: audit
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            # One event loop serves every request of a test
+            with TestClient(app, raise_server_exceptions=False) as client:
+                yield client
+
+    @staticmethod
+    def _update(client, publication_id, form_data):
+        return client.put(
+            f"/api/dataspace/publications/{publication_id}",
+            json={
+                "connection_id": "any",
+                "template_name": "Nameplate",
+                "form_data": form_data,
+            },
+        )
+
+    def test_update_puts_the_earlier_status_and_form_data_back(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that a publication does not stay updating with no task to end it."""
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = self._update(client, publication_id, {"elements": {"new": True}})
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "published"
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        assert stored.metadata["form_data"] == self.FORM_DATA
+
+    def test_second_update_during_the_wait_for_the_queue(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """
+        Test two updates of one publication while the queue is unreachable.
+
+        The second request arrives while the first waits for the queue. It
+        must not take the status the first one stored, which is updating,
+        for the earlier status and put that back.
+        """
+        in_queue_call = [threading.Event(), threading.Event()]
+        release = [threading.Event(), threading.Event()]
+        calls = []
+
+        def unreachable(*args, **kwargs):
+            number = len(calls)
+            calls.append(args)
+            in_queue_call[number].set()
+            release[number].wait(timeout=10)
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = unreachable
+        responses = {}
+
+        def update(name, form_data):
+            responses[name] = self._update(client, publication_id, form_data)
+
+        first = threading.Thread(target=update, args=("first", {"elements": {"a": 1}}))
+        second = threading.Thread(target=update, args=("second", {"elements": {"b": 2}}))
+        first.start()
+        assert in_queue_call[0].wait(timeout=10)
+        second.start()
+        # Give the second request the time to get as far as it can
+        in_queue_call[1].wait(timeout=0.5)
+        release[0].set()
+        first.join(timeout=10)
+        release[1].set()
+        second.join(timeout=10)
+
+        assert responses["first"].status_code == 200
+        assert responses["second"].status_code == 200
+        assert len(calls) == 2
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        assert stored.metadata["form_data"] == self.FORM_DATA
+
+    def test_update_keeps_the_status_an_earlier_task_stored_meanwhile(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that the status of a task that ended during the wait is kept."""
+        manager.update_registration(publication_id, status=RegistrationStatus.UPDATING)
+
+        def earlier_task_ends_then_unreachable(*args, **kwargs):
+            manager.update_registration(
+                publication_id, status=RegistrationStatus.REGISTERED
+            )
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = earlier_task_ends_then_unreachable
+
+        response = self._update(client, publication_id, {"elements": {"new": True}})
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "published"
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        assert stored.metadata["form_data"] == self.FORM_DATA
+
+    def test_unpublish_puts_the_earlier_status_back_and_says_so(
+        self, client, manager, publication_id, sent_tasks, audit
+    ):
+        """Test that an unpublish that was not queued is not reported as started."""
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = client.delete(f"/api/dataspace/publications/{publication_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "published"
+        assert "not started: the task queue is unreachable" in data["message"]
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        audit.log_event.assert_called_once()
+        assert audit.log_event.call_args.kwargs["success"] is False
+
+    def test_unpublish_keeps_the_status_an_earlier_task_stored_meanwhile(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that the status of a task that ended during the wait is kept."""
+        manager.update_registration(
+            publication_id, status=RegistrationStatus.UNPUBLISHING
+        )
+
+        def earlier_task_ends_then_unreachable(*args, **kwargs):
+            manager.update_registration(
+                publication_id, status=RegistrationStatus.UNPUBLISHED
+            )
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = earlier_task_ends_then_unreachable
+
+        response = client.delete(f"/api/dataspace/publications/{publication_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "unpublished"
+        assert "not started: the task queue is unreachable" in data["message"]
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.UNPUBLISHED
 
 
 def _imported_task_names(tree: ast.AST) -> set[str]:

@@ -228,12 +228,14 @@ curl /api/dataspace/publications?connection_id=conn_123
 
 Connecting, reconnecting, publishing and updating are done by a Celery worker, so each request returns before the work is done. Without a running worker the tasks wait in Redis, and the connection or publication keeps its `configuring_edc`, `pending` or `updating` status. In Docker Compose the worker is the `celery-worker` service. It starts with the `dataspace` profile and with the `magic-import` profile, and it reads `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend does. Set them in `.env` or for every `docker compose` command that starts one of the two, as the Quick Start does, so that both services get the same values.
 
-If Redis cannot be reached, the request still succeeds, after a wait of up to about 20 seconds, and nothing is queued:
+If Redis cannot be reached, the request still succeeds, after a wait of up to about 20 seconds, and its task is not queued:
 
 - **Connecting, reconnecting, publishing**: the `message` of the response says that the work was not started. Reconnect, or send the publication again with `PUT /api/dataspace/publications/{id}`, once Redis is back.
 - **Updating**: the publication keeps its earlier status and form data, and the response shows them. Send the update again.
 - **Unpublishing**: the publication keeps its earlier status, and the `message` says that unpublishing was not started.
-- **Disconnecting with `unpublish_all`**: the connection is removed. `unpublished_count` counts the publications whose unpublish was queued, and the `message` says for how many it was not.
+- **Disconnecting with `unpublish_all`**: one task is queued for each publication, up to the first that cannot be queued. The connection is removed. `unpublished_count` counts the publications whose unpublish was queued, and the `message` says for how many it was not.
+
+A second update or unpublish of the same publication waits until the first request has ended, so it can take about 20 seconds longer. This holds for one backend process. Several backend processes that share the stored records do not wait for each other.
 
 ### Health Checks
 
