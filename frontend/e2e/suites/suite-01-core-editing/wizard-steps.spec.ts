@@ -6,23 +6,31 @@ import { test, expect, type Page } from '@playwright/test';
 import { openNameplateV4 } from '../../helpers/template-editor';
 
 // The dataspace tool needs configured services. Only its switch is replaced here.
+// The passport step that follows it is kept off, as it is by default.
 async function controlDataspace(page: Page) {
   let enabled = true;
+  const reason = (flag: string) => `Feature flag '${flag}' is disabled.`;
   await page.route('**/api/tools/manifest', async (route) => {
     const response = await route.fetch();
     const tools: Record<string, unknown>[] = await response.json();
     await route.fulfill({
       response,
-      json: tools.map((tool) =>
-        tool.id === 'dataspace-connector'
-          ? {
-              ...tool,
-              enabled,
-              initialized: enabled,
-              disabled_reason: enabled ? null : "Feature flag 'dataspace_enabled' is disabled.",
-            }
-          : tool
-      ),
+      json: tools.map((tool) => {
+        if (tool.id === 'dpp-builder')
+          return {
+            ...tool,
+            enabled: false,
+            initialized: false,
+            disabled_reason: reason('dpp_enabled'),
+          };
+        if (tool.id !== 'dataspace-connector') return tool;
+        return {
+          ...tool,
+          enabled,
+          initialized: enabled,
+          disabled_reason: enabled ? null : reason('dataspace_enabled'),
+        };
+      }),
     });
   });
   await page.route('**/api/settings/features', async (route) => {

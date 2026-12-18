@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 /** The product named in the address bar, or an empty string for the product list. */
 export const urlId = () => location.hash.replace(/^#product\//, '');
@@ -9,20 +9,22 @@ const address = (id: string) => location.pathname + location.search + (id ? '#pr
  * Keeps the open product in step with the address bar.
  *
  * `arrived` runs for Back, Forward and an edited address, in the same update as the
- * new product. Pass a function that keeps its identity between renders.
+ * new product.
  */
 export function useProductNavigation(arrived: () => void) {
   const [active, setActive] = useState(urlId);
   const visits = useRef(0);
+  const sync = useEffectEvent(() => {
+    visits.current++;
+    setActive(urlId());
+    arrived();
+  });
   useEffect(() => {
-    const sync = () => {
-      visits.current++;
-      setActive(urlId());
-      arrived();
-    };
-    window.addEventListener('hashchange', sync);
-    return () => window.removeEventListener('hashchange', sync);
-  }, [arrived]);
+    // One listener for the life of the page, whatever function the caller passes.
+    const listen = () => sync();
+    window.addEventListener('hashchange', listen);
+    return () => window.removeEventListener('hashchange', listen);
+  }, []);
   return {
     active,
     /**
@@ -30,7 +32,10 @@ export function useProductNavigation(arrived: () => void) {
      * shows the previous product for that moment.
      */
     settled: () => urlId() === active,
-    /** Returns a check that holds until the user moves to another address or product. */
+    /**
+     * Returns a check that holds until the next visit: Back, Forward, an edited address
+     * or `show`, even one for the product that is already open.
+     */
     mark() {
       const visit = visits.current;
       return () => visit === visits.current && urlId() === active;

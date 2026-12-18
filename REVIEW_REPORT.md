@@ -22,6 +22,10 @@ different control. A unit test and a browser test fail on the old behaviour.
 The identity section, the focus rule, product addresses and wizard step
 rules moved to separate modules with their own tests. Product navigation,
 drafts and saved data are unchanged.
+Review of that change found that the checks required for a merge did not
+cover how the Studio uses product addresses. Removing the guard on an edit
+made during Back, or the return to the product list after a deletion, failed
+no unit test. A component test now fails for each of seven such removals.
 
 ### Product identity and local file checks · 2026-12-17
 

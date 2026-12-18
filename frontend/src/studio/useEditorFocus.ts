@@ -6,10 +6,7 @@ export interface FocusRequest {
 }
 
 function target(key: string) {
-  const id = key
-    .replace(/^submodels\[\d+\]\.(?!id$)/, '')
-    .split('.')
-    .pop();
+  const id = key.split('.').pop();
   return /^element-\d+(?:-\d+)+$/.test(key)
     ? document.getElementById(key) ||
         document.querySelector<HTMLElement>(
@@ -27,11 +24,13 @@ function target(key: string) {
 export function useEditorFocus(request: FocusRequest, layout: string) {
   const reached = useRef<{ request: FocusRequest; input: HTMLElement }>(undefined);
   useEffect(() => {
+    // A new request has not reached anything yet. Let go of the previous field.
+    if (reached.current?.request !== request) reached.current = undefined;
     if (!request.key) return;
     const input = target(request.key);
     if (!input) return;
     // An unrelated layout change must not pull focus back to a field the user has left.
-    if (reached.current?.request === request && reached.current.input === input) return;
+    if (reached.current?.input === input) return;
     for (
       let group = input.closest('details');
       group;

@@ -28,7 +28,9 @@ test('opens a product from its address and lists products for an address that na
   const direct = await context.newPage();
   await direct.goto(address);
   await expect(direct.getByRole('heading', { name: 'Digital Nameplate' })).toBeVisible();
-  await expect(direct.getByLabel('Switch product')).toContainText('Linked pump');
+  await expect(direct.getByLabel('Switch product').locator('option:checked')).toHaveText(
+    'Linked pump'
+  );
 
   const unknown = await context.newPage();
   await unknown.goto('/studio#product/not-a-product');

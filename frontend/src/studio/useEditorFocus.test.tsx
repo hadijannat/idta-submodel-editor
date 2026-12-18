@@ -30,6 +30,9 @@ function Page() {
         <input hidden />
         <input aria-label="By tree position" />
       </div>
+      <div data-tree="element-1-4">
+        <select aria-label="Choice by tree position" />
+      </div>
       {markings ? (
         <input key="picker" id="studio-MarkingFile" aria-label="Marking file" />
       ) : (
@@ -56,9 +59,13 @@ describe('useEditorFocus', () => {
   });
 
   it('scrolls to the named field before focusing it', () => {
+    const focused: Element[] = [];
+    scrolled.mockImplementationOnce(() => focused.push(document.activeElement!));
     act(() => ask('CompanyLogo'));
     expect(screen.getByLabelText('Logo')).toHaveFocus();
     expect(scrolled).toHaveBeenCalledWith({ block: 'center', behavior: 'instant' });
+    expect(scrolled.mock.contexts).toEqual([screen.getByLabelText('Logo')]);
+    expect(focused).toEqual([document.body]);
   });
 
   it('finds a field of another submodel by its last path segment', () => {
@@ -66,9 +73,11 @@ describe('useEditorFocus', () => {
     expect(screen.getByLabelText('Logo')).toHaveFocus();
   });
 
-  it('keeps the position in a submodel ID so each ID field stays distinct', () => {
+  it('prefers the field named by the whole key, so each submodel ID stays distinct', () => {
     act(() => ask('submodels[0].id'));
     expect(screen.getByLabelText('Nameplate ID')).toHaveFocus();
+    act(() => ask('submodels[7].id'));
+    expect(screen.getByLabelText('Wrong ID')).toHaveFocus();
   });
 
   it('opens every collapsed group around a nested field', () => {
@@ -85,6 +94,19 @@ describe('useEditorFocus', () => {
     expect(screen.getByLabelText('By element ID')).toHaveFocus();
     act(() => ask('element-1-3'));
     expect(screen.getByLabelText('By tree position')).toHaveFocus();
+    act(() => ask('element-1-4'));
+    expect(screen.getByLabelText('Choice by tree position')).toHaveFocus();
+  });
+
+  it('searches the page only for keys that are plain tree positions', () => {
+    const search = vi.spyOn(document, 'querySelector');
+    act(() => ask('element-1-3"], input'));
+    act(() => ask('element-9-9'));
+    expect(search.mock.calls).toEqual([
+      ['[data-tree="element-9-9"] input:not([hidden]), [data-tree="element-9-9"] select'],
+    ]);
+    expect(document.activeElement).toBe(document.body);
+    search.mockRestore();
   });
 
   it('returns to the same field when the request is repeated', () => {

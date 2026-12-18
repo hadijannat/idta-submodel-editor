@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { standalone } from './runtime';
 import { useProductNavigation } from './useProductNavigation';
 import { useWorkspace } from './useWorkspace';
@@ -64,7 +64,7 @@ export default function Studio() {
   // Imports and deletions publish only after IndexedDB commits. Keep those drafts
   // reserved across hash navigation, including callbacks from an earlier render.
   const reserved = useRef(new Set<string>());
-  const arrived = useCallback(() => {
+  const navigation = useProductNavigation(() => {
     // Back and Forward change the destination, but a pending save still owns its modal.
     // Keep unsaved buyer terms open over the destination. A hash change
     // must never turn a new-product action into an edit of that product.
@@ -73,8 +73,7 @@ export default function Studio() {
     setScreen('maker');
     setFocus({ key: '', sequence: 0 });
     setEdits(emptyHistory);
-  }, []);
-  const navigation = useProductNavigation(arrived);
+  });
   const active = navigation.active;
   const {
     catalogue,

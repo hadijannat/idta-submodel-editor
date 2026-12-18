@@ -121,7 +121,10 @@ describe('IdentitySection', () => {
     expect(kind).toHaveValue('NotApplicable');
     fireEvent.change(kind, { target: { value: 'Type' } });
     expect(shell().assetInformation.assetKind).toBe('Type');
-    expect(screen.queryByRole('option', { name: 'NotApplicable' })).toBeNull();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Individual unit · Instance',
+      'Product type · Type',
+    ]);
     expect(actions).toEqual(['Changed asset kind']);
   });
 
@@ -131,6 +134,19 @@ describe('IdentitySection', () => {
     expect(field).toHaveClass('invalid');
     expect(field).toHaveTextContent('Provide a unique identifier.');
     expect(document.querySelectorAll('.field.invalid')).toHaveLength(1);
+  });
+
+  it.each([
+    ['shell', 'Shell ID'],
+    ['asset', 'Global asset ID'],
+    ['submodels[0].id', 'Nameplate ID'],
+  ])('shows a problem reported for %s beside %s', (key, label) => {
+    open(product(), new Map([[key, { message: 'Enter an absolute IRI.' }]]));
+    const field = screen.getByLabelText(label).closest('.field')!;
+    expect(field).toHaveClass('invalid');
+    expect(field).toHaveTextContent('Enter an absolute IRI.');
+    expect(document.querySelectorAll('.field.invalid')).toHaveLength(1);
+    expect(document.getElementById('studio-' + key)).toBe(screen.getByLabelText(label));
   });
 
   it('relinks the shell to the submodels in model order', () => {

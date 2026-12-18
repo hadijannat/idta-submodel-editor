@@ -81,6 +81,15 @@ describe('useProductNavigation', () => {
     expect(current()).toBe(false);
   });
 
+  it('ends a mark when the user chooses the place that is already open', () => {
+    const { result } = open();
+    const current = result.current.mark();
+    const entries = history.length;
+    act(() => result.current.show(''));
+    expect(history.length).toBe(entries);
+    expect(current()).toBe(false);
+  });
+
   it('ends a mark as soon as the address changes, before the hash event', () => {
     const { result } = open();
     act(() => result.current.show('pump'));
@@ -118,6 +127,23 @@ describe('useProductNavigation', () => {
     act(() => result.current.leave('pump'));
     expect(location.hash).toBe('#product/valve');
     expect(result.current.active).toBe('valve');
+  });
+
+  it('listens once and runs the latest function it was given', () => {
+    const listen = vi.spyOn(window, 'addEventListener');
+    const first = vi.fn();
+    const latest = vi.fn();
+    const { rerender } = renderHook((run: () => void) => useProductNavigation(run), {
+      initialProps: first as () => void,
+    });
+    rerender(() => undefined);
+    rerender(latest);
+    expect(listen.mock.calls.filter(([type]) => type === 'hashchange')).toHaveLength(1);
+    address('#product/pump');
+    report();
+    expect(first).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledTimes(1);
+    listen.mockRestore();
   });
 
   it('stops listening when it unmounts', () => {
