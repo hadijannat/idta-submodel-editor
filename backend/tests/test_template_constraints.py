@@ -119,6 +119,38 @@ def test_parse_allowed_range(value, expected):
 
 
 @pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # A limit beyond what a number may be is left out, and the other kept.
+        ("[1e-500, 1]", {"min": None, "max": "1"}),
+        ("[0, 1e401]", {"min": "0", "max": None}),
+        ("[inf, 5]", {"min": None, "max": "5"}),
+        ("[1_0, 5]", {"min": None, "max": "5"}),
+        # A decimal comma is read as the separator of two limits, as before.
+        (">= 0,5", {"min": None, "max": "5"}),
+        (">= 0.5", {"min": "0.5", "max": None}),
+    ],
+)
+def test_a_limit_that_cannot_be_read_is_left_out(value, expected):
+    assert parse_allowed_range(value) == expected
+
+
+@pytest.mark.parametrize("digits", [3000, 8660, 8661, 100_000])
+def test_a_long_hexadecimal_limit_is_decided_at_once(digits):
+    # 8664 characters is the longest qualifier that is read at all. A
+    # hexadecimal limit of that length is more digits than a number may have.
+    started = time.perf_counter()
+
+    read = parse_allowed_range(">=0x" + "f" * digits)
+
+    assert time.perf_counter() - started < 1
+    if digits == 3000:
+        assert read == {"min": str(16**3000 - 1), "max": None}
+    else:
+        assert read is None
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "[" + " " * 4000 + "1",

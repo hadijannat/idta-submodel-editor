@@ -171,6 +171,23 @@ describe('the form check of integers', () => {
     expect(await errorFor(wide, name, value)).toMatchObject({ valid: false });
   });
 
+  it.each([
+    ['elements.Window.min', undefined],
+    ['elements.Window.max', undefined],
+  ])('refuses the missing end %s = %s of a required range', async (name, value) => {
+    expect(await errorFor(wide, name, value)).toMatchObject({ valid: false });
+  });
+
+  it.each([
+    ['elements.Window.min', ''],
+    ['elements.Window.max', null],
+  ])(
+    'leaves the blank end %s = %s of a required range to the server, as before',
+    async (name, value) => {
+      expect(await errorFor(wide, name, value)).toMatchObject({ valid: true });
+    }
+  );
+
   it('accepts an exponent the server reads', async () => {
     expect(await errorFor(wide, 'elements.Whole.value', '1e400')).toMatchObject({ valid: true });
   });

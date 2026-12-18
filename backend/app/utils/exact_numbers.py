@@ -42,6 +42,19 @@ _NUMBER = re.compile(
 # Integers beyond this are rounded when a browser reads them as a JSON number.
 MAX_SAFE_INTEGER = 2**53 - 1
 
+# The first integer with more than ``MAX_DIGITS`` digits.
+_TOO_LONG = 10**MAX_DIGITS
+
+
+def _fits(value: int) -> bool:
+    """
+    Whether an integer has at most ``MAX_DIGITS`` digits.
+
+    Two comparisons. Counting the digits would write them out, and writing
+    4300 digits costs as much as checking a hundred ordinary values.
+    """
+    return -_TOO_LONG < value < _TOO_LONG
+
 
 def exact_number(value: Any) -> Decimal | None:
     """
@@ -55,25 +68,26 @@ def exact_number(value: Any) -> Decimal | None:
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, int):
-        number = Decimal(value)
+        # Decided before the conversion, which is the costly step for an
+        # integer that arrived as a JSON number.
+        return Decimal(value) if _fits(value) else None
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return None
+        text = repr(value)
     else:
-        if isinstance(value, float):
-            if not math.isfinite(value):
-                return None
-            text = repr(value)
-        else:
-            text = str(value).strip()
-        if not text or len(text) > MAX_DIGITS + 2:
-            return None
-        written = _NUMBER.fullmatch(text)
-        if not written:
-            return None
-        if written.group(1) and abs(int(written.group(1))) > MAX_EXPONENT:
-            return None
-        try:
-            number = Decimal(text)
-        except InvalidOperation:  # pragma: no cover - the pattern admits only numbers
-            return None
+        text = str(value).strip()
+    if not text or len(text) > MAX_DIGITS + 2:
+        return None
+    written = _NUMBER.fullmatch(text)
+    if not written:
+        return None
+    if written.group(1) and abs(int(written.group(1))) > MAX_EXPONENT:
+        return None
+    try:
+        number = Decimal(text)
+    except InvalidOperation:  # pragma: no cover - the pattern admits only numbers
+        return None
     exponent = number.as_tuple().exponent
     if not isinstance(exponent, int):  # infinity or NaN
         return None
@@ -90,12 +104,17 @@ def is_whole(value: Any) -> bool:
     Decided on the decimal number. Converting 4300 digits to an integer only
     to learn that it can be done costs a hundred times as much.
     """
+    if isinstance(value, int):
+        # Already whole: only its length is in question.
+        return not isinstance(value, bool) and _fits(value)
     number = exact_number(value)
     return number is not None and number == number.to_integral_value()
 
 
 def exact_integer(value: Any) -> int | None:
     """Return the whole number a value stands for, or None."""
+    if isinstance(value, int):
+        return value if not isinstance(value, bool) and _fits(value) else None
     number = exact_number(value)
     if number is None or number != number.to_integral_value():
         return None

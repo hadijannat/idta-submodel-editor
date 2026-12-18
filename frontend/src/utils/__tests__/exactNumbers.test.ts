@@ -306,6 +306,19 @@ describe('requirementError with wide values', () => {
       expect(limitError(range, value)).toBeNull();
     }
   });
+
+  it('applies no limits of a value type that is not text', () => {
+    // A schema from elsewhere may carry anything where the type belongs.
+    for (const valueType of [5, {}, [], true]) {
+      const schema = field({ valueType: valueType as unknown as string });
+      expect(limitError(schema, '99999999999999999999')).toBeNull();
+    }
+    const limited = field({
+      valueType: 5 as unknown as string,
+      allowedRange: { min: '0', max: '5' },
+    });
+    expect(limitError(limited, '6')).toBe('Must be at most 5');
+  });
 });
 
 describe('isWideInteger', () => {

@@ -9,6 +9,7 @@ written package with BaSyx.
 """
 
 import json
+import re
 import time
 from decimal import Decimal
 from io import BytesIO
@@ -708,6 +709,22 @@ class TestRanges:
         assert declared["notes"] == [f"Allowed range: {text}"]
 
 
+def expected_codes(rules: dict, value_type: str) -> list[str]:
+    """The findings a set of text rules must produce for at least one value."""
+    codes = []
+    if "allowedValues" in rules:
+        codes.append(
+            "not_allowed" if rules.get("allowedValuesStrict") else "not_in_value_list"
+        )
+    elif "exampleValues" in rules:
+        codes.append("example_value")
+    if "pattern" in rules:
+        codes.append("pattern_mismatch")
+    if value_type == "xs:integer":
+        codes.append("type_mismatch")
+    return codes
+
+
 class TestLongInput:
     @pytest.mark.parametrize(
         "typed", ["1e300000", "1e2000000", "9" * 5000, "1e-300000", "1" + "0" * 4300]
@@ -742,8 +759,8 @@ class TestLongInput:
             _save(form)
 
     def test_many_short_exponents_cost_no_more_than_plain_values(self):
-        # 50,000 values of six characters each took nine seconds when each
-        # was expanded to 4300 digits, against a quarter second before.
+        # Each of these six characters was expanded to 4300 digits. A list
+        # of 50,000 took nine seconds, against a quarter second before.
         item = {"idShort": "Item", "modelType": "Property", "valueType": "xs:integer"}
         schema = {
             "elements": [
@@ -763,6 +780,391 @@ class TestLongInput:
         elapsed = time.perf_counter() - started
         assert {error.code for error in errors} == {"type_mismatch"}
         assert len(errors) == 20_000
+        assert elapsed < 3
+
+    @pytest.mark.parametrize(
+        ("value_type", "codes"),
+        [("xs:integer", set()), ("xs:long", {"out_of_range"}), ("xs:string", set())],
+    )
+    def test_many_long_json_numbers_cost_no_more_than_their_text(
+        self, value_type, codes
+    ):
+        # A JSON number arrives as an integer. Each was converted to a decimal
+        # twice and written out as text once: 20,000 took fourteen seconds,
+        # ten times what the same digits took as text.
+        item = {"idShort": "Item", "modelType": "Property", "valueType": value_type}
+        schema = {
+            "elements": [
+                {
+                    "idShort": "Values",
+                    "modelType": "SubmodelElementList",
+                    "cardinality": "[0..1]",
+                    "itemTemplate": item,
+                }
+            ]
+        }
+        longest = 10**4300 - 1
+        form = {"elements": {"Values": {"items": [{"value": longest}] * 20_000}}}
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(schema, form)
+
+        elapsed = time.perf_counter() - started
+        assert {error.code for error in errors} == codes
+        assert len(errors) == (20_000 if codes else 0)
+        assert elapsed < 3
+
+    @pytest.mark.parametrize(
+        "limits",
+        [
+            {"min": "3", "max": "7"},
+            {"min": "2.5", "max": "7.5"},
+            {"min": "-2.5", "max": "2.5"},
+            {"min": "3.0", "max": "7.00"},
+            {"min": "25e-1", "max": "0.7e1"},
+            {"min": 3, "max": 7},
+            {"min": 2.5, "max": 7.5},
+            {"min": None, "max": "-2.5"},
+            {"min": "7.000001", "max": None},
+            {"min": "-3", "max": "-3"},
+        ],
+    )
+    def test_a_json_number_meets_a_limit_as_its_text_does(self, limits):
+        # An integer is compared with the limit rounded towards it, without
+        # being turned into a decimal. The answers must be those for its text
+        # and those of plain decimal arithmetic.
+        schema = _schema()
+        _by_id(schema)["Whole"]["allowedRange"] = limits
+        low, high = (
+            None if limit is None else Decimal(str(limit))
+            for limit in (limits["min"], limits["max"])
+        )
+        outcomes = set()
+
+        for value in (-4, -3, -2, 2, 3, 7, 8):
+            outside = (low is not None and value < low) or (
+                high is not None and value > high
+            )
+            as_number = _codes(_with(Whole=value), schema)
+
+            assert as_number == _codes(_with(Whole=str(value)), schema), value
+            assert as_number == ({("Whole", "out_of_range")} if outside else set()), (
+                value
+            )
+            outcomes.add(outside)
+
+        assert outcomes == {True, False}
+
+    @pytest.mark.parametrize("field", ["Whole", "Factor", "Serial", "Counter", "Short"])
+    def test_a_json_number_with_too_many_digits_is_refused_as_its_text_is(self, field):
+        # Decided by two comparisons, without writing the integer out.
+        for value, text in (
+            (10**4300, "1" + "0" * 4300),
+            (-(10**4300), "-1" + "0" * 4300),
+        ):
+            assert _codes(_with(**{field: value})) == {(field, "type_mismatch")}
+            assert _codes(_with(**{field: text})) == {(field, "type_mismatch")}
+            # The export refuses it too. The message is Python's own, because
+            # the value cannot be written into one.
+            with pytest.raises(ValueError):
+                _save(_with(**{field: value}))
+
+        longest = 10**4300 - 1
+        accepted = set() if field in ("Whole", "Factor") else {(field, "out_of_range")}
+        assert _codes(_with(**{field: longest})) == accepted
+        assert _codes(_with(**{field: str(longest)})) == accepted
+
+    def test_a_json_number_meets_the_limits_of_its_type_as_its_text_does(self):
+        for field, low, high in (
+            ("Serial", -(2**63), 2**63 - 1),
+            ("Counter", 0, 2**64 - 1),
+        ):
+            for value in (low - 1, low, high, high + 1):
+                as_number = _codes(_with(**{field: value}))
+
+                assert as_number == _codes(_with(**{field: str(value)})), value
+                assert (as_number == set()) is (low <= value <= high), value
+
+    def test_the_ends_of_a_range_are_ordered_whichever_way_each_is_written(self):
+        wide = 9007199254740993
+        for low, high, swapped in (
+            (wide, wide + 1, False),
+            (wide + 1, wide, True),
+            (str(wide + 1), wide, True),
+            (wide + 1, str(wide), True),
+            (wide, str(wide + 1), False),
+            (wide, str(wide), False),
+        ):
+            codes = _codes(_with(Window={"min": low, "max": high}))
+
+            assert (("Window", "range_order") in codes) is swapped, (low, high)
+
+    @pytest.mark.parametrize("as_text", [False, True], ids=["numbers", "text"])
+    def test_many_long_range_ends_meet_long_limits_at_once(self, as_text):
+        # Both limits were read again for each end of each Range: 20,000
+        # Ranges of JSON numbers took twenty-four seconds.
+        longest = 10**4300 - 1
+        item = {
+            "idShort": "Item",
+            "modelType": "Range",
+            "valueType": "xs:integer",
+            "allowedRange": {"min": "-" + "9" * 4300, "max": "9" * 4299},
+        }
+        schema = {
+            "elements": [
+                {
+                    "idShort": "Values",
+                    "modelType": "SubmodelElementList",
+                    "cardinality": "[0..1]",
+                    "itemTemplate": item,
+                }
+            ]
+        }
+        low, high = (
+            (-longest, longest) if not as_text else (str(-longest), str(longest))
+        )
+        count = 2_000 if as_text else 20_000
+        form = {"elements": {"Values": {"items": [{"min": low, "max": high}] * count}}}
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(schema, form)
+
+        elapsed = time.perf_counter() - started
+        # The lower end is the lower limit itself. The upper end is ten times
+        # the upper limit.
+        assert {error.code for error in errors} == {"out_of_range"}
+        assert len(errors) == count
+        assert all("at most" in error.message for error in errors)
+        assert elapsed < 3
+
+    @pytest.mark.parametrize(
+        "limit",
+        [
+            [3],
+            {"min": 3},
+            ("3",),
+            "9" * 4303,
+            10**5000,
+            float("inf"),
+            float("nan"),
+            True,
+            "",
+        ],
+        ids=[
+            "list",
+            "dict",
+            "tuple",
+            "long-text",
+            "long-integer",
+            "inf",
+            "nan",
+            "true",
+            "empty",
+        ],
+    )
+    def test_a_limit_that_is_no_number_bounds_nothing(self, limit):
+        # A limit is kept once read, and a list or a dictionary cannot be
+        # kept. None of these may raise, and none is a limit.
+        schema = _schema()
+        _by_id(schema)["Whole"]["allowedRange"] = {"min": limit, "max": limit}
+
+        for value in (-(10**30), 0, "5", 10**30):
+            assert _codes(_with(Whole=value), schema) == set(), value
+
+    def test_a_limit_is_read_once_and_only_a_short_one_is_kept(self):
+        from app.services import validation
+
+        validation._read_limit.cache_clear()
+        schema = _schema()
+        _by_id(schema)["Whole"]["allowedRange"] = {"min": "3", "max": "9" * 4303}
+
+        for value in (2, "2", 3, "3"):
+            _codes(_with(Whole=value), schema)
+
+        kept = validation._read_limit.cache_info()
+        # The limits of the type of each field in the form are kept as well.
+        assert kept.hits > 0
+        assert 0 < kept.currsize < 20
+
+        # A text too long for a number, a number behind more blanks than a
+        # number has digits, and an integer too long are read each time.
+        validation._read_limit.cache_clear()
+        assert validation._limit("3") == (Decimal(3), 3, 3)
+        assert validation._limit("2.5") == (Decimal("2.5"), 3, 2)
+        assert validation._limit("-2.5") == (Decimal("-2.5"), -2, -3)
+        assert validation._read_limit.cache_info().currsize == 3
+        assert validation._limit("9" * 4303) is None
+        assert validation._limit(" " * 5000 + "7") == (Decimal(7), 7, 7)
+        assert validation._limit(10**5000) is None
+        assert validation._limit(-(10**5000)) is None
+        assert validation._limit([3]) is None
+        assert validation._read_limit.cache_info().currsize == 3
+
+    def test_no_more_than_a_fixed_number_of_limits_is_kept(self):
+        from app.services import validation
+
+        schema = _schema()
+        for limit in range(1_000, 1_400):
+            _by_id(schema)["Whole"]["allowedRange"] = {"min": str(limit), "max": None}
+            assert _codes(_with(Whole=limit - 1), schema) == {("Whole", "out_of_range")}
+            assert _codes(_with(Whole=limit), schema) == set()
+
+        assert validation._read_limit.cache_info().currsize <= 128
+
+    def test_a_kept_limit_answers_for_its_own_spelling_only(self):
+        # 3, 3.0 and "3.5" are different limits, and true is none at all
+        # although it equals 1.
+        schema = _schema()
+        answers = []
+        for limit in (1, True, 1.0, "1.5", 1, True):
+            _by_id(schema)["Whole"]["allowedRange"] = {"min": None, "max": limit}
+            answers.append(_codes(_with(Whole=2), schema) == set())
+            assert _codes(_with(Whole=1), schema) == set()
+
+        assert answers == [False, True, False, False, False, True]
+
+    @pytest.mark.parametrize(
+        "rules",
+        [
+            {"exampleValues": ["42", " 77 ", "-5", "0", "1"]},
+            {"allowedValues": [{"value": "42"}, {"value": "-5"}, {"value": 77}]},
+            {
+                "allowedValues": [{"value": "42"}, {"value": "-5"}],
+                "allowedValuesStrict": True,
+            },
+            {"pattern": "[0-9]{2}"},
+            {"pattern": "-?[0-9]{1,1000}"},
+            {"pattern": "4.*", "exampleValues": ["42"]},
+            {"maxLength": 1},
+            {},
+        ],
+        ids=["examples", "list", "strict", "digits", "any", "both", "length", "none"],
+    )
+    @pytest.mark.parametrize("value_type", ["xs:integer", "xs:string"])
+    def test_a_json_number_meets_the_text_rules_as_before(self, rules, value_type):
+        # An integer is written out only when it can match what it is compared
+        # with. The answers must be those of writing every integer out, which
+        # is what the checks did before.
+        element = {
+            "idShort": "Value",
+            "modelType": "Property",
+            "valueType": value_type,
+            "cardinality": "[0..1]",
+            **rules,
+        }
+        answers = set()
+        for value in (
+            0,
+            1,
+            -5,
+            5,
+            42,
+            43,
+            77,
+            -42,
+            420,
+            10**15,
+            10**1999,
+            10**2000,
+            -(10**2399),
+            10**4299,
+            3.5,
+        ):
+            errors, warnings = validate_form_data(
+                {"elements": [element]}, {"elements": {"Value": {"value": value}}}
+            )
+            found = {problem.code for problem in errors + warnings}
+            text = str(value)
+            allowed = [str(o["value"]) for o in rules.get("allowedValues", [])]
+            expected = set()
+            if allowed and text not in allowed:
+                expected.add(
+                    "not_allowed"
+                    if rules.get("allowedValuesStrict")
+                    else "not_in_value_list"
+                )
+            if (
+                "pattern" in rules
+                and len(text) <= 2000
+                and not re.fullmatch(rules["pattern"], text)
+            ):
+                expected.add("pattern_mismatch")
+            if (
+                not allowed
+                and text not in ("0", "1")
+                and text
+                in {example.strip() for example in rules.get("exampleValues", [])}
+            ):
+                expected.add("example_value")
+            if value_type == "xs:integer" and isinstance(value, float):
+                # A value of the wrong type is not checked any further.
+                expected = {"type_mismatch"}
+
+            assert found == expected, value
+            answers |= found
+
+        assert answers >= set(expected_codes(rules, value_type))
+
+    def test_a_boolean_meets_the_text_rules_as_the_text_the_model_writes(self):
+        # true and false, in lower case, as before.
+        element = {
+            "idShort": "Value",
+            "modelType": "Property",
+            "valueType": "xs:boolean",
+            "cardinality": "[0..1]",
+            "pattern": "true|false",
+            "exampleValues": ["true"],
+        }
+
+        for value in (True, False):
+            errors, warnings = validate_form_data(
+                {"elements": [element]}, {"elements": {"Value": {"value": value}}}
+            )
+
+            assert errors == [] and warnings == [], value
+
+        errors, _ = validate_form_data(
+            {"elements": [element | {"pattern": "True|False"}]},
+            {"elements": {"Value": {"value": True}}},
+        )
+        assert [error.code for error in errors] == ["pattern_mismatch"]
+
+    def test_many_long_json_numbers_meet_the_text_rules_at_once(self):
+        # With a pattern, a value list or examples, each integer was written
+        # out to be compared: eight seconds for 20,000, on `main` as well.
+        item = {
+            "idShort": "Item",
+            "modelType": "Property",
+            "valueType": "xs:integer",
+            "pattern": "[0-9]{1,40}",
+            "exampleValues": ["9" * 60],
+        }
+        listed = {**item, "idShort": "Listed", "allowedValues": [{"value": "9" * 80}]}
+        schema = {
+            "elements": [
+                {
+                    "idShort": name,
+                    "modelType": "SubmodelElementList",
+                    "cardinality": "[0..1]",
+                    "itemTemplate": template,
+                }
+                for name, template in (("Values", item), ("Choices", listed))
+            ]
+        }
+        longest = 10**4300 - 1
+        items = {"items": [{"value": longest}] * 10_000}
+        started = time.perf_counter()
+
+        errors, warnings = validate_form_data(
+            schema, {"elements": {"Values": items, "Choices": items}}
+        )
+
+        elapsed = time.perf_counter() - started
+        # A text of 4300 digits is too long for the pattern to be tried, and
+        # so is the integer.
+        assert errors == []
+        assert {warning.code for warning in warnings} == {"not_in_value_list"}
+        assert len(warnings) == 10_000
         assert elapsed < 3
 
     def test_many_long_doubles_in_a_form_a_float_reads_are_checked_at_once(self):
@@ -1020,3 +1422,37 @@ class TestOverHttp:
         assert response.status_code == 200, response.text
         assert response.json()["valid"] is False
         assert time.perf_counter() - started < 3
+
+    @pytest.mark.parametrize(
+        "route", ["/api/editor/validate/wide", "/api/export/wide?format=aasx"]
+    )
+    def test_a_json_number_too_long_to_write_does_not_reach_the_checks(
+        self, client, route
+    ):
+        # Python does not read an integer of more than 4300 digits from JSON,
+        # so the request is refused before it is validated or exported.
+        body = json.dumps(_form(self._uploaded(client))).replace(
+            json.dumps(str(ABOVE_SAFE)), "1" + "0" * 4300, 1
+        )
+        assert "1" + "0" * 4300 in body
+
+        response = client.post(
+            route, content=body, headers={"Content-Type": "application/json"}
+        )
+
+        assert 400 <= response.status_code < 500, response.text[:200]
+
+    @pytest.mark.parametrize("value_type", ["xs:integer", "xs:long", "xs:string"])
+    def test_the_longest_json_number_is_decided_by_the_validate_route(
+        self, client, value_type
+    ):
+        form = _form(self._uploaded(client))
+        field = {"xs:integer": "Whole", "xs:long": "Serial", "xs:string": "Note"}[
+            value_type
+        ]
+        form["elements"][field] = {"value": 10**4300 - 1}
+
+        response = client.post("/api/editor/validate/wide", json=form)
+
+        assert response.status_code == 200, response.text[:200]
+        assert response.json()["valid"] is (value_type != "xs:long")

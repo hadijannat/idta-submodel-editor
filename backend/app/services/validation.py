@@ -7,6 +7,7 @@ Keeps API validation logic consistent across validate/export/hydrate endpoints.
 import math
 import re
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any
 
 from app.schemas.form_data import ValidationError
@@ -18,12 +19,16 @@ from app.services.occurrences import (
     is_repeatable,
     max_occurrences,
 )
-from app.utils.exact_numbers import exact_number, is_whole
+from app.utils.exact_numbers import MAX_DIGITS, exact_number, is_whole
 from app.utils.xsd_mapping import get_integer_bounds
 
 # Longest value a template-supplied regular expression is applied to. Keeps
 # pathological patterns from stalling a request.
 _MAX_PATTERN_INPUT = 2000
+
+# The longest text of a limit that is kept once read: as long as a number
+# can be.
+_MAX_LIMIT_TEXT = MAX_DIGITS + 2
 
 _URI_SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:[^\s]+$")
 _IRDI_PATTERN = re.compile(r"^\d{4}-\d#\d{2}-[A-Z]{3}\d{3}#\d{3}$")
@@ -515,13 +520,17 @@ def _base_language(lang: str) -> str:
     return str(lang).strip().lower().split("-", 1)[0]
 
 
-def _as_number(value: Any) -> Decimal | None:
+def _as_number(value: Any) -> Decimal | int | None:
     """
     Return a value as a number that compares exactly.
 
     A number too long to read exactly is compared as the float it rounds to,
     as before, so that a value such as ``1e5000`` still exceeds every maximum.
+    An integer stays an integer: turning the 4300 digits of a JSON number
+    into a decimal costs ten times what reading them from text does.
     """
+    if isinstance(value, int) and not isinstance(value, bool) and is_whole(value):
+        return value
     number = exact_number(value)
     if number is not None or value is None or isinstance(value, bool):
         return number
@@ -536,16 +545,50 @@ def _as_number(value: Any) -> Decimal | None:
     return Decimal(repr(approximate))
 
 
-def _outside(number: Decimal, low: Any, high: Any, label: str) -> str | None:
-    low_number, high_number = exact_number(low), exact_number(high)
-    if low_number is not None and number < low_number:
+@lru_cache(maxsize=128, typed=True)
+def _read_limit(limit: Any) -> tuple[Decimal, int, int] | None:
+    number = exact_number(limit)
+    if number is None:
+        return None
+    return number, math.ceil(number), math.floor(number)
+
+
+def _limit(limit: Any) -> tuple[Decimal, int, int] | None:
+    """
+    A limit as a number, and rounded up and down to whole numbers.
+
+    Every value of a list meets the same limits, so a limit is read once and
+    kept. Only what a schema ordinarily holds is kept: a number, or text no
+    longer than a number can be. Anything else is read each time.
+    """
+    if isinstance(limit, bool) or limit is None:
+        return None
+    if isinstance(limit, int):
+        # An integer too long to be a number is no limit, and is not kept.
+        return _read_limit(limit) if is_whole(limit) else None
+    if isinstance(limit, float) or (
+        isinstance(limit, str) and len(limit) <= _MAX_LIMIT_TEXT
+    ):
+        return _read_limit(limit)
+    return _read_limit.__wrapped__(limit)
+
+
+def _outside(number: Decimal | int, low: Any, high: Any, label: str) -> str | None:
+    lowest, highest = _limit(low), _limit(high)
+    # An integer is below a limit exactly when it is below the limit rounded
+    # up, and above it when above the limit rounded down. Compared that way
+    # it need not become a decimal first.
+    whole = isinstance(number, int)
+    if lowest is not None and number < (lowest[1] if whole else lowest[0]):
         return f"Value must be at least {low} ({label})"
-    if high_number is not None and number > high_number:
+    if highest is not None and number > (highest[2] if whole else highest[0]):
         return f"Value must be at most {high} ({label})"
     return None
 
 
-def _range_violation(schema_elem: dict[str, Any], number: Decimal | None) -> str | None:
+def _range_violation(
+    schema_elem: dict[str, Any], number: Decimal | int | None
+) -> str | None:
     """Check a number against SMT/AllowedRange and the XSD type bounds."""
     if number is None:
         return None
@@ -572,19 +615,29 @@ def _validate_property_requirements(
     elem_path: str,
 ) -> None:
     """Check a Property value against the requirements of the template."""
-    text = str(value).strip() if not isinstance(value, bool) else str(value).lower()
-
     allowed = [
         str(option.get("value"))
         for option in schema_elem.get("allowedValues") or []
         if isinstance(option, dict) and option.get("value") is not None
     ]
+    pattern = schema_elem.get("pattern")
+    examples = {str(e).strip() for e in schema_elem.get("exampleValues") or []}
+    # The value list, the pattern and the examples compare the value as text.
+    text = _as_text(
+        value,
+        max(
+            [_MAX_PATTERN_INPUT if pattern else 0]
+            + [len(option) for option in allowed]
+            + [len(example) for example in examples]
+        ),
+    )
     if allowed:
         is_boolean = isinstance(value, bool) or "bool" in str(
             schema_elem.get("valueType") or ""
         ).lower()
-        matches = text in allowed or (
-            is_boolean and text.lower() in {option.lower() for option in allowed}
+        matches = text is not None and (
+            text in allowed
+            or (is_boolean and text.lower() in {option.lower() for option in allowed})
         )
         if not matches:
             preview = ", ".join(allowed[:8]) + (" ..." if len(allowed) > 8 else "")
@@ -605,8 +658,7 @@ def _validate_property_requirements(
                     )
                 )
 
-    pattern = schema_elem.get("pattern")
-    if pattern and len(text) <= _MAX_PATTERN_INPUT:
+    if pattern and text is not None and len(text) <= _MAX_PATTERN_INPUT:
         try:
             if re.fullmatch(pattern, text) is None:
                 errors.append(
@@ -626,7 +678,7 @@ def _validate_property_requirements(
         )
 
     max_length = schema_elem.get("maxLength")
-    if isinstance(max_length, int) and isinstance(value, str) and len(text) > max_length:
+    if isinstance(max_length, int) and isinstance(value, str) and len(value.strip()) > max_length:
         warnings.append(
             ValidationError(
                 field=elem_path,
@@ -651,8 +703,7 @@ def _validate_property_requirements(
             )
 
     if not allowed and not isinstance(value, bool) and text not in ("0", "1"):
-        examples = {str(e).strip() for e in schema_elem.get("exampleValues") or []}
-        if text in examples:
+        if text is not None and text in examples:
             warnings.append(
                 ValidationError(
                     field=elem_path,
@@ -660,6 +711,23 @@ def _validate_property_requirements(
                     code="example_value",
                 )
             )
+
+
+def _as_text(value: Any, longest: int) -> str | None:
+    """
+    A value as text, or None for an integer longer than ``longest`` characters.
+
+    The text is only compared with texts of at most ``longest`` characters. An
+    integer of more than four bits for each of them has more digits than that
+    and equals none of them. Writing such an integer out to find that it
+    matches nothing would cost more than every other check: 4300 digits take
+    as long as a few hundred ordinary values.
+    """
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, int) and value.bit_length() > 4 * longest:
+        return None
+    return str(value).strip()
 
 
 def _parse_cardinality(cardinality: str) -> tuple[int, int | None]:
@@ -689,7 +757,10 @@ def _value_matches_type(value: Any, value_type: str | None) -> bool:
             # 9007199254740993.5 for a whole number.
             return isinstance(normalized_value, bool) or is_whole(normalized_value)
         if "decimal" in type_str:
-            # xs:decimal has neither infinity nor NaN.
+            # xs:decimal has neither infinity nor NaN. An integer is one
+            # whenever it is not too long, which needs no conversion.
+            if isinstance(normalized_value, int):
+                return is_whole(normalized_value)
             return exact_number(normalized_value) is not None
         if any(t in type_str for t in ("float", "double")):
             float(normalized_value)

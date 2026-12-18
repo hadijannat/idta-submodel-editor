@@ -201,7 +201,7 @@ const INTEGER_LIMITS: Record<string, Limits> = {
 
 /** The exact limits of an integer type, or null for any other type. */
 export function integerLimits(valueType: string | null | undefined): Limits | null {
-  if (!valueType) return null;
+  if (typeof valueType !== 'string' || !valueType) return null;
   const name = valueType.trim().replace(/^xsd:/, 'xs:');
   return Object.prototype.hasOwnProperty.call(INTEGER_LIMITS, name) ? INTEGER_LIMITS[name] : null;
 }

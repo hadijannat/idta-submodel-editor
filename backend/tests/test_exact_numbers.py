@@ -480,3 +480,67 @@ def test_the_space_around_a_number_is_what_the_browser_removes_too():
     ]
     assert all(exact_number(chr(code) + "5" + chr(code)) == 5 for code in space)
     assert exact_number("\ufeff5") is None
+
+
+# --------------------------------------------------------------------------
+# Integers that arrive as JSON numbers
+# --------------------------------------------------------------------------
+
+LONGEST = 10**MAX_DIGITS - 1
+
+
+@pytest.mark.parametrize(
+    "value",
+    [0, 1, -1, 2**53 + 1, -(2**64), LONGEST, -LONGEST],
+    ids=["0", "1", "-1", "above-safe", "below-64-bit", "longest", "-longest"],
+)
+def test_an_integer_is_read_as_its_text_is(value):
+    assert exact_number(value) == exact_number(str(value)) == Decimal(value)
+    assert exact_integer(value) == value
+    assert type(exact_integer(value)) is int
+    assert is_whole(value) is True
+
+
+@pytest.mark.parametrize(
+    "value",
+    [LONGEST + 1, -LONGEST - 1, 10**5000, -(10**5000)],
+    ids=["one-digit-more", "-one-digit-more", "5000-digits", "-5000-digits"],
+)
+def test_an_integer_with_too_many_digits_is_not_read(value):
+    assert exact_number(value) is None
+    assert exact_integer(value) is None
+    assert is_whole(value) is False
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_a_boolean_is_not_read_as_an_integer(value):
+    assert exact_number(value) is None
+    assert exact_integer(value) is None
+    assert is_whole(value) is False
+
+
+def test_an_integer_is_judged_by_its_size_and_not_converted():
+    # A JSON number is an integer already. Turning 4300 digits into a decimal
+    # or into text costs a quarter of a millisecond each time, which made
+    # 20,000 such values take fourteen seconds to check.
+    started = time.perf_counter()
+
+    for _ in range(20_000):
+        assert is_whole(LONGEST) is True
+        assert exact_integer(-LONGEST) == -LONGEST
+
+    assert time.perf_counter() - started < 1
+
+
+def test_an_integer_of_any_length_is_refused_before_it_is_converted():
+    # Reachable where the interpreter's own limit on digits is switched off.
+    # Converting two million digits takes seconds.
+    huge = 10**2_000_000
+    started = time.perf_counter()
+
+    for value in (huge, -huge) * 50:
+        assert exact_number(value) is None
+        assert exact_integer(value) is None
+        assert is_whole(value) is False
+
+    assert time.perf_counter() - started < 1

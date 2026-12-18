@@ -36,25 +36,36 @@ decimal digits. This changes the API and the TypeScript type.
 worker busy for 43 seconds, because the nine characters were expanded to two
 million digits. An integer or `xs:decimal` value is now read only when it is
 written in the digits 0 to 9 and in at most 4302 characters, has at most 4300
-digits before and 4300 places after the decimal point, and has an exponent of
-at most 400 either way, written in at most six digits. That is decided before
+digits before the decimal point, zeros in front not counted, and at most 4300
+places after it, and has an exponent of at most 400 either way, written in at
+most six digits. That is decided before
 anything is expanded, so `1e4299` is not turned into 4300 digits either: a
 list of 20,000 such values is refused in 0.15 seconds. Long text that is not
 a number is refused as quickly: the pattern takes a run of digits whole, so
 4,301 digits and a letter are not tried again at every digit.
+Review found that an integer sent as a JSON number took another path: 20,000
+integers of 4300 digits took 14 seconds to check, because each was written
+out as text and turned into a decimal, where `main` refused them in a tenth
+of a second. Such an integer is now held to the 4300 digits by two
+comparisons, stays an integer while it is compared, and is written out only
+when it is short enough to equal the pattern, allowed value or example it is
+compared with. A limit is read once and kept for the next value. The same
+list now takes a tenth of a second, and 1.5 seconds when the integers are
+sent as text.
 `xs:double` and `xs:float` values have no digit limit and are rounded by a
 double as before. The server used to accept `1_000` and digits of other
 scripts as numbers. It now refuses them, as the browser did.
 **P2 · Classic editor.** The pattern that read an `SMT/AllowedRange`
-qualifier took time that grew with the cube of its length: 2,000 spaces took
-about nine seconds, on `main` as well. The qualifier comes from the uploaded
+qualifier took time that grew with the cube of its length: a bracket, 2,000
+spaces and a digit took about eight seconds, on `main` as well. The qualifier comes from the uploaded
 package. It is now split in one pass, each end is read as any other number,
 and a qualifier longer than two numbers can be is not read at all. The new reader and the old pattern agree on
 4,043,873 generated texts.
 **P3 · Template audit.** `backend/scripts/audit_template_coverage.py`
 compared its sample value with the allowed range as numbers and would have
 failed on the new text limits. It also gave the text `Example` to a required
-`xs:long`, `xs:short` or `xs:byte` Property, which validation now refuses.
+Property of `xs:long`, `xs:short`, `xs:byte` or one of their unsigned types,
+which validation now refuses.
 Both are corrected. The Studio catalogue built from the pinned IDTA commit is
 the same on `main` and with this change.
 **P3 · Open · Smart Mapper.** The CSV and spreadsheet mapper in
@@ -75,10 +86,11 @@ the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
 checks of values, the order of the repeated ranges, identifiers, references,
 semantics and the file hash passed. The test suite sends the same package
-through the upload, export and validation routes. Of 97 single faults tried
-in the changed code, all 97 fail a test. The browser and the server decide
+through the upload, export and validation routes. Of 124 single faults tried
+in the changed code, all 124 fail a test. The browser and the server decide
 the 181 cases of one shared file alike: 90 numbers, 20 long numbers, 22
-orderings and 49 limits. Both remove the same space around a number. Firefox
+orderings and 49 limits. The two readers remove the same space around a
+number. Firefox
 and WebKit were not available for the browser run, and the two new browser
 tests run in the nightly suite, not before a merge.
 
