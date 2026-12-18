@@ -70,9 +70,12 @@ Evidence: a synthetic package with wide values, a repeated Range, optional
 blanks, a shell, a concept description and a supplementary file was opened in
 the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
-checks of values, order, identifiers, references, semantics and the file
-hash passed. Of 62 single faults tried in the changed code, all 62 fail a
-test. Firefox and WebKit were not available for the browser run.
+checks of values, the order of the repeated ranges, identifiers, references,
+semantics and the file hash passed. Of 81 single faults tried in the changed
+code, all 81 fail a test. The browser and the server decide the 159 cases of
+one shared file alike: 75 numbers, 13 long numbers, 22 orderings and 49
+limits. Firefox and WebKit were not available for the browser run, and the
+two new browser tests run in the nightly suite, not before a merge.
 
 ### Studio model modules · 2026-12-18
 
