@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { useText } from './locale';
 import { changeId, makeShell, shellOf, subRef, titleFor, uuid } from './model';
 import { Icon } from './ui';

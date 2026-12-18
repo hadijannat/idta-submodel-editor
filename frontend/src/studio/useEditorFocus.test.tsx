@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

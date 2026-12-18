@@ -18,15 +18,19 @@ open, and Skip is hidden when no step follows. A browser test reproduced the
 fault at two widths with a replaced tool list.
 **P2 · Open · Dataspace switch.** The switch on the Dataspace Publishing
 card stores the setting, but a running backend applies it only in part. Each
-backend process reads the setting once and keeps it, so only the process that
-stored the switch refuses or accepts dataspace requests by the new value.
-With two local processes sharing one settings folder, the first went on
-accepting dataspace requests after the second had stored the switch as off.
-The Kubernetes base runs three backend replicas. The cached tool list is not
+backend process reads the setting once and keeps it, so a process that read
+it before the switch was stored by another goes on refusing or accepting
+dataspace requests by the old value. With two local processes sharing one
+settings folder, the first went on accepting dataspace requests after the
+second had stored the switch as off. The Kubernetes manifests run several
+backend replicas under an autoscaler. The cached tool list is not
 refreshed either and the tool is not started, so the card and the step change
-only after a restart. Until every backend process has restarted, switching
-dataspace off does not close its API everywhere. This change leaves the
-backend as it is and corrects the guide.
+only after a restart. Queued dataspace tasks do not check the switch. Until
+every backend process has restarted, switching dataspace off does not close
+its API everywhere. This change leaves the backend as it is and corrects the
+guide. The code is in `backend/app/services/settings_service.py`,
+`backend/app/routers/dataspace.py`, `backend/app/services/tools/registry.py`
+and `backend/app/services/dataspace/tasks.py`.
 **P3 · Supplier Studio.** After Fix had moved focus to a field, adding or
 removing a marking moved focus back to that field. Focus now follows a
 request again only when the request is repeated or its field has become a
@@ -39,7 +43,7 @@ cover how the Studio and the classic editor use these modules. Reverting the
 wizard fix, removing the guard on an edit made during Back or removing the
 focus rule from the editor failed no required check. A component test now
 covers the Studio, and the wizard browser test runs in the smoke suite on
-every pull request. Of 37 single faults tried, 34 now fail a required check.
+every pull request. Of 39 single faults tried, 36 now fail a required check.
 The three that pass are a dialog close that predates this change, a second
 step check that no control can reach and a part of the focus layout name
 that every change of section by the user already accompanies with a new

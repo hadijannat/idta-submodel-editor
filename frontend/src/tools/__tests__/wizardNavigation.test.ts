@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { describe, expect, it } from 'vitest';
 
 import { adjacentStep, canOpenStep, openStepIds } from '../wizardNavigation';
@@ -62,6 +63,8 @@ describe('canOpenStep', () => {
   it('needs a template for configuration and a loaded schema for later steps', () => {
     expect(canOpenStep(2, open, { template: false, schema: false })).toBe(false);
     expect(canOpenStep(2, open, { template: true, schema: false })).toBe(true);
+    expect(canOpenStep(3, open, { template: true, schema: false })).toBe(false);
+    expect(canOpenStep(3, open, ready)).toBe(true);
     expect(canOpenStep(5, open, { template: true, schema: false })).toBe(false);
     expect(canOpenStep(5, open, ready)).toBe(true);
   });

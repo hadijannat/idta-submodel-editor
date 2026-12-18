@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { useSyncExternalStore } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +40,7 @@ const element = (idShort: string, modelType = 'Property', more: object = {}): El
 const words = (idShort: string, text?: string) =>
   element(idShort, 'MultiLanguageProperty', text ? { value: [{ language: 'en', text }] } : {});
 // The nameplate fields the editor shows. A product fills all but the marking file.
-function nameplate(id?: string, postalCode = '8010'): Submodel {
+function nameplate(id?: string, postalCode = '8010', marked = false): Submodel {
   const value = (text: string) => (id ? { value: text } : {});
   return {
     modelType: 'Submodel',
@@ -76,8 +77,11 @@ function nameplate(id?: string, postalCode = '8010'): Submodel {
           {
             modelType: 'SubmodelElementCollection',
             value: [
-              element('MarkingFile', 'File', { contentType: 'image/png' }),
-              element('TypeOfConformityRegulation', 'Property', value('CE')),
+              element('MarkingFile', 'File', {
+                contentType: 'image/png',
+                ...(marked ? { value: '/aasx/files/ce.png' } : {}),
+              }),
+              element('TypeOfConformityRegulation', 'Property', marked ? {} : value('CE')),
               ...[
                 'IdentifierOfCertificate',
                 'CertificateSupplement',
@@ -108,9 +112,9 @@ const product = (id: string): Draft => ({
   },
 });
 // One empty marking file and one identifier with a trailing space.
-function plated(id: string, postalCode?: string): Draft {
+function plated(id: string, postalCode?: string, marked?: boolean): Draft {
   const submodels = [
-    nameplate(id, postalCode),
+    nameplate(id, postalCode, marked),
     { modelType: 'Submodel', id: 'urn:test:' + id + ':data ', idShort: 'TechnicalData' },
   ];
   return {
@@ -430,6 +434,21 @@ describe('Studio corrections', () => {
     screen.getByDisplayValue('CE').focus();
     open(/Template fields/);
     expect(picker()).toHaveFocus();
+  });
+
+  it('returns to a marking field after Remove group and Add marking', () => {
+    // The marking has its file, so the first open template field is the regulation.
+    start([plated('pump', undefined, true)]);
+    const regulation = () => document.getElementById('studio-TypeOfConformityRegulation');
+    open(/Template fields/);
+    expect(regulation()).toHaveFocus();
+
+    open('Remove group');
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Remove markings'));
+    expect(regulation()).toBeNull();
+
+    open('Add marking');
+    expect(regulation()).toHaveFocus();
   });
 
   it('leaves focus on the next field the user edits after a correction', () => {

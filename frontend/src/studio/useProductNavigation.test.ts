@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { urlId, useProductNavigation } from './useProductNavigation';
@@ -12,7 +13,10 @@ beforeEach(() => {
   address('');
   arrived.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe('useProductNavigation', () => {
   it('opens the product named by a deep link', () => {
@@ -50,7 +54,6 @@ describe('useProductNavigation', () => {
     expect(location.pathname + location.search + location.hash).toBe('/studio');
     expect(push).toHaveBeenCalledTimes(2);
     expect(arrived).not.toHaveBeenCalled();
-    push.mockRestore();
   });
 
   it('keeps the query string when it opens a product', () => {
@@ -143,7 +146,6 @@ describe('useProductNavigation', () => {
     report();
     expect(first).not.toHaveBeenCalled();
     expect(latest).toHaveBeenCalledTimes(1);
-    listen.mockRestore();
   });
 
   it('stops listening when it unmounts', () => {

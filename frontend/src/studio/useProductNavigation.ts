@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 /** The product named in the address bar, or an empty string for the product list. */

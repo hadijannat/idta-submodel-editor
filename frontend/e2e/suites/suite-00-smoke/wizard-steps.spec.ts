@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 /**
  * Wizard steps open only when they can, and a step whose tool is switched off
  * while it is on screen can be left.

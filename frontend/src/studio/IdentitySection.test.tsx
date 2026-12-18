@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -62,6 +63,7 @@ describe('IdentitySection', () => {
     const start = product();
     open(start);
     expect(screen.getByLabelText('Draft label')).toHaveValue('pump');
+    expect(screen.getByLabelText('Draft label')).toHaveAttribute('maxlength', '100');
     expect(screen.getByLabelText('Kind of asset')).toHaveValue('Instance');
     expect(screen.getByLabelText('Shell ID')).toHaveValue(shell().id);
     expect(screen.getByLabelText('Global asset ID')).toHaveValue(

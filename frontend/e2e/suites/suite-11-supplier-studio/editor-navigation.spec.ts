@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 import { expect, test, type Page } from '@playwright/test';
 import { button, download, elements, saved } from './studio-helpers';
 
