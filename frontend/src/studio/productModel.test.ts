@@ -45,7 +45,7 @@ describe('overlapping product model checks', () => {
   // A renamed key or a dropped row would otherwise shrink the comparison unnoticed.
   it('runs the whole shared corpus', () => {
     expect([cases.identities.length, cases.files.length, cases.countries.length]).toEqual([
-      21, 30, 8,
+      23, 30, 8,
     ]);
     for (const rows of [cases.identities, cases.files])
       expect(new Set(rows.map((row) => row.name)).size).toBe(rows.length);
@@ -108,6 +108,40 @@ describe('overlapping product model checks', () => {
       value: [{ idShort: 'CountryCode', modelType: 'Property', value }],
     });
     check(d, 'template', valid, 'CountryCode');
+  });
+
+  it('reads the same 29 characters as surrounding space as the service', () => {
+    const run = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    const spaces = [
+      ...run(0x9, 0xd),
+      ...run(0x1c, 0x20),
+      ...[0x85, 0xa0, 0x1680],
+      ...run(0x2000, 0x200a),
+      ...[0x2028, 0x2029, 0x202f, 0x205f, 0x3000],
+    ];
+    expect(spaces).toHaveLength(29);
+    const near = [0x8, 0xe, 0x1b, 0x21, 0x84, 0x86, 0xa1, 0x180e, 0x1fff, 0x200b, 0x2027, 0x202a];
+    const padded = (id: string) => {
+      const d = product();
+      d.environment.submodels![0].id = id;
+      d.environment.assetAdministrationShells![0].submodels = [
+        { type: 'ModelReference', keys: [{ type: 'Submodel', value: id }] },
+      ];
+      const issues = quickIssues(d, indexIdentities([d]), quickStarts);
+      expect(issues.filter((x) => x.group === 'identity').length).toBeLessThan(2);
+      return issues.some((x) => x.message === 'Remove spaces around this identifier.');
+    };
+    for (const code of [...spaces, ...near, 0x2060, 0xfeff]) {
+      const char = String.fromCharCode(code);
+      const expected = spaces.includes(code);
+      expect([code, padded(char + 'urn:unit:1'), padded('urn:unit:1' + char)]).toEqual([
+        code,
+        expected,
+        expected,
+      ]);
+      expect(padded('urn:unit' + char + '1')).toBe(false);
+    }
   });
 
   it('reports a malformed shell link without failing the other checks', () => {

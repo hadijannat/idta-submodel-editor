@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { guess, proposeUpdate, toDrafts } from './catalogue';
 import { indexIdentities, quickIssues } from './productChecks';
 import {
@@ -508,7 +508,18 @@ it('remaps every link of a product with 77 submodels and leaves none dangling', 
     ],
   }));
   shellOf(d)!.submodels = ids.map(subRef);
+  let nodes = 0;
+  JSON.stringify(d.environment, (_, value: unknown) => {
+    if (value && typeof value === 'object') nodes++;
+    return value;
+  });
+  // One pass reads each node once. A pass per submodel would read them 78 times.
+  const entries = vi.spyOn(Object, 'entries');
   const copy = duplicate(d, 'Large copy', 'Instance');
+  const reads = entries.mock.calls.length;
+  entries.mockRestore();
+  expect(reads).toBeGreaterThan(77);
+  expect(reads).toBeLessThanOrEqual(nodes);
   const next = copy.environment.submodels!.map((sm) => sm.id);
   expect(new Set([...ids, ...next]).size).toBe(154);
   expect(shellOf(copy)?.submodels).toEqual(next.map(subRef));

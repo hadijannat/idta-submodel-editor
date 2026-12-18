@@ -12,7 +12,9 @@ import { localFileProblem } from './modelFiles';
 const space =
   '[\\t-\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]';
 const blank = new RegExp('^' + space + '*$');
-const padded = new RegExp('^' + space + '|' + space + '$');
+const edge = new RegExp('^' + space);
+// Every character in the set is one UTF-16 unit, so only the two ends are read.
+const padded = (value: string) => edge.test(value) || edge.test(value.slice(-1));
 
 // A missing entry is unused, a draft owns a unique identifier, and null marks
 // an ambiguity, including collisions across shell, asset and submodel roles.
@@ -227,7 +229,7 @@ export function quickIssues(
     const key = i === 0 ? 'shell' : i === 1 ? 'asset' : 'submodels[' + (i - 2) + '].id';
     if (!value || blank.test(value))
       items.push({ key, group: 'identity', message: 'Provide a unique identifier.' });
-    else if (padded.test(value))
+    else if (padded(value))
       items.push({ key, group: 'identity', message: 'Remove spaces around this identifier.' });
     else if (local.get(value) === null || (owners.has(value) && owners.get(value)?.id !== d.id))
       items.push({ key, group: 'identity', message: 'This ID is already in use.' });

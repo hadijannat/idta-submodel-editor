@@ -218,6 +218,26 @@
         "urn:unit 1"
       ],
       "valid": true
+    },
+    {
+      "name": "only a unit separator",
+      "ids": [
+        "\u001f"
+      ],
+      "links": [
+        "\u001f"
+      ],
+      "valid": false
+    },
+    {
+      "name": "only a zero width no-break space",
+      "ids": [
+        "\ufeff"
+      ],
+      "links": [
+        "\ufeff"
+      ],
+      "valid": true
     }
   ],
   "files": [
@@ -274,7 +294,7 @@
     {
       "name": "malformed escape",
       "value": "files/%ZZ.pdf",
-      "path": "/files/diagram.pdf",
+      "path": "/files/%ZZ.pdf",
       "valid": false
     },
     {
@@ -377,7 +397,7 @@
     {
       "name": "truncated UTF-8 escape",
       "value": "files/%C3.pdf",
-      "path": "/files/diagram.pdf",
+      "path": "/files/\ufffd.pdf",
       "valid": false
     },
     {

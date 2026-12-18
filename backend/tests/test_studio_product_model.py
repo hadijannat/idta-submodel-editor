@@ -22,7 +22,7 @@ CASES = json.loads(
 def test_the_whole_shared_corpus_runs():
     # A renamed key or a dropped row would otherwise shrink the comparison unnoticed.
     assert {name: len(rows) for name, rows in CASES.items()} == {
-        "identities": 21,
+        "identities": 23,
         "files": 30,
         "countries": 8,
     }
