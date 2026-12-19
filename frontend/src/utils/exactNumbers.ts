@@ -157,12 +157,54 @@ export function keepsEveryDigit(valueType: string | null | undefined): boolean {
   return integerLimits(valueType) !== null || name.includes('int') || name.includes('decimal');
 }
 
-// No two runs of digits stand side by side, so that long text that is no
-// number is refused without trying every way to share its digits out.
-const DIGITS = '[0-9](?:_?[0-9])*';
-const DOUBLE = new RegExp(
-  `^[+-]?(?:${DIGITS}(?:\\.(?:${DIGITS})?)?|\\.${DIGITS})(?:[eE][+-]?${DIGITS})?$`
-);
+/**
+ * Where a run of digits ends that begins at `from`: digits with single
+ * underscores between them. Returns `from` when no digit stands there.
+ */
+function digitsEnd(text: string, from: number): number {
+  let at = from;
+  for (;;) {
+    const code = text.charCodeAt(at);
+    if (code >= 48 && code <= 57) {
+      at += 1;
+    } else if (code === 95 && at > from && isDigit(text.charCodeAt(at + 1))) {
+      at += 2;
+    } else {
+      return at;
+    }
+  }
+}
+
+function isDigit(code: number): boolean {
+  return code >= 48 && code <= 57;
+}
+
+/**
+ * Whether text is a number as the server reads a double: a sign, digits
+ * with a point before, between or after them, and an exponent. Read from
+ * left to right in one pass, so that text of any length takes time in
+ * proportion to its length and no more memory: a pattern ran out of stack
+ * on some millions of digits.
+ */
+function isDoubleText(text: string): boolean {
+  let at = text[0] === '+' || text[0] === '-' ? 1 : 0;
+  const whole = digitsEnd(text, at);
+  let digits = whole > at;
+  at = whole;
+  if (text[at] === '.') {
+    const places = digitsEnd(text, at + 1);
+    digits = digits || places > at + 1;
+    at = places;
+  }
+  if (!digits) return false;
+  if (text[at] === 'e' || text[at] === 'E') {
+    const start = text[at + 1] === '+' || text[at + 1] === '-' ? at + 2 : at + 1;
+    at = digitsEnd(text, start);
+    if (at === start) return false;
+  }
+  return at === text.length;
+}
+
 const INFINITE = /^[+-]?(?:inf|infinity)$/i;
 
 /**
@@ -173,7 +215,7 @@ export function asDouble(value: unknown): number | null {
   if (typeof value === 'number') return Number.isNaN(value) ? null : value;
   if (typeof value !== 'string') return null;
   const text = stripSpace(value);
-  if (DOUBLE.test(text)) return Number(text.replace(/_/g, ''));
+  if (isDoubleText(text)) return Number(text.includes('_') ? text.replace(/_/g, '') : text);
   if (INFINITE.test(text)) return text.startsWith('-') ? -Infinity : Infinity;
   return null;
 }
@@ -190,8 +232,10 @@ export function compareForType(
 ): number | null {
   if (keepsEveryDigit(valueType)) return compareToLimit(value, limit);
   const bound = exactNumber(limit);
+  // Without a limit the value is not read at all.
+  if (!bound) return null;
   const double = asDouble(value);
-  if (!bound || double === null) return null;
+  if (double === null) return null;
   const other = Number(plainNumber(bound));
   return double < other ? -1 : double > other ? 1 : 0;
 }

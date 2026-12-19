@@ -1958,7 +1958,6 @@ class TestANumberBesideItsText:
             "allowedRange": {"min": "0", "max": "9" * 4300},
         }
         one = {"value": value} if kind == "Property" else {"min": value, "max": value}
-        text_rules = kind == "Property" and value_type == "xs:string"
 
         errors, _ = validate_form_data(
             _list_of(item), {"elements": {"Values": {"items": [one] * 3}}}
@@ -1966,9 +1965,15 @@ class TestANumberBesideItsText:
 
         codes = {error.code for error in errors}
         assert codes == (set() if value_type == "xs:string" else {"type_mismatch"})
-        # Text is what an ``xs:string`` field holds, so its value is written
-        # out to be checked as text, as before. Nothing else writes it out.
-        assert bool(written) is text_rules
+        assert written == []
+        # A value list, a pattern or an example value compares a value of
+        # the type as text. Only then is it written out, as before.
+        if kind == "Property" and value_type == "xs:string":
+            validate_form_data(
+                _list_of(item | {"exampleValues": ["x"]}),
+                {"elements": {"Values": {"items": [one] * 3}}},
+            )
+            assert len(written) == 3
 
     @pytest.mark.parametrize("value_type", ["xs:integer", "xs:long", "xs:decimal"])
     @pytest.mark.parametrize("sign", [1, -1])
@@ -2045,12 +2050,19 @@ class TestANumberBesideItsText:
         errors, _ = validate_form_data(schema, form)
 
         assert errors == []
-        with_limits = {
-            id_short
-            for id_short, element in by_id.items()
-            if element["modelType"] == "Property" and validation._has_limits(element)
+        # The ends of the two Ranges are always read, and "7" is Small.
+        assert "9" * 4300 not in read and "9" * 300 not in read
+        assert read.count("7") == 1
+        # Each Property with its own value: only those with a limit that
+        # has an end have it read.
+        marks = {
+            id_short: str(100 + place)
+            for place, (id_short, element) in enumerate(by_id.items())
+            if element["modelType"] == "Property"
         }
-        assert with_limits == {
+        read.clear()
+        validate_form_data(schema, _with(**marks))
+        assert {id_short for id_short, mark in marks.items() if mark in read} == {
             "Serial",
             "Counter",
             "Lowest",
@@ -2060,9 +2072,7 @@ class TestANumberBesideItsText:
             "Byte",
             "Positive",
         }
-        # The ends of the two Ranges are always read, and "7" is Small.
-        assert "9" * 4300 not in read and "9" * 300 not in read
-        assert read.count("7") == 1
+        assert len(marks) > 8
 
     def test_long_texts_in_a_field_without_limits_are_not_read_at_all(
         self, monkeypatch
@@ -2123,7 +2133,7 @@ class TestANumberBesideItsText:
             ({"min": "-1e308", "max": None}, -(10**400), True),
             ({"min": "-1e308", "max": None}, "-1e5000", True),
             # A limit beyond every double holds nothing back, as before.
-            ({"min": None, "max": "1e400"}, "1e5000", False),
+            ({"min": None, "max": "1" + "0" * 400}, "1e5000", False),
             ({"min": None, "max": "1e308"}, "1e308", False),
             ({"min": "5", "max": None}, 4.999999999999999, True),
             ({"min": "5", "max": None}, 5.0, False),
@@ -2192,6 +2202,103 @@ class TestANumberBesideItsText:
             )
             assert ("out_of_range" in [error.code for error in errors]) is exact
 
+    @pytest.mark.parametrize("value_type", ["xs:double", "xs:float", "xs:string", None])
+    @pytest.mark.parametrize(
+        ("qualifier", "declared", "value", "refused"),
+        [
+            # A limit beyond every double is infinity for a double. As a
+            # maximum it bounds nothing, as a minimum it refuses every finite
+            # value, and the other way round below zero. This is as before.
+            (">= 1e400", {"min": "1" + "0" * 400, "max": None}, "5", True),
+            (">= 1e400", {"min": "1" + "0" * 400, "max": None}, "1e308", True),
+            (">= 1e400", {"min": "1" + "0" * 400, "max": None}, "inf", False),
+            ("<= 1e400", {"min": None, "max": "1" + "0" * 400}, "1e308", False),
+            ("<= -1e400", {"min": None, "max": "-1" + "0" * 400}, "-5", True),
+            (">= -1e400", {"min": "-1" + "0" * 400, "max": None}, "-1e308", False),
+            # A limit written in hexadecimal is rounded to a double like one
+            # written in decimal: 2**53 + 3 is the double 2**53 + 4. It used
+            # to be compared as the integer it is, which refused 2**53 + 4.
+            (
+                "[0, 0x20000000000003]",
+                {"min": "0", "max": "9007199254740995"},
+                "9007199254740996",
+                False,
+            ),
+            (
+                "[0, 9007199254740995]",
+                {"min": "0", "max": "9007199254740995"},
+                "9007199254740996",
+                False,
+            ),
+            (
+                "[0, 0x20000000000003]",
+                {"min": "0", "max": "9007199254740995"},
+                "9007199254740998",
+                True,
+            ),
+            # A limit that is not read as an exact number is left out for
+            # every type. A float used to round it to infinity or to zero,
+            # and a double was held to that.
+            ("[1e401, 1e402]", None, "5", False),
+            ("[1e-401, 1]", {"min": None, "max": "1"}, "-0.5", False),
+            ("[1e-401, 1]", {"min": None, "max": "1"}, "1.5", True),
+            ("[0, 1e0000001]", {"min": "0", "max": None}, "50", False),
+            ("[0, 1e0000001]", {"min": "0", "max": None}, "-1", True),
+            ("[" + "9" * 4301 + ", 5]", {"min": None, "max": "5"}, "1", False),
+            ("[0." + "0" * 4300 + "1, 5]", {"min": None, "max": "5"}, "-1", False),
+            ("[0x1" + "0" * 3572 + ", 5]", {"min": None, "max": "5"}, "1", False),
+        ],
+    )
+    def test_a_double_is_held_to_what_is_read_of_a_limit_beyond_every_double_or_every_number(
+        self, value_type, qualifier, declared, value, refused
+    ):
+        assert parse_allowed_range(qualifier) == declared
+        element = {
+            "idShort": "Value",
+            "modelType": "Property",
+            "cardinality": "[0..1]",
+            **({"valueType": value_type} if value_type else {}),
+            **({"allowedRange": declared} if declared else {}),
+        }
+
+        errors, _ = validate_form_data(
+            {"elements": [element]}, {"elements": {"Value": {"value": value}}}
+        )
+
+        assert [error.code for error in errors] == (["out_of_range"] if refused else [])
+
+    @pytest.mark.parametrize("value_type", ["xs:integer", "xs:long", "xs:decimal"])
+    @pytest.mark.parametrize(
+        ("low", "high", "out_of_order"),
+        [
+            # An end that only a float reads is no value of the type. It is
+            # still put in order with the other end as that float, as before.
+            ("1_000", "5", True),
+            ("5", "1_000", False),
+            ("\u0661\u0662\u0663", "5", True),
+            ("5", "1e-500", True),
+            ("1e5000", "5", True),
+            ("5", "1e5000", False),
+        ],
+    )
+    def test_an_end_that_only_a_float_reads_is_still_put_in_order(
+        self, value_type, low, high, out_of_order
+    ):
+        element = {
+            "idShort": "Span",
+            "modelType": "Range",
+            "valueType": value_type,
+            "cardinality": "[0..1]",
+        }
+
+        errors, _ = validate_form_data(
+            {"elements": [element]}, {"elements": {"Span": {"min": low, "max": high}}}
+        )
+
+        codes = {error.code for error in errors}
+        assert "type_mismatch" in codes
+        assert ("range_order" in codes) is out_of_order
+
     @pytest.mark.parametrize("value_type", ["xs:double", "xs:float", None])
     def test_the_ends_of_a_range_of_doubles_are_ordered_as_doubles(self, value_type):
         element = {
@@ -2254,7 +2361,182 @@ class TestANumberBesideItsText:
         assert validation._as_number("x", False) is None
         assert validation._as_number(" 7 ", False) == 7.0
         assert type(validation._as_number("7", False)) is float
-        assert type(validation._as_number("7", True)) is Decimal
+        assert type(validation._as_number("7.0", True)) is Decimal
+
+    def test_an_ordinary_integer_is_the_number_its_digits_are_read_as(self):
+        # Short text of nothing but digits is taken as the integer at once.
+        # It is the number that reading it exactly gives, and no other text
+        # is taken that way.
+        from app.services import validation
+        from app.utils.exact_numbers import exact_number
+
+        texts = [
+            "0",
+            "7",
+            "42",
+            "007",
+            "-0",
+            "+0",
+            "-5",
+            "+5",
+            "9" * 18,
+            "-" + "9" * 17,
+        ]
+        for text in texts:
+            number = validation._as_number(text, True)
+            assert type(number) is int, text
+            assert number == exact_number(text) == int(text), text
+        others = [
+            "9" * 19,
+            "-" + "9" * 18,
+            " 7",
+            "7 ",
+            "7.",
+            "7.0",
+            "1e1",
+            "0x7",
+            "1_0",
+        ]
+        others += [
+            "",
+            " ",
+            "+",
+            "-",
+            "+-7",
+            "--7",
+            "7-",
+            "\u0664\u0662",
+            "4\u00b2",
+            "\uff17",
+        ]
+        others += ["9" * 4300, "9" * 4301, "-" + "9" * 4301, "1" + "0" * 5000]
+        for text in others:
+            number = validation._as_number(text, True)
+            assert type(number) is not int, text[:20]
+            exact = exact_number(text)
+            if exact is not None:
+                assert number == exact, text[:20]
+        assert validation._as_number("\u0664\u0662", True) == 42.0
+        assert validation._as_number("9" * 4301, True) == Decimal("Infinity")
+        for text in ("", " ", "+", "-", "+-7", "--7", "7-", "4\u00b2"):
+            assert validation._as_number(text, True) is None, text
+        # A JSON integer is taken as it stands, and measured only when it is
+        # long.
+        for number in (0, -1, 2**64, -(2**64), 2**64 + 1, 10**4300 - 1):
+            assert validation._as_number(number, True) is number
+        assert validation._as_number(True, True) is None
+
+    def test_an_integer_beside_the_limits_of_its_type_is_compared_as_it_stands(
+        self, monkeypatch
+    ):
+        from app.services import validation
+
+        limits = [None, 0, -1, 255, -(2**63), 2**63 - 1, 2**64 - 1, 2**64, -(2**64)]
+        numbers = [0, -1, 1, 255, 256, 2**63, -(2**63) - 1, 2**64, 2**64 + 1, 10**400]
+        for low in limits:
+            for high in limits:
+                for number in numbers + [-number for number in numbers]:
+                    # The same limits as text are read and kept as before.
+                    as_text = validation._outside(
+                        number,
+                        None if low is None else str(low),
+                        None if high is None else str(high),
+                        "range",
+                    )
+                    assert validation._outside(number, low, high, "range") == as_text
+        assert (
+            validation._outside(5, 6, None, "range")
+            == "Value must be at least 6 (range)"
+        )
+        assert (
+            validation._outside(5, None, 4, "range")
+            == "Value must be at most 4 (range)"
+        )
+        # What is no limit when it is read is none here either: true and
+        # false, and an integer too long to be a number.
+        assert validation._outside(0, True, None, "range") is None
+        assert validation._outside(2, None, True, "range") is None
+        assert validation._outside(5, 10**4300, None, "range") is None
+        assert validation._outside(5, None, -(10**4300), "range") is None
+        # A limit beyond the limits of every integer type is read as before.
+        assert validation._outside(5, 2**64 + 1, None, "range") == (
+            f"Value must be at least {2**64 + 1} (range)"
+        )
+
+        # Most values are such integers. None of them has a limit looked up
+        # or a number read from text.
+        calls = []
+        for name in ("_limit", "exact_number", "_as_double"):
+            original = getattr(validation, name)
+            monkeypatch.setattr(
+                validation,
+                name,
+                lambda *args, _name=name, _original=original: (
+                    calls.append(_name) or _original(*args)
+                ),
+            )
+        for value_type, low, high in (
+            ("xs:int", -(2**31), 2**31 - 1),
+            ("xs:unsignedByte", 0, 255),
+            ("xs:long", None, None),
+            ("xs:unsignedLong", None, None),
+            ("xs:nonNegativeInteger", 0, None),
+        ):
+            item = {
+                "idShort": "Item",
+                "modelType": "Property",
+                "valueType": value_type,
+                "constraints": {"min": low, "max": high},
+            }
+            span = {"idShort": "Item", "modelType": "Range", "valueType": value_type}
+            for template, one in (
+                (item, {"value": 42}),
+                (item, {"value": "42"}),
+                (span, {"min": 1, "max": 2}),
+                (span, {"min": "1", "max": "2"}),
+            ):
+                errors, _ = validate_form_data(
+                    _list_of(template), {"elements": {"Values": {"items": [one] * 5}}}
+                )
+                assert errors == []
+        assert calls == []
+        # The limits still hold.
+        errors, _ = validate_form_data(
+            _list_of(
+                item
+                | {
+                    "valueType": "xs:unsignedByte",
+                    "constraints": {"min": 0, "max": 255},
+                }
+            ),
+            {
+                "elements": {
+                    "Values": {
+                        "items": [{"value": 256}, {"value": "256"}, {"value": -1}]
+                    }
+                }
+            },
+        )
+        assert [error.code for error in errors] == ["out_of_range"] * 3
+
+    def test_what_is_learned_of_a_type_is_kept_for_a_name_of_ordinary_length_only(self):
+        from app.services import validation
+
+        assert validation._numbers_of("xs:int") == (True, (-(2**31), 2**31 - 1))
+        assert validation._numbers_of("xsd:unsignedByte") == (True, (0, 255))
+        assert validation._numbers_of("xs:decimal") == (True, None)
+        assert validation._numbers_of("bigint") == (True, None)
+        for value_type in ("xs:double", "xs:string", "", None, 0, 5, [], {}):
+            assert validation._numbers_of(value_type) == (False, None)
+        # A schema may name any type. What is kept is bounded in number and
+        # in length, so a request cannot leave megabytes behind.
+        assert validation._numbers_of_name.cache_info().maxsize == 256
+        kept = validation._numbers_of_name.cache_info().currsize
+        long_name = "xs:int" + " " * 64
+        assert validation._numbers_of(long_name) == (True, (-(2**31), 2**31 - 1))
+        assert validation._numbers_of("x" * 65) == (False, None)
+        assert validation._numbers_of("int" * 30) == (True, None)
+        assert validation._numbers_of_name.cache_info().currsize == kept
 
     def test_a_limit_is_rounded_down_before_it_is_rounded_up(self):
         from app.services import validation

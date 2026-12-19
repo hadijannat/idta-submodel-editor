@@ -129,6 +129,8 @@ def test_parse_allowed_range(value, expected):
         ("[1_0, 5]", {"min": None, "max": "5"}),
         # A decimal comma is read as the separator of two limits, as before.
         (">= 0,5", {"min": None, "max": "5"}),
+        # A comma with nothing after it is a decimal point with no places.
+        (">= 1,", {"min": "1", "max": None}),
         (">= 0.5", {"min": "0.5", "max": None}),
         # Read as it stands, and one character too long once it is written
         # out with its zero: validation and the browser could not read it.

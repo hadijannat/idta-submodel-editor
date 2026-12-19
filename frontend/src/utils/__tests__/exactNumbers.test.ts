@@ -238,6 +238,12 @@ describe('a type that does not keep every digit', () => {
     for (const text of ['inf', '+INF', 'Infinity', 'infinity'])
       expect(asDouble(text)).toBe(Infinity);
     for (const text of ['-inf', '-Infinity']) expect(asDouble(text)).toBe(-Infinity);
+    // The space the server removes: the four separators and the next line
+    // are space there, a byte order mark is not.
+    expect(asDouble('\u001c2.5\u0085')).toBe(2.5);
+    expect(asDouble('\u001f\u001e\u001d2.5')).toBe(2.5);
+    expect(asDouble('\ufeff2.5')).toBeNull();
+    expect(asDouble('2.5\u200b')).toBeNull();
   });
 
   it.each([
@@ -278,6 +284,57 @@ describe('a type that does not keep every digit', () => {
     }
   });
 
+  it('reads as a double exactly the texts that the pattern of a double matches', () => {
+    // The pattern the reader was written from. It is not used to read: on
+    // some millions of digits it runs out of stack.
+    const digits = '[0-9](?:_?[0-9])*';
+    const pattern = new RegExp(
+      `^[+-]?(?:${digits}(?:\\.(?:${digits})?)?|\\.${digits})(?:[eE][+-]?${digits})?$`
+    );
+    const letters = ['1', '_', '.', 'e', '-', '0'];
+    let texts = [''];
+    let read = 0;
+    for (let length = 1; length <= 7; length += 1) {
+      texts = texts.flatMap((text) => letters.map((letter) => text + letter));
+      for (const text of texts) {
+        expect(asDouble(text) !== null, text).toBe(pattern.test(text));
+        read += 1;
+      }
+    }
+    expect(read).toBe(335922);
+    for (const text of ['+1', '1E5', '1e+5', '+.5e-0_1', '1.e2', '9_9.9_9E9_9', '5.', '.5']) {
+      expect(pattern.test(text), text).toBe(true);
+      expect(asDouble(text), text).toBe(Number(text.replace(/_/g, '')));
+    }
+    for (const text of ['+', '+-1', '1e+', '1e+-1', '.e1', '._1', '1_.5', '1e_1', '1e1_', '1+1']) {
+      expect(pattern.test(text), text).toBe(false);
+      expect(asDouble(text), text).toBeNull();
+    }
+  });
+
+  it('reads text of millions of characters without running out of stack', () => {
+    const digits = '1'.repeat(10_000_000);
+    const split = '1_'.repeat(5_000_000) + '1';
+    const none = { min: null, max: null };
+    const field = (valueType: string, limits: object) =>
+      ({ idShort: 'Value', modelType: 'Property', valueType, ...limits }) as UIElementSchema;
+    const started = performance.now();
+    expect(asDouble(digits)).toBe(Infinity);
+    expect(asDouble(split)).toBe(Infinity);
+    expect(asDouble(`-${digits}.${digits}e${digits}`)).toBe(-Infinity);
+    expect(asDouble(digits + 'x')).toBeNull();
+    expect(asDouble(split + '_')).toBeNull();
+    // A field as a parsed schema gives it, with limits that are empty.
+    expect(limitError(field('xs:string', { constraints: none }), digits)).toBeNull();
+    expect(limitError(field('xs:double', { constraints: none }), split)).toBeNull();
+    expect(limitError(field('xs:double', { allowedRange: { min: null, max: '63' } }), digits)).toBe(
+      'Must be at most 63'
+    );
+    expect(compareEnds('xs:float', digits, split)).toBe(0);
+    expect(compareForType(undefined, digits, null)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(4000);
+  });
+
   it('orders a double against a limit as the doubles both round to', () => {
     expect(compareForType('xs:double', '0.30000000000000001', '0.3')).toBe(0);
     expect(compareForType('xs:decimal', '0.30000000000000001', '0.3')).toBe(1);
@@ -313,6 +370,9 @@ describe('a type that does not keep every digit', () => {
     expect(compareEnds('xs:unsignedLong', ABOVE_SAFE, '9007199254740992')).toBe(1);
     expect(compareEnds('xs:double', '0.30000000000000004', '0.3')).toBe(1);
     expect(compareEnds('xs:double', '1', '2')).toBe(-1);
+    expect(compareEnds('xs:float', ABOVE_SAFE, '9007199254740992')).toBe(0);
+    expect(compareEnds('xs:float', '0.30000000000000001', '0.3')).toBe(0);
+    expect(compareEnds('xs:string', ABOVE_SAFE, '9007199254740992')).toBe(0);
     expect(compareEnds('xs:double', '1e5000', '1e308')).toBe(1);
     expect(compareEnds('xs:double', '1e5000', '9'.repeat(400))).toBe(0);
     expect(compareEnds('xs:double', '-inf', '1')).toBe(-1);

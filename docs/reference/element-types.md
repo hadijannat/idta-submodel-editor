@@ -37,7 +37,7 @@ Language-tagged strings rendered with a tabbed interface for multiple locales.
 File reference with path/URL input and MIME type selector. Supports upload or external URL.
 
 ### Range
-Min/max value pair with numeric validation. The two ends are compared exactly, and one end may stay blank.
+Min/max value pair with numeric validation. The two ends are compared digit for digit for an integer type and for `xs:decimal`, and as doubles for any other type. One end may stay blank.
 
 ### ReferenceElement
 Reference to external AAS elements with key chain editing.

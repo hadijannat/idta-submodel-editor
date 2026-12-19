@@ -95,8 +95,9 @@ value near its limit. The editor therefore does this:
   `{"min": "0", "max": "18446744073709551615"}` or `{"min": "0.5", "max": null}`.
   They were JSON numbers before. A range written in hexadecimal or with an
   exponent is sent in plain digits. A limit that cannot be read as described
-  under long input below (`inf`, `1e401`) bounds nothing; when neither limit
-  can be read, the range is shown as a note.
+  under long input below (`inf`, `1e401`) is left out and bounds nothing,
+  whatever the value type; when neither limit can be read, the range is
+  shown as a note.
 - **Integer types.** Every integer type is checked as a whole number and
   against its limits, including `xs:long`
   (−9223372036854775808 to 9223372036854775807) and `xs:unsignedLong`
@@ -117,8 +118,12 @@ value near its limit. The editor therefore does this:
   expanded, and so are `1_000` and digits of other scripts. A sign counts
   towards the 4302 characters, so `-0.` followed by 4300 places is refused.
   Such a value is reported as not matching the type. The limits of an `SMT/AllowedRange` are read the same
-  way, also when they are written in hexadecimal. A limit that cannot be read
-  this way is left out and bounds nothing. That includes a negative limit
+  way, also when they are written in hexadecimal and also when the value
+  type is `xs:double`, `xs:float` or not a number type. A limit that cannot
+  be read this way is left out and bounds nothing: `inf`, `1_000`, `1e401`,
+  `1e-401`, `1e0000001`, a limit of 4301 digits. Earlier versions read such
+  a limit through a float, as infinity or as zero where it was too large or
+  too small, and held values to that. That includes a negative limit
   with exactly 4300 places that is written without its zero or with an
   exponent, such as `-.` followed by 4300 digits: written out in plain
   digits it would be one character too long. A qualifier of more than 8664
@@ -129,10 +134,14 @@ value near its limit. The editor therefore does this:
   rounds the text, to `INF` or to zero where it must, as before. The value
   is held to an allowed range as that double, and so is each limit, as
   before: `0.30000000000000001` is the double 0.3 and lies within a range
-  that ends at 0.3, and a limit beyond every double, such as `1e400`, bounds
-  nothing. Only an integer type or `xs:decimal` is compared with its limits
-  digit for digit. A value of any other type that has an allowed range is
-  compared as a double too.
+  that ends at 0.3. A limit beyond every double, from `1e309` to `1e400`, is
+  infinity for these values: as a maximum it bounds nothing, and as a
+  minimum it refuses every finite value. A limit written in hexadecimal is
+  rounded to a double like one written in decimal, so a maximum of
+  `0x20000000000003` (2^53 + 3) admits 2^53 + 4; earlier versions compared
+  a hexadecimal limit as the integer it is. Only an integer type or
+  `xs:decimal` is compared with its limits digit for digit. A value of any
+  other type that has an allowed range is compared as a double too.
 - **`xs:decimal`.** `NaN` and `Infinity` are not decimals and are refused.
   `xs:double` and `xs:float` still accept `INF`, `-INF` and `NaN`.
 

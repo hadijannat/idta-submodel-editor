@@ -1284,6 +1284,123 @@
     "end": "least",
     "limit": "0.3"
    }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "1e400",
+    "max": null
+   },
+   "value": "5",
+   "refused": {
+    "end": "least",
+    "limit": "1e400"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "1e400",
+    "max": null
+   },
+   "value": "1e308",
+   "refused": {
+    "end": "least",
+    "limit": "1e400"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "1e400",
+    "max": null
+   },
+   "value": "1e5000",
+   "refused": null
+  },
+  {
+   "valueType": "xs:float",
+   "allowedRange": {
+    "min": "1e400",
+    "max": null
+   },
+   "value": "5",
+   "refused": {
+    "end": "least",
+    "limit": "1e400"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "-1e400"
+   },
+   "value": "-5",
+   "refused": {
+    "end": "most",
+    "limit": "-1e400"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "-1e400"
+   },
+   "value": "-1e5000",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "1e400"
+   },
+   "value": "1e308",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740995"
+   },
+   "value": "9007199254740996",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740995"
+   },
+   "value": "9007199254740998",
+   "refused": {
+    "end": "most",
+    "limit": "9007199254740995"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "1e1_0",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "\u001c5\u0085",
+   "refused": null
   }
  ],
  "integerLimits": {

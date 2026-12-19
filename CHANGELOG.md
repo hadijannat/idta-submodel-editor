@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `allowedRange.min` and `allowedRange.max` in the UI schema are strings of decimal digits instead of JSON numbers, and integers beyond ±9007199254740991 are sent as strings. See [exact numbers](docs/features/template-requirements.md#exact-numbers)
+- An `SMT/AllowedRange` limit is read as an exact number or left out, for every value type. A limit written as `inf`, with underscores, in digits of other scripts, with an exponent beyond 400 or of more than six digits, or with more than 4300 digits or places bounds nothing. The server read these through a float before, as infinity or zero where they were too large or too small, and held values to that. A limit written in hexadecimal beyond 2^53 is rounded to a double for a value that is not of an integer type or `xs:decimal`, like a limit written in decimal
 - `NaN` and `Infinity` are refused as `xs:decimal` values
 - Integer and `xs:decimal` values are read in the digits 0 to 9 only. `1_000` and digits of other scripts, which the server accepted, are refused, as the browser already did
 - Future versions of the editor’s own code use [MPL 2.0](LICENSE.txt). Previously distributed MIT copies retain their [original terms](LICENSES/MIT.txt). See the [distribution guide](docs/reference/licensing.md).

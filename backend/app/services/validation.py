@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from functools import lru_cache
 from typing import Any
 
 from app.schemas.form_data import ValidationError
@@ -37,6 +38,17 @@ _FIRST_TOO_LONG = 10**MAX_DIGITS
 
 # An integer of up to this many bits is compared with a decimal as it stands.
 _SHORT_BITS = 256
+
+# Every limit of an integer type lies within this. An integer that does is a
+# number without being measured, and two of them are compared as they stand.
+_PLAIN = 1 << 64
+
+# Text of at most this many characters that is nothing but digits is such an
+# integer.
+_PLAIN_TEXT = 18
+
+# A type name longer than this is not kept with what was learned about it.
+_MAX_TYPE_NAME = 64
 
 _URI_SCHEME_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:[^\s]+$")
 _IRDI_PATTERN = re.compile(r"^\d{4}-\d#\d{2}-[A-Z]{3}\d{3}#\d{3}$")
@@ -560,12 +572,27 @@ def _keeps_every_digit(value_type: Any) -> bool:
     other type is written as the double it rounds to, where it is a number
     at all, and is held to its limits as that double.
     """
-    name = str(value_type or "").lower()
-    return (
-        get_integer_bounds(str(value_type or "")) is not None
-        or "int" in name
-        or "decimal" in name
-    )
+    return _numbers_of(value_type)[0]
+
+
+def _numbers_of(value_type: Any) -> tuple[bool, tuple[int | None, int | None] | None]:
+    """
+    Whether a type keeps every digit, and the limits of an integer type.
+
+    Every value asks this of its type, and a template has few types, so the
+    answer for a type name of ordinary length is kept.
+    """
+    name = value_type if type(value_type) is str else str(value_type or "")
+    return _numbers_of_name(name) if len(name) <= _MAX_TYPE_NAME else _read_type(name)
+
+
+def _read_type(name: str) -> tuple[bool, tuple[int | None, int | None] | None]:
+    limits = get_integer_bounds(name)
+    lowered = name.lower()
+    return limits is not None or "int" in lowered or "decimal" in lowered, limits
+
+
+_numbers_of_name = lru_cache(maxsize=256)(_read_type)
 
 
 def _as_double(value: Any) -> float | None:
@@ -586,6 +613,23 @@ def _as_double(value: Any) -> float | None:
     return None if math.isnan(number) else number
 
 
+def _plain_integer(value: Any) -> int | None:
+    """
+    Return an ordinary integer at once, or None for anything else.
+
+    Most values are a JSON integer within the limits of every integer type,
+    or a few digits of text. Neither needs to be measured or read as a
+    decimal to be a number. Only 0 to 9 are digits of ASCII text.
+    """
+    kind = type(value)
+    if kind is int:
+        return value if -_PLAIN <= value <= _PLAIN else None
+    if kind is str and 0 < len(value) <= _PLAIN_TEXT and value.isascii():
+        if (value[1:] if value[0] in "+-" else value).isdigit():
+            return int(value)
+    return None
+
+
 def _as_number(value: Any, exact: bool) -> Decimal | int | float | None:
     """
     Return a value as a number to hold to its limits.
@@ -601,6 +645,9 @@ def _as_number(value: Any, exact: bool) -> Decimal | int | float | None:
     """
     if not exact:
         return _as_double(value)
+    plain = _plain_integer(value)
+    if plain is not None:
+        return plain
     if isinstance(value, int) and not isinstance(value, bool) and is_whole(value):
         return value
     number = exact_number(value)
@@ -743,6 +790,18 @@ def _limit(limit: Any) -> _Limit | None:
 def _outside(
     number: Decimal | int | float, low: Any, high: Any, label: str
 ) -> str | None:
+    if (
+        type(number) is int
+        and (low is None or (type(low) is int and -_PLAIN <= low <= _PLAIN))
+        and (high is None or (type(high) is int and -_PLAIN <= high <= _PLAIN))
+    ):
+        # An integer beside the limits of an integer type, as the schema
+        # holds them for most values: compared as they stand.
+        if low is not None and number < low:
+            return f"Value must be at least {low} ({label})"
+        if high is not None and number > high:
+            return f"Value must be at most {high} ({label})"
+        return None
     lowest, highest = _limit(low), _limit(high)
     if isinstance(number, float):
         # A double is held to the doubles its limits round to.
@@ -763,41 +822,55 @@ def _outside(
     return None
 
 
-def _has_limits(schema_elem: dict[str, Any]) -> bool:
-    """
-    Whether ``_range_violation`` has any limit to hold a number to.
+# In place of the number of a Property, which is read when a limit is met.
+_UNREAD: Any = object()
 
-    A schema built from a template carries ``constraints`` on every
-    Property, with both ends empty where the value type has no limits.
-    """
-    for key in ("allowedRange", "constraints"):
-        bounds = schema_elem.get(key)
-        if isinstance(bounds, dict) and not (
-            bounds.get("min") is None and bounds.get("max") is None
-        ):
-            return True
-    limits = get_integer_bounds(schema_elem.get("valueType"))
-    return limits is not None and (limits[0] is not None or limits[1] is not None)
+_HELD_TO = (
+    ("allowedRange", "allowed range"),
+    ("constraints", "range of the value type"),
+)
 
 
 def _range_violation(
-    schema_elem: dict[str, Any], number: Decimal | int | float | None
+    schema_elem: dict[str, Any], number: Any, value: Any = None
 ) -> str | None:
-    """Check a number against SMT/AllowedRange and the XSD type bounds."""
+    """
+    Check a number against SMT/AllowedRange and the XSD type bounds.
+
+    The two ends of a Range are read before, to be put in order. The value
+    of a Property is passed as it stands, with ``_UNREAD`` for the number,
+    and is read as a number only when its element has a limit with an end.
+    A schema built from a template carries ``constraints`` on every
+    Property, with both ends empty where the value type has no limits, and
+    those are no limit.
+    """
     if number is None:
         return None
-    for key, label in (("allowedRange", "allowed range"), ("constraints", "range of the value type")):
+    exact, type_limits = _numbers_of(schema_elem.get("valueType"))
+    for key, label in _HELD_TO:
         bounds = schema_elem.get(key)
         if not isinstance(bounds, dict):
             continue
-        message = _outside(number, bounds.get("min"), bounds.get("max"), label)
+        low, high = bounds.get("min"), bounds.get("max")
+        if low is None and high is None:
+            continue
+        if number is _UNREAD:
+            number = _as_number(value, exact)
+            if number is None:
+                return None
+        message = _outside(number, low, high, label)
         if message:
             return message
     # The limits of the 64-bit types are not in "constraints": a browser
     # cannot hold them as numbers.
-    limits = get_integer_bounds(schema_elem.get("valueType"))
-    if limits:
-        return _outside(number, limits[0], limits[1], "range of the value type")
+    if type_limits and (type_limits[0] is not None or type_limits[1] is not None):
+        if number is _UNREAD:
+            number = _as_number(value, exact)
+            if number is None:
+                return None
+        return _outside(
+            number, type_limits[0], type_limits[1], "range of the value type"
+        )
     return None
 
 
@@ -817,13 +890,18 @@ def _validate_property_requirements(
     pattern = schema_elem.get("pattern")
     examples = {str(e).strip() for e in schema_elem.get("exampleValues") or []}
     # The value list, the pattern and the examples compare the value as text.
-    text = _as_text(
-        value,
-        max(
-            [_MAX_PATTERN_INPUT if pattern else 0]
-            + [len(option) for option in allowed]
-            + [len(example) for example in examples]
-        ),
+    # Without any of them nothing does.
+    text = (
+        _as_text(
+            value,
+            max(
+                [_MAX_PATTERN_INPUT if pattern else 0]
+                + [len(option) for option in allowed]
+                + [len(example) for example in examples]
+            ),
+        )
+        if allowed or pattern or examples
+        else None
     )
     if allowed:
         is_boolean = isinstance(value, bool) or "bool" in str(
@@ -866,14 +944,7 @@ def _validate_property_requirements(
             pass
 
     # Read as a number only where a limit asks for one.
-    range_message = (
-        _range_violation(
-            schema_elem,
-            _as_number(value, _keeps_every_digit(schema_elem.get("valueType"))),
-        )
-        if _has_limits(schema_elem)
-        else None
-    )
+    range_message = _range_violation(schema_elem, _UNREAD, value)
     if range_message:
         errors.append(
             ValidationError(field=elem_path, message=range_message, code="out_of_range")
@@ -952,6 +1023,10 @@ def _value_matches_type(value: Any, value_type: str | None) -> bool:
     if value_type is None:
         return True
 
+    if _numbers_of(value_type)[0] and _plain_integer(value) is not None:
+        # An ordinary integer is a value of every integer type and of
+        # xs:decimal.
+        return True
     type_str = str(value_type).lower()
     normalized_value = value.strip() if isinstance(value, str) else value
     try:

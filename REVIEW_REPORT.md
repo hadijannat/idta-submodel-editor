@@ -92,6 +92,41 @@ although the value is written as the double it rounds to:
 both. Only an integer type and `xs:decimal` are compared digit for digit
 now. A value of any other type is compared as a double, with limits that
 are rounded to doubles, as on `main`, on the server and in the browser.
+A seventh review found that two kinds of limit are still not decided as on
+`main` for those types, and that nothing said so. A limit that is not read
+as an exact number is left out when the template is read, whatever the
+value type: `1e401`, `1e-401`, an exponent written in more than six digits,
+more than 4300 digits or places. `main` read such a limit through a float,
+as infinity or as zero, and held values to that, so a minimum of `1e401`
+refused every value. And a limit written in hexadecimal beyond 2^53 is
+rounded to a double like one written in decimal, where `main` compared it
+as the integer it is: a maximum of `0x20000000000003` now admits
+9007199254740996. In both cases this change accepts values that `main`
+refused, and refuses none that `main` accepted. Tests now hold both
+decisions, and that a minimum beyond every double, such as `1e400`,
+refuses every finite double as before. No template at the pinned commit
+has such a limit.
+The same review measured what had not been measured: ordinary values. An
+integer of a type with limits, such as `xs:int`, cost twice what it costs
+on `main`, because each value was measured and each limit looked up before
+two small integers were compared: 20,000 values took 0.13 seconds, against
+0.07 on `main`, and a request of 36 MB filled with them 21.5 seconds,
+against 9.7. An integer within the limits of every integer type, sent as a
+JSON number or as a few digits of text, is now taken as it stands and
+compared with integer limits as they stand, and the number of a Property
+is read in the same pass that finds its limits. Those 20,000 values take
+0.08 seconds and that request 12.7. The description of the pull request
+lists what ordinary values still cost more than on `main`; the most is a
+Range of `xs:decimal` with both ends sent as text, at a little under
+twice (8 microseconds for each Range, against 4.5). A text field without a
+value list, a pattern or an example no longer writes its value out as text.
+In the browser the pattern that read a double ran out of stack on text of
+about nine million digits, in any field that is not of an integer type or
+`xs:decimal`, where `main` read such text without an error. The text is
+now read in one pass from left to right, and a value is not read at all
+where a limit is empty. A test holds that the pass reads exactly the texts
+the pattern matched, for every text of up to seven characters over six
+letters, and that ten million characters are read.
 The exponent of a number is now counted in its text. Asking the number for
 it laid out all its digits, which was more than half the cost of reading a
 long one: the figures for long text above are half what they were.
@@ -134,10 +169,10 @@ the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
 checks of values, the order of the repeated ranges, identifiers, references,
 semantics and the file hash passed. The test suite sends the same package
-through the upload, export and validation routes. Of 193 single faults tried
-in the changed code, all 193 fail a test. The browser and the server decide
-the 226 cases of one shared file alike: 104 numbers, 21 long numbers, 22
-orderings and 79 limits. The two readers remove the same space around a
+through the upload, export and validation routes. Of 214 single faults tried
+in the changed code, all 214 fail a test. The browser and the server decide
+the 237 cases of one shared file alike: 104 numbers, 21 long numbers, 22
+orderings and 90 limits. The two readers remove the same space around a
 number. Firefox
 and WebKit were not available for the browser run, and the two new browser
 tests run in the nightly suite, not before a merge.
