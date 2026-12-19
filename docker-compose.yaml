@@ -228,8 +228,12 @@ services:
     image: tractusx/sldt-digital-twin-registry:0.4.3
     container_name: dtr
     ports:
-      - "4003:4003"
+      # Only this machine reaches the registry, because it accepts every request
+      - "${DTR_HOST_BIND:-127.0.0.1}:4003:4003"
     environment:
+      # The local profile of the image runs the registry without an identity
+      # provider. Every request is accepted, so this is for local use only.
+      - SPRING_PROFILES_ACTIVE=local
       - SERVER_PORT=4003
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-dataspace:5432/dtr
       - SPRING_DATASOURCE_USERNAME=dtr
@@ -243,7 +247,8 @@ services:
       postgres-dataspace:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:4003/actuator/health"]
+      # The image has wget and no curl
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:4003/actuator/health"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -312,6 +317,17 @@ services:
       # EDC Identity
       - EDC_PARTICIPANT_ID=${EDC_PARTICIPANT_ID:-BPNL000000000001}
       - EDC_IDS_ID=urn:connector:edc-control-plane
+      - EDC_RUNTIME_ID=edc-control-plane
+      - EDC_HOSTNAME=edc-control-plane
+      # Identity. The control plane and the data plane do not start without
+      # these. The defaults are placeholders: with them the connector starts
+      # and serves its management API, and it cannot identify itself to
+      # another connector. Set them for a real dataspace.
+      - EDC_IAM_ISSUER_ID=${EDC_IAM_ISSUER_ID:-did:web:edc-control-plane}
+      - EDC_IAM_STS_OAUTH_CLIENT_ID=${EDC_IAM_STS_OAUTH_CLIENT_ID:-local-client}
+      - EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS=${EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS:-local-sts-client-secret}
+      - EDC_IAM_STS_DIM_URL=${EDC_IAM_STS_DIM_URL:-http://dim.invalid}
+      - TX_IAM_IATP_BDRS_SERVER_URL=${TX_IAM_IATP_BDRS_SERVER_URL:-http://bdrs.invalid}
       # API ports
       - WEB_HTTP_PORT=19191
       - WEB_HTTP_PATH=/api
@@ -326,11 +342,6 @@ services:
       # DSP Protocol
       - EDC_DSP_CALLBACK_ADDRESS=http://edc-control-plane:19193/protocol
       - EDC_IAM_STS_OAUTH_TOKEN_URL=${EDC_IAM_STS_OAUTH_TOKEN_URL:-http://edc-control-plane:19193/protocol/token}
-      # Data plane
-      - EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_URL=http://edc-data-plane:19291/api/dataplane/control
-      - EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_SOURCETYPES=HttpData
-      - EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_DESTINATIONTYPES=HttpProxy,HttpData
-      - EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_PROPERTIES_PUBLICAPIURL=http://edc-data-plane:19291/public
       # Vault
       - EDC_VAULT_HASHICORP_URL=http://vault:8200
       - EDC_VAULT_HASHICORP_TOKEN=dev-root-token
@@ -339,6 +350,40 @@ services:
       - EDC_DATASOURCE_DEFAULT_URL=jdbc:postgresql://postgres-dataspace:5432/edc
       - EDC_DATASOURCE_DEFAULT_USER=edc
       - EDC_DATASOURCE_DEFAULT_PASSWORD=edc_password
+      # The EDC creates the tables of a store only when the store has a data
+      # source of its own with these four settings.
+      - EDC_DATASOURCE_ASSET_NAME=asset
+      - EDC_DATASOURCE_ASSET_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_ASSET_USER=edc
+      - EDC_DATASOURCE_ASSET_PASSWORD=edc_password
+      - EDC_DATASOURCE_CONTRACTDEFINITION_NAME=contractdefinition
+      - EDC_DATASOURCE_CONTRACTDEFINITION_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_CONTRACTDEFINITION_USER=edc
+      - EDC_DATASOURCE_CONTRACTDEFINITION_PASSWORD=edc_password
+      - EDC_DATASOURCE_CONTRACTNEGOTIATION_NAME=contractnegotiation
+      - EDC_DATASOURCE_CONTRACTNEGOTIATION_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_CONTRACTNEGOTIATION_USER=edc
+      - EDC_DATASOURCE_CONTRACTNEGOTIATION_PASSWORD=edc_password
+      - EDC_DATASOURCE_POLICY_NAME=policy
+      - EDC_DATASOURCE_POLICY_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_POLICY_USER=edc
+      - EDC_DATASOURCE_POLICY_PASSWORD=edc_password
+      - EDC_DATASOURCE_POLICY-MONITOR_NAME=policy-monitor
+      - EDC_DATASOURCE_POLICY-MONITOR_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_POLICY-MONITOR_USER=edc
+      - EDC_DATASOURCE_POLICY-MONITOR_PASSWORD=edc_password
+      - EDC_DATASOURCE_TRANSFERPROCESS_NAME=transferprocess
+      - EDC_DATASOURCE_TRANSFERPROCESS_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_TRANSFERPROCESS_USER=edc
+      - EDC_DATASOURCE_TRANSFERPROCESS_PASSWORD=edc_password
+      - EDC_DATASOURCE_BPN_NAME=bpn
+      - EDC_DATASOURCE_BPN_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_BPN_USER=edc
+      - EDC_DATASOURCE_BPN_PASSWORD=edc_password
+      - EDC_DATASOURCE_EDR_NAME=edr
+      - EDC_DATASOURCE_EDR_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_EDR_USER=edc
+      - EDC_DATASOURCE_EDR_PASSWORD=edc_password
       # API Key
       - EDC_API_AUTH_KEY=${EDC_API_KEY:-edc-api-key}
     depends_on:
@@ -365,6 +410,16 @@ services:
     ports:
       - "19291:19291"  # Public API
     environment:
+      # EDC Identity
+      - EDC_PARTICIPANT_ID=${EDC_PARTICIPANT_ID:-BPNL000000000001}
+      - EDC_RUNTIME_ID=edc-data-plane
+      - EDC_HOSTNAME=edc-data-plane
+      # Identity, as for the control plane
+      - EDC_IAM_ISSUER_ID=${EDC_IAM_ISSUER_ID:-did:web:edc-control-plane}
+      - EDC_IAM_STS_OAUTH_CLIENT_ID=${EDC_IAM_STS_OAUTH_CLIENT_ID:-local-client}
+      - EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS=${EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS:-local-sts-client-secret}
+      - EDC_IAM_STS_DIM_URL=${EDC_IAM_STS_DIM_URL:-http://dim.invalid}
+      - TX_IAM_IATP_BDRS_SERVER_URL=${TX_IAM_IATP_BDRS_SERVER_URL:-http://bdrs.invalid}
       # Data plane ports
       - WEB_HTTP_PORT=19290
       - WEB_HTTP_PATH=/api
@@ -372,13 +427,26 @@ services:
       - WEB_HTTP_PUBLIC_PATH=/public
       - WEB_HTTP_CONTROL_PORT=19292
       - WEB_HTTP_CONTROL_PATH=/control
-      # Control plane
+      # Control plane. The data plane registers itself there.
+      - EDC_DPF_SELECTOR_URL=http://edc-control-plane:19195/control/v1/dataplanes
       - EDC_CONTROLPLANE_VALIDATION_ENDPOINT=http://edc-control-plane:19195/control/token
       - EDC_IAM_STS_OAUTH_TOKEN_URL=${EDC_IAM_STS_OAUTH_TOKEN_URL:-http://edc-control-plane:19193/protocol/token}
       # Vault
       - EDC_VAULT_HASHICORP_URL=http://vault:8200
       - EDC_VAULT_HASHICORP_TOKEN=dev-root-token
       - EDC_VAULT_HASHICORP_HEALTH_CHECK_ENABLED=false
+      # PostgreSQL
+      - EDC_DATASOURCE_DEFAULT_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_DEFAULT_USER=edc
+      - EDC_DATASOURCE_DEFAULT_PASSWORD=edc_password
+      - EDC_DATASOURCE_DATAPLANE_NAME=dataplane
+      - EDC_DATASOURCE_DATAPLANE_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_DATAPLANE_USER=edc
+      - EDC_DATASOURCE_DATAPLANE_PASSWORD=edc_password
+      - EDC_DATASOURCE_ACCESSTOKENDATA_NAME=accesstokendata
+      - EDC_DATASOURCE_ACCESSTOKENDATA_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_ACCESSTOKENDATA_USER=edc
+      - EDC_DATASOURCE_ACCESSTOKENDATA_PASSWORD=edc_password
     depends_on:
       edc-control-plane:
         condition: service_healthy
