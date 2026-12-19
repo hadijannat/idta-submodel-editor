@@ -8,11 +8,16 @@ Manufacturing-X / Catena-X dataspaces.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import weakref
 from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from kombu.exceptions import OperationalError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.config import get_settings
 from app.dependencies import get_current_user
@@ -158,6 +163,72 @@ def _assert_owner(connection, user: dict | None) -> None:
             message="Access denied for this connection",
             status_code=403,
         )
+
+
+async def _queue_task(task, *args, **kwargs) -> bool:
+    """
+    Queue a background task and say whether it was queued.
+
+    Only a task queue that cannot be reached is tolerated: the request goes
+    on, and the caller can say that nothing was queued. Any other error is a
+    programming error, such as arguments the task does not take, and is
+    raised, so that it is not taken for an outage.
+
+    Import the task outside any ``try``, so that a name the tasks module
+    does not define fails the request as well.
+
+    Celery connects in this call, and keeps trying for some seconds when the
+    queue is down. The call runs in a thread, so that other requests are
+    served while this one waits.
+    """
+    try:
+        await asyncio.to_thread(task.delay, *args, **kwargs)
+    except OperationalError as exc:
+        reason: BaseException = exc
+    except RuntimeError as exc:
+        # Celery's Redis result backend stops reconnecting with a bare
+        # RuntimeError. The connection error is its cause.
+        if not isinstance(
+            exc.__cause__,
+            (RedisConnectionError, RedisTimeoutError, ConnectionError, TimeoutError),
+        ):
+            raise
+        reason = exc.__cause__
+    else:
+        return True
+
+    logger.warning(
+        "Task %s was not queued: the task queue is unreachable (%s)",
+        task.name,
+        reason,
+    )
+    return False
+
+
+# One lock for each connection or publication a request is changing. A lock
+# that no request holds or waits for is dropped.
+_record_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
+
+
+def _record_lock(record_id: str) -> asyncio.Lock:
+    """
+    The lock a route holds while it changes a record and queues its task.
+
+    The route stores the new status, waits for the task queue, and puts the
+    earlier status back when nothing was queued. A second request for the
+    same record that ran during that wait would take the unfinished status
+    for the earlier one, and put that back.
+
+    The lock orders the requests of this process only. Tasks and other
+    backend processes still write without it.
+    """
+    lock = _record_locks.get(record_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _record_locks[record_id] = lock
+    return lock
 
 
 def _map_internal_status(status: InternalConnectionStatus) -> DataspaceConnectionStatus:
@@ -339,17 +410,20 @@ async def create_connection(
         )
 
         # Queue background onboarding task
-        try:
-            from app.services.dataspace.tasks import onboard_connection
+        from app.services.dataspace.tasks import onboard_to_dataspace
 
-            onboard_connection.delay(connection.connection_id)
+        if await _queue_task(onboard_to_dataspace, connection.connection_id):
             logger.info("Queued onboarding for connection %s", connection.connection_id)
-        except Exception as e:
-            logger.warning("Celery unavailable, onboarding will need to be triggered manually: %s", e)
+            message = "Connection created. Onboarding in progress."
+        else:
+            message = (
+                "Connection created, but onboarding was not started: "
+                "the task queue is unreachable. Use reconnect to try again."
+            )
 
         return CreateConnectionResponse(
             connection=_connection_to_response(connection),
-            message="Connection created. Onboarding in progress.",
+            message=message,
         )
 
     except APIError:
@@ -576,8 +650,11 @@ async def disconnect(
         )
     _assert_owner(connection, user)
 
-    # Check for active publications - only block on truly active statuses
-    registrations = conn_manager.list_registrations(connection_id=connection_id)
+    # Check for active publications - only block on truly active statuses.
+    # Every publication is read, so that none is deleted without a task.
+    registrations = conn_manager.list_registrations(
+        connection_id=connection_id, limit=None
+    )
     ACTIVE_STATUSES = {"pending", "registered", "updating"}
     active_registrations = [r for r in registrations if r.status.value in ACTIVE_STATUSES]
 
@@ -589,20 +666,28 @@ async def disconnect(
         )
 
     unpublished_count = 0
+    message = "Connection disconnected successfully."
     if request.unpublish_all:
-        unpublished_count = len(active_registrations)
-        try:
-            from app.services.dataspace.tasks import unpublish_publication_task
+        from app.services.dataspace.tasks import unpublish_publication_task
 
-            for registration in active_registrations:
-                unpublish_publication_task.delay(
-                    registration.registration_id,
-                    remove_from_registry=request.unpublish_all,
-                    remove_from_edc=True,
+        for registration in active_registrations:
+            if not await _queue_task(
+                unpublish_publication_task,
+                registration.registration_id,
+                remove_from_registry=request.unpublish_all,
+                remove_from_edc=True,
+            ):
+                # The queue is unreachable for the other assets as well
+                not_queued = len(active_registrations) - unpublished_count
+                message = (
+                    "Connection disconnected, but unpublishing was not started for "
+                    f"{not_queued} publication{'' if not_queued == 1 else 's'}: "
+                    "the task queue is unreachable."
                 )
+                break
+            unpublished_count += 1
+        else:
             logger.info("Queued unpublish for %d assets", unpublished_count)
-        except Exception as e:
-            logger.warning("Celery unavailable for unpublish_all: %s", e)
 
     # Delete the connection
     deleted = conn_manager.delete_connection(connection_id)
@@ -626,7 +711,7 @@ async def disconnect(
         connection_id=connection_id,
         status=DataspaceConnectionStatus.DISCONNECTED,
         unpublished_count=unpublished_count,
-        message="Connection disconnected successfully.",
+        message=message,
     )
 
 
@@ -641,6 +726,57 @@ async def reconnect(
 
     Re-runs the onboarding workflow to restore connectivity.
     """
+    from app.services.dataspace.tasks import onboard_to_dataspace
+
+    async with _record_lock(connection_id):
+        connection = conn_manager.get_connection(connection_id)
+        if connection is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Connection not found",
+                detail={"connection_id": connection_id},
+            )
+        _assert_owner(connection, user)
+
+        # Reset status and re-queue onboarding
+        # Store progress in metadata since ConnectionState has no progress fields
+        previous_status = connection.status
+        previous_error = connection.error_message
+        previous_metadata = dict(connection.metadata)
+        connection.metadata["progress"] = 0.0
+        connection.metadata["progress_message"] = "Reconnecting..."
+        conn_manager.update_connection(
+            connection_id,
+            status=InternalConnectionStatus.CONNECTING,
+            error_message=None,
+            metadata=connection.metadata,
+        )
+
+        # Queue background onboarding task
+        if await _queue_task(onboard_to_dataspace, connection_id):
+            logger.info("Queued reconnection for %s", connection_id)
+            message = "Reconnection initiated."
+        else:
+            # No task will move the connection out of connecting. A task
+            # queued earlier can have ended during the wait: what it stored
+            # is kept.
+            current = conn_manager.get_connection(connection_id)
+            if (
+                current is not None
+                and current.status == InternalConnectionStatus.CONNECTING
+            ):
+                conn_manager.update_connection(
+                    connection_id,
+                    status=previous_status,
+                    error_message=previous_error,
+                    metadata=previous_metadata,
+                )
+            message = (
+                "Reconnection was not started: the task queue is unreachable. "
+                "Try again later."
+            )
+
+    # Refresh connection state. It can be deleted while this request waits.
     connection = conn_manager.get_connection(connection_id)
     if connection is None:
         raise APIError(
@@ -649,32 +785,9 @@ async def reconnect(
             detail={"connection_id": connection_id},
         )
 
-    # Reset status and re-queue onboarding
-    # Store progress in metadata since ConnectionState has no progress fields
-    connection.metadata["progress"] = 0.0
-    connection.metadata["progress_message"] = "Reconnecting..."
-    conn_manager.update_connection(
-        connection_id,
-        status=InternalConnectionStatus.CONNECTING,
-        error_message=None,
-        metadata=connection.metadata,
-    )
-
-    # Queue background onboarding task
-    try:
-        from app.services.dataspace.tasks import onboard_connection
-
-        onboard_connection.delay(connection_id)
-        logger.info("Queued reconnection for %s", connection_id)
-    except Exception as e:
-        logger.warning("Celery unavailable: %s", e)
-
-    # Refresh connection state
-    connection = conn_manager.get_connection(connection_id)
-
     return CreateConnectionResponse(
         connection=_connection_to_response(connection),
-        message="Reconnection initiated.",
+        message=message,
     )
 
 
@@ -744,13 +857,16 @@ async def publish_submodel(
     )
 
     # Queue background publication task
-    try:
-        from app.services.dataspace.tasks import publish_submodel_task
+    from app.services.dataspace.tasks import register_asset_task
 
-        publish_submodel_task.delay(registration.registration_id)
+    if await _queue_task(register_asset_task, registration.registration_id):
         logger.info("Queued publication for registration %s", registration.registration_id)
-    except Exception as e:
-        logger.warning("Celery unavailable: %s", e)
+        message = "Publication initiated. Processing in background."
+    else:
+        message = (
+            "Publication created, but publishing was not started: "
+            "the task queue is unreachable."
+        )
 
     # Build response
     publication = SubmodelPublication(
@@ -765,7 +881,7 @@ async def publish_submodel(
 
     return PublishSubmodelResponse(
         publication=publication,
-        message="Publication initiated. Processing in background.",
+        message=message,
     )
 
 
@@ -920,6 +1036,60 @@ async def update_publication(
 
     Re-hydrates and re-publishes the submodel with new form data.
     """
+    from app.services.dataspace.models import RegistrationStatus
+    from app.services.dataspace.tasks import update_publication_task
+
+    async with _record_lock(publication_id):
+        registration = conn_manager.get_registration(publication_id)
+        if registration is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Publication not found",
+                detail={"publication_id": publication_id},
+            )
+        connection = conn_manager.get_connection(registration.connection_id)
+        if connection is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Connection not found",
+                detail={"connection_id": registration.connection_id},
+            )
+        _assert_owner(connection, user)
+
+        # Store the new form data with the registration
+        previous_status = registration.status
+        previous_metadata = registration.metadata
+        metadata = {**previous_metadata, "form_data": request.form_data}
+        if request.policy:
+            metadata["policy"] = request.policy.model_dump()
+
+        conn_manager.update_registration(
+            publication_id,
+            status=RegistrationStatus.UPDATING,
+            metadata=metadata,
+        )
+
+        # Queue background update task
+        if await _queue_task(update_publication_task, publication_id):
+            logger.info("Queued update for publication %s", publication_id)
+        else:
+            # No task will move the publication out of updating. The response
+            # has no message, so it shows the publication as it was before.
+            # A task queued earlier can have ended during the wait: the
+            # status it stored is kept.
+            current = conn_manager.get_registration(publication_id)
+            if current is not None:
+                conn_manager.update_registration(
+                    publication_id,
+                    status=(
+                        previous_status
+                        if current.status == RegistrationStatus.UPDATING
+                        else None
+                    ),
+                    metadata=previous_metadata,
+                )
+
+    # Refresh registration. It can be deleted while this request waits.
     registration = conn_manager.get_registration(publication_id)
     if registration is None:
         raise APIError(
@@ -927,39 +1097,6 @@ async def update_publication(
             message="Publication not found",
             detail={"publication_id": publication_id},
         )
-    connection = conn_manager.get_connection(registration.connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": registration.connection_id},
-        )
-    _assert_owner(connection, user)
-
-    # Update metadata
-    from app.services.dataspace.models import RegistrationStatus
-
-    conn_manager.update_registration(
-        publication_id,
-        status=RegistrationStatus.UPDATING,
-    )
-
-    # Update stored form data in metadata
-    registration.metadata["form_data"] = request.form_data
-    if request.policy:
-        registration.metadata["policy"] = request.policy.model_dump()
-
-    # Queue background update task
-    try:
-        from app.services.dataspace.tasks import update_publication_task
-
-        update_publication_task.delay(publication_id)
-        logger.info("Queued update for publication %s", publication_id)
-    except Exception as e:
-        logger.warning("Celery unavailable: %s", e)
-
-    # Refresh registration
-    registration = conn_manager.get_registration(publication_id)
 
     return SubmodelPublication(
         publication_id=registration.registration_id,
@@ -992,41 +1129,81 @@ async def unpublish(
     if request is None:
         request = UnpublishRequest()
 
-    registration = conn_manager.get_registration(publication_id)
-    if registration is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Publication not found",
-            detail={"publication_id": publication_id},
-        )
-    connection = conn_manager.get_connection(registration.connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": registration.connection_id},
-        )
-    _assert_owner(connection, user)
-
-    # TODO: Implement actual unpublishing via EDC/DTR clients
     from app.services.dataspace.models import RegistrationStatus
+    from app.services.dataspace.tasks import unpublish_publication_task
 
-    conn_manager.update_registration(
-        publication_id,
-        status=RegistrationStatus.UNPUBLISHING,
-    )
+    async with _record_lock(publication_id):
+        registration = conn_manager.get_registration(publication_id)
+        if registration is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Publication not found",
+                detail={"publication_id": publication_id},
+            )
+        connection = conn_manager.get_connection(registration.connection_id)
+        if connection is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Connection not found",
+                detail={"connection_id": registration.connection_id},
+            )
+        _assert_owner(connection, user)
 
-    try:
-        from app.services.dataspace.tasks import unpublish_publication_task
+        # TODO: Implement actual unpublishing via EDC/DTR clients
+        previous_status = registration.status
+        conn_manager.update_registration(
+            publication_id,
+            status=RegistrationStatus.UNPUBLISHING,
+        )
 
-        unpublish_publication_task.delay(
+        queued = await _queue_task(
+            unpublish_publication_task,
             publication_id,
             remove_from_registry=request.remove_from_registry if request else True,
             remove_from_edc=request.remove_from_edc if request else True,
         )
-        logger.info("Queued unpublish for publication %s", publication_id)
-    except Exception as e:
-        logger.warning("Celery unavailable: %s", e)
+        if queued:
+            logger.info("Queued unpublish for publication %s", publication_id)
+        else:
+            # No task will move the publication out of unpublishing. A task
+            # queued earlier can have ended during the wait: the status it
+            # stored is kept.
+            status_now = previous_status
+            current = conn_manager.get_registration(publication_id)
+            if current is None:
+                # Deleted while this request waited: there is nothing to retry
+                raise APIError(
+                    code=ErrorCode.RESOURCE_NOT_FOUND,
+                    message="Publication not found",
+                    detail={"publication_id": publication_id},
+                )
+            if current.status == RegistrationStatus.UNPUBLISHING:
+                conn_manager.update_registration(
+                    publication_id, status=previous_status
+                )
+            else:
+                status_now = current.status
+
+    if not queued:
+        reason = "The task queue is unreachable"
+        audit_service.log_event(
+            event_type=InternalAuditEventType.PUBLICATION_UNPUBLISHED,
+            action="Unpublish not started for submodel",
+            connection_id=registration.connection_id,
+            resource_id=publication_id,
+            resource_type="publication",
+            actor=_get_owner_id(user),
+            success=False,
+            error_message=reason,
+        )
+        return UnpublishResponse(
+            publication_id=publication_id,
+            status=_map_registration_status(status_now),
+            message=(
+                "Unpublishing was not started: the task queue is unreachable. "
+                "Try again later."
+            ),
+        )
 
     audit_service.log_event(
         event_type=InternalAuditEventType.PUBLICATION_UNPUBLISHED,
@@ -1910,16 +2087,14 @@ async def initiate_transfer(
         )
 
         # Queue background transfer task
-        try:
-            from app.services.dataspace.tasks import initiate_transfer_task
+        from app.services.dataspace.tasks import initiate_transfer_task
 
-            initiate_transfer_task.delay(
-                transfer.transfer_id,
-                request.provider_address,
-            )
+        if await _queue_task(
+            initiate_transfer_task,
+            transfer.transfer_id,
+            request.provider_address,
+        ):
             logger.info("Queued transfer %s for asset %s", transfer.transfer_id, request.asset_id)
-        except Exception as e:
-            logger.warning("Celery unavailable for transfer: %s", e)
 
         response = TransferResponse(
             transfer=_transfer_to_response(transfer),
@@ -2142,13 +2317,10 @@ async def terminate_transfer(
 
     try:
         # Queue background termination task
-        try:
-            from app.services.dataspace.tasks import terminate_transfer_task
+        from app.services.dataspace.tasks import terminate_transfer_task
 
-            terminate_transfer_task.delay(transfer_id)
+        if await _queue_task(terminate_transfer_task, transfer_id):
             logger.info("Queued termination for transfer %s", transfer_id)
-        except Exception as e:
-            logger.warning("Celery unavailable for termination: %s", e)
 
         # Update local state
         transfer = conn_manager.update_transfer(

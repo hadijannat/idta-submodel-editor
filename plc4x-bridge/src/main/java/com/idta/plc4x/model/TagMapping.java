@@ -21,13 +21,13 @@ public class TagMapping {
     private String plcTag;
 
     /**
-     * AAS Shell ID (Base64 encoded).
+     * AAS Shell ID as stored in the shell. The bridge encodes it.
      */
     @NotBlank(message = "Shell ID is required")
     private String shellId;
 
     /**
-     * AAS Submodel ID (Base64 encoded).
+     * AAS Submodel ID as stored in the submodel. The bridge encodes it.
      */
     @NotBlank(message = "Submodel ID is required")
     private String submodelId;

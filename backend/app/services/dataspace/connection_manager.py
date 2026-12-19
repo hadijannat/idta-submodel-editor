@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from app.config import get_settings
 from app.services.dataspace.models import (
@@ -29,6 +31,26 @@ if TYPE_CHECKING:
     from app.services.dataspace.providers.provider_base import DataspaceProvider
 
 logger = logging.getLogger(__name__)
+
+# Default of an argument that leaves the stored value as it is. None clears it.
+_KEEP: Any = object()
+
+
+
+def _write_json(path: Path, data: dict) -> None:
+    """
+    Write a record so that a reader never finds half of it.
+
+    The backend and the worker read these files while the other writes them.
+    The record goes to a second file first, which then replaces the first in
+    one step.
+    """
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(data, indent=2))
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class ConnectionManager:
@@ -131,7 +153,7 @@ class ConnectionManager:
         self,
         connection_id: str,
         status: ConnectionStatus | None = None,
-        error_message: str | None = None,
+        error_message: str | None = _KEEP,
         last_health_check: datetime | None = None,
         **kwargs,
     ) -> ConnectionState | None:
@@ -141,7 +163,8 @@ class ConnectionManager:
         Args:
             connection_id: Connection to update
             status: New connection status
-            error_message: Error message if status is ERROR
+            error_message: Error message to store. None clears the stored
+                one, and leaving it out keeps it.
             last_health_check: Timestamp of last health check
             **kwargs: Additional fields to update
 
@@ -154,7 +177,7 @@ class ConnectionManager:
 
         if status is not None:
             connection.status = status
-        if error_message is not None:
+        if error_message is not _KEEP:
             connection.error_message = error_message
         if last_health_check is not None:
             connection.last_health_check = last_health_check
@@ -267,7 +290,7 @@ class ConnectionManager:
     def _save_connection(self, connection: ConnectionState) -> None:
         """Save connection state to disk."""
         connection_path = self.connections_dir / f"{connection.connection_id}.json"
-        connection_path.write_text(json.dumps(connection.to_dict(), indent=2))
+        _write_json(connection_path, connection.to_dict())
 
     # -------------------------------------------------------------------------
     # Asset registration management
@@ -329,9 +352,15 @@ class ConnectionManager:
         status: RegistrationStatus | None = None,
         dtr_asset_id: str | None = None,
         edc_asset_id: str | None = None,
-        error_message: str | None = None,
+        error_message: str | None = _KEEP,
+        metadata: dict | None = None,
     ) -> AssetRegistration | None:
-        """Update registration state."""
+        """
+        Update registration state.
+
+        ``metadata`` replaces the stored metadata. ``error_message`` set to
+        None clears the stored one, and leaving it out keeps it.
+        """
         registration = self.get_registration(registration_id)
         if registration is None:
             return None
@@ -342,8 +371,10 @@ class ConnectionManager:
             registration.dtr_asset_id = dtr_asset_id
         if edc_asset_id is not None:
             registration.edc_asset_id = edc_asset_id
-        if error_message is not None:
+        if error_message is not _KEEP:
             registration.error_message = error_message
+        if metadata is not None:
+            registration.metadata = metadata
 
         registration.updated_at = datetime.now(timezone.utc)
         self._save_registration(registration)
@@ -359,9 +390,13 @@ class ConnectionManager:
         self,
         connection_id: str | None = None,
         status: RegistrationStatus | None = None,
-        limit: int = 100,
+        limit: int | None = 100,
     ) -> list[AssetRegistration]:
-        """List registrations with optional filters."""
+        """
+        List registrations with optional filters, newest first.
+
+        ``limit`` set to None returns all of them.
+        """
         registrations: list[AssetRegistration] = []
 
         for reg_path in self.registrations_dir.glob("*.json"):
@@ -385,7 +420,7 @@ class ConnectionManager:
     def _save_registration(self, registration: AssetRegistration) -> None:
         """Save registration to disk."""
         reg_path = self.registrations_dir / f"{registration.registration_id}.json"
-        reg_path.write_text(json.dumps(registration.to_dict(), indent=2))
+        _write_json(reg_path, registration.to_dict())
 
     # -------------------------------------------------------------------------
     # Contract negotiation management

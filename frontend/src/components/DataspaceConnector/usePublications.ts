@@ -188,7 +188,23 @@ export function usePublications(
       setError(null);
 
       try {
-        await deletePublication(publicationId);
+        const response = await deletePublication(publicationId);
+
+        // The backend answers 200 with the earlier status and a message when
+        // it could not queue the unpublish task. The publication is then
+        // still published, so it keeps the status the backend returned.
+        const started =
+          response.status === 'unpublishing' || response.status === 'unpublished';
+        if (!started) {
+          setPublications((prev) =>
+            prev.map((p) =>
+              p.publication_id === publicationId ? { ...p, status: response.status } : p
+            )
+          );
+          setError(response.message);
+          onError?.(response.message);
+          return;
+        }
 
         // Update in list
         setPublications((prev) =>

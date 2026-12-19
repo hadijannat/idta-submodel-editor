@@ -1222,3 +1222,94 @@ def terminate_transfer_task(self, transfer_id: str) -> dict:
     )
 
     return {"transfer_id": transfer_id, "status": "terminated"}
+
+
+@shared_task(bind=True, name="dataspace.update_publication")
+def update_publication_task(self, registration_id: str) -> dict:
+    """
+    Publish again a registration whose stored form data was updated.
+
+    Queued by ``PUT /api/dataspace/publications/{publication_id}``, which
+    stores the new form data on the registration and sets it to UPDATING.
+    A provider has no operation to update an asset, so the registration is
+    submitted to it again, as register_asset_task does for a new publication.
+
+    The registration always leaves UPDATING: for the status the provider
+    returns, or for FAILED with the reason.
+
+    Args:
+        registration_id: The registration ID to publish again
+
+    Returns:
+        Result summary dictionary
+    """
+    skipped = _skipped_while_disabled(
+        "dataspace.update_publication", registration_id=registration_id
+    )
+    if skipped is not None:
+        return skipped
+
+    from app.services.dataspace.connection_manager import ConnectionManager
+    from app.services.dataspace.models import RegistrationStatus
+
+    manager = ConnectionManager()
+    start_time = time.time()
+
+    registration = manager.get_registration(registration_id)
+    if registration is None:
+        logger.error("Registration %s not found", registration_id)
+        return {"error": "Registration not found", "registration_id": registration_id}
+
+    try:
+        connection = manager.get_connection(registration.connection_id)
+        if connection is None:
+            raise LookupError(
+                f"Parent connection {registration.connection_id} not found"
+            )
+
+        provider = get_provider_for_connection(connection)
+
+        # The same data register_asset_task gives the provider
+        aas_data = {
+            "aas_id": registration.aas_id,
+            "submodel_id": registration.submodel_id,
+        }
+
+        updated_registration = run_async(
+            provider.register_asset(connection, registration, aas_data)
+        )
+
+        processing_time = time.time() - start_time
+
+        manager.update_registration(
+            registration_id,
+            status=updated_registration.status,
+            dtr_asset_id=updated_registration.dtr_asset_id,
+            edc_asset_id=updated_registration.edc_asset_id,
+            # The provider raises when it fails. Clear the error of an
+            # earlier attempt.
+            error_message=None,
+        )
+
+        logger.info(
+            "Update of registration %s completed in %.1fs",
+            registration_id,
+            processing_time,
+        )
+
+        return {
+            "registration_id": registration_id,
+            "status": updated_registration.status.value,
+            "dtr_asset_id": updated_registration.dtr_asset_id,
+            "edc_asset_id": updated_registration.edc_asset_id,
+            "processing_time_seconds": processing_time,
+        }
+
+    except Exception as e:
+        logger.exception("Update of registration %s failed", registration_id)
+        manager.update_registration(
+            registration_id,
+            status=RegistrationStatus.FAILED,
+            error_message=str(e),
+        )
+        return {"error": str(e), "registration_id": registration_id}

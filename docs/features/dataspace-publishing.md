@@ -26,9 +26,17 @@ docker compose up -d
 # Enable dataspace in backend + configure Vault token
 DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose up -d backend
 
-# Start Vault (dataspace profile)
-docker compose --profile dataspace up -d vault
+# Start Vault, the DTR, the EDC and the Celery worker (dataspace profile), with the same settings
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d vault dtr edc-control-plane edc-data-plane celery-worker
 ```
+
+The DTR and the EDC need the `postgres-dataspace` service. Compose starts it with them.
+
+!!! note "The DTR and the EDC run with local settings"
+    `docker-compose.yaml` starts both for use on your own machine:
+
+    - The DTR runs with the `local` profile of its image, without an identity provider. It accepts every request, so Compose publishes its port on `127.0.0.1` only. `DTR_HOST_BIND` sets another address.
+    - The EDC control plane and data plane (Tractus-X EDC 0.7.3) do not start without identity settings. Compose gives them placeholders: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. With them the EDC serves its management API, which connecting and publishing use. The placeholder addresses do not exist, so the EDC cannot get a token for another connector. Set the five variables in `.env` for a real dataspace.
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 
@@ -49,6 +57,12 @@ The full dataspace profile uses public images (Tractus-X, BaSyx, Vault, Postgres
 ```bash
 docker compose --profile dataspace up -d
 ```
+
+The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. Both are BaSyx 2 (`2.0.0-milestone-17`) and serve the API of AAS Part 2, version 3: shells under `/shells`, submodels under `/submodels`, and shell descriptors under `/shell-descriptors`. They keep their data in memory, so a restart empties them. A shell stored on the server is registered at the registry under `http://basyx-aas-server:4001`.
+
+The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`) names the same two images with the same settings. It has no volume for BaSyx, so there too a restart of a pod empties it.
+
+The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The backend deployment of the manifests reads none of these keys: it has no dataspace settings and would use its default addresses, which have no prefix.
 
 ---
 
@@ -214,6 +228,32 @@ curl /api/dataspace/publications/pub_789
 curl /api/dataspace/publications?connection_id=conn_123
 ```
 
+### Background Worker
+
+Connecting, reconnecting, publishing and updating are done by a Celery worker, so each request returns before the work is done. Without a running worker the tasks wait in Redis, and the connection or publication keeps its `configuring_edc`, `pending` or `updating` status. In Docker Compose the worker is the `celery-worker` service. It starts with the `dataspace` profile and with the `magic-import` profile, and it reads `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend does. Set them in `.env` or for every `docker compose` command that starts one of the two, as the Quick Start does, so that both services get the same values.
+
+If Redis cannot be reached, the request still succeeds, and its task is not queued. When the connection is refused, the request waits about 20 seconds first. No timeout is set for a Redis that accepts the connection and does not answer.
+
+- **Connecting, publishing**: the `message` of the response says that the work was not started. The connection keeps its `configuring_edc` status and the publication its `pending` status. Reconnect, or send the publication again with `PUT /api/dataspace/publications/{id}`, once Redis is back.
+- **Reconnecting**: the connection keeps its earlier status and error, and the `message` says that reconnecting was not started.
+- **Updating**: the publication keeps its earlier status and form data, and the response shows them. Send the update again.
+- **Unpublishing**: the publication keeps its earlier status, and the `message` says that unpublishing was not started.
+- **Disconnecting with `unpublish_all`**: one task is queued for each publication that is `pending`, `published` or `updating`, up to the first that cannot be queued. A publication in another status, such as `failed`, gets no task. The connection is removed. `unpublished_count` counts the publications whose unpublish was queued, and the `message` says for how many it was not.
+
+A second update or unpublish of the same publication, or a second reconnect of the same connection, waits until the first request has ended, so it can take about 20 seconds longer. This holds for one backend process. Several backend processes that share the stored records do not wait for each other.
+
+### Health Checks
+
+A connection becomes `connected` only when every component answers its health check. Otherwise it becomes `degraded`.
+
+- **DTR**: `GET` on `/health`, then `/actuator/health`, then the URL itself. The first answer below 400 counts.
+- **EDC** (mode `tractus-x`): one asset query, `POST /management/v3/assets/request` on `EDC_CONTROL_PLANE_URL`, with the API key in the `X-Api-Key` header. The Tractus-X EDC has no health path on its management port, so the check uses the API that publishing uses later. The key is the one stored in Vault for the connection, or else `EDC_API_KEY`.
+- **EDC** (mode `aas-extension`): the same three paths as the DTR.
+
+The message of a failed EDC check says whether the EDC rejected the API key, whether no key is set, or which HTTP status the EDC returned.
+
+In Docker Compose, `EDC_API_KEY` goes to the backend, the Celery worker and the EDC control plane, and it defaults to `edc-api-key`. Change it in `.env` so that all three get the same value.
+
 ---
 
 ## Configuration
@@ -228,7 +268,7 @@ curl /api/dataspace/publications?connection_id=conn_123
 | `BASYX_REGISTRY_URL` | BaSyx registry URL | http://basyx-registry:4002 |
 | `EDC_CONTROL_PLANE_URL` | EDC control plane URL | http://edc-control-plane:19192 |
 | `EDC_DATA_PLANE_URL` | EDC data plane URL | http://edc-data-plane:19291 |
-| `EDC_API_KEY` | EDC Management API key | - |
+| `EDC_API_KEY` | EDC Management API key, also used by the EDC health check | - (`edc-api-key` in Docker Compose) |
 | `EDC_AAS_EXTENSION_URL` | EDC AAS Extension URL | - |
 | `DTR_URL` | Digital Twin Registry URL | http://dtr:4003 |
 | `VAULT_URL` | Vault URL | http://vault:8200 |
@@ -327,6 +367,13 @@ Start the browser explicitly when needed:
 ```bash
 MNESTIX_ENABLED=true docker compose --profile dataspace --profile mnestix up -d
 ```
+
+Mnestix reads the shells and submodels of the BaSyx AAS server and the shell descriptors of the BaSyx registry.
+
+!!! note "Mnestix runs with two local placeholders"
+    Mnestix needs an encryption key and a session secret to start. `docker-compose.yaml` sets a placeholder for each, which anyone can read in the repository. Set `MNESTIX_SECRET_ENC_KEY` (a base64-encoded 32-byte key) and `MNESTIX_NEXTAUTH_SECRET` for anything but a local run.
+
+The dataspace component of the Kubernetes manifests runs the same Mnestix image with the same settings. Its deployment reads the key and the session secret from the keys `MNESTIX_SECRET_ENC_KEY` and `MNESTIX_NEXTAUTH_SECRET` of the Secret `dataspace-secrets`. `kubernetes/base/dataspace/dataspace-secrets.yaml` sets the same two placeholders as Compose. Replace both in every cluster that is not a local test, and keep the real values out of the repository. `openssl rand -base64 32` prints a key of the right form.
 
 Access at http://localhost:3001 on the host by default.
 

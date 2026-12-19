@@ -306,6 +306,42 @@ describe('usePublications hook', () => {
       expect(unpublishedPub?.status).toBe('unpublished');
     });
 
+    it('should keep the publication when unpublishing was not started', async () => {
+      const message =
+        'Unpublishing was not started: the task queue is unreachable. Try again later.';
+      vi.mocked(dataspaceApi.listPublications).mockResolvedValue({
+        publications: mockPublications,
+        total: 3,
+      });
+      vi.mocked(dataspaceApi.deletePublication).mockResolvedValue({
+        publication_id: 'pub-123',
+        status: 'published',
+        message,
+      });
+
+      const onError = vi.fn();
+      const { result } = renderHook(() => usePublications({ onError }));
+
+      await act(async () => {
+        await result.current.loadPublications('conn-123');
+      });
+      act(() => {
+        result.current.setActivePublication(mockPublication);
+      });
+
+      await act(async () => {
+        await result.current.unpublish('pub-123');
+      });
+
+      const publication = result.current.publications.find(
+        (p) => p.publication_id === 'pub-123'
+      );
+      expect(publication?.status).toBe('published');
+      expect(result.current.error).toBe(message);
+      expect(onError).toHaveBeenCalledWith(message);
+      expect(result.current.activePublication).toEqual(mockPublication);
+    });
+
     it('should handle unpublish error', async () => {
       vi.mocked(dataspaceApi.deletePublication).mockRejectedValue(
         new Error('Failed to unpublish')

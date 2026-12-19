@@ -4,13 +4,21 @@ Tests for the dataspace API router.
 Tests all REST API endpoints using FastAPI TestClient with dependency overrides.
 """
 
+import ast
+import asyncio
+import inspect
+import threading
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from celery import Task
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from kombu.exceptions import OperationalError
 
+from app.routers import dataspace as dataspace_router
 from app.services.dataspace.models import (
     AssetRegistration,
     ConnectionState,
@@ -682,3 +690,777 @@ class TestReconnectEndpoint:
             response = client.post("/api/dataspace/connections/nonexistent-id/reconnect")
 
             assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Background Task Tests
+# ---------------------------------------------------------------------------
+
+
+def _request_create(client):
+    return client.post("/api/dataspace/connections", json={"environment": "sandbox"})
+
+
+def _request_reconnect(client):
+    return client.post("/api/dataspace/connections/test-conn-12345/reconnect")
+
+
+def _request_publish(client):
+    return client.post(
+        "/api/dataspace/publications",
+        json={
+            "connection_id": "test-conn-12345",
+            "template_name": "Nameplate",
+            "form_data": {"elements": {}},
+        },
+    )
+
+
+def _request_update(client):
+    return client.put(
+        "/api/dataspace/publications/reg-12345",
+        json={
+            "connection_id": "test-conn-12345",
+            "template_name": "Nameplate",
+            "form_data": {"elements": {"changed": True}},
+        },
+    )
+
+
+# Route, the request that calls it, the task it queues, the identifier it
+# passes, the name the router imports the task under, and the status of a
+# request that went well.
+QUEUEING_ROUTES = [
+    pytest.param(
+        _request_create,
+        "dataspace.onboard",
+        "test-conn-12345",
+        "onboard_to_dataspace",
+        201,
+        id="create-connection",
+    ),
+    pytest.param(
+        _request_reconnect,
+        "dataspace.onboard",
+        "test-conn-12345",
+        "onboard_to_dataspace",
+        200,
+        id="reconnect",
+    ),
+    pytest.param(
+        _request_publish,
+        "dataspace.register_asset",
+        "reg-12345",
+        "register_asset_task",
+        201,
+        id="publish",
+    ),
+    pytest.param(
+        _request_update,
+        "dataspace.update_publication",
+        "reg-12345",
+        "update_publication_task",
+        200,
+        id="update-publication",
+    ),
+]
+
+NOT_QUEUED = "was not queued: the task queue is unreachable"
+
+
+def _redis_result_store_gave_up() -> RuntimeError:
+    """The error Celery's Redis result backend raises when Redis is down."""
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    error = RuntimeError(
+        "Retry limit exceeded while trying to reconnect to the Celery result "
+        "store backend. The Celery application must be restarted."
+    )
+    error.__cause__ = RedisConnectionError(
+        "Error 111 connecting to 127.0.0.1:6379. Connection refused."
+    )
+    return error
+
+
+class TestBackgroundTasks:
+    """Routes queue tasks that exist and take the arguments passed to them."""
+
+    @pytest.fixture
+    def mock_manager(self, mock_connection, mock_registration):
+        manager = MagicMock()
+        manager.create_connection.return_value = mock_connection
+        manager.get_connection.return_value = mock_connection
+        manager.update_connection.return_value = mock_connection
+        manager.create_registration.return_value = mock_registration
+        manager.get_registration.return_value = mock_registration
+        manager.update_registration.return_value = mock_registration
+        return manager
+
+    @pytest.fixture
+    def client(self, mock_settings, mock_manager):
+        app = create_test_app(mock_settings, mock_manager=mock_manager)
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            yield TestClient(app, raise_server_exceptions=False)
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    def test_route_queues_its_task(
+        self, client, sent_tasks, caplog,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that the route sends the task, with the record it works on."""
+        response = request_route(client)
+
+        assert response.status_code == ok_status
+        sent_tasks.assert_called_once()
+        name, args, kwargs = sent_tasks.call_args.args
+        assert (name, tuple(args), kwargs) == (task_name, (record_id,), {})
+        assert NOT_QUEUED not in caplog.text
+        assert "not started" not in response.json().get("message", "")
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    def test_task_name_that_does_not_exist_fails_the_request(
+        self, client, sent_tasks, caplog, monkeypatch,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that a wrong task name is an error, not an unreachable queue."""
+        from app.services.dataspace import tasks
+
+        monkeypatch.delattr(tasks, imported_as)
+
+        response = request_route(client)
+
+        assert response.status_code == 500
+        sent_tasks.assert_not_called()
+        assert NOT_QUEUED not in caplog.text
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    def test_arguments_the_task_does_not_take_fail_the_request(
+        self, client, sent_tasks, caplog, monkeypatch,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that a task with another signature is an error as well."""
+        from app.services.dataspace import tasks
+
+        # publish_submodel takes a connection ID and a configuration
+        monkeypatch.setattr(tasks, imported_as, tasks.publish_submodel)
+
+        response = request_route(client)
+
+        assert response.status_code == 500
+        sent_tasks.assert_not_called()
+        assert NOT_QUEUED not in caplog.text
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    @pytest.mark.parametrize(
+        "unreachable",
+        [
+            pytest.param(
+                lambda: OperationalError("[Errno 111] Connection refused"),
+                id="broker",
+            ),
+            pytest.param(_redis_result_store_gave_up, id="result-store"),
+        ],
+    )
+    def test_unreachable_queue_does_not_fail_the_request(
+        self, client, sent_tasks, caplog, unreachable,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that the request goes on and says that nothing was queued."""
+        sent_tasks.side_effect = unreachable()
+
+        with caplog.at_level("WARNING", logger="app.routers.dataspace"):
+            response = request_route(client)
+
+        assert response.status_code == ok_status
+        assert f"Task {task_name} {NOT_QUEUED}" in caplog.text
+        assert "Connection refused" in caplog.text
+        data = response.json()
+        if "message" in data:
+            assert "not started: the task queue is unreachable" in data["message"]
+
+    @pytest.mark.parametrize(
+        "request_route, task_name, record_id, imported_as, ok_status", QUEUEING_ROUTES
+    )
+    def test_other_runtime_error_fails_the_request(
+        self, client, sent_tasks, caplog,
+        request_route, task_name, record_id, imported_as, ok_status,
+    ):
+        """Test that only a failed connection counts as an unreachable queue."""
+        sent_tasks.side_effect = RuntimeError("not a connection error")
+
+        response = request_route(client)
+
+        assert response.status_code == 500
+        assert NOT_QUEUED not in caplog.text
+
+    def test_update_stores_the_new_form_data(self, client, mock_manager):
+        """Test that the task finds the updated form data on the registration."""
+        response = _request_update(client)
+
+        assert response.status_code == 200
+        mock_manager.update_registration.assert_called_once_with(
+            "reg-12345",
+            status=RegistrationStatus.UPDATING,
+            metadata={
+                "template_name": "Nameplate",
+                "form_data": {"elements": {"changed": True}},
+            },
+        )
+
+    def test_reconnect_by_another_user_is_refused(
+        self, mock_settings, mock_manager, mock_connection, sent_tasks
+    ):
+        """Test that only the owner can start onboarding for a connection."""
+        from app.dependencies import get_current_user
+
+        mock_connection.owner_id = "fictional-owner"
+        app = create_test_app(mock_settings, mock_manager=mock_manager)
+        app.dependency_overrides[get_current_user] = lambda: {"sub": "fictional-other-user"}
+
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            response = _request_reconnect(TestClient(app, raise_server_exceptions=False))
+
+        assert response.status_code == 403
+        sent_tasks.assert_not_called()
+        mock_manager.update_connection.assert_not_called()
+
+    def test_reconnect_by_the_owner(
+        self, mock_settings, mock_manager, mock_connection, sent_tasks
+    ):
+        """Test that the owner check lets the owner through."""
+        from app.dependencies import get_current_user
+
+        mock_connection.owner_id = "fictional-owner"
+        app = create_test_app(mock_settings, mock_manager=mock_manager)
+        app.dependency_overrides[get_current_user] = lambda: {"sub": "fictional-owner"}
+
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            response = _request_reconnect(TestClient(app, raise_server_exceptions=False))
+
+        assert response.status_code == 200
+        sent_tasks.assert_called_once()
+
+    def test_queueing_runs_outside_the_event_loop_thread(self):
+        """Test that a slow queue does not hold up the other requests."""
+        threads = []
+        task = MagicMock()
+        task.delay.side_effect = lambda *args, **kwargs: threads.append(threading.get_ident())
+
+        async def queue() -> tuple[bool, int]:
+            queued = await dataspace_router._queue_task(task, "fictional-id")
+            return queued, threading.get_ident()
+
+        queued, loop_thread = asyncio.run(queue())
+
+        assert queued is True
+        task.delay.assert_called_once_with("fictional-id")
+        assert threads and threads[0] != loop_thread
+
+    def test_disconnect_stops_queueing_when_queue_is_unreachable(
+        self, client, mock_manager, mock_registration, sent_tasks
+    ):
+        """Test that one failed attempt is not repeated for every publication."""
+        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.delete_connection.return_value = True
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = client.request(
+            "DELETE",
+            "/api/dataspace/connections/test-conn-12345",
+            json={"unpublish_all": True},
+        )
+
+        assert response.status_code == 200
+        assert sent_tasks.call_count == 1
+        data = response.json()
+        assert data["unpublished_count"] == 0
+        assert "not started for 3 publications: the task queue is unreachable" in data["message"]
+
+    def test_disconnect_counts_the_unpublishes_it_queued(
+        self, client, mock_manager, mock_registration, sent_tasks
+    ):
+        """Test that the count leaves out what was not queued."""
+        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.delete_connection.return_value = True
+        sent_tasks.side_effect = [None, OperationalError("[Errno 111] Connection refused")]
+
+        response = client.request(
+            "DELETE",
+            "/api/dataspace/connections/test-conn-12345",
+            json={"unpublish_all": True},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["unpublished_count"] == 1
+        assert "not started for 2 publications" in data["message"]
+
+    def test_disconnect_with_every_unpublish_queued(
+        self, client, mock_manager, mock_registration, sent_tasks
+    ):
+        """Test the count and the message when the queue is reachable."""
+        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.delete_connection.return_value = True
+
+        response = client.request(
+            "DELETE",
+            "/api/dataspace/connections/test-conn-12345",
+            json={"unpublish_all": True},
+        )
+
+        assert response.status_code == 200
+        assert sent_tasks.call_count == 3
+        data = response.json()
+        assert data["unpublished_count"] == 3
+        assert data["message"] == "Connection disconnected successfully."
+
+    @pytest.fixture
+    def audit_client(self, mock_settings, mock_manager):
+        """A client whose audit service records the events it is given."""
+        from app.routers.dataspace import get_audit_service
+
+        audit = MagicMock()
+        app = create_test_app(mock_settings, mock_manager=mock_manager)
+        app.dependency_overrides[get_audit_service] = lambda: audit
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            yield TestClient(app, raise_server_exceptions=False), audit
+
+    def test_unpublish_queued(self, audit_client, mock_manager, sent_tasks):
+        """Test the answer when the unpublish task was queued."""
+        client, audit = audit_client
+
+        response = client.delete("/api/dataspace/publications/reg-12345")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "unpublishing"
+        assert data["message"] == "Publication unpublish initiated."
+        sent_tasks.assert_called_once()
+        mock_manager.update_registration.assert_called_once_with(
+            "reg-12345", status=RegistrationStatus.UNPUBLISHING
+        )
+        audit.log_event.assert_called_once()
+        assert "success" not in audit.log_event.call_args.kwargs
+
+    def test_reconnect_of_a_connection_deleted_meanwhile(
+        self, client, mock_manager, mock_connection
+    ):
+        """Test that a connection deleted while the request waits gives 404."""
+        mock_manager.get_connection.side_effect = [mock_connection, None]
+
+        response = _request_reconnect(client)
+
+        assert response.status_code == 404
+
+    def test_update_of_a_publication_deleted_meanwhile(
+        self, client, mock_manager, mock_registration
+    ):
+        """Test that a publication deleted while the request waits gives 404."""
+        mock_manager.get_registration.side_effect = [mock_registration, None]
+
+        response = _request_update(client)
+
+        assert response.status_code == 404
+
+
+class TestQueueUnreachableWithStoredRecords:
+    """
+    What a publication holds after its task could not be queued.
+
+    The records are stored by a real connection manager, so that the tests
+    see what a later request would read.
+    """
+
+    FORM_DATA = {"elements": {"first": True}}
+
+    @pytest.fixture
+    def manager(self, tmp_path, mock_settings):
+        from app.services.dataspace.connection_manager import ConnectionManager
+
+        mock_settings.cache_dir = tmp_path / "cache"
+        with patch(
+            "app.services.dataspace.connection_manager.get_settings",
+            return_value=mock_settings,
+        ):
+            return ConnectionManager()
+
+    @pytest.fixture
+    def publication_id(self, manager):
+        """A published publication."""
+        connection = manager.create_connection(
+            DataspaceType.SANDBOX, dtr_url="http://dtr:4003", edc_url="http://edc:8080"
+        )
+        registration = manager.create_registration(
+            connection.connection_id,
+            "urn:example:aas:1",
+            "urn:example:submodel:1",
+            metadata={"template_name": "Nameplate", "form_data": self.FORM_DATA},
+        )
+        manager.update_registration(
+            registration.registration_id, status=RegistrationStatus.REGISTERED
+        )
+        return registration.registration_id
+
+    @pytest.fixture
+    def audit(self):
+        """An audit service that records the events it is given."""
+        return MagicMock()
+
+    @pytest.fixture
+    def client(self, mock_settings, manager, audit):
+        from app.routers.dataspace import get_audit_service
+
+        app = create_test_app(mock_settings, mock_manager=manager)
+        app.dependency_overrides[get_audit_service] = lambda: audit
+        with patch("app.routers.dataspace.get_settings", return_value=mock_settings):
+            # One event loop serves every request of a test
+            with TestClient(app, raise_server_exceptions=False) as client:
+                yield client
+
+    @staticmethod
+    def _update(client, publication_id, form_data):
+        return client.put(
+            f"/api/dataspace/publications/{publication_id}",
+            json={
+                "connection_id": "any",
+                "template_name": "Nameplate",
+                "form_data": form_data,
+            },
+        )
+
+    def test_update_puts_the_earlier_status_and_form_data_back(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that a publication does not stay updating with no task to end it."""
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = self._update(client, publication_id, {"elements": {"new": True}})
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "published"
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        assert stored.metadata["form_data"] == self.FORM_DATA
+
+    def test_second_update_during_the_wait_for_the_queue(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """
+        Test two updates of one publication while the queue is unreachable.
+
+        The second request arrives while the first waits for the queue. It
+        must not take the status the first one stored, which is updating,
+        for the earlier status and put that back.
+        """
+        in_queue_call = [threading.Event(), threading.Event()]
+        release = [threading.Event(), threading.Event()]
+        calls = []
+
+        def unreachable(*args, **kwargs):
+            number = len(calls)
+            calls.append(args)
+            in_queue_call[number].set()
+            release[number].wait(timeout=10)
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = unreachable
+        responses = {}
+
+        def update(name, form_data):
+            responses[name] = self._update(client, publication_id, form_data)
+
+        first = threading.Thread(target=update, args=("first", {"elements": {"a": 1}}))
+        second = threading.Thread(target=update, args=("second", {"elements": {"b": 2}}))
+        first.start()
+        assert in_queue_call[0].wait(timeout=10)
+        second.start()
+        # Give the second request the time to get as far as it can
+        in_queue_call[1].wait(timeout=0.5)
+        release[0].set()
+        first.join(timeout=10)
+        release[1].set()
+        second.join(timeout=10)
+
+        assert responses["first"].status_code == 200
+        assert responses["second"].status_code == 200
+        assert len(calls) == 2
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        assert stored.metadata["form_data"] == self.FORM_DATA
+
+    def test_update_keeps_the_status_an_earlier_task_stored_meanwhile(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that the status of a task that ended during the wait is kept."""
+        manager.update_registration(publication_id, status=RegistrationStatus.UPDATING)
+
+        def earlier_task_ends_then_unreachable(*args, **kwargs):
+            manager.update_registration(
+                publication_id, status=RegistrationStatus.REGISTERED
+            )
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = earlier_task_ends_then_unreachable
+
+        response = self._update(client, publication_id, {"elements": {"new": True}})
+
+        assert response.status_code == 200
+        assert response.json()["status"] == "published"
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        assert stored.metadata["form_data"] == self.FORM_DATA
+
+    def test_reconnect_puts_the_earlier_status_and_error_back(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that a connection does not stay connecting with no task to end it."""
+        connection_id = manager.get_registration(publication_id).connection_id
+        manager.update_connection(
+            connection_id,
+            status=ConnectionStatus.DEGRADED,
+            error_message="Some health checks failed",
+        )
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = client.post(f"/api/dataspace/connections/{connection_id}/reconnect")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert "not started: the task queue is unreachable" in data["message"]
+        assert data["connection"]["status"] == "degraded"
+        stored = manager.get_connection(connection_id)
+        assert stored.status == ConnectionStatus.DEGRADED
+        assert stored.error_message == "Some health checks failed"
+        assert "progress_message" not in stored.metadata
+
+    def test_reconnect_keeps_what_an_earlier_task_stored_meanwhile(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that the status of a task that ended during the wait is kept."""
+        connection_id = manager.get_registration(publication_id).connection_id
+        manager.update_connection(connection_id, status=ConnectionStatus.CONNECTING)
+
+        def earlier_task_ends_then_unreachable(*args, **kwargs):
+            manager.update_connection(connection_id, status=ConnectionStatus.CONNECTED)
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = earlier_task_ends_then_unreachable
+
+        response = client.post(f"/api/dataspace/connections/{connection_id}/reconnect")
+
+        assert response.status_code == 200
+        assert response.json()["connection"]["status"] == "connected"
+        assert manager.get_connection(connection_id).status == ConnectionStatus.CONNECTED
+
+    def test_unpublish_puts_the_earlier_status_back_and_says_so(
+        self, client, manager, publication_id, sent_tasks, audit
+    ):
+        """Test that an unpublish that was not queued is not reported as started."""
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = client.delete(f"/api/dataspace/publications/{publication_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "published"
+        assert "not started: the task queue is unreachable" in data["message"]
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        audit.log_event.assert_called_once()
+        assert audit.log_event.call_args.kwargs["success"] is False
+
+    def test_unpublish_of_a_publication_deleted_meanwhile(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that there is no advice to retry for a publication that is gone."""
+        connection_id = manager.get_registration(publication_id).connection_id
+
+        def deleted_then_unreachable(*args, **kwargs):
+            manager.delete_connection(connection_id)
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = deleted_then_unreachable
+
+        response = client.delete(f"/api/dataspace/publications/{publication_id}")
+
+        assert response.status_code == 404
+
+    def test_disconnect_unpublishes_more_than_a_page_of_publications(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that no active publication is deleted without an unpublish task."""
+        connection_id = manager.get_registration(publication_id).connection_id
+        for number in range(100):
+            manager.create_registration(
+                connection_id, "urn:example:aas:1", f"urn:example:submodel:more-{number}"
+            )
+
+        response = client.request(
+            "DELETE",
+            f"/api/dataspace/connections/{connection_id}",
+            json={"unpublish_all": True},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["unpublished_count"] == 101
+        assert sent_tasks.call_count == 101
+
+    def test_unpublish_keeps_the_status_an_earlier_task_stored_meanwhile(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that the status of a task that ended during the wait is kept."""
+        manager.update_registration(
+            publication_id, status=RegistrationStatus.UNPUBLISHING
+        )
+
+        def earlier_task_ends_then_unreachable(*args, **kwargs):
+            manager.update_registration(
+                publication_id, status=RegistrationStatus.UNPUBLISHED
+            )
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = earlier_task_ends_then_unreachable
+
+        response = client.delete(f"/api/dataspace/publications/{publication_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "unpublished"
+        assert "not started: the task queue is unreachable" in data["message"]
+        stored = manager.get_registration(publication_id)
+        assert stored.status == RegistrationStatus.UNPUBLISHED
+
+
+def _imported_task_names(tree: ast.AST) -> set[str]:
+    """Names a module imports from the dataspace tasks module."""
+    return {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == TASKS_MODULE
+        for alias in node.names
+    }
+
+
+TASKS_MODULE = "app.services.dataspace.tasks"
+APP_ROOT = Path(dataspace_router.__file__).resolve().parents[1]
+APP_TREES = {
+    path.relative_to(APP_ROOT).as_posix(): ast.parse(path.read_text())
+    for path in sorted(APP_ROOT.rglob("*.py"))
+}
+ROUTER_TREE = APP_TREES["routers/dataspace.py"]
+
+
+class TestTaskImports:
+    """Every task the application imports is one the tasks module defines."""
+
+    def test_router_imports_tasks(self):
+        """The checks below must not pass because they found nothing."""
+        assert {
+            "onboard_to_dataspace",
+            "register_asset_task",
+            "update_publication_task",
+        } <= _imported_task_names(ROUTER_TREE)
+
+    @pytest.mark.parametrize(
+        "module, name",
+        [
+            (module, name)
+            for module, tree in APP_TREES.items()
+            for name in sorted(_imported_task_names(tree))
+        ],
+    )
+    def test_imported_task_exists(self, module, name):
+        """Test that the imported name is a Celery task of the tasks module."""
+        from app.services.dataspace import tasks
+
+        assert isinstance(getattr(tasks, name, None), Task), (
+            f"{module} imports {name} from {TASKS_MODULE}, "
+            "which defines no task of that name"
+        )
+
+    def test_tasks_are_imported_by_name_only(self):
+        """
+        Test that no module reaches a task in a way the check above misses.
+
+        ``from ... import tasks`` followed by ``tasks.some_name`` would name
+        a task only where it is used.
+        """
+        for module, tree in APP_TREES.items():
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                    assert TASKS_MODULE not in names, module
+                elif isinstance(node, ast.ImportFrom):
+                    names = [alias.name for alias in node.names]
+                    if node.module == "app.services.dataspace":
+                        assert "tasks" not in names, module
+                    elif node.module == TASKS_MODULE:
+                        assert names != ["*"], module
+                        assert all(alias.asname is None for alias in node.names), module
+
+    def test_router_queues_only_with_queue_task(self):
+        """Test that the single ``.delay(...)`` is the one in _queue_task."""
+        queueing = [
+            node
+            for node in ast.walk(ROUTER_TREE)
+            if isinstance(node, ast.Attribute)
+            and node.attr in {"delay", "apply_async", "send_task"}
+        ]
+        assert len(queueing) == 1
+
+    def test_every_queue_task_call_is_awaited(self):
+        """Test that no route drops the coroutine, which would queue nothing."""
+        def is_queue_call(node) -> bool:
+            return (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "_queue_task"
+            )
+
+        calls = [node for node in ast.walk(ROUTER_TREE) if is_queue_call(node)]
+        awaited = [
+            node.value
+            for node in ast.walk(ROUTER_TREE)
+            if isinstance(node, ast.Await) and is_queue_call(node.value)
+        ]
+
+        assert len(calls) == 8
+        assert len(awaited) == len(calls)
+
+    def test_queued_tasks_take_the_arguments_passed(self):
+        """Test each ``_queue_task(task, ...)`` against the task's signature."""
+        from app.services.dataspace import tasks
+
+        calls = [
+            node
+            for node in ast.walk(ROUTER_TREE)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "_queue_task"
+        ]
+        queued = set()
+
+        for queue_call in calls:
+            task_node, *arguments = queue_call.args
+            assert isinstance(task_node, ast.Name), ast.unparse(queue_call)
+            assert not any(isinstance(arg, ast.Starred) for arg in arguments)
+            assert all(keyword.arg for keyword in queue_call.keywords)
+
+            task = getattr(tasks, task_node.id)
+            try:
+                inspect.signature(task.run).bind(
+                    *arguments, **{keyword.arg: keyword.value for keyword in queue_call.keywords}
+                )
+            except TypeError as error:
+                pytest.fail(f"line {queue_call.lineno}: {ast.unparse(queue_call)}: {error}")
+            queued.add(task_node.id)
+
+        assert queued == _imported_task_names(ROUTER_TREE)

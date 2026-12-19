@@ -9,14 +9,18 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
+import org.springframework.web.util.UriUtils;
 
 import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 import javax.script.ScriptException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
- * Service for updating AAS submodel elements via BaSyx Server API.
+ * Service for updating AAS submodel elements via the submodel repository API
+ * of the AAS server (AAS Part 2, version 3), as BaSyx 2 serves it.
  *
  * Pushes PLC values to AAS based on configured mappings.
  *
@@ -69,12 +73,12 @@ public class AasUpdater {
         log.debug("Updating AAS element: {} with value: {}", path, transformedValue);
 
         try {
-            // Create the value payload for BaSyx
-            Map<String, Object> payload = createValuePayload(transformedValue);
+            // The value of a Property is sent alone, as a JSON string
+            String payload = createValuePayload(transformedValue);
 
             // Send PATCH request to update the element value
             basyxWebClient.patch()
-                    .uri(path + "/$value")
+                    .uri(URI.create(baseUrl() + path + "/$value"))
                     .contentType(MediaType.APPLICATION_JSON)
                     .bodyValue(payload)
                     .retrieve()
@@ -127,7 +131,7 @@ public class AasUpdater {
 
         try {
             return basyxWebClient.get()
-                    .uri(path + "/$value")
+                    .uri(URI.create(baseUrl() + path + "/$value"))
                     .retrieve()
                     .bodyToMono(Object.class)
                     .block();
@@ -148,7 +152,7 @@ public class AasUpdater {
 
         try {
             basyxWebClient.get()
-                    .uri(path)
+                    .uri(URI.create(baseUrl() + path))
                     .retrieve()
                     .toBodilessEntity()
                     .block();
@@ -186,43 +190,74 @@ public class AasUpdater {
     }
 
     /**
-     * Build the BaSyx API path for a submodel element.
+     * Base URL of the AAS server, without a trailing slash.
+     */
+    private String baseUrl() {
+        String url = basyxConfig.getAasServer().getUrl();
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    /**
+     * Build the API path for a submodel element from the configured endpoint
+     * template. The mapping holds the plain identifiers; the API expects them
+     * Base64URL-encoded.
      */
     private String buildElementPath(TagMapping mapping) {
-        // URL encode shell and submodel IDs (they're typically Base64)
-        String shellId = encodeId(mapping.getShellId());
-        String submodelId = encodeId(mapping.getSubmodelId());
-
-        // Build path from element path (e.g., "ProductionData/Temperature")
-        String elementPath = mapping.getElementPath().replace("/", ".");
-
-        return String.format("/shells/%s/submodels/%s/submodel-elements/%s",
-                shellId, submodelId, elementPath);
-    }
-
-    /**
-     * URL-encode an ID for use in path.
-     */
-    private String encodeId(String id) {
-        // Base64 IDs need to be URL-safe
-        return Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(id.getBytes());
-    }
-
-    /**
-     * Create value payload for BaSyx API.
-     */
-    private Map<String, Object> createValuePayload(Object value) {
-        // BaSyx expects the value directly for Property elements
-        // For complex types, this might need adjustment
-        if (value instanceof Number || value instanceof Boolean || value instanceof String) {
-            return Map.of("value", value);
+        String endpoint = basyxConfig.getSubmodelEndpoint()
+                .replace("{shellId}", encodeId(mapping.getShellId()))
+                .replace("{submodelId}", encodeId(mapping.getSubmodelId()));
+        if (endpoint.endsWith("/")) {
+            endpoint = endpoint.substring(0, endpoint.length() - 1);
         }
 
-        // For null or complex objects
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("value", value != null ? value.toString() : "");
-        return payload;
+        // idShort path: "Motor/Speed" becomes "Motor.Speed"
+        StringBuilder elementPath = new StringBuilder();
+        for (String idShort : mapping.getElementPath().split("[/.]")) {
+            if (idShort.isEmpty()) {
+                continue;
+            }
+            if (elementPath.length() > 0) {
+                elementPath.append('.');
+            }
+            elementPath.append(UriUtils.encodePathSegment(idShort, StandardCharsets.UTF_8));
+        }
+
+        return endpoint + "/" + elementPath;
+    }
+
+    /**
+     * Base64URL-encode an identifier for use in a path.
+     */
+    private String encodeId(String id) {
+        return Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(id.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Create the value-only payload of a Property: the value as a JSON string.
+     * BaSyx 2 answers 500 to a JSON number and to an object.
+     */
+    private String createValuePayload(Object value) {
+        String text = value != null ? value.toString() : "";
+        StringBuilder json = new StringBuilder(text.length() + 2).append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '"' -> json.append("\\\"");
+                case '\\' -> json.append("\\\\");
+                case '\n' -> json.append("\\n");
+                case '\r' -> json.append("\\r");
+                case '\t' -> json.append("\\t");
+                default -> {
+                    if (c < 0x20) {
+                        json.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        json.append(c);
+                    }
+                }
+            }
+        }
+        return json.append('"').toString();
     }
 
     /**

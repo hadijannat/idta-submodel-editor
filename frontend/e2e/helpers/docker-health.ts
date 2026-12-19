@@ -76,7 +76,7 @@ const DATASPACE_SERVICES = {
   },
   basyx_registry: {
     name: 'BaSyx Registry',
-    url: 'http://localhost:4002/api/v1/registry',
+    url: 'http://localhost:4002/shell-descriptors',
     container: 'basyx-registry',
   },
   dtr: {
@@ -86,12 +86,14 @@ const DATASPACE_SERVICES = {
   },
   edc_control_plane: {
     name: 'EDC Control Plane',
-    url: 'http://localhost:19192/api/management/v2/catalog',
+    // The management API answers 401 without the API key, which counts as running.
+    url: 'http://localhost:19192/management/v3/assets/request',
     container: 'edc-control-plane',
   },
   edc_data_plane: {
     name: 'EDC Data Plane',
-    url: 'http://localhost:19291/api/public',
+    // The public API answers 401 without a token, which counts as running.
+    url: 'http://localhost:19291/public',
     container: 'edc-data-plane',
   },
   vault: {
