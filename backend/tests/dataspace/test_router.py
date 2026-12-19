@@ -1218,6 +1218,48 @@ class TestQueueUnreachableWithStoredRecords:
         assert stored.status == RegistrationStatus.REGISTERED
         assert stored.metadata["form_data"] == self.FORM_DATA
 
+    def test_reconnect_puts_the_earlier_status_and_error_back(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that a connection does not stay connecting with no task to end it."""
+        connection_id = manager.get_registration(publication_id).connection_id
+        manager.update_connection(
+            connection_id,
+            status=ConnectionStatus.DEGRADED,
+            error_message="Some health checks failed",
+        )
+        sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
+
+        response = client.post(f"/api/dataspace/connections/{connection_id}/reconnect")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert "not started: the task queue is unreachable" in data["message"]
+        assert data["connection"]["status"] == "degraded"
+        stored = manager.get_connection(connection_id)
+        assert stored.status == ConnectionStatus.DEGRADED
+        assert stored.error_message == "Some health checks failed"
+        assert "progress_message" not in stored.metadata
+
+    def test_reconnect_keeps_what_an_earlier_task_stored_meanwhile(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that the status of a task that ended during the wait is kept."""
+        connection_id = manager.get_registration(publication_id).connection_id
+        manager.update_connection(connection_id, status=ConnectionStatus.CONNECTING)
+
+        def earlier_task_ends_then_unreachable(*args, **kwargs):
+            manager.update_connection(connection_id, status=ConnectionStatus.CONNECTED)
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = earlier_task_ends_then_unreachable
+
+        response = client.post(f"/api/dataspace/connections/{connection_id}/reconnect")
+
+        assert response.status_code == 200
+        assert response.json()["connection"]["status"] == "connected"
+        assert manager.get_connection(connection_id).status == ConnectionStatus.CONNECTED
+
     def test_unpublish_puts_the_earlier_status_back_and_says_so(
         self, client, manager, publication_id, sent_tasks, audit
     ):
@@ -1234,6 +1276,42 @@ class TestQueueUnreachableWithStoredRecords:
         assert stored.status == RegistrationStatus.REGISTERED
         audit.log_event.assert_called_once()
         assert audit.log_event.call_args.kwargs["success"] is False
+
+    def test_unpublish_of_a_publication_deleted_meanwhile(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that there is no advice to retry for a publication that is gone."""
+        connection_id = manager.get_registration(publication_id).connection_id
+
+        def deleted_then_unreachable(*args, **kwargs):
+            manager.delete_connection(connection_id)
+            raise OperationalError("[Errno 111] Connection refused")
+
+        sent_tasks.side_effect = deleted_then_unreachable
+
+        response = client.delete(f"/api/dataspace/publications/{publication_id}")
+
+        assert response.status_code == 404
+
+    def test_disconnect_unpublishes_more_than_a_page_of_publications(
+        self, client, manager, publication_id, sent_tasks
+    ):
+        """Test that no active publication is deleted without an unpublish task."""
+        connection_id = manager.get_registration(publication_id).connection_id
+        for number in range(100):
+            manager.create_registration(
+                connection_id, "urn:example:aas:1", f"urn:example:submodel:more-{number}"
+            )
+
+        response = client.request(
+            "DELETE",
+            f"/api/dataspace/connections/{connection_id}",
+            json={"unpublish_all": True},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["unpublished_count"] == 101
+        assert sent_tasks.call_count == 101
 
     def test_unpublish_keeps_the_status_an_earlier_task_stored_meanwhile(
         self, client, manager, publication_id, sent_tasks

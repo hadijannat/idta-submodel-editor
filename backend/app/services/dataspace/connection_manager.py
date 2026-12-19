@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.config import get_settings
@@ -32,6 +34,23 @@ logger = logging.getLogger(__name__)
 
 # Default of an argument that leaves the stored value as it is. None clears it.
 _KEEP: Any = object()
+
+
+
+def _write_json(path: Path, data: dict) -> None:
+    """
+    Write a record so that a reader never finds half of it.
+
+    The backend and the worker read these files while the other writes them.
+    The record goes to a second file first, which then replaces the first in
+    one step.
+    """
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(data, indent=2))
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 class ConnectionManager:
@@ -271,7 +290,7 @@ class ConnectionManager:
     def _save_connection(self, connection: ConnectionState) -> None:
         """Save connection state to disk."""
         connection_path = self.connections_dir / f"{connection.connection_id}.json"
-        connection_path.write_text(json.dumps(connection.to_dict(), indent=2))
+        _write_json(connection_path, connection.to_dict())
 
     # -------------------------------------------------------------------------
     # Asset registration management
@@ -371,9 +390,13 @@ class ConnectionManager:
         self,
         connection_id: str | None = None,
         status: RegistrationStatus | None = None,
-        limit: int = 100,
+        limit: int | None = 100,
     ) -> list[AssetRegistration]:
-        """List registrations with optional filters."""
+        """
+        List registrations with optional filters, newest first.
+
+        ``limit`` set to None returns all of them.
+        """
         registrations: list[AssetRegistration] = []
 
         for reg_path in self.registrations_dir.glob("*.json"):
@@ -397,7 +420,7 @@ class ConnectionManager:
     def _save_registration(self, registration: AssetRegistration) -> None:
         """Save registration to disk."""
         reg_path = self.registrations_dir / f"{registration.registration_id}.json"
-        reg_path.write_text(json.dumps(registration.to_dict(), indent=2))
+        _write_json(reg_path, registration.to_dict())
 
     # -------------------------------------------------------------------------
     # Contract negotiation management

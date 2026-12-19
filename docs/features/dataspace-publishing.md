@@ -32,13 +32,11 @@ DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile datas
 
 The DTR and the EDC need the `postgres-dataspace` service. Compose starts it with them.
 
-!!! warning "The DTR and the EDC do not start yet"
-    With the settings in `docker-compose.yaml`, three of these containers stop when they start:
+!!! note "The DTR and the EDC run with local settings"
+    `docker-compose.yaml` starts both for use on your own machine:
 
-    - `edc-control-plane` and `edc-data-plane` (Tractus-X EDC 0.7.3) stop with `Mandatory config value missing: 'edc.iam.sts.oauth.client.id'`. More identity settings are missing after that one, and the control plane has no settings that create its database tables.
-    - `dtr` stops with `required a bean of type 'org.springframework.security.oauth2.jwt.JwtDecoder' that could not be found`.
-
-    Until these settings are added, a sandbox connection ends as `degraded`, and publishing needs a `connected` connection. Vault, `postgres-dataspace` and the Celery worker start.
+    - The DTR runs with the `local` profile of its image, without an identity provider. It accepts every request, so Compose publishes its port on `127.0.0.1` only. `DTR_HOST_BIND` sets another address.
+    - The EDC control plane and data plane (Tractus-X EDC 0.7.3) do not start without identity settings. Compose gives them placeholders: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. With them the EDC serves its management API, which connecting and publishing use. The placeholder addresses do not exist, so the EDC cannot get a token for another connector. Set the five variables in `.env` for a real dataspace.
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 
@@ -59,6 +57,9 @@ The full dataspace profile uses public images (Tractus-X, BaSyx, Vault, Postgres
 ```bash
 docker compose --profile dataspace up -d
 ```
+
+!!! warning "The BaSyx services do not start yet"
+    With the settings in `docker-compose.yaml`, `basyx-registry` does not become healthy: the image listens on port 4000 under `/registry`, and Compose expects port 4002. `basyx-aas-server` waits for it and is not started, so this command ends with an error. The services of the Quick Start are not affected.
 
 ---
 
@@ -228,14 +229,15 @@ curl /api/dataspace/publications?connection_id=conn_123
 
 Connecting, reconnecting, publishing and updating are done by a Celery worker, so each request returns before the work is done. Without a running worker the tasks wait in Redis, and the connection or publication keeps its `configuring_edc`, `pending` or `updating` status. In Docker Compose the worker is the `celery-worker` service. It starts with the `dataspace` profile and with the `magic-import` profile, and it reads `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend does. Set them in `.env` or for every `docker compose` command that starts one of the two, as the Quick Start does, so that both services get the same values.
 
-If Redis cannot be reached, the request still succeeds, after a wait of up to about 20 seconds, and its task is not queued:
+If Redis cannot be reached, the request still succeeds, and its task is not queued. When the connection is refused, the request waits about 20 seconds first. No timeout is set for a Redis that accepts the connection and does not answer.
 
-- **Connecting, reconnecting, publishing**: the `message` of the response says that the work was not started. Reconnect, or send the publication again with `PUT /api/dataspace/publications/{id}`, once Redis is back.
+- **Connecting, publishing**: the `message` of the response says that the work was not started. The connection keeps its `configuring_edc` status and the publication its `pending` status. Reconnect, or send the publication again with `PUT /api/dataspace/publications/{id}`, once Redis is back.
+- **Reconnecting**: the connection keeps its earlier status and error, and the `message` says that reconnecting was not started.
 - **Updating**: the publication keeps its earlier status and form data, and the response shows them. Send the update again.
 - **Unpublishing**: the publication keeps its earlier status, and the `message` says that unpublishing was not started.
-- **Disconnecting with `unpublish_all`**: one task is queued for each publication, up to the first that cannot be queued. The connection is removed. `unpublished_count` counts the publications whose unpublish was queued, and the `message` says for how many it was not.
+- **Disconnecting with `unpublish_all`**: one task is queued for each publication that is `pending`, `published` or `updating`, up to the first that cannot be queued. A publication in another status, such as `failed`, gets no task. The connection is removed. `unpublished_count` counts the publications whose unpublish was queued, and the `message` says for how many it was not.
 
-A second update or unpublish of the same publication waits until the first request has ended, so it can take about 20 seconds longer. This holds for one backend process. Several backend processes that share the stored records do not wait for each other.
+A second update or unpublish of the same publication, or a second reconnect of the same connection, waits until the first request has ended, so it can take about 20 seconds longer. This holds for one backend process. Several backend processes that share the stored records do not wait for each other.
 
 ### Health Checks
 

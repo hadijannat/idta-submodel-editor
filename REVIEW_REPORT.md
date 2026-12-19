@@ -47,13 +47,6 @@ profile. It now starts it with the `dataspace` profile as well, and the
 worker gets `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend
 does. The Kubernetes manifests have no worker. Without a worker the tasks
 wait in Redis.
-A sandbox connection ends as degraded unless the DTR and the EDC answer, and
-publishing needs a connected connection. The Quick Start names both, and
-with the settings in the Compose file neither starts. The EDC control plane
-and data plane (Tractus-X EDC 0.7.3) stop on a missing mandatory identity
-setting, and more are missing after it. The control plane has no settings
-that create its database tables. The DTR stops on a missing `JwtDecoder`.
-The docs now say so.
 While Redis is unreachable, each request that queues a task waits about 19
 seconds. Unpublishing and transfers queue in the same way.
 A task that starts while dataspace is switched off returns without a change,
@@ -69,6 +62,12 @@ after that finds no record and unpublishes nothing. The earlier code has the
 same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
+The BaSyx registry of the `dataspace` and `plc` profiles does not become
+healthy. The image (`eclipsebasyx/aas-registry:1.5.1`) listens on port 4000
+under `/registry`, and Compose sets and checks port 4002. The BaSyx AAS
+server waits for it and is not started, so `docker compose --profile
+dataspace up -d` ends with an error. The Quick Start does not start either
+service. The docs now say so.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -137,10 +136,53 @@ again and keep a status that is no longer the one they stored.
 The lock orders the requests of one backend process. Docker Compose starts
 one. The Kubernetes manifests start three backend replicas, and requests
 that reach different replicas are not ordered.
+A reconnect that was not queued left the connection connecting, with its
+earlier error cleared. The route now puts the earlier status and error
+back in the same way. A new connection and a new publication have no
+earlier status. They keep configuring and pending, and the response says
+that the work was not started.
+**P2 · Dataspace.** Four more findings of the review are fixed.
+After an unpublish that was not queued, the editor still showed the
+publication as unpublished, because it ignored the answer. It now keeps the
+status the backend returns and shows the message.
+Disconnecting read the newest 100 publications of a connection. An active
+publication beyond those got no unpublish task, did not count for the
+refusal without `force`, and was deleted with the connection. The route now
+reads all of them.
+The connection manager wrote a record by emptying its file and writing it
+again. The backend and the worker read these files while the other writes
+them, and a reader that found half a record failed. With the tasks queued,
+the two now run at the same time. Connections and publications are written
+to a second file that replaces the first in one step.
+An unpublish that was not queued, for a publication deleted during the
+wait, advised to try again. It now answers 404.
+**P2 · Dataspace.** The DTR and the EDC of Docker Compose did not start, so
+a sandbox connection could not become connected, and publishing needs a
+connected connection. The services were started with Docker from the
+Compose file alone.
+The DTR stopped on a missing `JwtDecoder`. It now runs with the `local`
+profile of its image, which needs no identity provider and accepts every
+request. Its port is therefore published on `127.0.0.1` only. Its health
+check ran `curl`, which the image does not contain, and now runs `wget`.
+The EDC control plane and data plane (Tractus-X EDC 0.7.3) stopped on five
+missing identity settings, one after the other. They now get placeholders
+that can be set from the environment. With the placeholders the EDC serves
+its management API and cannot get a token for another connector. The
+control plane created no database tables, because each store needs a data
+source of its own, and the data plane had no database and no address of
+the control plane to register at. Both are set now, and four deprecated
+settings that named a data plane address that does not exist are removed.
+From empty volumes, Vault, Postgres, the DTR and both EDC containers become
+healthy in 33 seconds, and again after a restart on the same volumes.
+Neither EDC log has a line of level SEVERE, and the control plane lists the
+data plane as available. With a local backend and worker against these
+containers, a sandbox connection ends as connected and a publication as
+published.
 Not checked: the Kubernetes deployment, which was read and not run, the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend and worker images
-of Docker Compose were not built. `docker compose config` lists the worker
+of Docker Compose were not built: in the sandbox the image build cannot
+verify the certificate of the package index. `docker compose config` lists the worker
 for the `dataspace` and `magic-import` profiles and not without a profile,
 and gives the worker and the backend the same four values.
 

@@ -5,6 +5,7 @@ Tests state persistence, connection lifecycle, and registration management.
 """
 
 import json
+import os
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -655,6 +656,46 @@ class TestConnectionManagerRegistrations:
         stored = manager.get_registration(registration_id)
         assert stored.status == RegistrationStatus.REGISTERED
         assert stored.error_message is None
+
+    def test_registration_file_is_replaced_in_one_step(self, mock_connection_manager):
+        """Test that a reader finds the earlier or the new record, never half of one."""
+        manager = mock_connection_manager
+        registration = manager.create_registration(
+            connection_id="test-conn",
+            aas_id="urn:aas:1",
+            submodel_id="urn:submodel:1",
+        )
+        registration_id = registration.registration_id
+        path = manager.registrations_dir / f"{registration_id}.json"
+        seen = {}
+        real_replace = os.replace
+
+        def replace(source, destination):
+            seen["stored"] = json.loads(path.read_text())["status"]
+            seen["new"] = json.loads(source.read_text())["status"]
+            real_replace(source, destination)
+
+        with patch(
+            "app.services.dataspace.connection_manager.os.replace", side_effect=replace
+        ):
+            manager.update_registration(registration_id, status=RegistrationStatus.REGISTERED)
+
+        assert seen == {"stored": "pending", "new": "registered"}
+        assert json.loads(path.read_text())["status"] == "registered"
+        assert [p.name for p in manager.registrations_dir.iterdir()] == [path.name]
+
+    def test_list_registrations_without_a_limit(self, mock_connection_manager):
+        """Test that a limit of None returns every registration."""
+        manager = mock_connection_manager
+        for number in range(101):
+            manager.create_registration(
+                connection_id="test-conn",
+                aas_id="urn:aas:1",
+                submodel_id=f"urn:submodel:{number}",
+            )
+
+        assert len(manager.list_registrations(connection_id="test-conn")) == 100
+        assert len(manager.list_registrations(connection_id="test-conn", limit=None)) == 101
 
     def test_update_registration_stores_metadata(self, mock_connection_manager):
         """Test that updated metadata is stored with the registration."""

@@ -197,29 +197,29 @@ async def _queue_task(task, *args, **kwargs) -> bool:
     return False
 
 
-# One lock for each publication a request is changing. A lock that no
-# request holds or waits for is dropped.
-_publication_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+# One lock for each connection or publication a request is changing. A lock
+# that no request holds or waits for is dropped.
+_record_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
     weakref.WeakValueDictionary()
 )
 
 
-def _publication_lock(publication_id: str) -> asyncio.Lock:
+def _record_lock(record_id: str) -> asyncio.Lock:
     """
-    The lock a route holds while it changes a publication and queues its task.
+    The lock a route holds while it changes a record and queues its task.
 
     The route stores the new status, waits for the task queue, and puts the
     earlier status back when nothing was queued. A second request for the
-    same publication that ran during that wait would take the unfinished
-    status for the earlier one, and put that back.
+    same record that ran during that wait would take the unfinished status
+    for the earlier one, and put that back.
 
     The lock orders the requests of this process only. Tasks and other
     backend processes still write without it.
     """
-    lock = _publication_locks.get(publication_id)
+    lock = _record_locks.get(record_id)
     if lock is None:
         lock = asyncio.Lock()
-        _publication_locks[publication_id] = lock
+        _record_locks[record_id] = lock
     return lock
 
 
@@ -651,8 +651,11 @@ async def disconnect(
         )
     _assert_owner(connection, user)
 
-    # Check for active publications - only block on truly active statuses
-    registrations = conn_manager.list_registrations(connection_id=connection_id)
+    # Check for active publications - only block on truly active statuses.
+    # Every publication is read, so that none is deleted without a task.
+    registrations = conn_manager.list_registrations(
+        connection_id=connection_id, limit=None
+    )
     ACTIVE_STATUSES = {"pending", "registered", "updating"}
     active_registrations = [r for r in registrations if r.status.value in ACTIVE_STATUSES]
 
@@ -726,37 +729,55 @@ async def reconnect(
     """
     _check_dataspace_enabled()
 
-    connection = conn_manager.get_connection(connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": connection_id},
-        )
-    _assert_owner(connection, user)
-
-    # Reset status and re-queue onboarding
-    # Store progress in metadata since ConnectionState has no progress fields
-    connection.metadata["progress"] = 0.0
-    connection.metadata["progress_message"] = "Reconnecting..."
-    conn_manager.update_connection(
-        connection_id,
-        status=InternalConnectionStatus.CONNECTING,
-        error_message=None,
-        metadata=connection.metadata,
-    )
-
-    # Queue background onboarding task
     from app.services.dataspace.tasks import onboard_to_dataspace
 
-    if await _queue_task(onboard_to_dataspace, connection_id):
-        logger.info("Queued reconnection for %s", connection_id)
-        message = "Reconnection initiated."
-    else:
-        message = (
-            "Reconnection was not started: the task queue is unreachable. "
-            "Try again later."
+    async with _record_lock(connection_id):
+        connection = conn_manager.get_connection(connection_id)
+        if connection is None:
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Connection not found",
+                detail={"connection_id": connection_id},
+            )
+        _assert_owner(connection, user)
+
+        # Reset status and re-queue onboarding
+        # Store progress in metadata since ConnectionState has no progress fields
+        previous_status = connection.status
+        previous_error = connection.error_message
+        previous_metadata = dict(connection.metadata)
+        connection.metadata["progress"] = 0.0
+        connection.metadata["progress_message"] = "Reconnecting..."
+        conn_manager.update_connection(
+            connection_id,
+            status=InternalConnectionStatus.CONNECTING,
+            error_message=None,
+            metadata=connection.metadata,
         )
+
+        # Queue background onboarding task
+        if await _queue_task(onboard_to_dataspace, connection_id):
+            logger.info("Queued reconnection for %s", connection_id)
+            message = "Reconnection initiated."
+        else:
+            # No task will move the connection out of connecting. A task
+            # queued earlier can have ended during the wait: what it stored
+            # is kept.
+            current = conn_manager.get_connection(connection_id)
+            if (
+                current is not None
+                and current.status == InternalConnectionStatus.CONNECTING
+            ):
+                conn_manager.update_connection(
+                    connection_id,
+                    status=previous_status,
+                    error_message=previous_error,
+                    metadata=previous_metadata,
+                )
+            message = (
+                "Reconnection was not started: the task queue is unreachable. "
+                "Try again later."
+            )
 
     # Refresh connection state. It can be deleted while this request waits.
     connection = conn_manager.get_connection(connection_id)
@@ -1029,7 +1050,7 @@ async def update_publication(
     from app.services.dataspace.models import RegistrationStatus
     from app.services.dataspace.tasks import update_publication_task
 
-    async with _publication_lock(publication_id):
+    async with _record_lock(publication_id):
         registration = conn_manager.get_registration(publication_id)
         if registration is None:
             raise APIError(
@@ -1124,7 +1145,7 @@ async def unpublish(
     from app.services.dataspace.models import RegistrationStatus
     from app.services.dataspace.tasks import unpublish_publication_task
 
-    async with _publication_lock(publication_id):
+    async with _record_lock(publication_id):
         registration = conn_manager.get_registration(publication_id)
         if registration is None:
             raise APIError(
@@ -1162,13 +1183,19 @@ async def unpublish(
             # stored is kept.
             status_now = previous_status
             current = conn_manager.get_registration(publication_id)
-            if current is not None:
-                if current.status == RegistrationStatus.UNPUBLISHING:
-                    conn_manager.update_registration(
-                        publication_id, status=previous_status
-                    )
-                else:
-                    status_now = current.status
+            if current is None:
+                # Deleted while this request waited: there is nothing to retry
+                raise APIError(
+                    code=ErrorCode.RESOURCE_NOT_FOUND,
+                    message="Publication not found",
+                    detail={"publication_id": publication_id},
+                )
+            if current.status == RegistrationStatus.UNPUBLISHING:
+                conn_manager.update_registration(
+                    publication_id, status=previous_status
+                )
+            else:
+                status_now = current.status
 
     if not queued:
         reason = "The task queue is unreachable"
