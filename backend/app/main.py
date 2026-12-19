@@ -89,8 +89,9 @@ async def lifespan(app: FastAPI):
     settings.mapper_cache_dir.mkdir(parents=True, exist_ok=True)
     settings.magic_import_cache_dir.mkdir(parents=True, exist_ok=True)
 
-    # Create dataspace cache directory if feature is enabled
-    if settings.dataspace_enabled:
+    # Create dataspace cache directory if feature is enabled. A switch stored
+    # later needs no directory from here: the dataspace stores create theirs.
+    if settings_service.get_effective_feature_flag("dataspace_enabled", settings=settings):
         settings.dataspace_cache_dir.mkdir(parents=True, exist_ok=True)
 
     # Create temp directory for file processing

@@ -40,6 +40,39 @@ def run_async(coro):
     return loop.run_until_complete(coro)
 
 
+def _skipped_while_disabled(
+    task_name: str, *, scheduled: bool = False, **ids: Any
+) -> dict | None:
+    """
+    Tell a task whether it must not run because dataspace is switched off.
+
+    A task can be queued while dataspace is on and start after it has been
+    switched off, and the periodic health check is scheduled regardless. Each
+    task therefore reads the switch when it starts.
+
+    Args:
+        task_name: Name of the task, for the log
+        scheduled: True for a task the scheduler starts on its own. Skipping
+            it is routine while dataspace is off and is logged as such.
+        **ids: Identifiers of the records the task was given
+
+    Returns:
+        None when the task may run, otherwise the result it returns unrun
+    """
+    from app.services import settings_service
+
+    if settings_service.get_effective_feature_flag("dataspace_enabled"):
+        return None
+
+    logger.log(
+        logging.INFO if scheduled else logging.WARNING,
+        "Skipped task %s: dataspace integration is disabled (%s)",
+        task_name,
+        ids,
+    )
+    return {"skipped": True, "error": "Dataspace integration is disabled", **ids}
+
+
 def get_provider_for_connection(connection):
     """
     Get the appropriate dataspace provider for a connection.
@@ -83,6 +116,10 @@ def onboard_to_dataspace(self, connection_id: str) -> dict:
     Returns:
         Result summary dictionary
     """
+    skipped = _skipped_while_disabled("dataspace.onboard", connection_id=connection_id)
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.health import DataspaceHealthChecker
     from app.services.dataspace.identity.vault_client import VaultClient
@@ -246,6 +283,12 @@ def publish_submodel(
     Returns:
         Result summary dictionary
     """
+    skipped = _skipped_while_disabled(
+        "dataspace.publish_submodel", connection_id=connection_id
+    )
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import ConnectionStatus
     from app.services.fetcher import TemplateFetcherService
@@ -424,6 +467,12 @@ def unpublish_publication_task(
     Returns:
         Result summary
     """
+    skipped = _skipped_while_disabled(
+        "dataspace.unpublish_publication", registration_id=registration_id
+    )
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import RegistrationStatus
 
@@ -489,6 +538,10 @@ def health_check_all() -> dict:
     Returns:
         Health check summary for all connections
     """
+    skipped = _skipped_while_disabled("dataspace.health_check_all", scheduled=True)
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.health import DataspaceHealthChecker
     from app.services.dataspace.identity.vault_client import VaultClient
@@ -609,6 +662,10 @@ def connect_dataspace_task(self, connection_id: str) -> dict:
     Returns:
         Result summary dictionary
     """
+    skipped = _skipped_while_disabled("dataspace.connect", connection_id=connection_id)
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import ConnectionStatus
 
@@ -680,6 +737,12 @@ def register_asset_task(self, registration_id: str) -> dict:
     Returns:
         Result summary dictionary
     """
+    skipped = _skipped_while_disabled(
+        "dataspace.register_asset", registration_id=registration_id
+    )
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import RegistrationStatus
 
@@ -762,6 +825,12 @@ def negotiate_contract_task(self, negotiation_id: str) -> dict:
     Returns:
         Result summary dictionary
     """
+    skipped = _skipped_while_disabled(
+        "dataspace.negotiate_contract", negotiation_id=negotiation_id
+    )
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
 
     manager = ConnectionManager()
@@ -839,6 +908,10 @@ def health_check_task(connection_id: str | None = None) -> dict:
     Returns:
         Health check results
     """
+    skipped = _skipped_while_disabled("dataspace.health_check", connection_id=connection_id)
+    if skipped is not None:
+        return skipped
+
     if connection_id is None:
         return health_check_all()
 
@@ -914,6 +987,12 @@ def sync_registrations_task(connection_id: str) -> dict:
     Returns:
         Sync results
     """
+    skipped = _skipped_while_disabled(
+        "dataspace.sync_registrations", connection_id=connection_id
+    )
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import RegistrationStatus
 
@@ -974,6 +1053,10 @@ def disconnect_dataspace_task(connection_id: str) -> dict:
     Returns:
         Disconnect result
     """
+    skipped = _skipped_while_disabled("dataspace.disconnect", connection_id=connection_id)
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import ConnectionStatus
 
@@ -1015,6 +1098,12 @@ def initiate_transfer_task(self, transfer_id: str, provider_address: str | None 
     For sandbox connections, simulates transfer progression and provides a mock EDR.
     For non-sandbox, marks the transfer as error to avoid implying real integration.
     """
+    skipped = _skipped_while_disabled(
+        "dataspace.initiate_transfer", transfer_id=transfer_id
+    )
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.audit_service import AuditService
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import AuditEventType, DataspaceType, TransferState
@@ -1101,6 +1190,12 @@ def terminate_transfer_task(self, transfer_id: str) -> dict:
     """
     Terminate a transfer (stub implementation).
     """
+    skipped = _skipped_while_disabled(
+        "dataspace.terminate_transfer", transfer_id=transfer_id
+    )
+    if skipped is not None:
+        return skipped
+
     from app.services.dataspace.audit_service import AuditService
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import AuditEventType, TransferState
@@ -1148,20 +1243,11 @@ def update_publication_task(self, registration_id: str) -> dict:
     Returns:
         Result summary dictionary
     """
-    from app.services import settings_service
-
-    # A task can start after dataspace has been switched off.
-    if not settings_service.get_effective_feature_flag("dataspace_enabled"):
-        logger.warning(
-            "Skipped task %s: dataspace integration is disabled (%s)",
-            "dataspace.update_publication",
-            {"registration_id": registration_id},
-        )
-        return {
-            "skipped": True,
-            "error": "Dataspace integration is disabled",
-            "registration_id": registration_id,
-        }
+    skipped = _skipped_while_disabled(
+        "dataspace.update_publication", registration_id=registration_id
+    )
+    if skipped is not None:
+        return skipped
 
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.models import RegistrationStatus

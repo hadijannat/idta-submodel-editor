@@ -120,7 +120,7 @@ Security/operations note:
 
 | Variable | Description | Default |
 |---|---|---|
-| `DATASPACE_ENABLED` | Enable dataspace endpoints and workflows | `false` |
+| `DATASPACE_ENABLED` | Enable dataspace endpoints and workflows. A [switch stored from the editor](../features/dataspace-publishing.md#quick-start-local) takes precedence and applies without a restart | `false` |
 | `DATASPACE_CACHE_DIR` | Dataspace cache directory | `./cache/dataspace` |
 | `DATASPACE_DEFAULT_ENVIRONMENT` | Default target environment | `sandbox` |
 | `DATASPACE_DEFAULT_EDC_MODE` | Default EDC mode (`tractus-x`, `aas-extension`) | `tractus-x` |

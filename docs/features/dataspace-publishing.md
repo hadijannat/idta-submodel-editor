@@ -40,13 +40,13 @@ The DTR and the EDC need the `postgres-dataspace` service. Compose starts it wit
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 
-A running backend does not apply a stored switch completely. After you change it, restart every backend process and then reload the editor. Until every process has restarted:
+A stored switch takes effect in every running backend process and worker without a restart. The processes must share one settings folder (`SETTINGS_STORAGE_DIR`, by default `./cache/settings`), as the backend replicas in the Kubernetes deployment and the backend and worker in the Compose file do. A process with a settings folder of its own does not see a switch that another process stored.
 
-- Switching off: a backend process that stored the switch refuses dataspace requests at once. Other processes that are already running, such as the other backend replicas in the Kubernetes deployment, go on accepting them.
-- Switching on: a backend process that started with dataspace off has no dataspace API, even the process that stored the switch.
-- The card and the wizard step keep their earlier state, because the list of tools follows the stored setting only when a backend process starts.
+- Every dataspace request checks the stored switch. While dataspace is off, the dataspace API answers `503` with the code `FEATURE_DISABLED`, also in a process that started with dataspace on. Once it is on, the API answers, also in a process that started with dataspace off.
+- The list of tools follows the stored switch. The card and the wizard step change at once in the browser that stored the switch, and in other browsers when they next load the editor.
+- A dataspace task reads the switch when it starts, not when it was queued. A task that starts while dataspace is off does nothing and writes a warning to the worker log. This includes unpublishing and ending a transfer: repeat such a request after you have switched dataspace on again. The periodic health check of all connections is skipped in the same way.
 
-A restart does not remove dataspace tasks that are already queued. They still run.
+A process notices a change through the settings file, normally on its next request. It also reads the file again when its copy is more than five seconds old, so a shared volume that reports file changes late delays the switch by about that long.
 
 If the tool has become unavailable while its step is open, the step explains why. **Back** returns to **Review & Export**.
 
@@ -260,7 +260,7 @@ In Docker Compose, `EDC_API_KEY` goes to the backend, the Celery worker and the 
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `DATASPACE_ENABLED` | Enable dataspace features | false |
+| `DATASPACE_ENABLED` | Enable dataspace features, until a switch is stored from the editor | false |
 | `DATASPACE_CACHE_DIR` | Cache directory | ./cache/dataspace |
 | `DATASPACE_DEFAULT_ENVIRONMENT` | Default environment | sandbox |
 | `DATASPACE_DEFAULT_EDC_MODE` | Default EDC mode | tractus-x |

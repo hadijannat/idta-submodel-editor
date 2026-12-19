@@ -87,6 +87,7 @@ class DPPBuilderTool(BaseTool):
     def get_capabilities(self) -> dict:
         """Get DPP Builder capabilities."""
         from app.config import get_settings
+        from app.services import settings_service
 
         settings = get_settings()
 
@@ -96,7 +97,9 @@ class DPPBuilderTool(BaseTool):
             "espr_validation": True,
             "json_export": True,
             "aasx_export": True,
-            "dataspace_publish": settings.dataspace_enabled,
+            "dataspace_publish": settings_service.get_effective_feature_flag(
+                "dataspace_enabled", settings=settings
+            ),
             "compliance_levels": [
                 "full",
                 "partial",
