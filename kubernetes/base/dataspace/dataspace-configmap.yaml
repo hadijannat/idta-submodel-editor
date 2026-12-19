@@ -23,6 +23,7 @@ data:
   EDC_DATA_PLANE_HOST: "edc-data-plane"          # ports 19290 to 19292
   POSTGRES_HOST: "postgres-dataspace"            # port 5432
   MNESTIX_HOST: "mnestix"                        # port 3000
+  REDIS_HOST: "redis-dataspace"                  # port 6379
 
   # BaSyx AAS Server
   BASYX_BACKEND: "InMemory"
