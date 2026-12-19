@@ -22,7 +22,7 @@ The editor supports the following AAS SubmodelElement types:
 ## Element Type Details
 
 ### Property
-Standard key-value fields with type validation based on `valueType` (string, int, double, boolean, etc.).
+Standard key-value fields with type validation based on `valueType` (string, int, double, boolean, etc.). Integers beyond 2^53 and long decimals keep every digit. See [exact numbers](../features/template-requirements.md#exact-numbers).
 
 ### SubmodelElementCollection
 Container element rendered as a collapsible section. Supports unlimited nesting depth.
@@ -37,7 +37,7 @@ Language-tagged strings rendered with a tabbed interface for multiple locales.
 File reference with path/URL input and MIME type selector. Supports upload or external URL.
 
 ### Range
-Min/max value pair with numeric validation.
+Min/max value pair with numeric validation. The two ends are compared digit for digit for an integer type and for `xs:decimal`, and as doubles for any other type. One end may stay blank.
 
 ### ReferenceElement
 Reference to external AAS elements with key chain editing.

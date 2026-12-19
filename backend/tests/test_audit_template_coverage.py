@@ -19,7 +19,9 @@ from scripts.audit_template_coverage import (
     merge_metadata_coverage,
     resolve_report_path,
     run_audit,
+    sample_property_value,
 )
+from app.services.validation import validate_form_data
 
 
 def property_schema(id_short: str, **overrides):
@@ -229,6 +231,60 @@ def test_required_form_data_generates_valid_gyear_sample():
     required = generate_required_form_data(schema)
 
     assert required["elements"]["FinancialYear"] == {"value": "2024"}
+
+
+@pytest.mark.parametrize(
+    ("value_type", "bounds", "expected"),
+    [
+        # The schema sends the limits of an allowed range as digits.
+        ("xs:int", {"min": "5", "max": "63"}, 5),
+        ("xs:int", {"min": None, "max": "0"}, 0),
+        ("xs:int", {"min": "0", "max": "63"}, 1),
+        ("xs:double", {"min": "2.5", "max": None}, 2.5),
+        ("xs:decimal", {"min": None, "max": "0.1"}, 0.1),
+        ("xs:unsignedLong", {"min": "9007199254740993", "max": None}, 9007199254740993),
+        ("xs:decimal", {"min": "9007199254740993.5", "max": None}, "9007199254740993.5"),
+        ("xs:integer", {"min": "1.5", "max": None}, "1.5"),
+        # An earlier schema, and the limits of a value type, hold numbers.
+        ("xs:int", {"min": 5, "max": 63}, 5),
+        ("xs:double", {"min": None, "max": 0.5}, 0.5),
+        ("xs:int", {"min": "five", "max": None}, 1),
+        # The short integer types get a whole number as well.
+        ("xs:short", {"min": "5", "max": "63"}, 5),
+        ("xs:byte", {"min": None, "max": None}, 1),
+        ("xs:unsignedByte", {"min": None, "max": "3"}, 1),
+    ],
+)
+def test_a_sample_is_held_to_limits_given_as_digits_or_numbers(
+    value_type, bounds, expected
+):
+    for key in ("allowedRange", "constraints"):
+        sample = sample_property_value({"valueType": value_type, key: bounds})
+
+        assert sample == expected and type(sample) is type(expected)
+
+
+def test_required_form_data_meets_an_allowed_range_given_as_digits():
+    schema = {
+        "elements": [
+            property_schema(
+                "Level", valueType="xs:int", allowedRange={"min": "5", "max": "63"}
+            ),
+            property_schema(
+                "Counter",
+                valueType="xs:unsignedLong",
+                allowedRange={"min": "9007199254740993", "max": None},
+            ),
+        ],
+    }
+
+    required = generate_required_form_data(schema)
+
+    assert required["elements"] == {
+        "Level": {"value": 5},
+        "Counter": {"value": 9007199254740993},
+    }
+    assert validate_form_data(schema, required) == ([], [])
 
 
 def test_build_required_element_returns_none_for_optional_elements():

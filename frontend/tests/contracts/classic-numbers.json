@@ -1,0 +1,1902 @@
+{
+ "_about": "Cases the classic editor checks in the browser and on the server. frontend/src/utils/__tests__/exactNumbers.test.ts and backend/tests/test_exact_number_contract.py both read this file.",
+ "numbers": [
+  {
+   "text": "0",
+   "plain": "0"
+  },
+  {
+   "text": "-0",
+   "plain": "0"
+  },
+  {
+   "text": "+7",
+   "plain": "7"
+  },
+  {
+   "text": "007",
+   "plain": "7"
+  },
+  {
+   "text": " 42 ",
+   "plain": "42"
+  },
+  {
+   "text": ".5",
+   "plain": "0.5"
+  },
+  {
+   "text": "-.5",
+   "plain": "-0.5"
+  },
+  {
+   "text": "5.",
+   "plain": "5"
+  },
+  {
+   "text": "0.50",
+   "plain": "0.5"
+  },
+  {
+   "text": "1.0",
+   "plain": "1"
+  },
+  {
+   "text": "-2.500",
+   "plain": "-2.5"
+  },
+  {
+   "text": "1e2",
+   "plain": "100"
+  },
+  {
+   "text": "1E+2",
+   "plain": "100"
+  },
+  {
+   "text": "1.50e1",
+   "plain": "15"
+  },
+  {
+   "text": "1e-3",
+   "plain": "0.001"
+  },
+  {
+   "text": "12.5e-1",
+   "plain": "1.25"
+  },
+  {
+   "text": "0e5",
+   "plain": "0"
+  },
+  {
+   "text": "0.0",
+   "plain": "0"
+  },
+  {
+   "text": "9007199254740993",
+   "plain": "9007199254740993"
+  },
+  {
+   "text": "-9007199254740993",
+   "plain": "-9007199254740993"
+  },
+  {
+   "text": "18446744073709551615",
+   "plain": "18446744073709551615"
+  },
+  {
+   "text": "-9223372036854775808",
+   "plain": "-9223372036854775808"
+  },
+  {
+   "text": "0.1000000000000000055511151231257827",
+   "plain": "0.1000000000000000055511151231257827"
+  },
+  {
+   "text": "123456789012345678901234567890.123456789012345678901234567890",
+   "plain": "123456789012345678901234567890.12345678901234567890123456789"
+  },
+  {
+   "text": "1e4299",
+   "plain": null
+  },
+  {
+   "text": "1e-4300",
+   "plain": null
+  },
+  {
+   "text": "",
+   "plain": null
+  },
+  {
+   "text": "   ",
+   "plain": null
+  },
+  {
+   "text": ".",
+   "plain": null
+  },
+  {
+   "text": "-",
+   "plain": null
+  },
+  {
+   "text": "+",
+   "plain": null
+  },
+  {
+   "text": "abc",
+   "plain": null
+  },
+  {
+   "text": "1e",
+   "plain": null
+  },
+  {
+   "text": "e5",
+   "plain": null
+  },
+  {
+   "text": "--1",
+   "plain": null
+  },
+  {
+   "text": "1.2.3",
+   "plain": null
+  },
+  {
+   "text": "0x10",
+   "plain": null
+  },
+  {
+   "text": "1,5",
+   "plain": null
+  },
+  {
+   "text": "1 000",
+   "plain": null
+  },
+  {
+   "text": "12abc",
+   "plain": null
+  },
+  {
+   "text": "Infinity",
+   "plain": null
+  },
+  {
+   "text": "-Infinity",
+   "plain": null
+  },
+  {
+   "text": "NaN",
+   "plain": null
+  },
+  {
+   "text": "INF",
+   "plain": null
+  },
+  {
+   "text": "1e4300",
+   "plain": null
+  },
+  {
+   "text": "1e-4301",
+   "plain": null
+  },
+  {
+   "text": "1.0e-4300",
+   "plain": null
+  },
+  {
+   "text": "1e2000000",
+   "plain": null
+  },
+  {
+   "text": "1e-2000000",
+   "plain": null
+  },
+  {
+   "text": "0e999999",
+   "plain": null
+  },
+  {
+   "text": "1e999999999",
+   "plain": null
+  },
+  {
+   "text": "1e400",
+   "plain": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "text": "1E+400",
+   "plain": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "text": "-1e400",
+   "plain": "-10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "text": "1e401",
+   "plain": null
+  },
+  {
+   "text": "1E+401",
+   "plain": null
+  },
+  {
+   "text": "1e-400",
+   "plain": "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"
+  },
+  {
+   "text": "1e-401",
+   "plain": null
+  },
+  {
+   "text": "-1e4299",
+   "plain": null
+  },
+  {
+   "text": "1E+4299",
+   "plain": null
+  },
+  {
+   "text": "0e400",
+   "plain": "0"
+  },
+  {
+   "text": "0e401",
+   "plain": null
+  },
+  {
+   "text": "1e000400",
+   "plain": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "text": "1e0000400",
+   "plain": null
+  },
+  {
+   "text": "1_000",
+   "plain": null
+  },
+  {
+   "text": "1e1_0",
+   "plain": null
+  },
+  {
+   "text": "\uff11\uff12\uff13",
+   "plain": null
+  },
+  {
+   "text": "\u0661\u0662\u0663",
+   "plain": null
+  },
+  {
+   "text": "1e\u0664",
+   "plain": null
+  },
+  {
+   "text": "00001e400",
+   "plain": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "text": "00001e4298",
+   "plain": null
+  },
+  {
+   "text": "1.e2",
+   "plain": "100"
+  },
+  {
+   "text": ".5e1",
+   "plain": "5"
+  },
+  {
+   "text": "1e0000001",
+   "plain": null
+  },
+  {
+   "text": "00.5e400",
+   "plain": "5000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "text": "1e0000001",
+   "plain": null
+  },
+  {
+   "text": "1e+0000400",
+   "plain": null
+  },
+  {
+   "text": "1e000400",
+   "plain": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "text": "12x",
+   "plain": null
+  },
+  {
+   "text": "1.2.3",
+   "plain": null
+  },
+  {
+   "text": "1e",
+   "plain": null
+  },
+  {
+   "text": "\t5",
+   "plain": "5"
+  },
+  {
+   "text": "\u00a05\u00a0",
+   "plain": "5"
+  },
+  {
+   "text": "\u001c5",
+   "plain": "5"
+  },
+  {
+   "text": "5\u0085",
+   "plain": "5"
+  },
+  {
+   "text": "\u2003 5 \u3000",
+   "plain": "5"
+  },
+  {
+   "text": "\ufeff5",
+   "plain": null
+  },
+  {
+   "text": "5\ufeff",
+   "plain": null
+  },
+  {
+   "text": "\u200b5",
+   "plain": null
+  },
+  {
+   "text": "\u001c",
+   "plain": null
+  },
+  {
+   "text": " 7\u2029",
+   "plain": "7"
+  },
+  {
+   "text": "\u202f7",
+   "plain": "7"
+  },
+  {
+   "text": "\u205f7",
+   "plain": "7"
+  },
+  {
+   "text": "\u16807",
+   "plain": "7"
+  },
+  {
+   "text": "\u000b7",
+   "plain": "7"
+  },
+  {
+   "text": "\f7",
+   "plain": "7"
+  },
+  {
+   "text": "\r7\r",
+   "plain": "7"
+  },
+  {
+   "text": "\u30007\u2028",
+   "plain": "7"
+  },
+  {
+   "text": "\u001c7\u001f",
+   "plain": "7"
+  },
+  {
+   "text": "\u00857\u00a0",
+   "plain": "7"
+  },
+  {
+   "text": "\u200b7",
+   "plain": null
+  },
+  {
+   "text": "\ufeff7",
+   "plain": null
+  },
+  {
+   "text": "7\u180e",
+   "plain": null
+  },
+  {
+   "text": "7\u2060",
+   "plain": null
+  }
+ ],
+ "order": [
+  {
+   "a": "9007199254740993",
+   "b": "9007199254740992",
+   "order": 1
+  },
+  {
+   "a": "9007199254740992",
+   "b": "9007199254740993",
+   "order": -1
+  },
+  {
+   "a": "9007199254740993",
+   "b": "9007199254740993.0",
+   "order": 0
+  },
+  {
+   "a": "18446744073709551615",
+   "b": "18446744073709551616",
+   "order": -1
+  },
+  {
+   "a": "-9223372036854775809",
+   "b": "-9223372036854775808",
+   "order": -1
+  },
+  {
+   "a": "-1",
+   "b": "1",
+   "order": -1
+  },
+  {
+   "a": "1",
+   "b": "-1",
+   "order": 1
+  },
+  {
+   "a": "-0",
+   "b": "0",
+   "order": 0
+  },
+  {
+   "a": "-2",
+   "b": "-10",
+   "order": 1
+  },
+  {
+   "a": "2",
+   "b": "10",
+   "order": -1
+  },
+  {
+   "a": "10",
+   "b": "9",
+   "order": 1
+  },
+  {
+   "a": "0.5",
+   "b": "0.45",
+   "order": 1
+  },
+  {
+   "a": "0.5",
+   "b": "0.51",
+   "order": -1
+  },
+  {
+   "a": "0.5",
+   "b": "0.50",
+   "order": 0
+  },
+  {
+   "a": "-0.5",
+   "b": "-0.45",
+   "order": -1
+  },
+  {
+   "a": "1e2",
+   "b": "100",
+   "order": 0
+  },
+  {
+   "a": "1e2",
+   "b": "99.999",
+   "order": 1
+  },
+  {
+   "a": "0.1000000000000000055511151231257827",
+   "b": "0.1",
+   "order": 1
+  },
+  {
+   "a": "0.30000000000000000001",
+   "b": "0.3",
+   "order": 1
+  },
+  {
+   "a": "1e-400",
+   "b": "0",
+   "order": 1
+  },
+  {
+   "a": "-1e-400",
+   "b": "0",
+   "order": -1
+  },
+  {
+   "a": "1e400",
+   "b": "1e399",
+   "order": 1
+  }
+ ],
+ "limits": [
+  {
+   "valueType": "xs:long",
+   "value": "9223372036854775807",
+   "refused": null
+  },
+  {
+   "valueType": "xs:long",
+   "value": "9223372036854775808",
+   "refused": {
+    "end": "most",
+    "limit": "9223372036854775807"
+   }
+  },
+  {
+   "valueType": "xs:long",
+   "value": "-9223372036854775808",
+   "refused": null
+  },
+  {
+   "valueType": "xs:long",
+   "value": "-9223372036854775809",
+   "refused": {
+    "end": "least",
+    "limit": "-9223372036854775808"
+   }
+  },
+  {
+   "valueType": "xs:unsignedLong",
+   "value": "18446744073709551615",
+   "refused": null
+  },
+  {
+   "valueType": "xs:unsignedLong",
+   "value": "18446744073709551616",
+   "refused": {
+    "end": "most",
+    "limit": "18446744073709551615"
+   }
+  },
+  {
+   "valueType": "xs:unsignedLong",
+   "value": "0",
+   "refused": null
+  },
+  {
+   "valueType": "xs:unsignedLong",
+   "value": "-1",
+   "refused": {
+    "end": "least",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:int",
+   "constraints": {
+    "min": -2147483648,
+    "max": 2147483647
+   },
+   "value": "2147483648",
+   "refused": {
+    "end": "most",
+    "limit": "2147483647"
+   }
+  },
+  {
+   "valueType": "xs:int",
+   "constraints": {
+    "min": -2147483648,
+    "max": 2147483647
+   },
+   "value": -2147483648,
+   "refused": null
+  },
+  {
+   "valueType": "xs:short",
+   "constraints": {
+    "min": -32768,
+    "max": 32767
+   },
+   "value": "-32769",
+   "refused": {
+    "end": "least",
+    "limit": "-32768"
+   }
+  },
+  {
+   "valueType": "xs:byte",
+   "constraints": {
+    "min": -128,
+    "max": 127
+   },
+   "value": "128",
+   "refused": {
+    "end": "most",
+    "limit": "127"
+   }
+  },
+  {
+   "valueType": "xs:unsignedByte",
+   "constraints": {
+    "min": 0,
+    "max": 255
+   },
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": 64,
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:unsignedByte",
+   "constraints": {
+    "min": 0,
+    "max": 255
+   },
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": 63,
+   "refused": null
+  },
+  {
+   "valueType": "xs:unsignedByte",
+   "constraints": {
+    "min": 0,
+    "max": 255
+   },
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": -1,
+   "refused": {
+    "end": "least",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:positiveInteger",
+   "constraints": {
+    "min": 1,
+    "max": null
+   },
+   "value": "0",
+   "refused": {
+    "end": "least",
+    "limit": "1"
+   }
+  },
+  {
+   "valueType": "xs:nonPositiveInteger",
+   "constraints": {
+    "min": null,
+    "max": 0
+   },
+   "value": "1",
+   "refused": {
+    "end": "most",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:negativeInteger",
+   "constraints": {
+    "min": null,
+    "max": -1
+   },
+   "value": "0",
+   "refused": {
+    "end": "most",
+    "limit": "-1"
+   }
+  },
+  {
+   "valueType": "xs:integer",
+   "value": "123456789012345678901234567890",
+   "refused": null
+  },
+  {
+   "valueType": "xs:unsignedLong",
+   "allowedRange": {
+    "min": "9007199254740992",
+    "max": "9007199254740993"
+   },
+   "value": "9007199254740993",
+   "refused": null
+  },
+  {
+   "valueType": "xs:unsignedLong",
+   "allowedRange": {
+    "min": "9007199254740992",
+    "max": "9007199254740993"
+   },
+   "value": "9007199254740994",
+   "refused": {
+    "end": "most",
+    "limit": "9007199254740993"
+   }
+  },
+  {
+   "valueType": "xs:unsignedLong",
+   "allowedRange": {
+    "min": "9007199254740992",
+    "max": "9007199254740993"
+   },
+   "value": "9007199254740991",
+   "refused": {
+    "end": "least",
+    "limit": "9007199254740992"
+   }
+  },
+  {
+   "valueType": "xs:unsignedLong",
+   "allowedRange": {
+    "min": "9007199254740993",
+    "max": null
+   },
+   "value": "9007199254740992",
+   "refused": {
+    "end": "least",
+    "limit": "9007199254740993"
+   }
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0.1",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000000001",
+   "refused": {
+    "end": "most",
+    "limit": "0.3"
+   }
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0.1",
+    "max": "0.3"
+   },
+   "value": "0.3",
+   "refused": null
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0.1",
+    "max": "0.3"
+   },
+   "value": "0.09999999999999999999",
+   "refused": {
+    "end": "least",
+    "limit": "0.1"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "1e5000",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "-1e5000",
+   "refused": {
+    "end": "least",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "1e-5000",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": 2.5,
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": null
+   },
+   "value": "1e5000",
+   "refused": null
+  },
+  {
+   "valueType": "xs:int",
+   "constraints": {
+    "min": -2147483648,
+    "max": 2147483647
+   },
+   "allowedRange": {
+    "min": 0,
+    "max": 63
+   },
+   "value": 64,
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:int",
+   "constraints": {
+    "min": -2147483648,
+    "max": 2147483647
+   },
+   "allowedRange": {
+    "min": "0",
+    "max": null
+   },
+   "value": "",
+   "refused": null
+  },
+  {
+   "valueType": "xs:unsignedInt",
+   "value": "4294967295",
+   "refused": null
+  },
+  {
+   "valueType": "xs:unsignedInt",
+   "value": "4294967296",
+   "refused": {
+    "end": "most",
+    "limit": "4294967295"
+   }
+  },
+  {
+   "valueType": "xs:unsignedInt",
+   "value": "-1",
+   "refused": {
+    "end": "least",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:unsignedShort",
+   "value": "65535",
+   "refused": null
+  },
+  {
+   "valueType": "xs:unsignedShort",
+   "value": "65536",
+   "refused": {
+    "end": "most",
+    "limit": "65535"
+   }
+  },
+  {
+   "valueType": "xs:unsignedShort",
+   "value": "-1",
+   "refused": {
+    "end": "least",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:nonNegativeInteger",
+   "value": "0",
+   "refused": null
+  },
+  {
+   "valueType": "xs:nonNegativeInteger",
+   "value": "-1",
+   "refused": {
+    "end": "least",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:nonNegativeInteger",
+   "value": "9999999999999999999999999999999999999999",
+   "refused": null
+  },
+  {
+   "valueType": "xs:short",
+   "value": "-32768",
+   "refused": null
+  },
+  {
+   "valueType": "xs:short",
+   "value": "32768",
+   "refused": {
+    "end": "most",
+    "limit": "32767"
+   }
+  },
+  {
+   "valueType": "xs:byte",
+   "value": "-128",
+   "refused": null
+  },
+  {
+   "valueType": "xs:byte",
+   "value": "-129",
+   "refused": {
+    "end": "least",
+    "limit": "-128"
+   }
+  },
+  {
+   "valueType": "xs:positiveInteger",
+   "value": "1",
+   "refused": null
+  },
+  {
+   "valueType": "xs:negativeInteger",
+   "value": "-1",
+   "refused": null
+  },
+  {
+   "valueType": "xs:nonPositiveInteger",
+   "value": "0",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000001",
+   "refused": null
+  },
+  {
+   "valueType": "xs:float",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000001",
+   "refused": null
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000001",
+   "refused": {
+    "end": "most",
+    "limit": "0.3"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000004",
+   "refused": {
+    "end": "most",
+    "limit": "0.3"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0.30000000000000001",
+    "max": "1"
+   },
+   "value": "0.3",
+   "refused": null
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0.30000000000000001",
+    "max": "1"
+   },
+   "value": "0.3",
+   "refused": {
+    "end": "least",
+    "limit": "0.30000000000000001"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740993",
+   "refused": null
+  },
+  {
+   "valueType": "xs:float",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740993",
+   "refused": null
+  },
+  {
+   "valueType": "xs:string",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740993",
+   "refused": null
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740993",
+   "refused": {
+    "end": "most",
+    "limit": "9007199254740992"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740994",
+   "refused": {
+    "end": "most",
+    "limit": "9007199254740992"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "9007199254740993",
+    "max": null
+   },
+   "value": "9007199254740992",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "9007199254740993",
+    "max": null
+   },
+   "value": "9007199254740990",
+   "refused": {
+    "end": "least",
+    "limit": "9007199254740993"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "1e400"
+   },
+   "value": "1e5000",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "1e308"
+   },
+   "value": "1e5000",
+   "refused": {
+    "end": "most",
+    "limit": "1e308"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "1_00",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "6_3",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "inf",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "-Infinity",
+   "refused": {
+    "end": "least",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "nan",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": " 63.0 ",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "63.00000000000001",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": ".5e1",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "64.",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.1"
+   },
+   "value": "0.1",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.1"
+   },
+   "value": 0.1,
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0.3",
+    "max": null
+   },
+   "value": "0.3",
+   "refused": null
+  },
+  {
+   "valueType": "xs:float",
+   "allowedRange": {
+    "min": "0.3",
+    "max": null
+   },
+   "value": 0.3,
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.1"
+   },
+   "value": "0.10000000000000002",
+   "refused": {
+    "end": "most",
+    "limit": "0.1"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0.3",
+    "max": null
+   },
+   "value": "0.29999999999999993",
+   "refused": {
+    "end": "least",
+    "limit": "0.3"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "1e400",
+    "max": null
+   },
+   "value": "5",
+   "refused": {
+    "end": "least",
+    "limit": "1e400"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "1e400",
+    "max": null
+   },
+   "value": "1e308",
+   "refused": {
+    "end": "least",
+    "limit": "1e400"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "1e400",
+    "max": null
+   },
+   "value": "1e5000",
+   "refused": null
+  },
+  {
+   "valueType": "xs:float",
+   "allowedRange": {
+    "min": "1e400",
+    "max": null
+   },
+   "value": "5",
+   "refused": {
+    "end": "least",
+    "limit": "1e400"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "-1e400"
+   },
+   "value": "-5",
+   "refused": {
+    "end": "most",
+    "limit": "-1e400"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "-1e400"
+   },
+   "value": "-1e5000",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "1e400"
+   },
+   "value": "1e308",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740995"
+   },
+   "value": "9007199254740996",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740995"
+   },
+   "value": "9007199254740998",
+   "refused": {
+    "end": "most",
+    "limit": "9007199254740995"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "1e1_0",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "\u001c5\u0085",
+   "refused": null
+  }
+ ],
+ "integerLimits": {
+  "xs:integer": {
+   "min": null,
+   "max": null
+  },
+  "xs:long": {
+   "min": "-9223372036854775808",
+   "max": "9223372036854775807"
+  },
+  "xs:int": {
+   "min": "-2147483648",
+   "max": "2147483647"
+  },
+  "xs:short": {
+   "min": "-32768",
+   "max": "32767"
+  },
+  "xs:byte": {
+   "min": "-128",
+   "max": "127"
+  },
+  "xs:unsignedLong": {
+   "min": "0",
+   "max": "18446744073709551615"
+  },
+  "xs:unsignedInt": {
+   "min": "0",
+   "max": "4294967295"
+  },
+  "xs:unsignedShort": {
+   "min": "0",
+   "max": "65535"
+  },
+  "xs:unsignedByte": {
+   "min": "0",
+   "max": "255"
+  },
+  "xs:nonNegativeInteger": {
+   "min": "0",
+   "max": null
+  },
+  "xs:positiveInteger": {
+   "min": "1",
+   "max": null
+  },
+  "xs:nonPositiveInteger": {
+   "min": null,
+   "max": "0"
+  },
+  "xs:negativeInteger": {
+   "min": null,
+   "max": "-1"
+  }
+ },
+ "notIntegerTypes": [
+  "xs:string",
+  "xs:decimal",
+  "xs:double",
+  "xs:float",
+  "xs:boolean",
+  "xs:gYear",
+  "xs:dateTime"
+ ],
+ "longNumbers": {
+  "_about": "Each text and each expected number is built from [digits, times] pairs, so that the file stays short.",
+  "cases": [
+   {
+    "name": "the most digits before the point",
+    "text": [
+     [
+      "9",
+      4300
+     ]
+    ],
+    "plain": [
+     [
+      "9",
+      4300
+     ]
+    ]
+   },
+   {
+    "name": "the most digits, negative",
+    "text": [
+     [
+      "-",
+      1
+     ],
+     [
+      "9",
+      4300
+     ]
+    ],
+    "plain": [
+     [
+      "-",
+      1
+     ],
+     [
+      "9",
+      4300
+     ]
+    ]
+   },
+   {
+    "name": "one digit too many",
+    "text": [
+     [
+      "9",
+      4301
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "zeros in front do not count",
+    "text": [
+     [
+      "0",
+      4301
+     ],
+     [
+      "1",
+      1
+     ]
+    ],
+    "plain": [
+     [
+      "1",
+      1
+     ]
+    ]
+   },
+   {
+    "name": "a text too long to read",
+    "text": [
+     [
+      "0",
+      4302
+     ],
+     [
+      "1",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "the most places after the point",
+    "text": [
+     [
+      "0.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ],
+    "plain": [
+     [
+      "0.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ]
+   },
+   {
+    "name": "one place too many",
+    "text": [
+     [
+      ".",
+      1
+     ],
+     [
+      "0",
+      4300
+     ],
+     [
+      "1",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "zeros at the end count as places",
+    "text": [
+     [
+      "1.",
+      1
+     ],
+     [
+      "0",
+      4300
+     ]
+    ],
+    "plain": [
+     [
+      "1",
+      1
+     ]
+    ]
+   },
+   {
+    "name": "zeros at the end count as places, one too many",
+    "text": [
+     [
+      "1.",
+      1
+     ],
+     [
+      "0",
+      4296
+     ],
+     [
+      "e-5",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "an exponent may use the last place",
+    "text": [
+     [
+      "1.",
+      1
+     ],
+     [
+      "0",
+      4296
+     ],
+     [
+      "e-4",
+      1
+     ]
+    ],
+    "plain": [
+     [
+      "0.0001",
+      1
+     ]
+    ]
+   },
+   {
+    "name": "an exponent that moves written places too far",
+    "text": [
+     [
+      ".1",
+      1
+     ],
+     [
+      "0",
+      4295
+     ],
+     [
+      "e-400",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "an exponent may fill the last digit",
+    "text": [
+     [
+      "1",
+      1
+     ],
+     [
+      "0",
+      4296
+     ],
+     [
+      "e3",
+      1
+     ]
+    ],
+    "plain": [
+     [
+      "1",
+      1
+     ],
+     [
+      "0",
+      4299
+     ]
+    ]
+   },
+   {
+    "name": "an exponent that adds one digit too many",
+    "text": [
+     [
+      "1",
+      1
+     ],
+     [
+      "0",
+      4296
+     ],
+     [
+      "e4",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "the most places, with a sign, is a text too long",
+    "text": [
+     [
+      "-0.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "a sign, no zero and the most places is read, and written out it is too long to read",
+    "text": [
+     [
+      "-.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ],
+    "plain": [
+     [
+      "-0.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ]
+   },
+   {
+    "name": "digits and the most places is a text too long",
+    "text": [
+     [
+      "9",
+      10
+     ],
+     [
+      ".",
+      1
+     ],
+     [
+      "1",
+      4300
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "the most digits, negative, and a point",
+    "text": [
+     [
+      "-",
+      1
+     ],
+     [
+      "9",
+      4300
+     ],
+     [
+      ".",
+      1
+     ]
+    ],
+    "plain": [
+     [
+      "-",
+      1
+     ],
+     [
+      "9",
+      4300
+     ]
+    ]
+   },
+   {
+    "name": "digits and a letter",
+    "text": [
+     [
+      "1",
+      4301
+     ],
+     [
+      "x",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "digits and an open exponent",
+    "text": [
+     [
+      "1",
+      4300
+     ],
+     [
+      "e",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "places and a letter",
+    "text": [
+     [
+      "1",
+      2150
+     ],
+     [
+      ".",
+      1
+     ],
+     [
+      "1",
+      2150
+     ],
+     [
+      "x",
+      1
+     ]
+    ],
+    "plain": null
+   },
+   {
+    "name": "zeros between the point and a last place",
+    "text": [
+     [
+      "1.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ],
+    "plain": [
+     [
+      "1.",
+      1
+     ],
+     [
+      "0",
+      4299
+     ],
+     [
+      "1",
+      1
+     ]
+    ]
+   }
+  ]
+ }
+}

@@ -9,6 +9,214 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Exact numbers in the classic editor · 2026-12-18
+
+**P1 · Classic editor.** An integer beyond 2^53 was changed when a template
+or product went through the editor, even when nobody edited it. The UI
+schema sent the value as a JSON number, the browser read it as a double, and
+the export wrote the rounded value back. `9007199254740993` came back as
+`9007199254740992`. The browser sent the largest `xs:unsignedLong` back as
+`18446744073709552000`, which is above the limit of the type, and the export
+failed. The form marked every such value as too big. The schema
+now sends an integer beyond ±9007199254740991 as its digits, the form keeps
+the digits the user typed when a double cannot hold them, and the server
+reads, compares and writes integers and `xs:decimal` values digit for digit.
+**P2 · Classic editor.** Validation did not check that an `xs:long`,
+`xs:unsignedLong`, `xs:short`, `xs:byte`, `xs:unsignedShort` or
+`xs:unsignedByte` value is a whole number, or a number at all, and held the
+two 64-bit types to no limits. It compared the other integer types as floats
+and took `NaN` for an `xs:decimal`. `9007199254740993.5` passed as
+a whole number, and a Range whose ends differed only beyond 2^53 passed with
+the larger end first. `SMT/AllowedRange` limits were read through a float,
+so `[0, 18446744073709551615]` allowed one more than it says. Every integer
+type is now checked as a whole number against its exact limits, and
+`allowedRange.min` and `allowedRange.max` in the UI schema are strings of
+decimal digits. This changes the API and the TypeScript type.
+**P2 · Classic editor.** `1e2000000` in an integer field kept one server
+worker busy for 43 seconds, because the nine characters were expanded to two
+million digits. An integer or `xs:decimal` value is now read only when it is
+written in the digits 0 to 9 and in at most 4302 characters, has at most 4300
+digits before the decimal point, zeros in front not counted, and at most 4300
+places after it, and has an exponent of at most 400 either way, written in at
+most six digits. That is decided before
+anything is expanded, so `1e4299` is not turned into 4300 digits either: a
+list of 20,000 such values is refused in a tenth of a second. Long text that is not
+a number is refused as quickly: the pattern takes a run of digits whole, so
+4,301 digits and a letter are not tried again at every digit.
+Review found that an integer sent as a JSON number took another path: 20,000
+integers of 4300 digits took 14 seconds to check, because each was written
+out as text and turned into a decimal. `main` refused them as `xs:integer`
+in a tenth of a second and took more than eight seconds for them as
+`xs:long` or `xs:string`. Such an integer is now held to the 4300 digits by
+two comparisons, stays an integer while it is compared with a limit, and
+where a pattern, allowed value or example needs it as text it is written
+out only when it is short enough to equal one. The value of a Property is
+read as a number only where its element has a limit. The two ends of a Range
+are always read, to be put in order.
+The same list now takes a tenth of a second, and 0.4 seconds when the
+integers are sent as text.
+A later review found one comparison that still turned such an integer into a
+decimal: 20,000 Ranges with one end sent as a number and the other as text
+of the same length took six seconds. Beside a long integer the decimal is
+now rounded to a whole number through its digits instead. Such Ranges take
+2.3 seconds, against 4.3 on `main`. Ranges of two texts of that length take
+1.2 seconds, against 0.3 on `main`.
+A fifth review found two more costs. A list or an object in the place of a
+value was written out to learn that it is no number, with every long integer
+in it, up to three times for each end of a Range: a request of 35 MB took
+5.2 seconds, against 1.8 on `main`. Such a value is now refused without
+being written out. And a limit was kept in a fixed number of places, which a
+template with more than 128 different long limits used up: every value then
+had both its limits read and rounded again, and 20,000 ordinary values took
+16 seconds through the validation route, against 0.4 on `main`. A limit is
+now read once while a request is checked and kept until the check returns,
+however many the template declares, and it is rounded to a whole number
+only beside a long integer. Checking those values now takes 0.13 seconds,
+against 0.07 on `main`.
+A sixth review found three more things. A schema built from a template
+carries `constraints` on every Property, with nothing in them where the
+value type has no limits, and those counted as a limit: every value was read
+as a number after all, and 20,000 texts of 4300 digits in a text field took
+0.85 seconds, against 0.10 on `main`. Limits with nothing in them no longer
+count, and such a list takes 0.1 seconds. The batch export of the Smart
+Mapper checks each row with a call of its own, so each row read every limit
+of the template again: 1,000 rows against 140 different limits of 4300
+digits took 5.6 seconds, against 0.24 on `main`. The limits are now kept for
+the whole batch, which takes a third of a second. A single form checked
+against such a template still reads its 140 limits once, in 2.4
+milliseconds, against
+0.24 on `main`. And an `xs:double` or `xs:float` value was held to an allowed
+range digit for digit, and so were the two ends of a Range of such a type,
+although the value is written as the double it rounds to:
+`0.30000000000000001` was refused against a maximum of 0.3, and a Range from
+`0.30000000000000001` to `0.3` was refused as out of order. `main` accepted
+both. Only an integer type and `xs:decimal` are compared digit for digit
+now. A value of any other type is compared as a double, with limits that
+are rounded to doubles, as on `main`, on the server and in the browser.
+A seventh review found that two kinds of limit are still not decided as on
+`main` for those types, and that nothing said so. A limit that is not read
+as an exact number is left out when the template is read, whatever the
+value type: `1e401`, `1e-401`, an exponent written in more than six digits,
+more than 4300 digits or places. `main` read such a limit through a float,
+as infinity or as zero, and held values to that, so a minimum of `1e401`
+refused every value. And a limit written in hexadecimal beyond 2^53 is
+rounded to a double like one written in decimal, where `main` compared it
+as the integer it is: a maximum of `0x20000000000003` now admits
+9007199254740996. In both cases this change accepts values that `main`
+refused, and refuses none that `main` accepted. Tests now hold both
+decisions, and that a minimum beyond every double, such as `1e400`,
+refuses every finite double as before. No template at the pinned commit
+has such a limit.
+The same review measured what had not been measured: ordinary values. An
+integer of a type with limits, such as `xs:int`, cost twice what it costs
+on `main`, because each value was measured and each limit looked up before
+two small integers were compared: 20,000 values took 0.13 seconds, against
+0.07 on `main`, and a request of 36 MB filled with them 21.5 seconds,
+against 9.7. An integer within the limits of every integer type, sent as a
+JSON number or as a few digits of text, is now taken as it stands and
+compared with integer limits as they stand, and the number of a Property
+is read in the same pass that finds its limits. Those 20,000 values take
+0.08 seconds and that request 12.7. The description of the pull request
+lists what ordinary values still cost more than on `main`; the most is a
+Range of `xs:decimal` with both ends sent as text, at a little under
+twice (8 microseconds for each Range, against 4.5). A text field without a
+value list, a pattern or an example no longer writes its value out as text.
+In the browser the pattern that read a double ran out of stack on text of
+about nine million digits, in any field that is not of an integer type or
+`xs:decimal`, where `main` read such text without an error. The text is
+now read in one pass from left to right, and a value is not read at all
+where a limit is empty. A test holds that the pass reads exactly the texts
+the pattern matched, for every text of up to six characters over six
+letters, and that ten million characters are read.
+An eighth review found that this last test held its reading to four
+seconds and took 3.4 to 3.9 of them where the tests run with coverage, as
+they do in CI, so that a slower machine would have failed it. Running out
+of stack needs no clock: the test no longer measures time and reads a
+tenth of the text, and the test of a million characters holds the time to
+the length. The comparison with the pattern ran to seven characters and
+took two seconds with coverage; it now runs to six, with longer texts
+named one by one. Three tests were added that the reviewers asked for:
+ordinary integers are decided alike with and without the short way for
+them, over values, limits and types; a value outside both an allowed range
+and the limits of its type is refused for the allowed range; and the form
+takes a whole number and no fraction for each of the thirteen integer
+types.
+A ninth review found a check without a test. Where a template allows more
+than the type of a value holds, such as an allowed range up to 1000 for an
+`xs:unsignedByte`, the server holds the value to the allowed range first
+and to the limits of its type after it. A fault that let the first of the
+two decide alone passed every backend test, so 300 would have been
+accepted there unnoticed. A test now sends values that lie within their
+allowed range and outside their type, for a Property and for each end of a
+Range, with the limits of the type in the schema and without them. The
+same review measured every time limit in the tests against what its test
+takes with coverage. One was within four times: 20,000 Ranges of long
+integers against three seconds. That test now checks 5,000, and the test
+of many different limits checks 10,500 values instead of 21,000. Three
+more timed tests send less for the same reason: 10,000 long JSON numbers
+instead of 20,000, 14,000 values for the text rules instead of 20,000, and
+150 rows of a batch instead of 300. With coverage, the slowest of the
+timed backend tests takes a third to a half of a second of its three.
+A tenth review found that sending less had left three of these clocks
+unable to tell what they were set to tell. Reading the limits again for
+every end costs about two seconds for 5,000 Ranges, turning each long JSON
+number into a decimal a little under three for 10,000, and writing each
+one out about three for 14,000, so each of the three tests passed, or
+failed by a hair, with its fault in place. Tests that count steps caught
+all three faults throughout. The three timed tests now count as well: the
+limits that are read, that a long integer stays the integer it is, and
+what is written out. Each fails for its fault without the clock, which
+remains as a coarse guard against a cost several times the present one.
+The exponent of a number is now counted in its text. Asking the number for
+it laid out all its digits, which was more than half the cost of reading a
+long one: the figures for long text above are half what they were.
+`xs:double` and `xs:float` values have no digit limit and are rounded by a
+double as before. The server used to accept `1_000` and digits of other
+scripts as numbers. It now refuses them, as the browser did.
+**P2 · Classic editor.** The pattern that read an `SMT/AllowedRange`
+qualifier took time that grew with the cube of its length: a bracket, 2,000
+spaces and a digit took about eight seconds, on `main` as well. The qualifier comes from the uploaded
+package. It is now split in one pass, each end is read as any other number,
+and a qualifier longer than two numbers can be (8664 characters) is not read at all. The new reader and the old pattern agree on
+4,043,873 generated texts.
+Review found a limit that was read and then ignored without notice: `-.`
+followed by 4300 places is a number, and written out as `-0.` and 4300
+places it is one character longer than validation and the browser read.
+Such a limit is now left out when the template is read, like any other limit
+that cannot be read, and a test reads every declared limit again.
+**P3 · Template audit.** `backend/scripts/audit_template_coverage.py`
+compared its sample value with the allowed range as numbers and would have
+failed on the new text limits. It also gave the text `Example` to a required
+Property of `xs:long`, `xs:short`, `xs:byte` or one of their unsigned types,
+which validation now refuses.
+Both are corrected. The Studio catalogue built from the pinned IDTA commit is
+the same on `main` and with this change.
+**P3 · Open · Smart Mapper.** The CSV and spreadsheet mapper in
+`backend/app/services/mapper/apply.py` still reads numbers through a float
+and returns them as JSON numbers, so an integer beyond 2^53 in a mapped
+column is rounded before it reaches the form. This change does not alter how
+the mapper reads numbers.
+**P3 · Open · Decimal notation.** An `xs:decimal` value such as `1e3` or
+`0.0000001` is written to the package as `1E+3` or `1E-7`, which is not a
+valid `xs:decimal` literal. BaSyx writes the value the way Python prints it.
+The value itself is exact, and the fault predates this change.
+The form does not check the order of the two ends of a Range in the browser.
+The rule in the range field does not run, because the form validates through
+a schema. The server refuses a swapped Range.
+Evidence: a synthetic package with wide values, a repeated Range, optional
+blanks, a shell, a concept description and a supplementary file was opened in
+the real form in Chromium, exported untouched, with typed values and with
+replaced values, and read back with the BaSyx SDK in strict mode. All 200
+checks of values, the order of the repeated ranges, identifiers, references,
+semantics and the file hash passed. The test suite sends the same package
+through the upload, export and validation routes. Of 220 single faults tried
+in the changed code, all 220 fail a test. The browser and the server decide
+the 237 cases of one shared file alike: 104 numbers, 21 long numbers, 22
+orderings and 90 limits. The two readers remove the same space around a
+number. Firefox
+and WebKit were not available for the browser run, and the two new browser
+tests run in the nightly suite, not before a merge.
+
 ### Studio model modules · 2026-12-18
 
 **P3 · Supplier Studio service.** The functions that read, write and verify

@@ -33,7 +33,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exported JSON contained `"specificAssetIds": []` for entities, which the AAS JSON schema forbids, so exports of templates with entities failed the metamodel check
 - Exported AASX packages referenced supplementary files with upper-case letters in their names by a lower-cased name, so conformance checks reported a relationship with a non-existing target
 
+- Integers beyond 2^53 were rounded in the browser and written back changed when a template or product was saved, even when the value was not edited. `9007199254740993` became `9007199254740992`, and the largest `xs:unsignedLong` could not be saved at all. Such values now keep every digit
+- Validation did not check that an `xs:long`, `xs:unsignedLong`, `xs:short`, `xs:byte`, `xs:unsignedShort` or `xs:unsignedByte` value is a whole number, or a number at all, and held the two 64-bit types to no limits. Every integer type is now checked as a whole number and against the limits of its type
+- A short value such as `1e2000000` in an integer field kept the server busy for most of a minute. An integer or `xs:decimal` value is now refused before it is converted when it has more than 4300 digits before the decimal point (zeros in front are not counted) or 4300 places after it, more than 4302 characters, or an exponent beyond 400 or of more than six digits
+- An `SMT/AllowedRange` qualifier with a few thousand spaces between a bracket and a number kept the server busy for seconds while a template was read. Reading it now takes time in proportion to its length, and a qualifier of more than 8664 characters is not read and bounds nothing
+- A Range of an integer type or of `xs:decimal` whose ends differed only beyond 2^53 passed the order check when the minimum was the larger one
+- The form marked every integer beyond ±9007199254740991 as too big, including valid `xs:long` and `xs:unsignedLong` values. It now accepts them and reports the limit of the value type instead, for a Property and for each end of a Range
+
 ### Changed
+- `allowedRange.min` and `allowedRange.max` in the UI schema are strings of decimal digits instead of JSON numbers, and integers beyond ±9007199254740991 are sent as strings. See [exact numbers](docs/features/template-requirements.md#exact-numbers)
+- An `SMT/AllowedRange` limit is read as an exact number or left out, for every value type. A limit written as `inf`, with underscores, in digits of other scripts, with an exponent beyond 400 or of more than six digits, or with more than 4300 digits or places bounds nothing. The server read these through a float before, as infinity or zero where they were too large or too small, and held values to that. A limit written in hexadecimal beyond 2^53 is rounded to a double for a value that is not of an integer type or `xs:decimal`, like a limit written in decimal
+- `NaN` and `Infinity` are refused as `xs:decimal` values
+- Integer and `xs:decimal` values are read in the digits 0 to 9 only. `1_000` and digits of other scripts, which the server accepted, are refused, as the browser already did
 - Future versions of the editor’s own code use [MPL 2.0](LICENSE.txt). Previously distributed MIT copies retain their [original terms](LICENSES/MIT.txt). See the [distribution guide](docs/reference/licensing.md).
 - `EXPORT_SUBMODEL_KIND=template` restores the previous export (the template with values filled in)
 - The editor proposes a `urn:uuid:` identifier for each new instance instead of pre-filling the template's identifier

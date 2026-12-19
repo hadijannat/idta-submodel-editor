@@ -41,7 +41,7 @@ from app.services.mapper.parsers import (
     summarize_types,
 )
 from app.services.parser import ParserService
-from app.services.validation import validate_form_data
+from app.services.validation import limits_kept, validate_form_data
 
 logger = logging.getLogger(__name__)
 
@@ -676,7 +676,9 @@ class MapperService:
         zip_buffer = io.BytesIO()
         errors_report: list[dict] = []
 
-        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zipf:
+        # Every row is checked against the same schema, whose limits are
+        # read once for the batch and not once for each row.
+        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zipf, limits_kept():
             for idx, form_data in enumerate(outputs, start=1):
                 errors, warnings = validate_form_data(schema, form_data)
                 if errors:

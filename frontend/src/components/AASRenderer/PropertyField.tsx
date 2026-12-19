@@ -18,6 +18,7 @@ import {
   isTemplateExample,
   requirementError,
 } from '../../utils/fieldRequirements';
+import { numberForForm } from '../../utils/exactNumbers';
 
 interface PropertyFieldProps {
   /** Form path for the value */
@@ -229,7 +230,8 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
                   onChange={(e) => {
                     const value = e.target.value;
                     if (inputType === 'number' && value !== '') {
-                      field.onChange(parseFloat(value));
+                      // A number when JavaScript holds it exactly, else the digits.
+                      field.onChange(numberForForm(value));
                     } else {
                       field.onChange(value);
                     }

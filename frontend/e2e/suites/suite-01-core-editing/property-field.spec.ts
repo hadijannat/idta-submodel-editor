@@ -146,6 +146,32 @@ test.describe('Integer Properties', () => {
   });
 });
 
+test.describe('Wide Integers', () => {
+  // 2^53 + 1 is the first integer a JavaScript number cannot hold.
+  const ABOVE_SAFE = '9007199254740993';
+
+  test('a value beyond 2^53 stays as typed and is held to the type limit', async ({ page }) => {
+    const { field, input } = await openIntegerProperty(page);
+    await input.fill(ABOVE_SAFE);
+    await input.blur();
+
+    await expect(input).toHaveValue(ABOVE_SAFE);
+    await expect(field.getByRole('alert')).toHaveText('Must be at most 2147483647');
+  });
+
+  test('an ordinary value replaces a wide one without leaving an error', async ({ page }) => {
+    const { field, input } = await openIntegerProperty(page);
+    await input.fill(ABOVE_SAFE);
+    await input.blur();
+    await expect(field.getByRole('alert')).toHaveCount(1);
+
+    await input.fill('2024');
+    await input.blur();
+    await expect(input).toHaveValue('2024');
+    await expect(field.getByRole('alert')).toHaveCount(0);
+  });
+});
+
 test.describe('Export Integration', () => {
   test('filled property values appear in exported JSON', async ({ request }) => {
     const api = new APIClient(request, API_BASE_URL);
