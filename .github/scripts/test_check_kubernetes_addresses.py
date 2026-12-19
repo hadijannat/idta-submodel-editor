@@ -250,5 +250,87 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len(errors), 2)
 
 
+def from_secret(variable: str, name: str, key: str) -> dict:
+    return {"name": variable, "valueFrom": {"secretKeyRef": {"name": name, "key": key}}}
+
+
+class SecretValueTests(unittest.TestCase):
+    """A value of a Secret is checked, and no message shows it."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.module = load_module()
+
+    def check(self, documents: list[dict]):
+        return self.module.check(documents, PLAIN)
+
+    def test_host_after_a_user_and_password_is_found(self) -> None:
+        self.assertEqual(
+            self.module.hosts("postgresql://app:fictional-password@db:5432/edc and http://user@a.example.com/x"),
+            ["db", "a.example.com"],
+        )
+
+    def test_wrong_address_in_a_secret_fails_without_its_value(self) -> None:
+        errors, external, _ = self.check(
+            [
+                service("prod-registry"),
+                secret("prod-secrets", {"URL": "postgresql://app:fictional-password@registry:5432/db"}),
+                deployment("prod-server", [from_secret("DATABASE_URL", "prod-secrets", "URL")]),
+            ]
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("DATABASE_URL", errors[0])
+        self.assertIn("Secret prod-secrets/URL", errors[0])
+        self.assertIn("'registry'", errors[0])
+        self.assertNotIn("fictional-password", errors[0])
+        self.assertEqual(external, set())
+
+    def test_value_built_from_a_secret_is_shown_as_written(self) -> None:
+        documents = [
+            service("prod-registry"),
+            secret("prod-secrets", {"TOKEN": "fictional-token"}),
+        ]
+        by_key = deployment(
+            "prod-server",
+            [
+                from_secret("TOKEN", "prod-secrets", "TOKEN"),
+                {"name": "URL", "value": "http://registry:4002/?token=$(TOKEN)"},
+                {"name": "COPY", "value": "$(URL)"},
+            ],
+            args=["--url", "http://registry:4002/?token=$(TOKEN)"],
+        )
+        by_env_from = deployment(
+            "prod-other",
+            [{"name": "URL", "value": "http://registry:4002/?token=$(TOKEN)"}],
+            envFrom=[{"secretRef": {"name": "prod-secrets"}}],
+        )
+        errors, _, _ = self.check([*documents, by_key, by_env_from])
+        # URL, COPY and the argument of the first, URL of the second.
+        self.assertEqual(len(errors), 4)
+        for error in errors:
+            self.assertNotIn("fictional-token", error)
+        self.assertTrue(any("URL = http://registry:4002/?token=$(TOKEN)" in error for error in errors))
+        self.assertTrue(any("COPY = $(URL)" in error for error in errors))
+        self.assertTrue(any("args http://registry:4002/?token=$(TOKEN)" in error for error in errors))
+
+    def test_host_in_a_secret_that_is_no_service_is_not_listed(self) -> None:
+        errors, external, _ = self.check(
+            [
+                service("prod-server"),
+                secret("prod-secrets", {"HOOK": "https://hooks.example.test/fictional-hook-token"}),
+                config_map("prod-config", {"REDIS_URL": "redis://redis:6379"}),
+                deployment(
+                    "prod-server",
+                    [
+                        from_secret("HOOK", "prod-secrets", "HOOK"),
+                        {"name": "NOTIFY", "value": "$(HOOK)/notify"},
+                    ],
+                ),
+            ]
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(external, {"redis"})
+
+
 if __name__ == "__main__":
     unittest.main()

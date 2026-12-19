@@ -18,6 +18,11 @@ switched on in a copy. For each render it reports:
 Hosts that are no Service of the manifests, such as an external Redis, are
 listed and not counted as errors.
 
+A value of a Secret is checked like any other, and no message shows it. A
+setting that reads a Secret is reported by the name of the Secret and its
+key, a setting built from one is shown as the manifest writes it, with
+``$(NAME)`` not filled in, and a host found in such a value is not listed.
+
 Run it from anywhere in the repository. It needs ``kubectl`` and PyYAML.
 """
 
@@ -36,7 +41,8 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 MANIFESTS = REPOSITORY / "kubernetes"
 
 LOCAL_HOSTS = {"localhost", "0.0.0.0", "127.0.0.1", "::1"}
-ADDRESS = re.compile(r"[a-z][a-z0-9+.:-]*://([^/:\s,\"'@]+)")
+# The host follows a user and password, if the address has them.
+ADDRESS = re.compile(r"[a-z][a-z0-9+.:-]*://(?:[^/@\s,\"']*@)?([^/:\s,\"'@]+)")
 REFERENCE = re.compile(r"\$\(([A-Za-z_][A-Za-z0-9_.-]*)\)")
 
 Document = dict[str, Any]
@@ -64,14 +70,19 @@ def expand(value: str, environment: dict[str, str]) -> str:
     return "".join(parts)
 
 
-def unfilled(raw: str, environment: dict[str, str]) -> list[str]:
-    """Names referenced in ``raw`` that Kubernetes would leave as they are."""
+def referenced(raw: str) -> list[str]:
+    """Names that ``raw`` refers to with ``$(NAME)``, without escaped ones."""
     names = []
     for match in REFERENCE.finditer(raw):
         escaped = match.start() > 0 and raw[match.start() - 1] == "$"
-        if not escaped and match.group(1) not in environment:
+        if not escaped:
             names.append(match.group(1))
     return names
+
+
+def unfilled(raw: str, environment: dict[str, str]) -> list[str]:
+    """Names referenced in ``raw`` that Kubernetes would leave as they are."""
+    return [name for name in referenced(raw) if name not in environment]
 
 
 def hosts(value: str) -> list[str]:
@@ -132,7 +143,8 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
     external: set[str] = set()
     seen = 0
 
-    def judge(host: str, where: str) -> None:
+    def judge(host: str, where: str, hidden: bool = False) -> None:
+        """Check one host. ``hidden`` is set for a host from a value of a Secret."""
         nonlocal seen
         seen += 1
         if host in LOCAL_HOSTS:
@@ -141,8 +153,10 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
         if name in services:
             return
         if name in plain_services:
+            # The name equals that of a Service of the manifests, so showing
+            # it shows nothing of a Secret.
             errors.append(f"{where}: no Service is named {name!r} in this render")
-        else:
+        elif not hidden:
             external.add(host)
 
     for document in documents:
@@ -161,13 +175,21 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
             for container in containers:
                 where = f"{kind} {name}, container {container.get('name', '')}"
                 environment: dict[str, str] = {}
+                # Variables whose value holds text of a Secret. No message
+                # shows the value of one.
+                from_secret: set[str] = set()
                 # Kubernetes defines the variables of envFrom before those of env.
                 for source in container.get("envFrom") or []:
                     reference = source.get("configMapRef") or source.get("secretRef") or {}
                     store = "ConfigMap" if "configMapRef" in source else "Secret"
                     values = stored.get((store, reference.get("name", "")), {})
                     for key, value in values.items():
-                        environment[f"{source.get('prefix', '')}{key}"] = str(value)
+                        variable = f"{source.get('prefix', '')}{key}"
+                        environment[variable] = str(value)
+                        if store == "Secret":
+                            from_secret.add(variable)
+                        else:
+                            from_secret.discard(variable)
                 for entry in container.get("env") or []:
                     variable = entry.get("name", "")
                     source = entry.get("valueFrom") or {}
@@ -184,9 +206,15 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
                                 )
                             continue
                         value = str(values[key])
+                        hidden = store == "Secret"
+                        if hidden:
+                            shown = f"{variable}, read from Secret {reference.get('name')}/{key}"
+                        else:
+                            shown = f"{variable} = {value}"
                     elif source:
                         # A field or resource reference: Kubernetes fills it in.
                         environment[variable] = ""
+                        from_secret.discard(variable)
                         continue
                     else:
                         raw = str(entry.get("value", ""))
@@ -196,16 +224,24 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
                                 "defined earlier in this container"
                             )
                         value = expand(raw, environment)
+                        hidden = any(name in from_secret for name in referenced(raw))
+                        shown = f"{variable} = {raw if hidden else value}"
                     environment[variable] = value
+                    if hidden:
+                        from_secret.add(variable)
+                    else:
+                        from_secret.discard(variable)
                     found = hosts(value) + ([value] if variable.endswith("_HOST") and value else [])
                     for host in found:
-                        judge(host, f"{where}, {variable} = {value}")
+                        judge(host, f"{where}, {shown}", hidden)
 
                 for field in ("command", "args"):
                     for raw in container.get(field) or []:
-                        text = expand(str(raw), environment)
+                        raw = str(raw)
+                        text = expand(raw, environment)
+                        hidden = any(name in from_secret for name in referenced(raw))
                         for host in hosts(text):
-                            judge(host, f"{where}, {field} {text}")
+                            judge(host, f"{where}, {field} {raw if hidden else text}", hidden)
 
     return errors, external, seen
 

@@ -346,6 +346,20 @@ the prefix and resolved to it. Postgres and Vault ran under their new
 names, and the DTR reached Postgres there. The DTR and the EDC do not run,
 for the reasons in the open finding above. For this run the EDC images
 came from Docker Hub.
+**P2 · CI.** The script that checks the Kubernetes addresses could show a
+value of a Secret in the CI log. It reported a wrong address with the whole
+setting, with every `$(NAME)` filled in, also from a Secret, and it listed a
+host found in a Secret among the hosts outside the manifests. CodeQL
+reported the line that prints the messages. The Secrets of the repository
+hold placeholders, and the script renders only files of the repository, so
+no log held more than the repository does.
+A setting that reads a Secret is now reported by the name of the Secret and
+its key, a setting built from one is shown as the manifest writes it, and a
+host from such a value is not listed. The script also took the user name of
+an address such as `postgresql://user:password@host` for its host, so it
+did not check that host. It now does. The four new tests fail on the
+earlier script, and the script reports the same counts for the manifests as
+before.
 Not checked: the DTR and the EDC of the Kubernetes component beyond the
 start that fails, and the backend against the component.
 Also not checked: the
