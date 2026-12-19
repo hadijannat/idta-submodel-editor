@@ -63,13 +63,69 @@ same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
 The dataspace component of the Kubernetes manifests is not switched on in
-the base or in an overlay. Switched on in the production overlay, the
-`namePrefix` of the overlay renames the services (`prod-basyx-registry`),
-and the addresses in `dataspace-config` keep the names without the prefix
-(`http://basyx-registry:4002`). The rendered overlay shows this for every
-dataspace address, so the BaSyx server would not reach the registry there.
-The Mnestix deployment of the component names
-`mnestix/mnestix-browser:3.2.1`, a tag the image registry does not list.
+the base or in an overlay. Switched on in the production overlay and started
+in a local cluster on 2026-12-19, four of its eight deployments became
+ready: the two BaSyx services, Postgres and Vault. The DTR reached Postgres
+and was refused: the initialisation script of the component gives the users
+`dtr` and `edc` the passwords `dtr_password` and `edc_password`, as Docker
+Compose does, and `dataspace-secrets` gives the DTR and the EDC other ones.
+The EDC did not start, so only the DTR showed it. The registry `ghcr.io`
+denied the two EDC images; Docker Compose names the same images under
+`tractusx/` on Docker Hub, where the tag exists. The Mnestix deployment
+names `mnestix/mnestix-browser:3.2.1`, a tag the image registry does not
+list. The manifests contain no Redis, and the backend deployment sets no
+`CELERY_BROKER_URL`, so the backend looks for the queue in its own pod. The
+backend deployment reads no key of `dataspace-config` either: the addresses
+built into the backend name the Services of the component, but
+`DATASPACE_ENABLED` does not reach it. The backend and frontend images of
+the manifests are placeholders at `registry.example.com` and were not
+started.
+**P2 · Kubernetes manifests.** The two overlays put `dev-` and `prod-`
+before the name of every resource. Kustomize then renames the Services but
+not the addresses written in a ConfigMap or a container setting. With the
+dataspace component switched on, each overlay rendered Services such as
+`prod-basyx-registry`, and all 21 addresses of the component still named
+`basyx-registry` and the other names of the base. The base itself rendered
+matching names. `REDIS_URL` named a Service `redis` that no render
+contains, with or without a prefix. The backend stores that setting and
+never uses it.
+The overlays now add no prefix. Their namespaces, `idta-editor-dev` and
+`idta-editor`, keep the two deployments apart, and every address is the
+same in the base, in both overlays and in Docker Compose. `REDIS_URL` is
+removed from the ConfigMap and from the backend deployment. The renders
+differ from the earlier ones in the names and in that setting only.
+Kustomize `replacements` and addresses composed from a host name were the
+other two ways. Both need a rule for each address, the first in each
+overlay, and neither reaches an address that is not in the manifests: the
+backend has `http://basyx-registry:4002` and five more as built-in
+defaults, and its deployment sets none of them.
+A deployment made earlier from an overlay keeps its resources with the
+prefix, among them the volume claim `prod-template-cache-pvc`, until
+someone deletes them. Applying the new render creates the resources
+without the prefix beside them.
+`.github/scripts/check_kubernetes_addresses.py` renders the base and both
+overlays, each without and with the component. Every address in a
+ConfigMap, a Secret or a container setting must name a Service of the same
+render and namespace on a port that Service offers, a host of an Ingress of
+the render, or the pod itself. Every referenced ConfigMap or Secret key
+must exist. On the earlier manifests it reports 48 failures: `REDIS_URL` in
+all six renders and the 21 addresses in each overlay with the component.
+It now reports none for 77 addresses and 150 key references. CI runs it
+when the manifests change. Its 18 tests pass. The three that render the
+manifests of the repository fail on the earlier ones, and one of them puts
+the prefix back and expects the 21 failures.
+The local cluster was k3s 1.31 with one node. It ran its containers with
+Docker and a wrapper that drops the out-of-memory score of a container,
+which the test machine does not allow to be set. It got a storage class
+named `standard`, the one the volume claims of the manifests name.
+With the earlier production overlay and the component, posting a fictional
+shell to `prod-basyx-aas-server` answered 500 with a connection error to
+the registry. The server stored no shell, the registry listed none, and
+`basyx-registry` did not resolve in the namespace. With the new render the
+same request to `basyx-aas-server` answers 201. The registry lists the
+shell with the address
+`http://basyx-aas-server:4001/shells/dXJuOmV4YW1wbGU6ZmljdGlvbmFsOmFhczpwdW1wLTAwMDE`,
+and that address returns the shell to a request from another pod.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane

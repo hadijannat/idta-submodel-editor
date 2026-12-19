@@ -44,6 +44,7 @@ class ComputeChangedPathsTests(unittest.TestCase):
                 "frontend/package-lock.json",
                 "plc4x-bridge/src/App.java",
                 "docker-compose.dev.yml",
+                "kubernetes/base/configmap.yaml",
                 ".github/scripts/compute_changed_paths.py",
             ]
         )
@@ -56,9 +57,16 @@ class ComputeChangedPathsTests(unittest.TestCase):
                 "frontend_lockfile": True,
                 "plc4x": True,
                 "docker": True,
+                "kubernetes": True,
                 "workflows": True,
             },
         )
+
+    def test_classify_changed_files_sets_kubernetes_only_for_the_manifests(self) -> None:
+        outputs = self.module.classify_changed_files(["kubernetes/overlays/production/kustomization.yaml"])
+        self.assertEqual([key for key, value in outputs.items() if value], ["kubernetes"])
+        outputs = self.module.classify_changed_files(["docs/kubernetes.md", "backend/kubernetes/notes.txt"])
+        self.assertFalse(outputs["kubernetes"])
 
     def test_collect_pull_request_files_paginates(self) -> None:
         responses = [

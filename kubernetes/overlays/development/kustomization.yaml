@@ -6,7 +6,11 @@ namespace: idta-editor-dev
 resources:
   - ../../base
 
-namePrefix: dev-
+# No namePrefix or nameSuffix: the namespace above keeps this deployment
+# apart from the others. A prefix renames the Services, but not the
+# addresses written in ConfigMaps and container settings, such as
+# http://basyx-registry:4002. They would then name no Service.
+# .github/scripts/check_kubernetes_addresses.py checks every address.
 
 patches:
   - patch: |-
