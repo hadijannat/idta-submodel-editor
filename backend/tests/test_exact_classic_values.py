@@ -2519,6 +2519,87 @@ class TestANumberBesideItsText:
         )
         assert [error.code for error in errors] == ["out_of_range"] * 3
 
+    def test_an_ordinary_integer_is_decided_alike_the_short_way_and_the_long(
+        self, monkeypatch
+    ):
+        from app.services import validation
+
+        class Whole(int):
+            pass
+
+        values = [
+            *(0, 1, -1, 5, 255, 256, True, Whole(7), 2**63, -(2**63) - 1),
+            *(2**64, -(2**64), 2**64 + 1, -(2**64) - 1, 10**30, 1.0, 1.5),
+            *("0", "-0", "+5", "007", "5", " 5 ", "256", "-1", "1.0", "1e2"),
+            *("9" * 18, "9" * 19, "-" + "9" * 18, "+" + "9" * 17, "5 5", "", "+"),
+            *("\u0665", "\uff15", "0x10", "1_0", "abc", None, [5], {"a": 5}),
+            *(Decimal("5"), Decimal("5.5")),
+        ]
+        lows = [None, 0, "0", 2.5, -(2**64) - 1]
+        highs = [None, 10, "10", 255, 2**64, 2**64 + 1, "1e400", Decimal("7.5")]
+        limits = [{"min": low, "max": high} for low in lows for high in highs]
+        limits += [{"min": True, "max": "abc"}, {"min": "-1", "max": "2.5"}]
+        types = [
+            *("xs:int", "xs:unsignedByte", "xs:unsignedLong", "xs:integer"),
+            *("xs:decimal", "xs:double", "xs:string", None),
+        ]
+
+        def decisions():
+            decided = []
+            for value_type in types:
+                for held_in in ("constraints", "allowedRange"):
+                    for limit in limits:
+                        item = {"idShort": "Item", "modelType": "Property"}
+                        item |= {"valueType": value_type, held_in: limit}
+                        form = {"items": [{"value": value} for value in values]}
+                        errors, _ = validate_form_data(
+                            _list_of(item), {"elements": {"Values": form}}
+                        )
+                        decided.append([(e.field, e.code, e.message) for e in errors])
+                        span = item | {"modelType": "Range"}
+                        form = {"items": [{"min": v, "max": 5} for v in values]}
+                        form["items"] += [{"min": 5, "max": v} for v in values]
+                        errors, _ = validate_form_data(
+                            _list_of(span), {"elements": {"Values": form}}
+                        )
+                        decided.append([(e.field, e.code, e.message) for e in errors])
+            return decided
+
+        short = decisions()
+        assert validation._plain_integer(5) == 5
+        # No integer lies within these, so every value goes the long way.
+        monkeypatch.setattr(validation, "_PLAIN", -1)
+        monkeypatch.setattr(validation, "_PLAIN_TEXT", 0)
+        assert validation._plain_integer(5) is None
+        assert validation._plain_integer("5") is None
+        long = decisions()
+        assert len(short) == 2 * 2 * len(types) * len(limits)
+        assert sum(map(len, short)) > 10000
+        assert short == long
+
+    def test_a_value_outside_both_ranges_is_refused_for_the_allowed_range(self):
+        item = {
+            "idShort": "Item",
+            "modelType": "Property",
+            "valueType": "xs:unsignedByte",
+            "constraints": {"min": 0, "max": 255},
+            "allowedRange": {"min": "1", "max": "64"},
+        }
+        form = {"items": [{"value": 300}, {"value": "-5"}, {"value": 200}]}
+        errors, _ = validate_form_data(_list_of(item), {"elements": {"Values": form}})
+        assert [error.message for error in errors] == [
+            "Value must be at most 64 (allowed range)",
+            "Value must be at least 1 (allowed range)",
+            "Value must be at most 64 (allowed range)",
+        ]
+        # Without an allowed range the limits of the type are the ones named.
+        del item["allowedRange"]
+        errors, _ = validate_form_data(_list_of(item), {"elements": {"Values": form}})
+        assert [error.message for error in errors] == [
+            "Value must be at most 255 (range of the value type)",
+            "Value must be at least 0 (range of the value type)",
+        ]
+
     def test_what_is_learned_of_a_type_is_kept_for_a_name_of_ordinary_length_only(self):
         from app.services import validation
 

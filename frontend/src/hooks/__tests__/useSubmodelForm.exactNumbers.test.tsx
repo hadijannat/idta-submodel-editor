@@ -141,6 +141,37 @@ describe('the form check of integers', () => {
   });
 
   it.each([
+    ['xs:byte', 7],
+    ['xs:short', 7],
+    ['xs:int', 7],
+    ['xs:long', 7],
+    ['xs:integer', 7],
+    ['xs:unsignedByte', 7],
+    ['xs:unsignedShort', 7],
+    ['xs:unsignedInt', 7],
+    ['xs:unsignedLong', 7],
+    ['xs:nonNegativeInteger', 7],
+    ['xs:positiveInteger', 7],
+    ['xs:nonPositiveInteger', -7],
+    ['xs:negativeInteger', -7],
+  ])('takes a whole number and no fraction for %s', async (valueType, whole) => {
+    const schema = submodel([
+      element({ idShort: 'Value', valueType, cardinality: '[0..1]' }),
+      element({ idShort: 'Span', modelType: 'Range', valueType, cardinality: '[0..1]' }),
+    ]);
+    for (const name of ['elements.Value.value', 'elements.Span.min', 'elements.Span.max']) {
+      expect(await errorFor(schema, name, String(whole))).toMatchObject({ valid: true });
+      expect(await errorFor(schema, name, whole)).toMatchObject({ valid: true });
+      for (const fraction of [whole + 0.5, String(whole + 0.5)]) {
+        expect(await errorFor(schema, name, fraction)).toMatchObject({
+          valid: false,
+          message: 'Invalid input: expected int, received number',
+        });
+      }
+    }
+  });
+
+  it.each([
     ['elements.Small.value', 7],
     ['elements.Small.value', '7'],
     ['elements.Small.value', -2147483648],

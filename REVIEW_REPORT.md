@@ -82,8 +82,9 @@ count, and such a list takes 0.1 seconds. The batch export of the Smart
 Mapper checks each row with a call of its own, so each row read every limit
 of the template again: 1,000 rows against 140 different limits of 4300
 digits took 5.6 seconds, against 0.24 on `main`. The limits are now kept for
-the whole batch, which takes 0.4 seconds. A single form checked against such
-a template still reads its 140 limits once, in 2.5 milliseconds, against
+the whole batch, which takes a third of a second. A single form checked
+against such a template still reads its 140 limits once, in 2.4
+milliseconds, against
 0.24 on `main`. And an `xs:double` or `xs:float` value was held to an allowed
 range digit for digit, and so were the two ends of a Range of such a type,
 although the value is written as the double it rounds to:
@@ -125,8 +126,21 @@ about nine million digits, in any field that is not of an integer type or
 `xs:decimal`, where `main` read such text without an error. The text is
 now read in one pass from left to right, and a value is not read at all
 where a limit is empty. A test holds that the pass reads exactly the texts
-the pattern matched, for every text of up to seven characters over six
+the pattern matched, for every text of up to six characters over six
 letters, and that ten million characters are read.
+An eighth review found that this last test held its reading to four
+seconds and took 3.4 to 3.9 of them where the tests run with coverage, as
+they do in CI, so that a slower machine would have failed it. Running out
+of stack needs no clock: the test no longer measures time and reads
+less than a third of the text, in under a second with coverage, and the test of a
+million characters holds the time to the length. The comparison with the
+pattern ran to seven characters and took two seconds with coverage; it
+now runs to six, with longer texts named one by one. Three tests were
+added that the reviewers asked for: ordinary integers are decided alike
+with and without the short way for them, over values, limits and types; a
+value outside both an allowed range and the limits of its type is refused
+for the allowed range; and the form takes a whole number and no fraction
+for each of the thirteen integer types.
 The exponent of a number is now counted in its text. Asking the number for
 it laid out all its digits, which was more than half the cost of reading a
 long one: the figures for long text above are half what they were.
@@ -169,8 +183,8 @@ the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
 checks of values, the order of the repeated ranges, identifiers, references,
 semantics and the file hash passed. The test suite sends the same package
-through the upload, export and validation routes. Of 214 single faults tried
-in the changed code, all 214 fail a test. The browser and the server decide
+through the upload, export and validation routes. Of 218 single faults tried
+in the changed code, all 218 fail a test. The browser and the server decide
 the 237 cases of one shared file alike: 104 numbers, 21 long numbers, 22
 orderings and 90 limits. The two readers remove the same space around a
 number. Firefox
