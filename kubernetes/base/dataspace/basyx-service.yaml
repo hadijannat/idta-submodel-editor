@@ -5,11 +5,13 @@ metadata:
   labels:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: basyx-aas-server
+    app.kubernetes.io/part-of: dataspace
 spec:
   type: ClusterIP
   selector:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: basyx-aas-server
+    app.kubernetes.io/part-of: dataspace
   ports:
   - name: http
     port: 4001
@@ -23,11 +25,13 @@ metadata:
   labels:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: basyx-registry
+    app.kubernetes.io/part-of: dataspace
 spec:
   type: ClusterIP
   selector:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: basyx-registry
+    app.kubernetes.io/part-of: dataspace
   ports:
   - name: http
     port: 4002

@@ -64,6 +64,11 @@ The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`
 
 The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The backend deployment of the manifests reads none of these keys: it has no dataspace settings and would use its default addresses, which have no prefix.
 
+Each resource of the component carries the label `app.kubernetes.io/part-of: dataspace`, and the selectors of its deployments and Services include it. The label is written in the resource files. The component sets no `commonLabels`: kustomize would add them to the backend and frontend as well, and a cluster does not let the selector of an existing Deployment change. Switching the component on therefore leaves the resources of the editor as they are, and the render can be applied over an install that runs without the component. A resource added to the component needs the label in the same places.
+
+!!! note "Installs made with the component from earlier manifests"
+    Earlier versions of the manifests set the label with `commonLabels`, so an install made with the component from them has the label in the selectors of the backend and frontend deployments. `kubectl apply` refuses the current render for these two deployments (`spec.selector ... field is immutable`). Delete them with `kubectl delete deployment <name> --cascade=orphan`, which leaves their pods running, and apply again. The new deployments take over the pods and replace them in a rollout.
+
 ---
 
 ## Environments

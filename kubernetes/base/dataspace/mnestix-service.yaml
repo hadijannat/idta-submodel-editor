@@ -5,11 +5,13 @@ metadata:
   labels:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: mnestix
+    app.kubernetes.io/part-of: dataspace
 spec:
   type: ClusterIP
   selector:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: mnestix
+    app.kubernetes.io/part-of: dataspace
   ports:
   - name: http
     port: 3000

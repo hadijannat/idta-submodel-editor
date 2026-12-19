@@ -66,8 +66,10 @@ The dataspace component of the Kubernetes manifests is not switched on in
 the base or in an overlay. Its addresses did not follow the `namePrefix` of
 an overlay, and its Mnestix deployment named
 `mnestix/mnestix-browser:3.2.1`, a tag the image registry does not list.
-Both are fixed. The last two findings of this entry describe the changes.
-Five other parts of the component do not work, with or without a prefix.
+Switching it on also changed the selectors of the backend and frontend
+deployments, which a cluster refuses. All three are fixed. The last three
+findings of this entry describe the changes.
+Four other parts of the component do not work, with or without a prefix.
 The two EDC deployments name images on `ghcr.io` that the registry refuses
 without sign-in. Compose takes the same images from Docker Hub. Started
 with those, both EDC containers stop on a missing
@@ -75,11 +77,7 @@ with those, both EDC containers stop on a missing
 init script of Postgres creates its user with the password `dtr_password`,
 and `dataspace-secrets` holds another. The backend deployment has no
 dataspace setting, so it would use its default addresses, which have no
-prefix. And the component adds its label `app.kubernetes.io/part-of:
-dataspace` to every resource of the overlay, also to the selectors of the
-backend and frontend deployments. A selector cannot be changed, so
-switching the component on where these deployments exist is refused. The
-cluster refused it for the backend.
+prefix.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -343,8 +341,76 @@ the prefix and resolved to it. Postgres and Vault ran under their new
 names, and the DTR reached Postgres there. The DTR and the EDC do not run,
 for the reasons in the open finding above. For this run the EDC images
 came from Docker Hub.
+**P2 · Dataspace.** Switching the dataspace component on changed every
+resource of the editor. The component set its label
+`app.kubernetes.io/part-of: dataspace` with `commonLabels`, and kustomize
+applies the `commonLabels` of a component to every resource of the
+kustomization that includes it. The renders of the base and of both
+overlays each gained the label in 17 places of the 11 editor resources,
+among them the selectors of the backend and frontend deployments and of
+their Services.
+A cluster does not let the selector of a Deployment change. In a `kind`
+cluster with the production overlay installed, `kubectl apply` of the
+render with the component was refused for both deployments
+(`spec.selector: Invalid value ... field is immutable`). The same command
+did change the two Services. Their selectors then named a label that no
+pod of the editor has: the Services went from three and two ready pods to
+none, and a request to either was refused. So the attempt alone took the
+editor offline.
+The component no longer sets `commonLabels`. Its resource files carry the
+label themselves, in the 45 places where the render had it: the labels of
+all 21 resources, the selector and the pod template of the eight
+deployments, and the selector of the eight Services.
+With the component switched on, each of the 11 editor resources is now
+rendered byte for byte as without it, and each of the 21 resources of the
+component as before the change. This holds for the base and both overlays,
+with the component switched on in the overlay or in the base. A script
+checks in each of these renders that no editor resource names the label,
+that every selector of a deployment matches its own pod template and no
+other, and that each Service of the component selects the pods of one
+deployment with the selector of that deployment. It reports 24 failures for
+each render before the change and none after. The API server of the
+cluster accepts every render in a dry run.
+A `labels` entry with `includeSelectors: false` was tried in a copy and
+not used. It leaves the selectors of the editor alone, but it still labels
+all 11 editor resources, and it takes the label out of the 16 selectors of
+the component. A cluster that runs the component refused that render for
+all eight deployments of the component.
+In the cluster, the new render with the component was applied over an
+install without it: for the production overlay, the development overlay
+and the base, and for the production overlay with the component switched
+on in the base. Each apply succeeded. The backend and frontend deployments
+kept their UID, their ReplicaSet and their selector, and requests to both
+Services were answered before and after. With the production overlay and
+the base, `kubectl` reported both deployments and both Services as
+unchanged, and the five pods stayed the same pods. In the run with the
+production overlay, the eight Services of the component each targeted the
+pod of their own deployment. Five of these pods ran (BaSyx server and
+registry, Mnestix, Postgres, Vault). The images of the DTR and the EDC
+were not loaded.
+With the development overlay, every apply reports the two deployments as
+configured, also a second apply of the same render without the component.
+The overlay sets one replica, the autoscaler has a minimum of two, and
+each apply sets the count back. This is left as it is.
+The editor images cannot be built in the sandbox. For these runs, a
+stand-in that answers every path with 200 was loaded under each of the two
+image names. The applied renders pulled images `IfNotPresent` in place of
+`Always`, and the claim of the backend got a volume by hand, because `kind`
+offers no `ReadWriteMany` volume. The runs therefore show what a cluster
+does with the manifests, not that the editor works there.
+One case needs a manual step. An install that was made with the component
+from the earlier manifests has the label in the selectors of the backend
+and frontend deployments. The cluster refused the new render for these two.
+Their Services kept their pods. After `kubectl delete deployment` with
+`--cascade=orphan` for the two, the apply succeeded: the new deployments
+took over the running pods and replaced them in a rollout, and all 1,398
+requests sent to the two Services during that time were answered. The docs
+describe the step.
 Not checked: the DTR and the EDC of the Kubernetes component beyond the
-start that fails, and the backend against the component.
+start that fails, and the backend against the component. For the label of
+the component, only `kubectl apply` was tried, not a server-side apply or
+a deployment tool. No test in the repository fails if a new resource of
+the component lacks the label or if `commonLabels` returns.
 Also not checked: the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend, worker and PLC

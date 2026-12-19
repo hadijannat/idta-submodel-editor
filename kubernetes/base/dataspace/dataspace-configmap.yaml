@@ -5,6 +5,7 @@ metadata:
   labels:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: dataspace-config
+    app.kubernetes.io/part-of: dataspace
 data:
   # Dataspace feature flag
   DATASPACE_ENABLED: "true"
