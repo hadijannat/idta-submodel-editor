@@ -6,10 +6,14 @@ Uses Fernet encryption for API keys and file-based JSON storage.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import secrets
+import tempfile
+import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -20,7 +24,13 @@ from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-_FEATURE_FLAGS_CACHE: dict[str, "FeatureFlags"] = {}
+# A stored flag has to reach every running process, so a cached value is used
+# only while the file it was read from looks unchanged. Some shared volumes
+# report cached file attributes for a while; the age limit bounds how long such
+# a mount can keep an old value alive.
+_FEATURE_FLAGS_MAX_AGE_SECONDS = 5.0
+
+_FEATURE_FLAGS_CACHE: dict[str, "_CachedFeatureFlags"] = {}
 
 
 # Provider types
@@ -52,6 +62,15 @@ class FeatureFlags(BaseModel):
     """Runtime feature flag overrides."""
 
     dataspace_enabled: bool | None = None
+
+
+@dataclass(frozen=True)
+class _CachedFeatureFlags:
+    """Feature flags as last read from one file."""
+
+    flags: FeatureFlags
+    signature: tuple[int, int, int] | None  # None while the file is absent
+    read_at: float
 
 
 def _get_encryption_key() -> bytes:
@@ -165,13 +184,30 @@ def _get_feature_flags_path(
     return path / "feature_flags.json"
 
 
-def _get_feature_flags_cache_key(settings: object | None = None) -> str | None:
-    """Build a stable cache key for feature flags storage."""
+def _feature_flags_signature(stat: os.stat_result) -> tuple[int, int, int]:
+    """Identify one stored version of the feature flags file."""
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+
+
+def _read_feature_flags(
+    path: Path,
+) -> tuple[FeatureFlags, tuple[int, int, int] | None]:
+    """Read the feature flags file and the signature of the version read."""
     try:
-        return str(_get_feature_flags_path(settings, create_dir=False))
+        with path.open("rb") as handle:
+            signature = _feature_flags_signature(os.fstat(handle.fileno()))
+            raw = handle.read()
+    except FileNotFoundError:
+        return FeatureFlags(), None
+    except OSError as e:
+        logger.warning("Failed to read feature flags: %s", e)
+        return FeatureFlags(), None
+
+    try:
+        return FeatureFlags.model_validate(json.loads(raw)), signature
     except Exception as e:
-        logger.warning("Invalid feature flags path configuration: %s", e)
-        return None
+        logger.warning("Failed to load feature flags: %s", e)
+        return FeatureFlags(), signature
 
 
 def has_llm_settings(settings: object | None = None) -> bool:
@@ -216,13 +252,14 @@ def save_llm_settings(settings: LLMSettings) -> None:
 
 
 def load_feature_flags(settings: object | None = None) -> FeatureFlags:
-    """Load runtime feature flags from storage."""
+    """
+    Load runtime feature flags from storage.
+
+    Another process may have stored a new value since the last call, so the
+    file is checked on every call and read again when it has changed.
+    """
     if settings is not None and not hasattr(settings, "settings_storage_dir"):
         return FeatureFlags()
-
-    cache_key = _get_feature_flags_cache_key(settings)
-    if cache_key and cache_key in _FEATURE_FLAGS_CACHE:
-        return _FEATURE_FLAGS_CACHE[cache_key].model_copy(deep=True)
 
     try:
         path = _get_feature_flags_path(settings, create_dir=False)
@@ -230,21 +267,24 @@ def load_feature_flags(settings: object | None = None) -> FeatureFlags:
         logger.warning("Failed to resolve feature flags path: %s", e)
         return FeatureFlags()
 
-    if not path.exists():
-        flags = FeatureFlags()
-        if cache_key:
-            _FEATURE_FLAGS_CACHE[cache_key] = flags
-        return flags.model_copy(deep=True)
+    cache_key = str(path)
+    cached = _FEATURE_FLAGS_CACHE.get(cache_key)
+    if cached is not None:
+        try:
+            current = _feature_flags_signature(path.stat())
+        except OSError:
+            current = None
+        age = time.monotonic() - cached.read_at
+        if current == cached.signature and age < _FEATURE_FLAGS_MAX_AGE_SECONDS:
+            return cached.flags.model_copy(deep=True)
 
-    try:
-        data = json.loads(path.read_text())
-        flags = FeatureFlags.model_validate(data)
-        if cache_key:
-            _FEATURE_FLAGS_CACHE[cache_key] = flags
-        return flags.model_copy(deep=True)
-    except Exception as e:
-        logger.warning("Failed to load feature flags: %s", e)
-        return FeatureFlags()
+    flags, signature = _read_feature_flags(path)
+    _FEATURE_FLAGS_CACHE[cache_key] = _CachedFeatureFlags(
+        flags=flags,
+        signature=signature,
+        read_at=time.monotonic(),
+    )
+    return flags.model_copy(deep=True)
 
 
 def save_feature_flags(flags: FeatureFlags, settings: object | None = None) -> None:
@@ -252,14 +292,31 @@ def save_feature_flags(flags: FeatureFlags, settings: object | None = None) -> N
     path = _get_feature_flags_path(settings, create_dir=True)
 
     try:
-        path.write_text(flags.model_dump_json(indent=2))
-        os.chmod(path, 0o600)
-        cache_key = _get_feature_flags_cache_key(settings)
-        if cache_key:
-            _FEATURE_FLAGS_CACHE[cache_key] = flags.model_copy(deep=True)
+        # Other processes read this file while it is replaced, so a reader
+        # must see either the old content or the new, never a partial write.
+        # mkstemp creates the file readable by its owner only.
+        fd, tmp_name = tempfile.mkstemp(
+            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w") as handle:
+                handle.write(flags.model_dump_json(indent=2))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
+        _FEATURE_FLAGS_CACHE.pop(str(path), None)
     except Exception as e:
         logger.error("Failed to save feature flags: %s", e)
         raise
+
+
+def is_runtime_feature_flag(flag_name: str) -> bool:
+    """Return True when the flag can be stored, and so can change while running."""
+    return flag_name in FeatureFlags.model_fields
 
 
 def update_feature_flags(

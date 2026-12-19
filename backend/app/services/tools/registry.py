@@ -65,7 +65,6 @@ class ToolRegistry:
         self._context = context or initialize_tool_context()
         self._tools: dict[str, BaseTool] = {}
         self._initialization_order: list[str] = []
-        self._manifest_cache: list[dict] | None = None
 
     @property
     def context(self) -> ToolContext:
@@ -94,7 +93,6 @@ class ToolRegistry:
             logger.info("Registering tool: %s", tool_id)
 
         self._tools[tool_id] = tool
-        self._invalidate_manifest_cache()
         return tool
 
     def unregister(self, tool_id: str) -> bool:
@@ -111,7 +109,6 @@ class ToolRegistry:
             del self._tools[tool_id]
             if tool_id in self._initialization_order:
                 self._initialization_order.remove(tool_id)
-            self._invalidate_manifest_cache()
             logger.info("Unregistered tool: %s", tool_id)
             return True
         return False
@@ -247,7 +244,8 @@ class ToolRegistry:
         Initialize all registered tools.
 
         Tools are initialized in dependency order. If a tool has dependencies,
-        those tools are initialized first.
+        those tools are initialized first. A disabled tool is skipped unless
+        it can be switched on while the app runs.
 
         Returns:
             Dictionary mapping tool IDs to initialization success (True/False)
@@ -262,8 +260,8 @@ class ToolRegistry:
             for tool_id in list(pending):
                 tool = self._tools[tool_id]
 
-                # Check if tool is enabled
-                if not tool.is_enabled():
+                # Check if tool is enabled, or can be enabled later
+                if not tool.is_enabled() and not tool.can_change_at_runtime():
                     logger.info("Skipping disabled tool: %s", tool_id)
                     pending.remove(tool_id)
                     results[tool_id] = True
@@ -333,8 +331,6 @@ class ToolRegistry:
                     results[tool_id] = False
                 break
 
-        # Invalidate manifest cache since initialized state changed
-        self._invalidate_manifest_cache()
         return results
 
     async def shutdown_all(self) -> None:
@@ -355,56 +351,54 @@ class ToolRegistry:
                 logger.error("Error shutting down tool %s: %s", tool_id, e)
 
         self._initialization_order.clear()
-        # Invalidate manifest cache since initialized state changed
-        self._invalidate_manifest_cache()
 
     def get_all_routers(self) -> list[APIRouter]:
         """
-        Get all routers from enabled tools.
+        Get the routers to mount when the app is created.
+
+        Covers enabled tools and tools that can be switched on while the app
+        runs. The routes of the latter check their feature flag on each
+        request, so they refuse while the tool is off.
 
         Returns:
             List of FastAPI routers to mount
         """
         routers: list[APIRouter] = []
 
-        for tool in self.get_enabled():
+        for tool in self._tools.values():
+            if not tool.is_enabled() and not tool.can_change_at_runtime():
+                continue
             router = tool.get_router()
             if router is not None:
                 routers.append(router)
 
         return routers
 
-    def _invalidate_manifest_cache(self) -> None:
-        """Invalidate the cached manifest when tools change."""
-        self._manifest_cache = None
-
     def get_tool_manifest(self) -> list[dict]:
         """
         Get the manifest of all tools for API responses.
 
-        The manifest is cached and only rebuilt when tools are
-        registered or unregistered.
+        The manifest is built on each call, because a tool's enabled state
+        can change while the app runs.
 
         Returns:
             List of tool manifest entries
         """
-        if self._manifest_cache is None:
-            entries = []
-            for tool in self._tools.values():
-                entry = tool.to_manifest_entry()
-                entry["schema_version"] = self.MANIFEST_SCHEMA_VERSION
-                entry["disabled_reason"] = tool.get_disabled_reason(self)
-                entries.append(entry)
-            # Keep manifest ordering stable for frontend and tests.
-            entries.sort(
-                key=lambda entry: (
-                    entry.get("wizard_step") is None,
-                    entry.get("wizard_step") if entry.get("wizard_step") is not None else 999,
-                    entry.get("id", ""),
-                )
+        entries = []
+        for tool in self._tools.values():
+            entry = tool.to_manifest_entry()
+            entry["schema_version"] = self.MANIFEST_SCHEMA_VERSION
+            entry["disabled_reason"] = tool.get_disabled_reason(self)
+            entries.append(entry)
+        # Keep manifest ordering stable for frontend and tests.
+        entries.sort(
+            key=lambda entry: (
+                entry.get("wizard_step") is None,
+                entry.get("wizard_step") if entry.get("wizard_step") is not None else 999,
+                entry.get("id", ""),
             )
-            self._manifest_cache = entries
-        return self._manifest_cache
+        )
+        return entries
 
     async def health_check_all(self) -> dict[str, dict]:
         """

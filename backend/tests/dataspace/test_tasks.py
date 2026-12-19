@@ -5,11 +5,16 @@ Tests the background task orchestration for connection, publication,
 and health check workflows.
 """
 
+import inspect
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from celery import Task
 
+from app.config import Settings
+from app.services import settings_service
+from app.services.dataspace import tasks as dataspace_tasks
 from app.services.dataspace.models import (
     AssetRegistration,
     ConnectionState,
@@ -25,6 +30,17 @@ from app.services.dataspace.models import (
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def switch_settings(tmp_path):
+    """Run every task with dataspace on, as a stored switch would have it."""
+    settings = Settings(
+        dataspace_enabled=True,
+        settings_storage_dir=tmp_path / "settings",
+    )
+    with patch("app.services.settings_service.get_settings", return_value=settings):
+        yield settings
 
 
 @pytest.fixture
@@ -820,3 +836,93 @@ class TestDisconnectDataspaceTask:
             result = disconnect_dataspace_task("nonexistent-id")
 
             assert "error" in result
+
+
+# ---------------------------------------------------------------------------
+# Dataspace switch
+# ---------------------------------------------------------------------------
+
+
+DATASPACE_TASKS = sorted(
+    (
+        task
+        for task in vars(dataspace_tasks).values()
+        if isinstance(task, Task) and task.name.startswith("dataspace.")
+    ),
+    key=lambda task: task.name,
+)
+
+
+def _call_with_placeholders(task):
+    """Call a task with a placeholder for each argument it requires."""
+    parameters = inspect.signature(task.run).parameters.values()
+    args = [
+        {} if parameter.annotation.startswith("dict") else "placeholder-id"
+        for parameter in parameters
+        if parameter.default is inspect.Parameter.empty
+    ]
+    return task(*args)
+
+
+class TestDataspaceSwitch:
+    """A task reads the stored switch when it starts, not when it was queued."""
+
+    def test_every_dataspace_task_is_covered(self):
+        assert len(DATASPACE_TASKS) == 12
+
+    @pytest.mark.parametrize("task", DATASPACE_TASKS, ids=lambda task: task.name)
+    def test_task_does_nothing_after_switch_off(self, task, caplog):
+        """A task queued while dataspace was on must not run once it is off."""
+        settings_service.update_feature_flags(dataspace_enabled=False)
+
+        with (
+            patch(
+                "app.services.dataspace.connection_manager.ConnectionManager"
+            ) as MockManager,
+            caplog.at_level("INFO", logger="app.services.dataspace.tasks"),
+        ):
+            result = _call_with_placeholders(task)
+
+        assert result["skipped"] is True
+        assert result["error"] == "Dataspace integration is disabled"
+        MockManager.assert_not_called()
+        # The scheduler starts this one every few minutes whatever the switch says.
+        level = "INFO" if task.name == "dataspace.health_check_all" else "WARNING"
+        assert [(record.levelname, record.getMessage()[:13]) for record in caplog.records] == [
+            (level, "Skipped task ")
+        ]
+        assert task.name in caplog.text
+
+    @pytest.mark.parametrize("task", DATASPACE_TASKS, ids=lambda task: task.name)
+    def test_task_runs_after_switch_on(self, task, switch_settings):
+        """A worker that started with dataspace off runs tasks once it is on."""
+        switch_settings.dataspace_enabled = False
+        settings_service.update_feature_flags(dataspace_enabled=False)
+        assert _call_with_placeholders(task)["skipped"] is True
+
+        settings_service.update_feature_flags(dataspace_enabled=True)
+
+        with patch(
+            "app.services.dataspace.connection_manager.ConnectionManager"
+        ) as MockManager:
+            manager = MockManager.return_value
+            manager.get_connection.return_value = None
+            manager.get_registration.return_value = None
+            manager.get_negotiation.return_value = None
+            manager.get_transfer.return_value = None
+            manager.list_connections.return_value = []
+            result = _call_with_placeholders(task)
+
+        assert "skipped" not in result
+        MockManager.assert_called()
+
+    def test_skipped_result_names_the_record(self):
+        settings_service.update_feature_flags(dataspace_enabled=False)
+
+        result = dataspace_tasks.unpublish_publication_task("reg-12345")
+
+        assert result == {
+            "skipped": True,
+            "error": "Dataspace integration is disabled",
+            "registration_id": "reg-12345",
+        }
