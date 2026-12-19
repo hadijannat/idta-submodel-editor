@@ -304,35 +304,46 @@ describe('a type that does not keep every digit', () => {
     expect(read).toBe(55986);
     // Longer than the texts above, and with the letters they do not have.
     const read_ = ['+1', '1E5', '1e+5', '+.5e-0_1', '1.e2', '9_9.9_9E9_9', '5.', '.5'];
-    for (const text of [...read_, '1_1.1e1', '1.1e-1_1', '-1_0.0_1e-1_0', '-.1e-10']) {
+    for (const text of [...read_, '1_1.1e1', '1.1e-1_1', '-1_0.0_1e-1_0', '-.1e-10', '.1e-1_1']) {
       expect(pattern.test(text), text).toBe(true);
       expect(asDouble(text), text).toBe(Number(text.replace(/_/g, '')));
     }
     const refused = ['+', '+-1', '1e+', '1e+-1', '.e1', '._1', '1_.5', '1e_1', '1e1_', '1+1'];
-    for (const text of [...refused, '1_1.1e1_', '1.1e-1__1', '1_1._1e1', '1.1e1.1', '1e1e1']) {
+    // The letters beside the digits in the table of letters are no digits.
+    const beside = ['1/', '1:', '/1', ':1', '1_:', '1./', '1e:', '1e/1'];
+    for (const text of [
+      ...refused,
+      ...beside,
+      '1_1.1e1_',
+      '1.1e-1__1',
+      '1_1._1e1',
+      '1.1e1.1',
+      '1e1e1',
+    ]) {
       expect(pattern.test(text), text).toBe(false);
       expect(asDouble(text), text).toBeNull();
     }
   });
 
   it('reads text of millions of characters without running out of stack', () => {
-    // The pattern ran out of stack at about nine million digits. No time is
-    // measured here: the test above holds the time to the length.
-    const digits = '1'.repeat(10_000_000);
-    const split = '1_'.repeat(500_000) + '1';
+    // The pattern ran out of stack at about 8.4 million digits in Node 25, so
+    // the twelve million here would fail it. No time is measured here: the
+    // test above holds the time to the length.
+    const digits = '1'.repeat(12_000_000);
+    const split = '1_'.repeat(100_000) + '1';
     const none = { min: null, max: null };
     const field = (valueType: string, limits: object) =>
       ({ idShort: 'Value', modelType: 'Property', valueType, ...limits }) as UIElementSchema;
     expect(asDouble(digits)).toBe(Infinity);
-    expect(limitError(field('xs:double', { allowedRange: { min: null, max: '63' } }), digits)).toBe(
-      'Must be at most 63'
-    );
     // A field as a parsed schema gives it, with limits that are empty.
     expect(limitError(field('xs:string', { constraints: none }), digits)).toBeNull();
     expect(limitError(field('xs:double', { constraints: none }), digits)).toBeNull();
     expect(compareForType(undefined, digits, null)).toBeNull();
-    // The other forms of a double, a tenth as long.
-    const shorter = digits.slice(0, 1_000_000);
+    // A field with a limit and the other forms of a double, in shorter text.
+    const shorter = digits.slice(0, 200_000);
+    expect(
+      limitError(field('xs:double', { allowedRange: { min: null, max: '63' } }), shorter)
+    ).toBe('Must be at most 63');
     expect(asDouble(split)).toBe(Infinity);
     expect(asDouble(`-${shorter}.${shorter}e${shorter}`)).toBe(-Infinity);
     expect(asDouble(shorter + 'x')).toBeNull();

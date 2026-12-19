@@ -131,16 +131,33 @@ letters, and that ten million characters are read.
 An eighth review found that this last test held its reading to four
 seconds and took 3.4 to 3.9 of them where the tests run with coverage, as
 they do in CI, so that a slower machine would have failed it. Running out
-of stack needs no clock: the test no longer measures time and reads
-less than a third of the text, in under a second with coverage, and the test of a
-million characters holds the time to the length. The comparison with the
-pattern ran to seven characters and took two seconds with coverage; it
-now runs to six, with longer texts named one by one. Three tests were
-added that the reviewers asked for: ordinary integers are decided alike
-with and without the short way for them, over values, limits and types; a
-value outside both an allowed range and the limits of its type is refused
-for the allowed range; and the form takes a whole number and no fraction
-for each of the thirteen integer types.
+of stack needs no clock: the test no longer measures time and reads a
+tenth of the text, and the test of a million characters holds the time to
+the length. The comparison with the pattern ran to seven characters and
+took two seconds with coverage; it now runs to six, with longer texts
+named one by one. Three tests were added that the reviewers asked for:
+ordinary integers are decided alike with and without the short way for
+them, over values, limits and types; a value outside both an allowed range
+and the limits of its type is refused for the allowed range; and the form
+takes a whole number and no fraction for each of the thirteen integer
+types.
+A ninth review found a check without a test. Where a template allows more
+than the type of a value holds, such as an allowed range up to 1000 for an
+`xs:unsignedByte`, the server holds the value to the allowed range first
+and to the limits of its type after it. A fault that let the first of the
+two decide alone passed every backend test, so 300 would have been
+accepted there unnoticed. A test now sends values that lie within their
+allowed range and outside their type, for a Property and for each end of a
+Range, with the limits of the type in the schema and without them. The
+same review measured every time limit in the tests against what its test
+takes with coverage. One was within four times: 20,000 Ranges of long
+integers against three seconds. That test now checks 5,000, which the
+fault it guards against would take six seconds over, and the test of many
+different limits checks 10,500 values instead of 21,000. Three more timed
+tests send less for the same reason: 10,000 long JSON numbers instead of
+20,000, 14,000 values for the text rules instead of 20,000, and 150 rows
+of a batch instead of 300. With coverage, the slowest of the timed backend
+tests now takes about a third of a second of its three.
 The exponent of a number is now counted in its text. Asking the number for
 it laid out all its digits, which was more than half the cost of reading a
 long one: the figures for long text above are half what they were.
@@ -183,8 +200,8 @@ the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
 checks of values, the order of the repeated ranges, identifiers, references,
 semantics and the file hash passed. The test suite sends the same package
-through the upload, export and validation routes. Of 218 single faults tried
-in the changed code, all 218 fail a test. The browser and the server decide
+through the upload, export and validation routes. Of 220 single faults tried
+in the changed code, all 220 fail a test. The browser and the server decide
 the 237 cases of one shared file alike: 104 numbers, 21 long numbers, 22
 orderings and 90 limits. The two readers remove the same space around a
 number. Firefox
