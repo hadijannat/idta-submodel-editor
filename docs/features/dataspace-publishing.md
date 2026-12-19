@@ -62,7 +62,7 @@ The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. B
 
 The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`) names the same two images with the same settings. It has no volume for BaSyx, so there too a restart of a pod empties it.
 
-The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The backend deployment of the manifests reads none of these keys: it has no dataspace settings and would use its default addresses, which have no prefix.
+The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The component gives the backend its addresses in the same way (`kubernetes/base/dataspace/backend-patch.yaml`). Without the component the backend deployment has no dataspace settings.
 
 The component starts Postgres, Vault, the DTR and the EDC with local settings, as Compose does:
 
@@ -71,6 +71,16 @@ The component starts Postgres, Vault, the DTR and the EDC with local settings, a
 - Every value of the Secret `dataspace-secrets` (`kubernetes/base/dataspace/dataspace-secrets.yaml`) is a local placeholder that anyone can read in the repository: the Postgres password, the database passwords of the DTR and the EDC, the Vault root token, the EDC API key and the two values of Mnestix. Replace each one in every cluster that is not a local test, and keep the real values out of the repository.
 - Postgres creates the database users of the DTR and the EDC with the names and passwords of that Secret (`DTR_DB_USER`, `DTR_DB_PASSWORD`, `EDC_DB_USER`, `EDC_DB_PASSWORD`). It does so once, when it initialises an empty volume. After a later change of a password in the Secret, change it in the database as well (`ALTER USER`), or Postgres refuses the DTR or the EDC. The init script of an earlier version of the manifests created the users with the passwords `dtr_password` and `edc_password`, so a volume that it initialised does not fit the Secret. Start from an empty volume.
 - The DTR and the control plane wait for Postgres before they start, the control plane also for Vault, and the data plane for the control plane. From an empty namespace the five pods are ready after about two and a half minutes in a local cluster.
+
+The component also makes the editor use these services:
+
+- Redis (`redis-dataspace`) holds the task queue and keeps it over a restart, as in Compose.
+- A Celery worker runs the tasks. It is the image of the backend with another command, and it shares the volume claim of the backend, because the dataspace records are files on it. The claim therefore has to stay `ReadWriteMany`.
+- The backend gets the queue, `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, `EDC_API_KEY` and the addresses of the DTR, the EDC and the BaSyx server, each built from a `*_HOST` key. It stores the addresses in every connection it creates, and the worker reads them from there.
+- Celery beat, which Compose does not start, queues the health check of all connections every five minutes and the removal of Magic Import jobs older than `MAGIC_IMPORT_JOB_TTL_HOURS` once a day, at 03:00 UTC. Run one beat only, because each further one queues every task once more.
+- The worker and beat check the same settings at their start as the backend: in production none of them starts with the placeholder `SECRET_KEY` or without `OIDC_ENABLED=true`.
+
+Without the component the manifests have no queue, no worker and no beat. `REDIS_URL` of the ConfigMap `submodel-editor-config` names a host `redis` that the manifests do not contain, and no code of the backend uses the setting.
 
 ---
 

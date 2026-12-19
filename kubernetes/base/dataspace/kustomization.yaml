@@ -4,6 +4,20 @@ kind: Component
 # Dataspace component - provides AAS infrastructure
 # Include with: kustomize build --enable-alpha-plugins kubernetes/overlays/production
 # Or add to kustomization.yaml under 'components'
+#
+# It also makes the editor use that infrastructure: Redis as task queue, a
+# Celery worker, Celery beat for the scheduled tasks, and the queue, the
+# switch DATASPACE_ENABLED, the keys and the addresses for the backend
+# (backend-patch.yaml). Without the component the manifests have no queue
+# and no worker.
+# - The worker runs the image of the backend and shares its volume claim,
+#   which therefore has to stay ReadWriteMany: the dataspace records are
+#   files on it.
+# - The worker and beat check the same settings at their start as the
+#   backend. In production none of them starts with the placeholder
+#   SECRET_KEY or with OIDC_ENABLED false.
+# - Beat queues the health check of all connections every five minutes and
+#   the removal of expired Magic Import jobs once a day. Run one beat only.
 
 resources:
   - dataspace-configmap.yaml
@@ -23,6 +37,14 @@ resources:
   - edc-data-service.yaml
   - mnestix-deployment.yaml
   - mnestix-service.yaml
+  - redis-deployment.yaml
+  - redis-service.yaml
+  - worker-deployment.yaml
+  - beat-deployment.yaml
+
+# The settings of the backend for the component
+patches:
+  - path: backend-patch.yaml
 
 # Lets the Service names in dataspace-config follow a namePrefix.
 configurations:
