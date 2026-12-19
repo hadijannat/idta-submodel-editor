@@ -38,6 +38,8 @@ test('loads on demand, compares both inventories, exports only results and recov
     ['classic', 61],
     ['zip', 19],
     ['both', 19],
+    // One guided release has a position that a buyer request cannot require.
+    ['limits', 1],
     // Both 02001 templates share a release row. Both 02004 patches have their own row.
     ['guided', 76],
   ] as const) {
@@ -78,6 +80,107 @@ test('loads on demand, compares both inventories, exports only results and recov
   await expect(search).toHaveValue('');
   await expect(search).toBeFocused();
   expect(requests).toBe(afterSuccess);
+});
+
+test('reports what a buyer request can use in each guided release without asking for field lists', async ({
+  page,
+}) => {
+  const requests: URL[] = [];
+  page.on('request', (request) => requests.push(new URL(request.url())));
+  await page.goto('/studio');
+  await button(page, 'IDTA catalogue').click();
+  const view = dialog(page);
+  const rows = view.getByRole('listitem');
+  const search = view.getByRole('searchbox');
+  const coverage = view.getByRole('combobox', { name: 'Coverage' });
+  const section = view.getByRole('region', { name: 'Fields for buyer requests' });
+  const figures = (name: string) =>
+    section.getByRole('group', { name, exact: true }).locator('dl.libraryChecks dd');
+  const open = async (query: string, version: string) => {
+    await search.fill(query);
+    await view.getByRole('button', { name: new RegExp('^IDTA \\d{5} · v' + version) }).click();
+  };
+  const back = () => button(page, 'Back to results').click();
+  await expect(rows).toHaveCount(75);
+  // Opening Studio and the catalogue loads templates and the release list.
+  // Browsing, filtering and saving the table should use the data already loaded.
+  expect(requests.some((url) => url.pathname === '/api/studio/catalogue')).toBe(true);
+  const loaded = requests.length;
+
+  // The one limited release, in the list, in the saved table and in its details.
+  await coverage.selectOption('limits');
+  await expect(rows).toHaveCount(1);
+  await expect(view.getByLabel('Include older patches')).toHaveCount(0);
+  const limitedRow = view.getByRole('button', { name: /^IDTA 02021 · v1\.0\.3/ });
+  await expect(limitedRow).toContainText('1 buyer field unavailable');
+  const table = (await download(page, 'Save CSV')).toString().trim().split('\r\n');
+  expect(table).toHaveLength(2);
+  expect(
+    table[0].endsWith(
+      ',"Buyer request guide","Buyer fields","Usable buyer fields","Buyer checks","Unavailable buyer fields"'
+    )
+  ).toBe(true);
+  expect(
+    table[1].endsWith(
+      ',"02021@1.0.3","216","215",' +
+        '"present 215, equals 175, oneOf 175, between 144, languages 6, mediaTypes 3, https 3",' +
+        '"TransformationMechanism.RackDrive.MovingPart (conflictingType)"'
+    )
+  ).toBe(true);
+  await limitedRow.click();
+  await expect(figures('Power drive train sizing')).toHaveText(['216', '215', '1']);
+  await expect(section.getByRole('listitem').first()).toHaveText('Has a value · 215 positions');
+  await expect(section.getByRole('listitem').filter({ hasText: 'MovingPart' })).toHaveText(
+    /^TransformationMechanism\.RackDrive\.MovingPart\s*The published template gives this position two conflicting types/
+  );
+  await expect(section.getByText('Acceptance by a receiver')).toBeVisible();
+  await back();
+  await coverage.selectOption('any');
+
+  // Both templates of the shared 02001 file keep their own figures.
+  await open('02001@1.0.3', '1\\.0\\.3');
+  await expect(section.getByRole('group')).toHaveCount(2);
+  await expect(figures('Module type package')).toHaveText(['4', '4', '0']);
+  await expect(figures('Process equipment assembly')).toHaveText(['9', '9', '0']);
+  await back();
+
+  // Each guided 02004 patch has its own entry. An earlier patch without a guide has none.
+  await open('02004 handover', '2\\.0\\.4');
+  await expect(figures('Handover documentation')).toHaveText(['38', '38', '0']);
+  const release = view.getByRole('combobox', { name: 'Release' });
+  await release.selectOption('2.0.3');
+  await expect(figures('Handover Documentation')).toHaveText(['38', '38', '0']);
+  await release.selectOption('2.0.2');
+  await expect(view.getByRole('heading', { name: 'Original files' })).toBeVisible();
+  await expect(section).toHaveCount(0);
+  await back();
+
+  await open('IDTA02034', '1\\.0\\.1');
+  await expect(figures('Creation and Classification of Materials')).toHaveText(['9', '9', '0']);
+  await release.selectOption('1.0');
+  await expect(section).toHaveCount(0);
+  await back();
+  await open('IDTA02066', '1\\.0\\.1');
+  await expect(figures('Process Variables for Manufacturing KPIs')).toHaveText(['76', '76', '0']);
+  await expect(section.getByRole('listitem').filter({ hasText: 'Between' })).toHaveText(
+    'Between, inclusive · 6 positions'
+  );
+  await back();
+
+  // A deprecated line is never guided, so it has no figures and no notice.
+  await search.clear();
+  await view.getByRole('combobox', { name: 'Status' }).selectOption('deprecated');
+  await expect(rows).toHaveCount(9);
+  await expect(rows.getByText(/buyer field/i)).toHaveCount(0);
+  await rows.first().getByRole('button').click();
+  await expect(view.getByRole('heading', { name: 'Original files' })).toBeVisible();
+  await expect(section).toHaveCount(0);
+  expect(requests.filter((url) => url.pathname.startsWith('/api/studio/requirements'))).toEqual([]);
+  expect(
+    requests
+      .slice(loaded)
+      .filter((url) => url.pathname.startsWith('/api/') || url.href.includes('buyerFieldSupport'))
+  ).toEqual([]);
 });
 
 test('preserves form entries through a catalogue outage and rejects malformed data before retry', async ({
@@ -551,6 +654,50 @@ test('supports the German catalogue and keyboard at 320px with no horizontal scr
   await page.keyboard.press('Enter');
   await expect(button(page, 'Zurück zu den Ergebnissen')).toBeFocused();
   expect(await view.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await button(page, 'Zurück zu den Ergebnissen').click();
+  await search.clear();
+  const coverage = view.getByRole('combobox', { name: 'Unterstützung' });
+  await coverage.selectOption({ label: 'Kundenfelder mit Einschränkungen' });
+  // A native select can truncate its value even when the dialog itself fits.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const releases = view.getByRole('button', { name: 'Versionen', exact: true });
+  const lines = await releases.evaluate((button) => {
+    const words = document.createRange();
+    words.selectNodeContents(button);
+    return words.getClientRects().length;
+  });
+  expect.soft(lines).toBe(1);
+  for (const width of [1366, 721, 541, 421, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const space = await coverage.evaluate((select: HTMLSelectElement) => {
+      const css = getComputedStyle(select);
+      const canvas = document.createElement('canvas').getContext('2d')!;
+      canvas.font = `${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+      const label = canvas.measureText(select.selectedOptions[0].text).width;
+      return (
+        select.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - label
+      );
+    });
+    expect.soft(space, `Room for the German filter at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect
+      .soft(await view.evaluate((el) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+  }
+  const limited = view.getByRole('button', { name: /^IDTA 02021/ });
+  await expect(limited).toContainText('1 Kundenfeld nicht verfügbar');
+  expect(await view.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await limited.focus();
+  await page.keyboard.press('Enter');
+  const fields = view.getByRole('region', { name: 'Felder für Kundenanfragen' });
+  await expect(fields.locator('dl.libraryChecks dd')).toHaveText(['216', '215', '1']);
+  await expect(fields.getByText(/zwei widersprüchliche Typen/)).toBeVisible();
+  await expect(fields.getByText('Annahme beim Empfänger')).toBeVisible();
+  expect(await view.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await button(page, 'Zurück zu den Ergebnissen').click();
+  await view.getByRole('combobox', { name: 'Unterstützung' }).selectOption('any');
+  await search.fill('Prozessvariablen 02066');
+  await row.focus();
+  await page.keyboard.press('Enter');
   await button(page, 'Geführte Vorlage verwenden').click();
   await expect(view.getByLabel('Produktbezeichnung')).toBeFocused();
   await view.getByLabel('Produktbezeichnung').fill('Pumpe A');

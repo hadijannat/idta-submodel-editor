@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fields that still hold example values from the template are marked and can be cleared at once
 - Elements that may occur several times without being a list (cardinality `ZeroToMany`/`OneToMany`) can be added and removed in the form; each further occurrence is exported as a sibling with its own idShort (`Phone`, `Phone__01__`, ...)
 - `readWarnings` on the UI schema and a notice above the form when part of a template cannot be read or a package holds more submodels than the form shows
+- The IDTA catalogue in Supplier Studio shows, for each guided release, how many positions it has, how many of them a buyer request can require, which checks it can ask for and each position that cannot be required with the reason. A new **Buyer fields with limits** filter lists the releases with such a position, and **Save CSV** has five more columns at the end of each row
 
 ### Fixed
 - The oldest release of a template was loaded instead of the newest

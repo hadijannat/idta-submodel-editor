@@ -118,6 +118,14 @@ Use a new request version when instructions change. A saved name and version can
 
 Choose **IDTA catalogue** on **Products**, or **Browse all IDTA templates** while creating a product or adding a submodel. The draft label, asset kind and buyer request stay in the form. Search by number, English or German guide name, top-level field, semantic ID, file name or SHA-256. For example, try `02034 MaterialNumber`, `02066 APWT` or `IDTA 02004 v2.0.3`. **Save CSV** exports only the visible results.
 
+**Fields for buyer requests.** Open a guided release to see how many positions that exact release has, how many of them a buyer request can require, which checks a request can ask for and how many positions accept each check. A position that cannot be required is listed with its path and the reason. Under **Coverage**, choose **Buyer fields with limits** to list the guided releases that have such a position. In the current snapshot that is `02021@1.0.3`. **Save CSV** adds the guide key, both totals, the checks and the unavailable paths in five columns at the end of each row. A row with two guides separates their values with ` | ` in the same order. The figures are built into Studio together with the guides, so opening a release asks the service for nothing more.
+
+![Buyer request fields of a guided release in the IDTA catalogue](supplier-studio-field-support.png)
+
+If you see **Buyer field figures unavailable**, Studio could not verify the figures for at least one guide. Open the release to check which guide is affected. Studio hides the figures for that guide and keeps any verified figures for the other guide visible. The limits filter includes the release. You can still open the guide and use the Buyer Requirements Designer.
+
+The catalogue makes four separate statements. **Guided** means Studio has a form for the exact release. **Field support** counts the positions of that release, how many of them a buyer request can require and which checks it can ask for. **Conformance** is whether one product meets the template and a request. Studio checks it for each product and the service decides. **Acceptance by a receiver** is whether another system takes the package. Only that system can show it, and the catalogue does not test it.
+
 Paste a release into **New product** or **IDTA catalogue**. For example, `02017@1.2.2` selects a patch. `02017 v1.2` finds the release line. In **Releases**, choose **Include older patches** to see earlier versions of that line. A three-part version such as `02004@2.0.3` finds its earlier patch directly. The status filter still applies.
 
 You can also paste a specification’s PDF filename or printed ID. For example, `IDTA 02011-1-1` finds the general hierarchy guide and `IDTA-02011-1` finds the IEC 81346 extension. One document may cover several patches. Use `@` to request a specific template version.
@@ -457,8 +465,13 @@ or a summary from the guide compiler’s in-memory `index.json`. Check the
 source and plan independently before accepting a new pin. Update `Version`
 and `CURRENT` in `backend/app/services/studio/releases.py`, then run the
 guide compiler. It
-checks the entire selection before writing `clientRelease.json` and
-`guidePins.json`. Keep previously released keys immutable. A corrected plan
+checks the entire selection before writing `clientRelease.json`,
+`buyerFieldSupport.json` and `guidePins.json`. The support report counts the
+same compiled field lists that `buyerFields` in `clientRelease.json` pins,
+and repeats each digest. The catalogue page uses an entry only when the
+client release, the guide release and that digest all match, so do not edit
+either file by hand. `--check` fails when the report differs from the
+compiled fields. Keep previously released keys immutable. A corrected plan
 for the same IDTA revision needs a distinct identity and an explicit draft
 migration design before it can ship. The current service rejects replacement
 under the old key.
