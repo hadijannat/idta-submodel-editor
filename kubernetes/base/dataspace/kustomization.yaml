@@ -4,8 +4,9 @@ kind: Component
 # Dataspace component: the services a dataspace connection needs. BaSyx (AAS
 # server and registry), the DTR, the EDC (control plane and data plane) with
 # Postgres and Vault, and the Mnestix browser. It also makes the editor use
-# them: Redis as task queue, a Celery worker, and the queue, the switch
-# DATASPACE_ENABLED and the keys for the backend (backend-patch.yaml).
+# them: Redis as task queue, a Celery worker, Celery beat for the scheduled
+# tasks, and the queue, the switch DATASPACE_ENABLED and the keys for the
+# backend (backend-patch.yaml).
 # Switch it on by removing the comment signs under 'components' in
 # ../kustomization.yaml or in an overlay.
 #
@@ -26,6 +27,9 @@ kind: Component
 #   neither starts with the placeholder SECRET_KEY or with OIDC_ENABLED
 #   false.
 # - Without the component the manifests have no queue and no worker.
+#
+# Beat queues the health check of all connections every five minutes and
+# the removal of expired Magic Import jobs once a day. Run one beat only.
 
 resources:
   - dataspace-configmap.yaml
@@ -48,6 +52,7 @@ resources:
   - redis-deployment.yaml
   - redis-service.yaml
   - worker-deployment.yaml
+  - beat-deployment.yaml
 
 patches:
   - path: backend-patch.yaml

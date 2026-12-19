@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Validation requires a global asset ID for self-managed entities
 - The Kubernetes overlays no longer put `dev-` or `prod-` before resource names, so the addresses in the manifests name the Services of every render. The namespaces keep the deployments apart. A deployment made earlier from an overlay keeps its prefixed resources until they are deleted
 - The dataspace component of the Kubernetes manifests starts completely: Postgres creates the users of the DTR and the EDC with the passwords of `dataspace-secrets`, the EDC images are named as on Docker Hub, Mnestix runs `2.1.1`, and the DTR, the EDC and Mnestix get the settings they need to start, as in Docker Compose. A Postgres volume initialised earlier keeps its passwords
-- The dataspace component of the Kubernetes manifests starts Redis and a Celery worker and gives the backend the queue, `DATASPACE_ENABLED`, the Vault token and the EDC API key, so the editor in the cluster uses the component. Without the component the manifests have no queue and no worker
+- The dataspace component of the Kubernetes manifests starts Redis and a Celery worker and gives the backend the queue, `DATASPACE_ENABLED`, the Vault token and the EDC API key, so the editor in the cluster uses the component. It also starts Celery beat, so the health check of all dataspace connections runs every five minutes and expired Magic Import jobs are removed once a day. Without the component the manifests have no queue, no worker and no beat
 - `REDIS_URL` is removed from the Kubernetes ConfigMap and backend deployment: the manifests contain no Redis, and the backend does not use the setting
 
 ## [1.0.0] - 2025-01-27

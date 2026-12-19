@@ -1,0 +1,104 @@
+# Celery beat: queues the tasks that celery_app.py schedules. The worker
+# runs them. Every five minutes that is the health check of all dataspace
+# connections, and once a day the removal of expired Magic Import jobs.
+# Run one beat only: each further one queues every task once more.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: submodel-editor-beat
+  labels:
+    app.kubernetes.io/name: idta-submodel-editor
+    app.kubernetes.io/component: beat
+spec:
+  replicas: 1
+  # Stops the old pod before the new one starts, so that two never run
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: idta-submodel-editor
+      app.kubernetes.io/component: beat
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: idta-submodel-editor
+        app.kubernetes.io/component: beat
+    spec:
+      containers:
+      - name: beat
+        image: registry.example.com/submodel-editor-backend:1.0.0
+        imagePullPolicy: Always
+        # The root file system is read-only, so beat keeps its schedule file
+        # on the temporary volume.
+        command:
+        - celery
+        - -A
+        - celery_app
+        - beat
+        - --loglevel=info
+        - --schedule=/app/tmp/celerybeat-schedule
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "50m"
+          limits:
+            memory: "256Mi"
+            cpu: "250m"
+        env:
+        # Beat checks the same settings at its start as the backend
+        - name: ENV
+          valueFrom:
+            configMapKeyRef:
+              name: submodel-editor-config
+              key: ENV
+        - name: OIDC_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: submodel-editor-config
+              key: OIDC_ENABLED
+        - name: OIDC_ISSUER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: submodel-editor-config
+              key: OIDC_ISSUER_URL
+        - name: OIDC_AUDIENCE
+          valueFrom:
+            configMapKeyRef:
+              name: submodel-editor-config
+              key: OIDC_AUDIENCE
+        - name: SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: submodel-editor-secrets
+              key: SECRET_KEY
+        - name: CELERY_BROKER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: CELERY_BROKER_URL
+        - name: CELERY_RESULT_BACKEND
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: CELERY_RESULT_BACKEND
+        - name: TMPDIR
+          value: "/app/tmp"
+        volumeMounts:
+        - name: temp-storage
+          mountPath: /app/tmp
+        # No probe: beat opens no port and answers no ping. A beat that
+        # stops is started again.
+        securityContext:
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+      volumes:
+      - name: temp-storage
+        emptyDir:
+          sizeLimit: 50Mi
+      securityContext:
+        fsGroup: 1000

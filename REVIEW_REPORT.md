@@ -72,8 +72,9 @@ backend image is, and the frontend was not started. The volume claim of the
 backend asks for `ReadWriteMany`. The storage of the local cluster offers
 `ReadWriteOnce` only, so the claim stays pending there until someone makes
 a volume for it. `celery_app.py` schedules a health check of all connections
-every five minutes. Neither Compose nor the component starts the scheduler
-of Celery, so nothing queues that check.
+every five minutes and the removal of expired Magic Import jobs once a day.
+Compose does not start the scheduler of Celery, so nothing queues the two
+tasks there. The dataspace component now starts it.
 **P2 · Kubernetes manifests.** The dataspace component did not start
 completely. Switched on in the production overlay and started in a local
 cluster on 2026-12-19, four of its eight deployments became ready: the two
@@ -182,9 +183,21 @@ after the first apply, among them three backend pods and the worker. The
 backend answered 401 to a dataspace request without a token, so the routes
 were not exercised there. A task queued from a backend pod was received and
 run by the worker.
-The address check reports no failure for 104 addresses and 267 key
+The address check reports no failure for 104 addresses and 288 key
 references. The test that puts the prefix back expects 28 failures, two
 more for the two addresses of the queue.
+The component also starts Celery beat, the scheduler, as a deployment of
+its own with one pod. It keeps its schedule file on the temporary volume of
+the pod, because the root file system is read-only, and it has no probe:
+beat opens no port and answers no ping. With the development overlay beat
+sent `dataspace.health_check_all` at 09:35:00 and at 09:40:00 UTC. The
+worker ran both, the first with no connection and the second with the one
+sandbox connection made in between, whose time of the last check moved to
+09:40. Beat used 84 MiB of its 256 MiB. A second beat would queue every
+task once more, so the deployment replaces its pod instead of starting a
+new one beside it. Beat also queues `magic_import.cleanup_expired` daily at
+03:00 UTC, which deletes Magic Import jobs older than 24 hours. That task
+was not run in the cluster.
 **P2 · Kubernetes manifests.** The two overlays put `dev-` and `prod-`
 before the name of every resource. Kustomize then renames the Services but
 not the addresses written in a ConfigMap or a container setting. With the

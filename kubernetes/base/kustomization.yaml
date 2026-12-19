@@ -18,7 +18,7 @@ resources:
 # Optional components - uncomment to include. The dataspace component is a
 # local stack, see dataspace/kustomization.yaml.
 # components:
-#   - dataspace  # Enables BaSyx, DTR, EDC, Vault, Mnestix, Redis and the worker
+#   - dataspace  # Enables BaSyx, DTR, EDC, Vault, Mnestix, Redis, worker and beat
 
 commonLabels:
   app.kubernetes.io/name: idta-submodel-editor
