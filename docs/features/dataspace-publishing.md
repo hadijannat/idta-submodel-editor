@@ -371,6 +371,8 @@ Mnestix reads the shells and submodels of the BaSyx AAS server and the shell des
 !!! note "Mnestix runs with two local placeholders"
     Mnestix needs an encryption key and a session secret to start. `docker-compose.yaml` sets a placeholder for each, which anyone can read in the repository. Set `MNESTIX_SECRET_ENC_KEY` (a base64-encoded 32-byte key) and `MNESTIX_NEXTAUTH_SECRET` for anything but a local run.
 
+The dataspace component of the Kubernetes manifests runs the same Mnestix image with the same settings. Its deployment reads the key and the session secret from the keys `MNESTIX_SECRET_ENC_KEY` and `MNESTIX_NEXTAUTH_SECRET` of the Secret `dataspace-secrets`. `kubernetes/base/dataspace/dataspace-secrets.yaml` sets the same two placeholders as Compose. Replace both in every cluster that is not a local test, and keep the real values out of the repository. `openssl rand -base64 32` prints a key of the right form.
+
 Access at http://localhost:3001 on the host by default.
 
 ---
