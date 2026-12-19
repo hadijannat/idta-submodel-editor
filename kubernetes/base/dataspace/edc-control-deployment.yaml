@@ -45,6 +45,28 @@ spec:
             memory: "1Gi"
             cpu: "500m"
         env:
+        # Service names from dataspace-config. They follow a namePrefix, and the
+        # addresses below are built from them.
+        - name: EDC_CONTROL_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_CONTROL_PLANE_HOST
+        - name: EDC_DATA_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_DATA_PLANE_HOST
+        - name: VAULT_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: VAULT_HOST
+        - name: POSTGRES_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: POSTGRES_HOST
         # EDC Identity
         - name: EDC_PARTICIPANT_ID
           valueFrom:
@@ -76,25 +98,19 @@ spec:
           value: "/control"
         # DSP Protocol
         - name: EDC_DSP_CALLBACK_ADDRESS
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: EDC_DSP_CALLBACK_ADDRESS
+          value: "http://$(EDC_CONTROL_PLANE_HOST):19193/protocol"
         # Data plane
         - name: EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_URL
-          value: "http://edc-data-plane:19292/control"
+          value: "http://$(EDC_DATA_PLANE_HOST):19292/control"
         - name: EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_SOURCETYPES
           value: "HttpData"
         - name: EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_DESTINATIONTYPES
           value: "HttpProxy,HttpData"
         - name: EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_PROPERTIES_PUBLICAPIURL
-          value: "http://edc-data-plane:19291/public"
+          value: "http://$(EDC_DATA_PLANE_HOST):19291/public"
         # Vault
         - name: EDC_VAULT_HASHICORP_URL
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: VAULT_URL
+          value: "http://$(VAULT_HOST):8200"
         - name: EDC_VAULT_HASHICORP_TOKEN
           valueFrom:
             secretKeyRef:
@@ -107,7 +123,7 @@ spec:
               key: VAULT_HEALTH_CHECK_ENABLED
         # PostgreSQL
         - name: EDC_DATASOURCE_DEFAULT_URL
-          value: "jdbc:postgresql://postgres-dataspace:5432/edc"
+          value: "jdbc:postgresql://$(POSTGRES_HOST):5432/edc"
         - name: EDC_DATASOURCE_DEFAULT_USER
           valueFrom:
             secretKeyRef:

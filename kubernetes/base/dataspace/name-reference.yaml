@@ -1,0 +1,31 @@
+# The *_HOST keys of dataspace-config hold Service names. With this rule
+# kustomize treats them as references to those Services, so a namePrefix or
+# nameSuffix of an overlay changes the values together with the Services.
+nameReference:
+- kind: Service
+  version: v1
+  fieldSpecs:
+  - kind: ConfigMap
+    version: v1
+    path: data/BASYX_AAS_SERVER_HOST
+  - kind: ConfigMap
+    version: v1
+    path: data/BASYX_REGISTRY_HOST
+  - kind: ConfigMap
+    version: v1
+    path: data/DTR_HOST
+  - kind: ConfigMap
+    version: v1
+    path: data/VAULT_HOST
+  - kind: ConfigMap
+    version: v1
+    path: data/EDC_CONTROL_PLANE_HOST
+  - kind: ConfigMap
+    version: v1
+    path: data/EDC_DATA_PLANE_HOST
+  - kind: ConfigMap
+    version: v1
+    path: data/POSTGRES_HOST
+  - kind: ConfigMap
+    version: v1
+    path: data/MNESTIX_HOST

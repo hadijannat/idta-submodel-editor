@@ -43,18 +43,24 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: BASYX_BACKEND
+        # Service names from dataspace-config. They follow a namePrefix, and the
+        # addresses below are built from them.
+        - name: BASYX_REGISTRY_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: BASYX_REGISTRY_HOST
+        - name: BASYX_AAS_SERVER_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: BASYX_AAS_SERVER_HOST
         # Registers each shell at the registry, with the address other
         # pods reach this server at.
         - name: BASYX_AASREPOSITORY_FEATURE_REGISTRYINTEGRATION
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: BASYX_REGISTRY_URL
+          value: "http://$(BASYX_REGISTRY_HOST):4002"
         - name: BASYX_EXTERNALURL
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: BASYX_AAS_SERVER_URL
+          value: "http://$(BASYX_AAS_SERVER_HOST):4001"
         livenessProbe:
           httpGet:
             path: /shells
