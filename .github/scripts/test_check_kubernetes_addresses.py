@@ -218,7 +218,12 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(len(errors), 3)
         self.assertTrue(any("ConfigMap prod-config/B" in error for error in errors))
         self.assertTrue(any("ConfigMap other-config/A" in error for error in errors))
-        self.assertTrue(any("Secret prod-secrets/OTHER" in error for error in errors))
+        # A missing key of a Secret is reported by its variable, without the
+        # name of the Secret or of the key.
+        self.assertTrue(any(", D: reads a key of a Secret" in error for error in errors))
+        for error in errors:
+            self.assertNotIn("prod-secrets", error)
+            self.assertNotIn("OTHER", error)
 
     def test_address_in_a_command_is_checked(self) -> None:
         errors, _, _ = self.check(
@@ -280,7 +285,8 @@ class SecretValueTests(unittest.TestCase):
         )
         self.assertEqual(len(errors), 1)
         self.assertIn("DATABASE_URL", errors[0])
-        self.assertIn("Secret prod-secrets/URL", errors[0])
+        self.assertIn("read from a Secret", errors[0])
+        self.assertNotIn("prod-secrets", errors[0])
         self.assertIn("'registry'", errors[0])
         self.assertNotIn("fictional-password", errors[0])
         self.assertEqual(external, set())

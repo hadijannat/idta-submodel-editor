@@ -353,13 +353,18 @@ host found in a Secret among the hosts outside the manifests. CodeQL
 reported the line that prints the messages. The Secrets of the repository
 hold placeholders, and the script renders only files of the repository, so
 no log held more than the repository does.
-A setting that reads a Secret is now reported by the name of the Secret and
-its key, a setting built from one is shown as the manifest writes it, and a
-host from such a value is not listed. The script also took the user name of
-an address such as `postgresql://user:password@host` for its host, so it
-did not check that host. It now does. The four new tests fail on the
+A setting that reads a Secret is now reported by its deployment, container
+and variable, a setting built from one is shown as the manifest writes it,
+and a host from such a value is not listed. The script also took the user
+name of an address such as `postgresql://user:password@host` for its host,
+so it did not check that host. It now does. The four new tests fail on the
 earlier script, and the script reports the same counts for the manifests as
 before.
+With the values gone, CodeQL still reported the line. Run locally, its
+query follows the name of a Secret and of its key from the `secretKeyRef`
+of a deployment into the messages. Those names are no secret. The messages
+no longer hold them either, and the query then reports nothing for the
+scripts in `.github/scripts`.
 Not checked: the DTR and the EDC of the Kubernetes component beyond the
 start that fails, and the backend against the component.
 Also not checked: the

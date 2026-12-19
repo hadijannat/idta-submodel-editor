@@ -18,10 +18,11 @@ switched on in a copy. For each render it reports:
 Hosts that are no Service of the manifests, such as an external Redis, are
 listed and not counted as errors.
 
-A value of a Secret is checked like any other, and no message shows it. A
-setting that reads a Secret is reported by the name of the Secret and its
-key, a setting built from one is shown as the manifest writes it, with
-``$(NAME)`` not filled in, and a host found in such a value is not listed.
+A value of a Secret is checked like any other, and no message shows it, nor
+the name of the Secret or of its key. A setting that reads a Secret is
+reported by its workload, container and variable. A setting built from one
+is shown as the manifest writes it, with ``$(NAME)`` not filled in, and a
+host found in such a value is not listed.
 
 Run it from anywhere in the repository. It needs ``kubectl`` and PyYAML.
 """
@@ -193,24 +194,36 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
                 for entry in container.get("env") or []:
                     variable = entry.get("name", "")
                     source = entry.get("valueFrom") or {}
-                    reference = source.get("configMapKeyRef") or source.get("secretKeyRef")
-                    if reference:
-                        store = "ConfigMap" if "configMapKeyRef" in source else "Secret"
-                        values = stored.get((store, reference.get("name", "")))
-                        key = reference.get("key", "")
+                    config_ref = source.get("configMapKeyRef")
+                    secret_ref = source.get("secretKeyRef")
+                    if config_ref:
+                        values = stored.get(("ConfigMap", config_ref.get("name", "")))
+                        key = config_ref.get("key", "")
                         if values is None or key not in values:
-                            if not reference.get("optional"):
+                            if not config_ref.get("optional"):
                                 errors.append(
-                                    f"{where}, {variable}: reads {store} "
-                                    f"{reference.get('name')}/{key}, which this render does not have"
+                                    f"{where}, {variable}: reads ConfigMap "
+                                    f"{config_ref.get('name')}/{key}, which this render does not have"
                                 )
                             continue
                         value = str(values[key])
-                        hidden = store == "Secret"
-                        if hidden:
-                            shown = f"{variable}, read from Secret {reference.get('name')}/{key}"
-                        else:
-                            shown = f"{variable} = {value}"
+                        hidden = False
+                        shown = f"{variable} = {value}"
+                    elif secret_ref:
+                        # Nothing of the reference goes into a message: the
+                        # variable is enough to find it in the manifest.
+                        values = stored.get(("Secret", secret_ref.get("name", "")))
+                        secret_key = secret_ref.get("key", "")
+                        if values is None or secret_key not in values:
+                            if not secret_ref.get("optional"):
+                                errors.append(
+                                    f"{where}, {variable}: reads a key of a Secret "
+                                    "that this render does not have"
+                                )
+                            continue
+                        value = str(values[secret_key])
+                        hidden = True
+                        shown = f"{variable}, read from a Secret"
                     elif source:
                         # A field or resource reference: Kubernetes fills it in.
                         environment[variable] = ""
