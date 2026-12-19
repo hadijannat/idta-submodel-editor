@@ -64,6 +64,14 @@ The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`
 
 The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The backend deployment of the manifests reads none of these keys: it has no dataspace settings and would use its default addresses, which have no prefix.
 
+The component starts Postgres, Vault, the DTR and the EDC with local settings, as Compose does:
+
+- The DTR runs with the `local` profile of its image, without an identity provider, and accepts every request. Its Service has no address outside the cluster, and every pod in the cluster can reach it. Use it for a local test only.
+- The EDC control plane and data plane come from Docker Hub (`tractusx/edc-controlplane-postgresql-hashicorp-vault:0.7.3` and `tractusx/edc-dataplane-hashicorp-vault:0.7.3`). They read six identity settings from `dataspace-config`: the five placeholders of Compose and `EDC_IAM_STS_OAUTH_TOKEN_URL`. Every address among them ends in `.invalid` and does not exist, so the EDC serves its management API and cannot get a token for another connector. Set the six keys in your overlay for a real dataspace.
+- Every value of the Secret `dataspace-secrets` (`kubernetes/base/dataspace/dataspace-secrets.yaml`) is a local placeholder that anyone can read in the repository: the Postgres password, the database passwords of the DTR and the EDC, the Vault root token, the EDC API key and the two values of Mnestix. Replace each one in every cluster that is not a local test, and keep the real values out of the repository.
+- Postgres creates the database users of the DTR and the EDC with the names and passwords of that Secret (`DTR_DB_USER`, `DTR_DB_PASSWORD`, `EDC_DB_USER`, `EDC_DB_PASSWORD`). It does so once, when it initialises an empty volume. After a later change of a password in the Secret, change it in the database as well (`ALTER USER`), or Postgres refuses the DTR or the EDC. The init script of an earlier version of the manifests created the users with the passwords `dtr_password` and `edc_password`, so a volume that it initialised does not fit the Secret. Start from an empty volume.
+- The DTR and the control plane wait for Postgres before they start, the control plane also for Vault, and the data plane for the control plane. From an empty namespace the five pods are ready after about two and a half minutes in a local cluster.
+
 ---
 
 ## Environments
