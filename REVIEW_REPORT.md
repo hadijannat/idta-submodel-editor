@@ -63,23 +63,89 @@ same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
 The dataspace component of the Kubernetes manifests is not switched on in
-the base or in an overlay. Switched on in the production overlay and started
-in a local cluster on 2026-12-19, four of its eight deployments became
-ready: the two BaSyx services, Postgres and Vault. The DTR reached Postgres
-and was refused: the initialisation script of the component gives the users
-`dtr` and `edc` the passwords `dtr_password` and `edc_password`, as Docker
-Compose does, and `dataspace-secrets` gives the DTR and the EDC other ones.
-The EDC did not start, so only the DTR showed it. The registry `ghcr.io`
-denied the two EDC images; Docker Compose names the same images under
-`tractusx/` on Docker Hub, where the tag exists. The Mnestix deployment
-names `mnestix/mnestix-browser:3.2.1`, a tag the image registry does not
-list. The manifests contain no Redis, and the backend deployment sets no
-`CELERY_BROKER_URL`, so the backend looks for the queue in its own pod. The
-backend deployment reads no key of `dataspace-config` either: the addresses
-built into the backend name the Services of the component, but
-`DATASPACE_ENABLED` does not reach it. The backend and frontend images of
-the manifests are placeholders at `registry.example.com` and were not
-started.
+the base or in an overlay, and the editor does not use it yet. The manifests
+contain no Redis and no Celery worker, and the backend deployment sets no
+`CELERY_BROKER_URL`, so the backend looks for the queue in its own pod.
+Magic Import queues its jobs through the same setting. The backend
+deployment reads no key of `dataspace-config` either: the addresses built
+into the backend name the Services of the component, but `DATASPACE_ENABLED`
+does not reach it. This is left as it is and written into
+`kubernetes/base/dataspace/kustomization.yaml` and the feature page.
+`DATASPACE_ENABLED` alone would switch on routes that wait about 19 seconds
+for a queue and start nothing. A queue and a worker are workloads of the
+editor itself: the worker runs the image of the backend and needs its
+volume. That image and the frontend image are placeholders at
+`registry.example.com`, so neither was started and a worker could not have
+been. The volume claim of the backend asks for `ReadWriteMany`. The storage
+of the local cluster offers `ReadWriteOnce` only, so the claim stayed
+pending there.
+**P2 · Kubernetes manifests.** The dataspace component did not start
+completely. Switched on in the production overlay and started in a local
+cluster on 2026-12-19, four of its eight deployments became ready: the two
+BaSyx services, Postgres and Vault. A second local cluster of the same kind
+showed the same on the same day. Each of the other four had more than one
+cause, and the later ones showed only after the first was removed.
+Postgres refused the DTR with `password authentication failed for user
+"dtr"`: the initialisation script gave the users `dtr` and `edc` the
+passwords `dtr_password` and `edc_password`, and `dataspace-secrets` gives
+the DTR and the EDC other ones. The script now creates each user with the
+name and the password of the Secret, and grants it the schema `public`, as
+the script of Compose does. A password with quotation marks and a dollar
+sign logs in; a wrong one is refused. Postgres runs the script once, on an
+empty volume. A volume initialised earlier keeps its passwords.
+With the password right the DTR stopped twice more: `owningTenantId must not
+be empty`, then a missing `JwtDecoder`, which is its identity provider. It
+now gets the participant ID of the Secret and the profile `local`, as in
+Compose. With that profile it accepts every request. Its Service has no
+Ingress and is reachable from every pod of the cluster.
+The registry `ghcr.io` answered `denied` for the two EDC images. It gave an
+anonymous pull token for another public image and answered 403 for both EDC
+names, so the answer belongs to the names. Docker Hub lists both under
+`tractusx/` with the tag `0.7.3`, as Compose names them, and the manifests
+now do too. These requests left the test machine through its outbound
+proxy; no machine with a direct connection was used.
+The EDC images then started and stopped. Each of five identity settings and
+the token address is mandatory, among them the addresses of a wallet and of
+a BPN directory. `dataspace-config` now holds the placeholders of Compose
+for all six. With them the connector serves its management API and cannot
+identify itself to another connector. The two placeholder addresses are
+`http://dim.invalid` and `http://bdrs.invalid`. They name no Service, so the
+address check lists them as its only two exceptions, with that reason.
+With one data source the control plane reported ready and answered 500 to
+an asset query, because it creates the tables of a store only when the
+store has a data source of its own. Each store now has one, eight in the
+control plane and two in the data plane. The data plane also gets the
+address at which it registers itself. The three probes of each deployment
+asked for `/management/v2/health` and `/public/health`; the control plane
+answers 404 to the first. They now ask for the checks the EDC serves on its
+default port.
+`mnestix/mnestix-browser:3.2.1` is a tag Docker Hub does not list. The
+deployment now names `2.1.1`, as Compose does. That version stopped with
+`SECRET_ENC_KEY is required`, so the Secret now holds a placeholder key and
+a placeholder session secret for it.
+With the production overlay and the component, all eight deployments
+became available in each of three runs into an empty namespace, in the
+timed one after 166 seconds. The data plane restarted once or twice on the
+way: it registers at the Service of the control plane, which has no
+endpoint until the control plane passes its first probe after 60 seconds.
+In one run the control plane restarted once, because Postgres did not yet
+accept connections.
+From another pod, with fictional data: the control plane stored an asset
+and listed it with the API key of the Secret, and answered 401 to a wrong
+key. It listed the data plane at
+`http://edc-data-plane:19292/control/v1/dataflows`. The DTR stored a shell
+descriptor with 201 and listed it. Mnestix showed a shell that was stored
+in the BaSyx server.
+The address check reports no failure for 98 addresses and 216 key
+references in the six renders. Its 18 tests pass. The test that puts the
+prefix back now expects 26 failures, five more than before: the token
+address, the registration address, the data source of the data plane and
+the two host names of the EDC.
+The component stays a local stack, as the Compose profile is: an open DTR,
+placeholder identity for the EDC, Vault in development mode and placeholder
+secrets. Its kustomization says so. The control plane keeps four
+`EDC_DATAPLANE_SELECTOR_DEFAULTPLANE` settings that Compose does not have;
+they were not examined.
 **P2 · Kubernetes manifests.** The two overlays put `dev-` and `prod-`
 before the name of every resource. Kustomize then renames the Services but
 not the addresses written in a ConfigMap or a container setting. With the

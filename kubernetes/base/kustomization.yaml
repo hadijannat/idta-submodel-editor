@@ -15,7 +15,8 @@ resources:
   - ingress.yaml
   - hpa.yaml
 
-# Optional components - uncomment to include
+# Optional components - uncomment to include. The dataspace component is a
+# local stack and incomplete, see dataspace/kustomization.yaml.
 # components:
 #   - dataspace  # Enables BaSyx, DTR, EDC, Vault, Mnestix
 
