@@ -19,7 +19,8 @@ spec:
     spec:
       containers:
       - name: mnestix
-        image: mnestix/mnestix-browser:3.2.1
+        # The tag docker-compose.yaml runs.
+        image: mnestix/mnestix-browser:2.1.1
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 3000
@@ -33,21 +34,41 @@ spec:
             memory: "512Mi"
             cpu: "250m"
         env:
+        # Mnestix does not start without the key, and without the session
+        # secret it shows no shells, also with sign-in off. dataspace-secrets
+        # holds a local placeholder for each.
+        - name: SECRET_ENC_KEY
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: MNESTIX_SECRET_ENC_KEY
+        - name: NEXTAUTH_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: MNESTIX_NEXTAUTH_SECRET
+        # Service names from dataspace-config. They follow a namePrefix, and the
+        # addresses below are built from them.
+        - name: BASYX_AAS_SERVER_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: BASYX_AAS_SERVER_HOST
+        - name: BASYX_REGISTRY_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: BASYX_REGISTRY_HOST
+        # The BaSyx server holds the shells and the submodels.
         - name: AAS_REPO_API_URL
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: BASYX_AAS_SERVER_URL
+          value: "http://$(BASYX_AAS_SERVER_HOST):4001"
+        - name: SUBMODEL_REPO_API_URL
+          value: "http://$(BASYX_AAS_SERVER_HOST):4001"
         - name: REGISTRY_API_URL
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: BASYX_REGISTRY_URL
+          value: "http://$(BASYX_REGISTRY_HOST):4002"
+        # The component has no submodel registry.
         - name: SUBMODEL_REGISTRY_API_URL
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: BASYX_REGISTRY_URL
+          value: ""
         - name: DISCOVERY_API_URL
           value: ""
         - name: AAS_LIST_FEATURE_FLAG

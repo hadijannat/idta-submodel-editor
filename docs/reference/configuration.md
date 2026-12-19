@@ -144,6 +144,8 @@ Security/operations note:
 | `MNESTIX_SECRET_ENC_KEY` | Encryption key of Mnestix in Compose: a base64-encoded 32-byte key | a local placeholder |
 | `MNESTIX_NEXTAUTH_SECRET` | Session secret of Mnestix in Compose | a local placeholder |
 
+In the Kubernetes manifests, Mnestix reads the last two from the keys of the same names in the Secret `dataspace-secrets` (`kubernetes/base/dataspace/dataspace-secrets.yaml`). The file sets the same local placeholders, which anyone can read in the repository. Replace both in every cluster that is not a local test.
+
 ### Feature Flags for Additional Tools
 
 | Variable | Description | Default |

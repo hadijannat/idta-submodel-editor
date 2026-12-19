@@ -39,6 +39,18 @@ spec:
             memory: "1Gi"
             cpu: "500m"
         env:
+        # Service names from dataspace-config. They follow a namePrefix, and the
+        # addresses below are built from them.
+        - name: EDC_CONTROL_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_CONTROL_PLANE_HOST
+        - name: VAULT_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: VAULT_HOST
         # Data plane ports
         - name: WEB_HTTP_PORT
           value: "19290"
@@ -54,13 +66,10 @@ spec:
           value: "/control"
         # Control plane
         - name: EDC_CONTROLPLANE_VALIDATION_ENDPOINT
-          value: "http://edc-control-plane:19195/control/token"
+          value: "http://$(EDC_CONTROL_PLANE_HOST):19195/control/token"
         # Vault
         - name: EDC_VAULT_HASHICORP_URL
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: VAULT_URL
+          value: "http://$(VAULT_HOST):8200"
         - name: EDC_VAULT_HASHICORP_TOKEN
           valueFrom:
             secretKeyRef:

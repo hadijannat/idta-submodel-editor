@@ -63,13 +63,23 @@ same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
 The dataspace component of the Kubernetes manifests is not switched on in
-the base or in an overlay. Switched on in the production overlay, the
-`namePrefix` of the overlay renames the services (`prod-basyx-registry`),
-and the addresses in `dataspace-config` keep the names without the prefix
-(`http://basyx-registry:4002`). The rendered overlay shows this for every
-dataspace address, so the BaSyx server would not reach the registry there.
-The Mnestix deployment of the component names
+the base or in an overlay. Its addresses did not follow the `namePrefix` of
+an overlay, and its Mnestix deployment named
 `mnestix/mnestix-browser:3.2.1`, a tag the image registry does not list.
+Both are fixed. The last two findings of this entry describe the changes.
+Five other parts of the component do not work, with or without a prefix.
+The two EDC deployments name images on `ghcr.io` that the registry refuses
+without sign-in. Compose takes the same images from Docker Hub. Started
+with those, both EDC containers stop on a missing
+`edc.iam.sts.oauth.token.url`. The DTR reaches Postgres and is refused: the
+init script of Postgres creates its user with the password `dtr_password`,
+and `dataspace-secrets` holds another. The backend deployment has no
+dataspace setting, so it would use its default addresses, which have no
+prefix. And the component adds its label `app.kubernetes.io/part-of:
+dataspace` to every resource of the overlay, also to the selectors of the
+backend and frontend deployments. A selector cannot be changed, so
+switching the component on where these deployments exist is refused. The
+cluster refused it for the backend.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -260,9 +270,85 @@ their timing: the server passed its startup probe after 30 seconds and the
 registry after 45, and no probe would have restarted a container. A
 fictional shell stored on the server appears in the registry with
 `http://basyx-aas-server:4001`.
-Not checked: a Kubernetes cluster, which could not be run, and the other
-deployments of the dataspace component (DTR, EDC, Vault, Postgres,
-Mnestix), which were rendered and not started. Also not checked: the
+**P2 · Dataspace.** The Mnestix deployment of the Kubernetes manifests
+could not start. It named `mnestix/mnestix-browser:3.2.1`, and `docker
+manifest inspect` answers "no such manifest" for that tag and lists `2.1.1`.
+It set neither `SECRET_ENC_KEY` nor `NEXTAUTH_SECRET`, it set no
+`SUBMODEL_REPO_API_URL`, and it named the AAS registry as submodel registry.
+The deployment now names `2.1.1` with the settings of Compose: the BaSyx
+server as AAS repository and submodel repository, the BaSyx registry as AAS
+registry, and no submodel registry. It reads the key and the session secret
+from two new keys of the Secret `dataspace-secrets`
+(`MNESTIX_SECRET_ENC_KEY`, `MNESTIX_NEXTAUTH_SECRET`). The file sets the two
+placeholders of Compose. Both are readable in the repository, and the docs
+say that every cluster other than a local test must replace them.
+The probes are unchanged. They are `httpGet` probes on `/`, which need no
+tool in the image. Mnestix answers `/` with a redirect to `/en`, and the
+probe counts that as a success.
+A cluster was run for this finding. `kind` had not started a pod because the
+sandbox does not let a process lower its OOM score, which containerd does
+for every pod. With `restrict_oom_score_adj` set for containerd in the
+`kind` configuration, the node became ready. The three images were loaded
+into the node. From the rendered base with the component switched on, the
+BaSyx and Mnestix deployments and services, `dataspace-config` and
+`dataspace-secrets` were applied.
+With the earlier settings and only the tag corrected, the Mnestix pod
+restarted three times in 90 seconds with `SECRET_ENC_KEY is required`.
+With the changed manifests the three pods became ready within 71
+seconds in two runs from an empty namespace, without a restart, and the
+CPU and memory limits of the manifests applied to the containers. In five
+further starts Mnestix listened after 11 to 12 seconds and was ready after
+18 to 23. Its liveness probe allows 60, so it has no startup probe.
+In a browser, Mnestix lists a fictional shell stored on the BaSyx server and
+shows its submodel with the values of two properties. It did the same after
+both values of the Secret had been replaced in the cluster with generated
+ones.
+Two counter-checks ran in the same cluster. Without `NEXTAUTH_SECRET`,
+Mnestix lists no shell and logs `NO_SECRET`. With the earlier addresses, it
+lists the shell and shows its submodel as a link it cannot resolve.
+`kubectl kustomize` renders the base and both overlays, and in copies each
+of the three with the component switched on. Every rendered resource is
+valid for the schemas of Kubernetes 1.31, and each setting of the rendered
+Mnestix deployment names a key that the rendered ConfigMap or Secret has.
+**P2 · Dataspace.** With the dataspace component switched on in an
+overlay, no address of the component followed the `namePrefix`. kustomize
+renames a Service and each field that holds its name. It does not rename a
+name inside a longer text such as `http://basyx-registry:4002`. The rendered
+production and development overlays each held 29 such addresses: 16 in
+`dataspace-config` and 13 in the settings of five deployments. In a `kind`
+cluster with the production overlay all pods ran, storing a shell on the
+BaSyx server answered 500 ("Unable to link the element ... with the
+Registry"), and Mnestix listed nothing.
+`dataspace-config` now holds one key for each Service of the component with
+the name alone (`BASYX_REGISTRY_HOST` and seven more). A rule in
+`kubernetes/base/dataspace/name-reference.yaml` tells kustomize that these
+keys name Services, so it renames the values with the Services, for any
+prefix or suffix. The five deployments read the keys and build their
+addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. Kubernetes
+fills in the name when it starts the container. The 15 keys that held a
+whole address are removed. Four of them were read by a deployment, and
+eleven by nothing in the manifests.
+`.github/scripts/check_kubernetes_addresses.py` renders the base and both
+overlays, as they are and with the component switched on in a copy. It
+expands the settings of each rendered deployment as Kubernetes does and
+compares every host with the rendered Services. It reports 29 wrong
+addresses for each overlay before the change and none after. The CI job
+`kubernetes-manifests` runs it on every pull request. The
+renders without the component are unchanged byte for byte, and every
+rendered resource is valid for the schemas of Kubernetes 1.31.
+In the cluster, with the production overlay, a shell stored on the server
+is registered under `http://prod-basyx-aas-server:4001`, and Mnestix lists
+it and shows its submodel with the values of two properties. The same ran
+with the development overlay (`dev-`) and with the base without a prefix.
+The settings of the five deployments were also given to test pods, so that
+Kubernetes filled them in: each of the 13 addresses named a Service with
+the prefix and resolved to it. Postgres and Vault ran under their new
+names, and the DTR reached Postgres there. The DTR and the EDC do not run,
+for the reasons in the open finding above. For this run the EDC images
+came from Docker Hub.
+Not checked: the DTR and the EDC of the Kubernetes component beyond the
+start that fails, and the backend against the component.
+Also not checked: the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend, worker and PLC
 bridge images of Docker Compose were not built: in the sandbox the image
