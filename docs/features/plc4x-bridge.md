@@ -61,6 +61,9 @@ docker compose --profile plc up
 docker compose --profile dataspace --profile plc up
 ```
 
+!!! warning "The BaSyx server of Docker Compose does not serve the path the bridge writes to"
+    The bridge writes to `/shells/{shellId}/submodels/{submodelId}/submodel-elements/...`. The BaSyx 1.5.1 server that Docker Compose starts answers 404 on that path. Values reach an AAS server only if `BASYX_AAS_SERVER_URL` names one that serves it.
+
 ### Manual Setup
 
 ```bash

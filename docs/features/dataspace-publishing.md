@@ -58,8 +58,7 @@ The full dataspace profile uses public images (Tractus-X, BaSyx, Vault, Postgres
 docker compose --profile dataspace up -d
 ```
 
-!!! warning "The BaSyx services do not start yet"
-    With the settings in `docker-compose.yaml`, `basyx-registry` does not become healthy: the image listens on port 4000 under `/registry`, and Compose expects port 4002. `basyx-aas-server` waits for it and is not started, so this command ends with an error. The services of the Quick Start are not affected.
+The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. Both are BaSyx 1.5.1 and keep their data in memory, so a restart empties them. A shell stored on the server is registered at the registry under `http://basyx-aas-server:4001`.
 
 ---
 
@@ -364,6 +363,9 @@ Start the browser explicitly when needed:
 ```bash
 MNESTIX_ENABLED=true docker compose --profile dataspace --profile mnestix up -d
 ```
+
+!!! warning "Mnestix does not start yet"
+    The `mnestix` container stops with `SECRET_ENC_KEY is required`. `docker-compose.yaml` sets no such value, so this command ends with an error.
 
 Access at http://localhost:3001 on the host by default.
 

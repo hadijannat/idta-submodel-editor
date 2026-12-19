@@ -35,7 +35,7 @@ Tests fail if a module imports a name that the tasks module does not define
 as a task, or if a route passes arguments its task does not take. Of the new
 tests, 37 fail on the earlier code. With the same local backend, Redis and
 worker, the four routes now end as connected and published.
-**P2 · Open · Dataspace.** Nine findings are left as they are.
+**P2 · Open · Dataspace.** Ten findings are left as they are.
 The tasks give the provider only the identifiers of a publication. The
 stored form data is not turned into a submodel or sent, the sandbox provider
 simulates the registration, and the Catena-X provider is a placeholder. The
@@ -62,12 +62,18 @@ after that finds no record and unpublishes nothing. The earlier code has the
 same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
-The BaSyx registry of the `dataspace` and `plc` profiles does not become
-healthy. The image (`eclipsebasyx/aas-registry:1.5.1`) listens on port 4000
-under `/registry`, and Compose sets and checks port 4002. The BaSyx AAS
-server waits for it and is not started, so `docker compose --profile
-dataspace up -d` ends with an error. The Quick Start does not start either
-service. The docs now say so.
+Mnestix does not start. With the BaSyx services healthy, Compose now gets
+as far as starting it, and the container (`mnestix/mnestix-browser:2.1.1`)
+exits with `SECRET_ENC_KEY is required`. Compose sets no such value. The
+docs now say so. Whether Mnestix can read the BaSyx 1.5.1 server was not
+tested.
+The PLC bridge writes to a path the BaSyx server of Docker Compose does not
+serve. It calls `/shells/{id}/submodels/{id}/submodel-elements/{path}` with
+encoded identifiers. With a fictional shell and submodel stored on the
+1.5.1 server, that path answers 404, and
+`/shells/{id}/aas/submodels/{idShort}/submodel/submodelElements/{idShort}/value`
+answers 200. The Kubernetes manifests name a BaSyx 2 image. The docs now
+say so. The bridge itself was not run.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -178,11 +184,32 @@ Neither EDC log has a line of level SEVERE, and the control plane lists the
 data plane as available. With a local backend and worker against these
 containers, a sandbox connection ends as connected and a publication as
 published.
+**P2 · Dataspace.** The BaSyx services of Docker Compose did not start.
+The registry (`eclipsebasyx/aas-registry:1.5.1`) listened on port 4000 under
+`/registry`, and Compose checked port 4002. It never became healthy, the
+AAS server was not started, and `docker compose --profile dataspace up -d`
+ended with an error. Both images ignore the names Compose set
+(`SERVER_PORT`, `BASYX_...`). They read names that begin with
+`basyxcontext_`, `basyxregistry_` and `basyxaas_`. Compose now sets the
+port and the root path with those names.
+The AAS server served under `/aasServer`. Its health check, the end-to-end
+helper and the CI wait ask for `/shells`, which it now answers. It also
+gets the address to register shells with. A fictional shell stored on it
+appears in the registry with `http://basyx-aas-server:4001`, and another
+container can open that address. The image stops when upload is set as an
+environment variable. Upload is on by default, so Compose leaves it out.
+From empty volumes both containers become healthy in 12 seconds, through
+the `dataspace`, `plc` and `mnestix` profiles, and the eight services of
+the `dataspace` profile that run from public images in 41 seconds.
+`docker compose --profile mnestix config` failed, because Mnestix depends
+on the AAS server and that was not in the profile. Both BaSyx services are
+now in it, and `config` is valid for each of the five profiles and without
+one.
 Not checked: the Kubernetes deployment, which was read and not run, the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
-and the end-to-end helper, which was not run. The backend and worker images
-of Docker Compose were not built: in the sandbox the image build cannot
-verify the certificate of the package index. `docker compose config` lists the worker
+and the end-to-end helper, which was not run. The backend, worker and PLC
+bridge images of Docker Compose were not built: in the sandbox the image
+builds cannot verify the certificate of the package index. `docker compose config` lists the worker
 for the `dataspace` and `magic-import` profiles and not without a profile,
 and gives the worker and the backend the same four values.
 

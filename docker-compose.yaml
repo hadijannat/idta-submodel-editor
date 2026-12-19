@@ -181,10 +181,15 @@ services:
     ports:
       - "4001:4001"
     environment:
-      - SERVER_PORT=4001
-      - BASYX_AASSERVER_BACKEND=InMemory
-      - BASYX_AASSERVER_AASXUPLOAD_ENABLED=true
-      - BASYX_AASSERVER_REGISTRY_PATH=http://basyx-registry:4002/api/v1/registry
+      # The image reads these names. Without them it serves under /aasServer
+      # and registers nothing.
+      - basyxcontext_contextport=4001
+      - basyxcontext_contextpath=/
+      - basyxaas_aas_backend=InMemory
+      - basyxaas_registry_path=http://basyx-registry:4002/api/v1/registry
+      # The address the server registers its shells with.
+      - basyxaas_registry_host=http://basyx-aas-server:4001
+      # AASX upload is on by default. The image stops when it is set here.
     volumes:
       - basyx_data:/data
     healthcheck:
@@ -201,6 +206,7 @@ services:
     profiles:
       - dataspace
       - plc
+      - mnestix
 
   # BaSyx AAS Registry - Service discovery for AAS instances
   basyx-registry:
@@ -209,8 +215,11 @@ services:
     ports:
       - "4002:4002"
     environment:
-      - SERVER_PORT=4002
-      - BASYX_REGISTRY_BACKEND=InMemory
+      # The image reads these names. Without them it serves on port 4000
+      # under /registry.
+      - basyxcontext_contextport=4002
+      - basyxcontext_contextpath=/
+      - basyxregistry_registry_backend=InMemory
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:4002/api/v1/registry"]
       interval: 30s
@@ -222,6 +231,7 @@ services:
     profiles:
       - dataspace
       - plc
+      - mnestix
 
   # Digital Twin Registry (DTR) - Catena-X compliant twin registry
   dtr:
