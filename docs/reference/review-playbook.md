@@ -56,9 +56,20 @@ npm --prefix frontend run lint
 npm --prefix frontend run type-check
 npm --prefix frontend run test:unit
 
+# Kubernetes manifest changes (needs kubectl and PyYAML)
+python .github/scripts/check_kubernetes_addresses.py
+
 # Docs/process changes
 mkdocs build --strict
 ```
+
+The Kubernetes check renders `kubernetes/base` and every overlay with
+`kubectl kustomize`, as they are and with the optional components switched
+on in a copy. It fails when an address names a Service under the name it
+had before the overlay's `namePrefix`, when a `$(NAME)` reference would not
+be filled in, or when a setting reads a ConfigMap or Secret key that the
+render lacks. The CI job `kubernetes-manifests` runs it on every pull
+request.
 
 ## Required Review Checks
 
@@ -96,6 +107,7 @@ mkdocs build --strict
   - Frontend changed: `npm --prefix frontend run lint`
   - Frontend changed: `npm --prefix frontend run type-check`
   - Frontend changed: `npm --prefix frontend run test:unit`
+  - `kubernetes/` changed: `python .github/scripts/check_kubernetes_addresses.py`
   - Docs or `.github` process files changed: `mkdocs build --strict`
   - Runtime integration or contracts changed: run docker compose + E2E smoke
 - Optional, only when affected:

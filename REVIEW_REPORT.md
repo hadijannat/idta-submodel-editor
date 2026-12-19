@@ -328,9 +328,12 @@ addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. Kubernetes
 fills in the name when it starts the container. The 15 keys that held a
 whole address are removed. Four of them were read by a deployment, and
 eleven by nothing in the manifests.
-A script expands the settings of each rendered deployment as Kubernetes
-does and compares every host with the rendered Services. It reports 29
-wrong addresses for each overlay before the change and none after. The
+`.github/scripts/check_kubernetes_addresses.py` renders the base and both
+overlays, as they are and with the component switched on in a copy. It
+expands the settings of each rendered deployment as Kubernetes does and
+compares every host with the rendered Services. It reports 29 wrong
+addresses for each overlay before the change and none after. The CI job
+`kubernetes-manifests` runs it on every pull request. The
 renders without the component are unchanged byte for byte, and every
 rendered resource is valid for the schemas of Kubernetes 1.31.
 In the cluster, with the production overlay, a shell stored on the server
