@@ -28,5 +28,10 @@ resources:
 configurations:
   - name-reference.yaml
 
-commonLabels:
-  app.kubernetes.io/part-of: dataspace
+# No commonLabels or labels here. In a component they apply to every
+# resource of the kustomization that includes it, so they would also change
+# the labels and the selectors of the backend and frontend, and the selector
+# of an existing Deployment cannot be changed. Each resource file of the
+# component carries `app.kubernetes.io/part-of: dataspace` itself: in its
+# labels, a Deployment also in its selector and its pod template, and a
+# Service in its selector. A new resource needs the same lines.
