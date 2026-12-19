@@ -127,6 +127,14 @@ services:
       - template_cache:/app/cache
       - temp_storage:/app/tmp
       - magic_import_cache:/app/cache/magic_import
+    healthcheck:
+      # The image checks the HTTP port of the backend, which a worker does
+      # not open. Ask the worker itself.
+      test: ["CMD-SHELL", "celery -A celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
     depends_on:
       - redis
     networks:
