@@ -42,6 +42,81 @@ Check for an occupied identifier and validate shell links before renaming
 a submodel. A rejected change should leave the original
 store and links intact.
 
+## Keep Studio and the classic editor apart
+
+Supplier Studio and the classic editor are served by one application and
+share the address of the service. They share no other code. Tests read the
+imports of both code bases and fail with the module and the import that
+breaks a rule.
+
+| Rule | In the browser | In the service |
+| --- | --- | --- |
+| Studio imports nothing of the classic editor | Only `frontend/src/services/apiBase.ts`, which holds the service address and imports nothing | No module of `app` outside `app/services/studio/`, directly or through another module |
+| The classic editor enters Studio in one place | `main.tsx` loads `studio/Studio.tsx` on demand | `app/routers/studio.py` |
+| A new library is a recorded decision | `react` only | The libraries of each module are listed in `LIBRARIES` in `backend/tests/test_studio_dependencies.py` |
+| The network and storage have one owner each | `http.ts` alone calls `fetch`, and no other module uses one of the listed interfaces of the browser that send a request or start a worker. `storage.ts` alone opens IndexedDB. A module that checks, indexes or converts data must not reach either through its imports. The modules that may are listed in `frontend/tests/studio-dependencies.test.ts` | No network client, database, temporary file, other program or `os`. Files are read from `resources/`, and a scan reports the calls that write, change or unpack one by name, as listed below |
+| Importing a module does nothing | No request, storage access, page access, listener or timer while a module loads | No connection, no file opened for writing and no program started while a module loads |
+| The second read stays independent | | `reader.py` loads only `model_data.py`, `package.py`, `safety.py` and `calendar_file.py`. Only `product_checks.py` imports it |
+| No modules import each other in a circle | All of `frontend/src` | Studio, and across `app` for imports that run when a module loads |
+
+Python loads the packages above a module before the module itself. Keep
+`app/services/__init__.py` free of imports that run on load: an import
+there is loaded by every Studio module. It offers `TemplateFetcherService`,
+`ParserService` and `HydratorService` and loads each when it is first used.
+
+The macOS service is built from the Studio package, its routes and three
+further modules, with empty packages around them
+(`desktop/macos/build-service.sh`). A test fails when the routes come to
+load a module that the build does not copy.
+
+When a rule fails, move the shared code into a module of its own or record
+the new dependency in the list at the top of the test, and give the reason
+in the pull request. The scan for written files goes by the name of a
+method, whatever the object: a method of your own called `extract`,
+`rename`, `move` or `touch` is reported like the one of a path or an
+archive. Give it another name. `remove` on a list or a set is not reported.
+
+```sh
+PYTHONPATH=backend python -m pytest -q backend/tests/test_studio_dependencies.py
+npm --prefix frontend run test:unit -- tests/studio-dependencies.test.ts tests/studio-import-effects.test.ts
+```
+
+Both run with the ordinary backend and frontend test suites.
+
+The rules read import statements. In the browser they also read
+`import.meta.glob`, where a pattern counts as an import of every file it
+matches, and a file named by `new URL('…', import.meta.url)`. In the
+service they also read `import_module`, `__import__` and
+`runpy.run_module` when the name is written out. They do not see a module
+whose name is computed while the code runs, code passed to `exec` or
+`eval`, a browser global reached under another name, a request sent by
+giving an element an address, or what a library imports for itself. A
+library is recorded by its name, so a part of a recorded library that
+reaches the network passes the import rules. So does a listed module that
+is reached through another module and not imported, as in `import urllib`
+followed by `urllib.request`, or `pathlib.os`.
+
+The scan for written files reads names as well, from lists in the test. It
+reports `open`, the methods of a path that change, move, link or copy a
+file (`replace` when it is given one argument by position, as a path
+takes it and text does not), an archive unpacked to disk, an archive opened for writing on
+anything but the function's own `BytesIO` or `StringIO`, a log file
+handler, a library's `save` and four writers of Studio's libraries that
+take a file name. A test compares the methods with those of a path in the
+Python that runs it, so one added by a later version fails until it is
+sorted. A writer kept under another name passes the scan, and so do a
+library that writes through a name that is not on the lists and an `open`
+method given one argument that is not a text, which may be a mode to write
+or a path to read.
+No Studio module imports `os`, `shutil` or `tempfile`, which closes the
+ordinary routes.
+
+Two further tests load every Studio module, in Node with the browser
+interfaces replaced by recorders and in a fresh Python interpreter with an
+audit hook. They see what the statements hide, but only while the modules
+load. The checks catch a dependency that arrives through an import. They
+do not confine code that sets out to avoid them.
+
 ## Verify a change
 
 From the repository root with the backend environment active and frontend
