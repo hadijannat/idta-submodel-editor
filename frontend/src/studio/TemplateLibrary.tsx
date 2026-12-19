@@ -6,6 +6,7 @@ import { titles } from './language';
 import { useText } from './locale';
 import { CheckOriginal, FileMatches } from './OriginalFiles';
 import { useFileLookup } from './useFileLookup';
+import { operators as operatorLabels } from './buyerRequest';
 import { Feedback, FilePicker, Icon } from './ui';
 import {
   classicPassed,
@@ -16,6 +17,7 @@ import {
   identifier,
   indexLibrary,
   findHubRows,
+  limited,
   releaseCsv,
   sourceUrl,
   upstream,
@@ -225,6 +227,9 @@ export default function Browse({
             <select value={coverage} onChange={(e) => setCoverage(e.target.value as Coverage)}>
               <option value="any">{t('All results', 'Alle Ergebnisse')}</option>
               <option value="guided">{t('Guided in Studio', 'Geführt in Studio')}</option>
+              <option value="limits">
+                {t('Buyer fields with limits', 'Kundenfelder mit Einschränkungen')}
+              </option>
               <option value="inspect">{t('Opens in Studio', 'In Studio lesbar')}</option>
               <option value="blocked">
                 {t('Cannot open in Studio', 'In Studio nicht lesbar')}
@@ -245,7 +250,7 @@ export default function Browse({
         <strong role="status">
           {count} {resultLabel}
         </strong>
-        {!website && coverage !== 'guided' && (
+        {!website && coverage !== 'guided' && coverage !== 'limits' && (
           <label className="check">
             <input
               type="checkbox"
@@ -292,8 +297,8 @@ export default function Browse({
           <summary>{t('How to read these checks', 'Was die Prüfungen bedeuten')}</summary>
           <p>
             {t(
-              'Find by local file checks all releases on this device without uploading anything. Guided templates use the exact bundled source. Inspection means Studio opened at least one original file without sample data. Each classic test uses synthetic inputs. The buyer ZIP test starts from that classic export and requires an independent read. Check your own product before delivery.',
-              'Die Dateisuche prüft alle Versionen auf diesem Gerät ohne Upload. Geführte Vorlagen verwenden die mitgelieferte Originaldatei. Lesbar bedeutet, dass Studio mindestens eine Vorlage ohne Beispieldateien öffnen konnte. Der Editor-Test nutzt synthetische Eingaben. Der ZIP-Test verwendet den Editor-Export und erfordert unabhängiges Einlesen. Prüfen Sie vor der Übergabe Ihr eigenes Produkt.'
+              'Find by local file checks all releases on this device without uploading anything. Guided templates use the exact bundled source. Buyer fields with limits lists guided releases where a position cannot be required in a buyer request, or where the figures cannot be shown. Inspection means Studio opened at least one original file without sample data. Each classic test uses synthetic inputs. The buyer ZIP test starts from that classic export and requires an independent read. Check your own product before delivery.',
+              'Die Dateisuche prüft alle Versionen auf diesem Gerät ohne Upload. Geführte Vorlagen verwenden die mitgelieferte Originaldatei. Kundenfelder mit Einschränkungen zeigt geführte Versionen, in denen eine Position nicht in einer Kundenanfrage gefordert werden kann oder für die keine Zahlen vorliegen. Lesbar bedeutet, dass Studio mindestens eine Vorlage ohne Beispieldateien öffnen konnte. Der Editor-Test nutzt synthetische Eingaben. Der ZIP-Test verwendet den Editor-Export und erfordert unabhängiges Einlesen. Prüfen Sie vor der Übergabe Ihr eigenes Produkt.'
             )}
           </p>
           <a href={upstream + '/tree/' + library.commit} target="_blank" rel="noreferrer">
@@ -353,6 +358,10 @@ export default function Browse({
               ))
             : rows.map((row, i) => {
                 const { entry, release, guided, formats, current } = row;
+                const unavailable = row.requestFields.reduce(
+                  (sum, { support }) => sum + (support?.excluded.length ?? 0),
+                  0
+                );
                 return (
                   <div role="listitem" key={release.path}>
                     <button
@@ -386,6 +395,21 @@ export default function Browse({
                             t('Source only', 'Nur Quelle')
                           )}
                         </span>
+                        {limited(row) && (
+                          <span className="libraryTag caution">
+                            {row.requestFields.some(({ support }) => !support)
+                              ? t(
+                                  'Buyer field figures unavailable',
+                                  'Zahlen zu Kundenfeldern nicht verfügbar'
+                                )
+                              : unavailable === 1
+                                ? t('1 buyer field unavailable', '1 Kundenfeld nicht verfügbar')
+                                : t(
+                                    unavailable + ' buyer fields unavailable',
+                                    unavailable + ' Kundenfelder nicht verfügbar'
+                                  )}
+                          </span>
+                        )}
                         {guided && !['classic', 'attention', 'zip', 'both'].includes(coverage) ? (
                           <small>
                             {guideHints[guided] ??
@@ -436,7 +460,17 @@ function Details({
   onSelect: (row: LibraryRow) => void;
 }) {
   const t = useText();
-  const { entry, release, guided, formats, secondary } = row;
+  const { entry, release, guided, formats, secondary, requestFields } = row;
+  // A map, so that a reason named like something every object has is not taken for a known one.
+  const reasons = new Map([
+    [
+      'conflictingType',
+      t(
+        'The published template gives this position two conflicting types, so no rule can be written for it.',
+        'Die veröffentlichte Vorlage gibt dieser Position zwei widersprüchliche Typen. Dafür kann keine Regel geschrieben werden.'
+      ),
+    ],
+  ]);
   const c = release.checks;
   const guide = guided && catalogue[guided];
   const notes = guide && 'key' in guide && guide.notes;
@@ -575,6 +609,135 @@ function Details({
         </p>
         {notes && <Feedback kind="hint" message={t(...notes)} />}
       </div>
+      {requestFields.length > 0 && (
+        <section aria-labelledby="request-fields">
+          <h4 id="request-fields">{t('Fields for buyer requests', 'Felder für Kundenanfragen')}</h4>
+          <p>
+            {t(
+              'This counts the positions of this exact release and how many of them a buyer request can require. The figures are built into this version of Studio and need no connection.',
+              'Gezählt werden die Positionen genau dieser Version und wie viele davon eine Kundenanfrage fordern kann. Die Zahlen sind in dieser Studio-Version enthalten und benötigen keine Verbindung.'
+            )}
+          </p>
+          {requestFields.map(({ code, support }) => (
+            <div
+              key={code}
+              className="librarySupport"
+              role="group"
+              aria-label={t(titles(catalogue[code])[0], titles(catalogue[code])[1])}
+            >
+              {requestFields.length > 1 && (
+                <strong>{t(titles(catalogue[code])[0], titles(catalogue[code])[1])}</strong>
+              )}
+              {support ? (
+                <>
+                  <dl className="libraryChecks">
+                    <div>
+                      <dt>{t('Positions in this release', 'Positionen in dieser Version')}</dt>
+                      <dd>{support.fields}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('Can be required', 'Können gefordert werden')}</dt>
+                      <dd>{support.usable}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('Cannot be required', 'Können nicht gefordert werden')}</dt>
+                      <dd className={support.excluded.length ? 'needsCheck' : ''}>
+                        {support.excluded.length}
+                      </dd>
+                    </div>
+                  </dl>
+                  {support.operators.length > 0 && (
+                    <>
+                      <h5>
+                        {t(
+                          'Checks a request can ask for',
+                          'Prüfungen, die eine Anfrage verlangen kann'
+                        )}
+                      </h5>
+                      <ul className="libraryOperators">
+                        {support.operators.map(([name, n]) => (
+                          <li key={name}>
+                            {t(operatorLabels[name][0], operatorLabels[name][1])} ·{' '}
+                            {n === 1
+                              ? t('1 position', '1 Position')
+                              : n + ' ' + t('positions', 'Positionen')}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {support.excluded.length > 0 && (
+                    <>
+                      <h5>
+                        {t(
+                          'Positions that cannot be required',
+                          'Positionen, die nicht gefordert werden können'
+                        )}
+                      </h5>
+                      <ul className="libraryExcluded">
+                        {support.excluded.map(({ field, reason }) => (
+                          <li key={field}>
+                            <code>{field}</code>
+                            <span>
+                              {reasons.get(reason) ??
+                                t('Reason code', 'Grund-Code') + ' · ' + reason}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </>
+              ) : (
+                <p className="needsCheck">
+                  {t(
+                    'The figures for this release do not match this version of Studio and are not shown. The buyer request designer lists the fields the server offers.',
+                    'Die Zahlen für diese Version passen nicht zu dieser Studio-Version und werden nicht angezeigt. Die Felder des Servers stehen unter „Anforderungen gestalten“.'
+                  )}
+                </p>
+              )}
+            </div>
+          ))}
+          <dl className="libraryNote libraryMeaning">
+            <div>
+              <dt>{t('Guided', 'Geführt')}</dt>
+              <dd>
+                {t(
+                  'Studio has a form for this exact release.',
+                  'Studio hat ein Formular für genau diese Version.'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('Field support', 'Feldunterstützung')}</dt>
+              <dd>
+                {t(
+                  'The positions counted above and the checks a buyer request can ask for.',
+                  'Die oben gezählten Positionen und die Prüfungen, die eine Kundenanfrage verlangen kann.'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('Conformance', 'Konformität')}</dt>
+              <dd>
+                {t(
+                  'Whether one product meets the template and a request. Studio checks each product, and the check on the server decides.',
+                  'Ob ein Produkt die Vorlage und eine Anfrage erfüllt. Studio prüft jedes Produkt; maßgeblich ist die Prüfung auf dem Server.'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('Acceptance by a receiver', 'Annahme beim Empfänger')}</dt>
+              <dd>
+                {t(
+                  'Whether another system takes the package. Only that system can show it. Nothing on this page tests it.',
+                  'Ob ein anderes System das Paket annimmt. Das kann nur dieses System zeigen. Diese Seite prüft es nicht.'
+                )}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      )}
       <section>
         <h4>{t('Synthetic example checks', 'Prüfungen mit Beispieldaten')}</h4>
         <p>

@@ -9,6 +9,59 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Catalogue field support · 2026-12-19
+
+**P3 · Supplier Studio catalogue.** The IDTA catalogue said whether a release
+is guided, but not what a buyer request can use in it. The only way to learn
+that was to open the Buyer Requirements Designer for one guide at a time,
+which asks the service for that guide's field list. Doing the same for the
+whole catalogue would take 77 requests.
+The guide compiler now writes `frontend/src/studio/buyerFieldSupport.json`
+next to `clientRelease.json`. For each of the 77 guides of the client release
+it counts the positions of the compiled field list, the positions that
+accept each check, and every position that cannot be required, with the
+reason. The counts come from the same field lists whose digests
+`clientRelease.json` pins as `buyerFields`, and each entry repeats its
+digest. `clientRelease.json` and `guidePins.json` are byte for byte the same
+as before, so pins, hashes and earlier client releases are unchanged.
+The catalogue page reads the report from the bundle and asks the service for
+nothing more. It uses an entry only when the client release, the guide
+release and the field digest match its own pins and the totals are
+consistent. If an entry fails these checks, the page hides that guide’s
+figures, shows a warning and includes the release in the limits filter.
+A second guide on the same row keeps its own figures when its entry passes.
+At the pinned IDTA commit the report holds 8,095 positions, 8,094 usable. The
+one exception is `TransformationMechanism.RackDrive.MovingPart` in
+`02021@1.0.3`, reason `conflictingType`.
+The report gives totals per check and lists unavailable positions.
+The Buyer Requirements Designer shows the checks for each usable position.
+They do not say that a product conforms or that a receiving system accepts a
+package, and the page states that.
+Tests in `backend/tests/test_studio_requirements.py`,
+`backend/tests/test_studio_release_manifest.py`,
+`frontend/src/studio/libraryIndex.test.ts` and
+`frontend/src/studio/TemplateLibrary.test.tsx` hold the totals, the entries
+for both `02001@1.0.3` templates, both `02004` patches, `02034`, `02066` and
+`02021@1.0.3`, and the fallback for a report that names another client
+release, guide release or digest. A consistent edit to an operator count
+or reason can still pass the browser checks. The compiler's `--check` and
+the backend comparison against the generated text catch such edits.
+The browser also withholds figures when the presence check is missing
+or covers fewer than the stated number of usable positions. Both cases
+previously passed the consistency check in `libraryIndex.ts`.
+A Chromium test records page requests from navigation through filtering,
+saving the CSV and opening several releases. It rejects requests to
+`/api/studio/requirements` throughout and, after the catalogue loads, any
+request under `/api/` or with `buyerFieldSupport` in its URL. All 72 cases
+in the fault list for the compiler, counts, index, page and CSV export
+failed a test when applied one at a time. A separate fault that ignored
+limits on the second guide exposed a gap in both the filter and page tests.
+Both now catch it. The compiler builds each field list once and uses that
+projection for both the release digest and the support report.
+The new German filter label was cut off on desktop and mobile, and the
+release tab split a word at 320 px. The layout now reserves space for both.
+The keyboard test checks the tab and measures the label at five widths.
+
 ### Studio dependency boundaries · 2026-12-19
 
 **P3 · Supplier Studio.** Supplier Studio loaded parts of the classic

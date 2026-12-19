@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel
 
@@ -202,3 +202,35 @@ def fields_for_root(code: str, entry: dict, root: dict) -> FieldCatalogue:
         sourceSha256=entry["sha256"],
         fields=list(_fields(root)),
     )
+
+
+def field_support(page: FieldCatalogue) -> dict:
+    """
+    Count what a buyer request can refer to in one release.
+
+    Every position is either usable, with at least one operator, or excluded
+    with the reason. A position without either would be a silent gap, so it
+    is refused here and never counted.
+    """
+    operators: dict[str, int] = {}
+    excluded = []
+    for field in page.fields:
+        if field.operators and field.unavailableReason is None:
+            for operator in field.operators:
+                operators[operator] = operators.get(operator, 0) + 1
+        elif not field.operators and field.unavailableReason:
+            excluded.append({"field": field.field, "reason": field.unavailableReason})
+        else:
+            raise releases.ReleaseMismatch(
+                "A buyer field must have operators or a reason, never both or neither."
+            )
+    return {
+        "fields": len(page.fields),
+        "usable": len(page.fields) - len(excluded),
+        "operators": {
+            name: operators[name]
+            for name in get_args(Operator)
+            if name in operators
+        },
+        "excluded": excluded,
+    }
