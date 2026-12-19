@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
       - name: aas-server
-        image: eclipsebasyx/aas-server:2.0.0-SNAPSHOT
+        image: eclipsebasyx/aas-environment:2.0.0-milestone-17
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 4001
@@ -35,21 +35,26 @@ spec:
         env:
         - name: SERVER_PORT
           value: "4001"
-        - name: BASYX_AASSERVER_BACKEND
+        # Settings of the BaSyx 2 AAS Environment, the same as in
+        # docker-compose.yaml. With the InMemory backend the server keeps
+        # shells and submodels in memory: a restart of the pod empties it.
+        - name: BASYX_BACKEND
           valueFrom:
             configMapKeyRef:
               name: dataspace-config
               key: BASYX_BACKEND
-        - name: BASYX_AASSERVER_AASXUPLOAD_ENABLED
+        # Registers each shell at the registry, with the address other
+        # pods reach this server at.
+        - name: BASYX_AASREPOSITORY_FEATURE_REGISTRYINTEGRATION
           valueFrom:
             configMapKeyRef:
               name: dataspace-config
-              key: BASYX_AASX_UPLOAD_ENABLED
-        - name: BASYX_AASSERVER_REGISTRY_PATH
-          value: "http://basyx-registry:4002/api/v1/registry"
-        volumeMounts:
-        - name: basyx-data
-          mountPath: /data
+              key: BASYX_REGISTRY_URL
+        - name: BASYX_EXTERNALURL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: BASYX_AAS_SERVER_URL
         livenessProbe:
           httpGet:
             path: /shells
@@ -73,10 +78,6 @@ spec:
           initialDelaySeconds: 30
           periodSeconds: 5
           failureThreshold: 12
-      volumes:
-      - name: basyx-data
-        persistentVolumeClaim:
-          claimName: basyx-data-pvc
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -99,7 +100,7 @@ spec:
     spec:
       containers:
       - name: registry
-        image: eclipsebasyx/aas-registry:2.0.0-SNAPSHOT
+        image: eclipsebasyx/aas-registry-log-mem:2.0.0-milestone-17
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 4002
@@ -115,14 +116,9 @@ spec:
         env:
         - name: SERVER_PORT
           value: "4002"
-        - name: BASYX_REGISTRY_BACKEND
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: BASYX_BACKEND
         livenessProbe:
           httpGet:
-            path: /api/v1/registry
+            path: /shell-descriptors
             port: 4002
           initialDelaySeconds: 30
           periodSeconds: 10
@@ -130,9 +126,19 @@ spec:
           failureThreshold: 3
         readinessProbe:
           httpGet:
-            path: /api/v1/registry
+            path: /shell-descriptors
             port: 4002
           initialDelaySeconds: 20
           periodSeconds: 5
           timeoutSeconds: 5
           failureThreshold: 3
+        # With the CPU limit above the registry needed 45 to 62 seconds to
+        # answer in local runs. The liveness probe alone restarts it after 50.
+        startupProbe:
+          httpGet:
+            path: /shell-descriptors
+            port: 4002
+          initialDelaySeconds: 20
+          periodSeconds: 5
+          timeoutSeconds: 5
+          failureThreshold: 36

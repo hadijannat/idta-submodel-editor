@@ -62,11 +62,14 @@ after that finds no record and unpublishes nothing. The earlier code has the
 same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
-The Kubernetes manifests for BaSyx were read and not run. They name
-`eclipsebasyx/aas-server:2.0.0-SNAPSHOT`, a tag the image registry does not
-list, and they use the registry path of BaSyx 1 (`/api/v1/registry`) as
-setting and as probe. The BaSyx 2 registry that Compose now runs answers
-500 on that path.
+The dataspace component of the Kubernetes manifests is not switched on in
+the base or in an overlay. Switched on in the production overlay, the
+`namePrefix` of the overlay renames the services (`prod-basyx-registry`),
+and the addresses in `dataspace-config` keep the names without the prefix
+(`http://basyx-registry:4002`). The rendered overlay shows this for every
+dataspace address, so the BaSyx server would not reach the registry there.
+The Mnestix deployment of the component names
+`mnestix/mnestix-browser:3.2.1`, a tag the image registry does not list.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -229,7 +232,37 @@ worker would be reported as unhealthy. Compose now asks the worker with
 `celery inspect ping`. Against a local worker and the Redis of Compose the
 command exits with 0, and with 69 when no worker runs. It was not run inside
 the worker container, because the image could not be built.
-Not checked: the Kubernetes deployment, which was read and not run, the
+**P2 · Dataspace.** The BaSyx part of the Kubernetes manifests could not
+start. The AAS server named `eclipsebasyx/aas-server:2.0.0-SNAPSHOT`, a tag
+the image registry does not list, and both probes of the registry asked for
+`/api/v1/registry`, which the BaSyx 2 registry answers with 500. The
+manifests now name the two images Compose runs (`aas-environment` and
+`aas-registry-log-mem`, both `2.0.0-milestone-17`) with the same settings,
+three of them read from `dataspace-config`, and probe the registry on
+`/shell-descriptors`.
+The server mounted a claim of 5Gi at `/data`. The image has no such
+directory and keeps its data in memory: after a restart the server had no
+shell and the registry no descriptor. The mount and the claim are removed,
+and so is the unused volume of the same kind in Compose. The docs say that
+a restart empties both.
+With the CPU limit of the manifest the registry needed 45 to 62 seconds to
+answer in five local runs, and its liveness probe alone restarts a
+container that does not answer by second 50. The registry has a startup
+probe now.
+No cluster was run. `kind` created its node, and the container runtime
+inside the node could not start a pod in the sandbox. Instead, `kubectl
+kustomize` renders the base, both overlays and, in a copy, the production
+overlay with the component switched on, and every rendered resource is
+valid for the schemas of Kubernetes 1.31. Both containers were started with
+Docker from the rendered deployments, with the image, the settings and the
+CPU and memory limits of the manifest, and the probes were replayed with
+their timing: the server passed its startup probe after 30 seconds and the
+registry after 45, and no probe would have restarted a container. A
+fictional shell stored on the server appears in the registry with
+`http://basyx-aas-server:4001`.
+Not checked: a Kubernetes cluster, which could not be run, and the other
+deployments of the dataspace component (DTR, EDC, Vault, Postgres,
+Mnestix), which were rendered and not started. Also not checked: the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend, worker and PLC
 bridge images of Docker Compose were not built: in the sandbox the image

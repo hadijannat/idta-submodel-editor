@@ -13,7 +13,6 @@ data:
   BASYX_AAS_SERVER_URL: "http://basyx-aas-server:4001"
   BASYX_REGISTRY_URL: "http://basyx-registry:4002"
   BASYX_BACKEND: "InMemory"
-  BASYX_AASX_UPLOAD_ENABLED: "true"
 
   # Digital Twin Registry (DTR)
   DTR_URL: "http://dtr:4003"

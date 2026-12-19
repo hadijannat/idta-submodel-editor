@@ -197,8 +197,6 @@ services:
       # containers reach this server at.
       - BASYX_AASREPOSITORY_FEATURE_REGISTRYINTEGRATION=http://basyx-registry:4002
       - BASYX_EXTERNALURL=http://basyx-aas-server:4001
-    volumes:
-      - basyx_data:/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:4001/shells"]
       interval: 30s
@@ -571,8 +569,6 @@ volumes:
   vault_data:
     driver: local
   postgres_dataspace_data:
-    driver: local
-  basyx_data:
     driver: local
 
 networks:
