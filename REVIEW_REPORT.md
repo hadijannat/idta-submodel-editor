@@ -151,13 +151,22 @@ allowed range and outside their type, for a Property and for each end of a
 Range, with the limits of the type in the schema and without them. The
 same review measured every time limit in the tests against what its test
 takes with coverage. One was within four times: 20,000 Ranges of long
-integers against three seconds. That test now checks 5,000, which the
-fault it guards against would take six seconds over, and the test of many
-different limits checks 10,500 values instead of 21,000. Three more timed
-tests send less for the same reason: 10,000 long JSON numbers instead of
-20,000, 14,000 values for the text rules instead of 20,000, and 150 rows
-of a batch instead of 300. With coverage, the slowest of the timed backend
-tests now takes about a third of a second of its three.
+integers against three seconds. That test now checks 5,000, and the test
+of many different limits checks 10,500 values instead of 21,000. Three
+more timed tests send less for the same reason: 10,000 long JSON numbers
+instead of 20,000, 14,000 values for the text rules instead of 20,000, and
+150 rows of a batch instead of 300. With coverage, the slowest of the
+timed backend tests takes a third to a half of a second of its three.
+A tenth review found that sending less had left three of these clocks
+unable to tell what they were set to tell. Reading the limits again for
+every end costs about two seconds for 5,000 Ranges, turning each long JSON
+number into a decimal a little under three for 10,000, and writing each
+one out about three for 14,000, so each of the three tests passed, or
+failed by a hair, with its fault in place. Tests that count steps caught
+all three faults throughout. The three timed tests now count as well: the
+limits that are read, that a long integer stays the integer it is, and
+what is written out. Each fails for its fault without the clock, which
+remains as a coarse guard against a cost several times the present one.
 The exponent of a number is now counted in its text. Asking the number for
 it laid out all its digits, which was more than half the cost of reading a
 long one: the figures for long text above are half what they were.

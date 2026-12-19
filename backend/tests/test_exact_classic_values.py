@@ -823,7 +823,11 @@ class TestLongInput:
     ):
         # A JSON number arrives as an integer. Each was converted to a decimal
         # twice and written out as text once: 20,000 took fourteen seconds,
-        # ten times what the same digits took as text. Half as many are sent.
+        # ten times what the same digits took as text. The clock is a coarse
+        # guard for the 10,000 here: one such conversion alone stays under
+        # it, so the number is also checked to stay the integer it is.
+        from app.services import validation
+
         item = {"idShort": "Item", "modelType": "Property", "valueType": value_type}
         schema = {
             "elements": [
@@ -844,6 +848,8 @@ class TestLongInput:
         elapsed = time.perf_counter() - started
         assert {error.code for error in errors} == codes
         assert len(errors) == (10_000 if codes else 0)
+        assert validation._as_number(longest, True) is longest
+        assert validation._as_number(-longest, True) == -longest
         assert elapsed < 3
 
     @pytest.mark.parametrize(
@@ -932,10 +938,21 @@ class TestLongInput:
             assert (("Window", "range_order") in codes) is swapped, (low, high)
 
     @pytest.mark.parametrize("as_text", [False, True], ids=["numbers", "text"])
-    def test_many_long_range_ends_meet_long_limits_at_once(self, as_text):
-        # Both limits were read again for each end of each Range: 20,000
-        # Ranges of JSON numbers took twenty-four seconds, so 5,000 of them
-        # would take six.
+    def test_many_long_range_ends_meet_long_limits_at_once(self, as_text, monkeypatch):
+        # Both limits were read again for each end of each Range, and each
+        # JSON number was turned into a decimal to be compared: 20,000 Ranges
+        # took twenty-four seconds. The limits read are counted. The clock is
+        # a coarse guard: reading the limits again costs about two seconds
+        # for the 5,000 Ranges here, and comparing as decimals about five.
+        from app.services import validation
+
+        read = []
+        read_limit = validation._read_limit
+        monkeypatch.setattr(
+            validation,
+            "_read_limit",
+            lambda limit: read.append(limit) or read_limit(limit),
+        )
         longest = 10**4300 - 1
         item = {
             "idShort": "Item",
@@ -968,6 +985,7 @@ class TestLongInput:
         assert {error.code for error in errors} == {"out_of_range"}
         assert len(errors) == count
         assert all("at most" in error.message for error in errors)
+        assert sorted(read) == ["-" + "9" * 4300, "9" * 4299]
         assert elapsed < 3
 
     @pytest.mark.parametrize(
@@ -1183,8 +1201,8 @@ class TestLongInput:
     ):
         # A fixed number of kept limits was used up by a template with more
         # limits than that: every value then had both of its limits read
-        # and rounded again, and 20,000 ordinary values took sixteen seconds,
-        # so the 10,500 here would take eight.
+        # and rounded again, and 20,000 ordinary values took sixteen seconds.
+        # What is read and rounded is counted; the clock is a coarse guard.
         from app.services import validation
 
         read, rounded = [], []
@@ -1412,10 +1430,22 @@ class TestLongInput:
         )
         assert [error.code for error in errors] == ["pattern_mismatch"]
 
-    def test_many_long_json_numbers_meet_the_text_rules_at_once(self):
+    def test_many_long_json_numbers_meet_the_text_rules_at_once(self, monkeypatch):
         # With a pattern, a value list or examples, each integer was written
-        # out to be compared: eight seconds for 20,000, on `main` as well,
-        # so the 14,000 here would take more than five.
+        # out to be compared: eight seconds for 20,000, on `main` as well.
+        # What is written out is counted. The clock is a coarse guard: the
+        # 14,000 here would take about three seconds, which is the bound.
+        from app.services import validation
+
+        written = []
+        as_text = validation._as_text
+        monkeypatch.setattr(
+            validation,
+            "_as_text",
+            lambda value, longest: (
+                written.append(as_text(value, longest)) or written[-1]
+            ),
+        )
         item = {
             "idShort": "Item",
             "modelType": "Property",
@@ -1449,6 +1479,7 @@ class TestLongInput:
         assert errors == []
         assert {warning.code for warning in warnings} == {"not_in_value_list"}
         assert len(warnings) == 7_000
+        assert len(written) >= 14_000 and set(written) == {None}
         assert elapsed < 3
 
     def test_many_long_doubles_in_a_form_a_float_reads_are_checked_at_once(self):
@@ -2536,13 +2567,14 @@ class TestANumberBesideItsText:
             *("0", "-0", "+5", "007", "5", " 5 ", "256", "-1", "1.0", "1e2"),
             *("9" * 18, "9" * 19, "-" + "9" * 18, "+" + "9" * 17, "5 5", "", "+"),
             *("\u0665", "\uff15", "0x10", "1_0", "abc", None, [5], {"a": 5}),
-            *(Decimal("5"), Decimal("5.5")),
+            *(Decimal("5"), Decimal("5.5"), "+-5", "-+5", "--5", "x5"),
         ]
         lows = [None, 0, "0", -(2**64) - 1]
         highs = [None, 10, "10", 2**64, 2**64 + 1]
         limits = [{"min": low, "max": high} for low in lows for high in highs]
         limits += [{"min": True, "max": "abc"}, {"min": "-1", "max": "2.5"}]
         limits += [{"min": True, "max": None}, {"min": True, "max": 10}]
+        limits += [{"min": None, "max": True}, {"min": 0, "max": True}]
         limits += [{"min": 2.5, "max": Decimal("7.5")}, {"min": 5, "max": "1e400"}]
         limits += [{"min": 2**64 + 2**63, "max": 2**65}]
         types = ["xs:int", "xs:unsignedLong", "xs:integer", "xs:decimal", "xs:double"]
@@ -2614,20 +2646,23 @@ class TestANumberBesideItsText:
             ("xs:negativeInteger", {"min": None, "max": "10"}, "0"),
         ],
     )
-    @pytest.mark.parametrize("declared", [True, False], ids=["declared", "known"])
+    @pytest.mark.parametrize("declared", ["declared", "empty", "known"])
     def test_a_value_within_its_allowed_range_is_still_held_to_its_type(
         self, value_type, allowed, value, declared
     ):
         # A template may allow more than the type holds. The limits of the
-        # type are in the schema as the parser gives it, and they are known
-        # for an integer type where a schema does not carry them.
+        # type are in the schema as the parser gives it, which leaves them
+        # empty for the 64-bit types, and they are known for an integer type
+        # where a schema does not carry them.
         from app.utils.xsd_mapping import get_integer_bounds
 
         low, high = get_integer_bounds(value_type)
         item = {"idShort": "Item", "valueType": value_type, "allowedRange": allowed}
         item["cardinality"] = "[0..1]"
-        if declared:
+        if declared == "declared":
             item["constraints"] = {"min": low, "max": high}
+        elif declared == "empty":
+            item["constraints"] = {"min": None, "max": None}
         inside = 5 if high is None or high >= 5 else -5
         for model_type, forms in (
             ("Property", [{"value": value}, {"value": inside}]),
@@ -2645,6 +2680,24 @@ class TestANumberBesideItsText:
                 assert str(low if low is not None and int(value) < low else high) in (
                     error.message
                 )
+
+    def test_an_empty_allowed_range_leaves_the_limits_of_the_schema_in_force(self):
+        # The limits of the schema are the limits of the type today. Were
+        # they ever narrower, an allowed range without an end must not end
+        # the check before they are met.
+        item = {
+            "idShort": "Item",
+            "modelType": "Property",
+            "valueType": "xs:int",
+            "allowedRange": {"min": None, "max": None},
+            "constraints": {"min": 0, "max": 100},
+        }
+        form = {"items": [{"value": 150}, {"value": "-1"}, {"value": 100}]}
+        errors, _ = validate_form_data(_list_of(item), {"elements": {"Values": form}})
+        assert [error.message for error in errors] == [
+            "Value must be at most 100 (range of the value type)",
+            "Value must be at least 0 (range of the value type)",
+        ]
 
     def test_what_is_learned_of_a_type_is_kept_for_a_name_of_ordinary_length_only(self):
         from app.services import validation

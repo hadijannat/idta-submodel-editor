@@ -310,7 +310,7 @@ describe('a type that does not keep every digit', () => {
     }
     const refused = ['+', '+-1', '1e+', '1e+-1', '.e1', '._1', '1_.5', '1e_1', '1e1_', '1+1'];
     // The letters beside the digits in the table of letters are no digits.
-    const beside = ['1/', '1:', '/1', ':1', '1_:', '1./', '1e:', '1e/1'];
+    const beside = ['1/', '1:', '/1', ':1', '1_:', '1_/', '1./', '1e:', '1e/1'];
     for (const text of [
       ...refused,
       ...beside,
