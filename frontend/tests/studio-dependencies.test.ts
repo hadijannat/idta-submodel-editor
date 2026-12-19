@@ -191,15 +191,30 @@ const source = (path: string) => {
 };
 
 // Parsing the tree is most of the work of this file. It is done once here, so
-// that it is a step of its own and not part of whichever test runs first.
-beforeAll(() => {
+// that it is not part of whichever test runs first, and in two steps of about
+// the same size, so that each has the time limit of a step to itself.
+const toRead = [...real].filter(([path]) => production(path));
+const firstHalf = (() => {
+  const all = toRead.reduce((sum, [, text]) => sum + text.length, 0);
+  let seen = 0;
+  return toRead.findIndex(([, text]) => (seen += text.length) * 2 >= all) + 1;
+})();
+// Printed and not asserted: a step grows with the tree, and a run shows how near its limit it is.
+const timed = (what: string, work: () => void) => {
   const started = performance.now();
-  edgesOf(real, ALIASES, production);
-  // Printed and not asserted: the step grows with the tree, and a run shows how near its limit it is.
-  console.info(
-    `read the imports of ${real.size} files in ${Math.round(performance.now() - started)} ms`
-  );
-});
+  work();
+  console.info(`${what} in ${Math.round(performance.now() - started)} ms`);
+};
+beforeAll(() =>
+  timed(`read the imports of ${firstHalf} of ${toRead.length} files`, () => {
+    for (const [path, text] of toRead.slice(0, firstHalf)) importsOf(path, text);
+  })
+);
+beforeAll(() =>
+  timed(`read the imports of the other ${toRead.length - firstHalf} files and resolved all`, () => {
+    edgesOf(real, ALIASES, production);
+  })
+);
 
 describe('the source tree', () => {
   it('was read', () => {
