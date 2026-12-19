@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
       - name: edc-data-plane
-        image: ghcr.io/eclipse-tractusx/edc-dataplane-hashicorp-vault:0.7.3
+        image: tractusx/edc-dataplane-hashicorp-vault:0.7.3
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 19290
@@ -39,6 +39,47 @@ spec:
             memory: "1Gi"
             cpu: "500m"
         env:
+        # EDC Identity
+        - name: EDC_PARTICIPANT_ID
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_PARTICIPANT_ID
+        - name: EDC_RUNTIME_ID
+          value: "edc-data-plane"
+        - name: EDC_HOSTNAME
+          value: "edc-data-plane"
+        # Identity (placeholders, see dataspace-config)
+        - name: EDC_IAM_ISSUER_ID
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_ISSUER_ID
+        - name: EDC_IAM_STS_OAUTH_CLIENT_ID
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_CLIENT_ID
+        - name: EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS
+        - name: EDC_IAM_STS_OAUTH_TOKEN_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_TOKEN_URL
+        - name: EDC_IAM_STS_DIM_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_DIM_URL
+        - name: TX_IAM_IATP_BDRS_SERVER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_BDRS_SERVER_URL
         # Data plane ports
         - name: WEB_HTTP_PORT
           value: "19290"
@@ -52,7 +93,9 @@ spec:
           value: "19292"
         - name: WEB_HTTP_CONTROL_PATH
           value: "/control"
-        # Control plane
+        # Control plane. The data plane registers itself there.
+        - name: EDC_DPF_SELECTOR_URL
+          value: "http://edc-control-plane:19195/control/v1/dataplanes"
         - name: EDC_CONTROLPLANE_VALIDATION_ENDPOINT
           value: "http://edc-control-plane:19195/control/token"
         # Vault
@@ -71,26 +114,58 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: VAULT_HEALTH_CHECK_ENABLED
+        # PostgreSQL
+        - name: EDC_DATASOURCE_DEFAULT_URL
+          value: "jdbc:postgresql://postgres-dataspace:5432/edc"
+        - name: EDC_DATASOURCE_DEFAULT_USER
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_DB_USER
+        - name: EDC_DATASOURCE_DEFAULT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_DB_PASSWORD
+        # The EDC creates the tables of a store only when the store has a data
+        # source of its own with these four settings.
+        - name: EDC_DATASOURCE_DATAPLANE_NAME
+          value: "dataplane"
+        - name: EDC_DATASOURCE_DATAPLANE_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_DATAPLANE_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_DATAPLANE_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        - name: EDC_DATASOURCE_ACCESSTOKENDATA_NAME
+          value: "accesstokendata"
+        - name: EDC_DATASOURCE_ACCESSTOKENDATA_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_ACCESSTOKENDATA_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_ACCESSTOKENDATA_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        # The EDC serves its checks on the default port
         livenessProbe:
           httpGet:
-            path: /public/health
-            port: 19291
+            path: /api/check/liveness
+            port: 19290
           initialDelaySeconds: 60
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
         readinessProbe:
           httpGet:
-            path: /public/health
-            port: 19291
+            path: /api/check/readiness
+            port: 19290
           initialDelaySeconds: 30
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
         startupProbe:
           httpGet:
-            path: /public/health
-            port: 19291
+            path: /api/check/startup
+            port: 19290
           initialDelaySeconds: 30
           periodSeconds: 5
           failureThreshold: 12

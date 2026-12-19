@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
       - name: edc-control-plane
-        image: ghcr.io/eclipse-tractusx/edc-controlplane-postgresql-hashicorp-vault:0.7.3
+        image: tractusx/edc-controlplane-postgresql-hashicorp-vault:0.7.3
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 19191
@@ -53,6 +53,41 @@ spec:
               key: EDC_PARTICIPANT_ID
         - name: EDC_IDS_ID
           value: "urn:connector:edc-control-plane"
+        - name: EDC_RUNTIME_ID
+          value: "edc-control-plane"
+        - name: EDC_HOSTNAME
+          value: "edc-control-plane"
+        # Identity (placeholders, see dataspace-config)
+        - name: EDC_IAM_ISSUER_ID
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_ISSUER_ID
+        - name: EDC_IAM_STS_OAUTH_CLIENT_ID
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_CLIENT_ID
+        - name: EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS
+        - name: EDC_IAM_STS_OAUTH_TOKEN_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_TOKEN_URL
+        - name: EDC_IAM_STS_DIM_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_DIM_URL
+        - name: TX_IAM_IATP_BDRS_SERVER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_BDRS_SERVER_URL
         # API ports
         - name: WEB_HTTP_PORT
           value: "19191"
@@ -118,32 +153,99 @@ spec:
             secretKeyRef:
               name: dataspace-secrets
               key: EDC_DB_PASSWORD
+        # The EDC creates the tables of a store only when the store has a data
+        # source of its own with these four settings.
+        - name: EDC_DATASOURCE_ASSET_NAME
+          value: "asset"
+        - name: EDC_DATASOURCE_ASSET_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_ASSET_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_ASSET_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        - name: EDC_DATASOURCE_CONTRACTDEFINITION_NAME
+          value: "contractdefinition"
+        - name: EDC_DATASOURCE_CONTRACTDEFINITION_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_CONTRACTDEFINITION_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_CONTRACTDEFINITION_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        - name: EDC_DATASOURCE_CONTRACTNEGOTIATION_NAME
+          value: "contractnegotiation"
+        - name: EDC_DATASOURCE_CONTRACTNEGOTIATION_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_CONTRACTNEGOTIATION_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_CONTRACTNEGOTIATION_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        - name: EDC_DATASOURCE_POLICY_NAME
+          value: "policy"
+        - name: EDC_DATASOURCE_POLICY_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_POLICY_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_POLICY_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        - name: EDC_DATASOURCE_POLICY-MONITOR_NAME
+          value: "policy-monitor"
+        - name: EDC_DATASOURCE_POLICY-MONITOR_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_POLICY-MONITOR_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_POLICY-MONITOR_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        - name: EDC_DATASOURCE_TRANSFERPROCESS_NAME
+          value: "transferprocess"
+        - name: EDC_DATASOURCE_TRANSFERPROCESS_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_TRANSFERPROCESS_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_TRANSFERPROCESS_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        - name: EDC_DATASOURCE_BPN_NAME
+          value: "bpn"
+        - name: EDC_DATASOURCE_BPN_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_BPN_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_BPN_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+        - name: EDC_DATASOURCE_EDR_NAME
+          value: "edr"
+        - name: EDC_DATASOURCE_EDR_URL
+          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+        - name: EDC_DATASOURCE_EDR_USER
+          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+        - name: EDC_DATASOURCE_EDR_PASSWORD
+          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
         # API Key
         - name: EDC_API_AUTH_KEY
           valueFrom:
             secretKeyRef:
               name: dataspace-secrets
               key: EDC_API_KEY
+        # The EDC serves its checks on the default port
         livenessProbe:
           httpGet:
-            path: /management/v2/health
-            port: 19192
+            path: /api/check/liveness
+            port: 19191
           initialDelaySeconds: 120
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
         readinessProbe:
           httpGet:
-            path: /management/v2/health
-            port: 19192
+            path: /api/check/readiness
+            port: 19191
           initialDelaySeconds: 60
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
         startupProbe:
           httpGet:
-            path: /management/v2/health
-            port: 19192
+            path: /api/check/startup
+            port: 19191
           initialDelaySeconds: 60
           periodSeconds: 10
           failureThreshold: 12

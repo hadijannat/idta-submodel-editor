@@ -44,8 +44,13 @@ TARGETS = ("base", "overlays/development", "overlays/production")
 COMPONENT = "base/dataspace"
 
 # Hosts outside the render that an address may name. Host -> reason.
-# Nothing in the manifests needs one today.
-EXTERNAL_HOSTS: dict[str, str] = {}
+# The two below are placeholders of the dataspace component and name no
+# host: the top-level domain .invalid never resolves. The EDC does not start
+# without the two settings, and a real dataspace gives each its own address.
+EXTERNAL_HOSTS: dict[str, str] = {
+    "dim.invalid": "placeholder for the wallet of a real dataspace, names no host",
+    "bdrs.invalid": "placeholder for the BPN directory of a real dataspace, names no host",
+}
 
 # Hosts that mean the pod itself or, in a browser origin, the user's machine.
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1", "::"}

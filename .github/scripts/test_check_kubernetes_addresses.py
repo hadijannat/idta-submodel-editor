@@ -331,7 +331,7 @@ class RepositoryManifestTests(unittest.TestCase):
             "Deployment/prod-dtr container dtr env SPRING_DATASOURCE_URL: postgresql://postgres-dataspace:5432",
             failures,
         )
-        self.assertEqual(len(failures), 21)
+        self.assertEqual(len(failures), 26)
 
 
 if __name__ == "__main__":

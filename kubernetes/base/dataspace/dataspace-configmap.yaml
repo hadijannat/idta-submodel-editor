@@ -6,7 +6,8 @@ metadata:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: dataspace-config
 data:
-  # Dataspace feature flag
+  # Dataspace feature flag. The backend deployment does not read it yet, see
+  # kustomization.yaml.
   DATASPACE_ENABLED: "true"
 
   # BaSyx AAS Server
@@ -29,6 +30,18 @@ data:
   EDC_PUBLIC_URL: "http://edc-control-plane:19194"
   EDC_DSP_CALLBACK_ADDRESS: "http://edc-control-plane:19193/protocol"
 
+  # EDC identity. The control plane and the data plane do not start without
+  # these six. The values are placeholders: with them the connector starts
+  # and serves its management API, and it cannot identify itself to another
+  # connector. The two hosts under .invalid name nothing. Set all six for a
+  # real dataspace.
+  EDC_IAM_ISSUER_ID: "did:web:edc-control-plane"
+  EDC_IAM_STS_OAUTH_CLIENT_ID: "local-client"
+  EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS: "local-sts-client-secret"
+  EDC_IAM_STS_OAUTH_TOKEN_URL: "http://edc-control-plane:19193/protocol/token"
+  EDC_IAM_STS_DIM_URL: "http://dim.invalid"
+  EDC_BDRS_SERVER_URL: "http://bdrs.invalid"
+
   # EDC Data Plane
   EDC_DATA_PLANE_URL: "http://edc-data-plane:19291"
   EDC_DATA_CONTROL_URL: "http://edc-data-plane:19292"
@@ -46,7 +59,8 @@ data:
   MNESTIX_AUTH_FEATURE: "false"
   MNESTIX_TIMESERIES_FEATURE: "true"
 
-  # Integration URLs for backend
+  # Integration URLs for backend. The backend deployment reads none of them
+  # yet, see kustomization.yaml.
   DATASPACE_BASYX_URL: "http://basyx-aas-server:4001"
   DATASPACE_REGISTRY_URL: "http://basyx-registry:4002"
   DATASPACE_DTR_URL: "http://dtr:4003"
