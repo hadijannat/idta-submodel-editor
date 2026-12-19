@@ -45,8 +45,8 @@ publication again. The sandbox provider then issues new asset IDs.
 Docker Compose started its only Celery worker with the `magic-import`
 profile. It now starts it with the `dataspace` profile as well, and the
 worker gets `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend
-does. The Kubernetes manifests have no worker. Without a worker the tasks
-wait in Redis.
+does. The Kubernetes manifests have a worker only with the dataspace
+component. Without a worker the tasks wait in Redis.
 While Redis is unreachable, each request that queues a task waits about 19
 seconds. Unpublishing and transfers queue in the same way.
 A task that starts while dataspace is switched off returns without a change,
@@ -63,22 +63,17 @@ same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
 The dataspace component of the Kubernetes manifests is not switched on in
-the base or in an overlay, and the editor does not use it yet. The manifests
-contain no Redis and no Celery worker, and the backend deployment sets no
-`CELERY_BROKER_URL`, so the backend looks for the queue in its own pod.
-Magic Import queues its jobs through the same setting. The backend
-deployment reads no key of `dataspace-config` either: the addresses built
-into the backend name the Services of the component, but `DATASPACE_ENABLED`
-does not reach it. This is left as it is and written into
-`kubernetes/base/dataspace/kustomization.yaml` and the feature page.
-`DATASPACE_ENABLED` alone would switch on routes that wait about 19 seconds
-for a queue and start nothing. A queue and a worker are workloads of the
-editor itself: the worker runs the image of the backend and needs its
-volume. That image and the frontend image are placeholders at
-`registry.example.com`, so neither was started and a worker could not have
-been. The volume claim of the backend asks for `ReadWriteMany`. The storage
-of the local cluster offers `ReadWriteOnce` only, so the claim stayed
-pending there.
+the base or in an overlay. Without it the manifests have no queue and no
+worker: the backend deployment sets no `CELERY_BROKER_URL`, so the backend
+looks for the queue in its own pod. Magic Import queues its jobs through
+the same setting. It was not examined, without the component or with it.
+The frontend image is a placeholder at `registry.example.com`, as the
+backend image is, and the frontend was not started. The volume claim of the
+backend asks for `ReadWriteMany`. The storage of the local cluster offers
+`ReadWriteOnce` only, so the claim stays pending there until someone makes
+a volume for it. `celery_app.py` schedules a health check of all connections
+every five minutes. Neither Compose nor the component starts the scheduler
+of Celery, so nothing queues that check.
 **P2 · Kubernetes manifests.** The dataspace component did not start
 completely. Switched on in the production overlay and started in a local
 cluster on 2026-12-19, four of its eight deployments became ready: the two
@@ -146,6 +141,50 @@ placeholder identity for the EDC, Vault in development mode and placeholder
 secrets. Its kustomization says so. The control plane keeps four
 `EDC_DATAPLANE_SELECTOR_DEFAULTPLANE` settings that Compose does not have;
 they were not examined.
+**P2 · Kubernetes manifests.** With the dataspace component switched on the
+editor still did not use it. The manifests contained no Redis and no Celery
+worker, the backend deployment set no `CELERY_BROKER_URL`, and it read no
+key of `dataspace-config`, so `DATASPACE_ENABLED` did not reach the backend.
+The component now contains Redis with a volume, as in Compose, and a
+worker. A patch of the component gives the backend deployment the queue,
+`DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN` and `EDC_API_KEY`, the
+settings Compose gives it. Without the component the three renders are the
+same as before, byte for byte.
+The worker runs the image of the backend with the command of Compose. It
+mounts the volume claim of the backend, because the dataspace records are
+files below `/app/cache`, and it reads `ENV`, `SECRET_KEY` and the OIDC
+settings, because it checks them at its start as the backend does. Its
+first start in the cluster failed: the root file system is read-only, and
+Celery found no temporary directory. The worker now has `TMPDIR=/app/tmp`.
+For the cluster the image was built from `backend/Dockerfile` and put into
+a registry on the test machine. A copy of the Dockerfile got lines that
+reach the package mirrors through the proxy of the machine. The test
+renders name that registry in place of `registry.example.com`. The claim of
+the backend got a volume made by hand.
+With the development overlay and the component, 11 of the 12 deployments
+became ready, all but the frontend. Through the API of the backend, with
+two backend pods: a sandbox connection ended as connected, with the checks
+of the DTR and the EDC healthy, and the worker log shows `dataspace.onboard`
+received and succeeded. A fictional publication ended as published. The
+sandbox provider simulates the registration, as recorded above. With the
+worker scaled to zero a second connection stayed at `configuring_edc` with
+one task in Redis. The task was still there after the Redis pod was deleted
+and had started again, and the connection ended as connected once the
+worker ran. The probe of the worker, the ping of Compose, took 3.2 seconds,
+and the worker used 157 MiB of its 512 MiB.
+In production the worker stops with the values of the manifests:
+`SECRET_KEY must be overridden in production environments`, and with a key
+of its own `OIDC_ENABLED must be true in production`. The backend checks
+the same settings. With a
+fictional key, OIDC switched on and a fictional issuer, the production
+overlay with the component had 11 of 12 deployments ready about 165 seconds
+after the first apply, among them three backend pods and the worker. The
+backend answered 401 to a dataspace request without a token, so the routes
+were not exercised there. A task queued from a backend pod was received and
+run by the worker.
+The address check reports no failure for 104 addresses and 267 key
+references. The test that puts the prefix back expects 28 failures, two
+more for the two addresses of the queue.
 **P2 · Kubernetes manifests.** The two overlays put `dev-` and `prod-`
 before the name of every resource. Kustomize then renames the Services but
 not the addresses written in a ConfigMap or a container setting. With the
