@@ -14,7 +14,7 @@ import logging
 import re
 import base64
 import uuid
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from importlib import import_module
 from io import BytesIO
 from typing import Any, Literal
@@ -34,6 +34,7 @@ from app.services.submodel_identity import first_shell, primary_submodel, set_su
 from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
 from app.utils.aasx_reader import SafeAASXReader
 from app.utils.aasx_writer import ConformantAASXWriter
+from app.utils.exact_numbers import exact_integer, exact_number
 from app.config import get_settings
 from app.services.pcf.activity_list import ensure_activity_list_in_submodel
 
@@ -914,19 +915,18 @@ class HydratorService:
         else:
             type_str = str(value_type).lower() if value_type else "xs:string"
 
+        numeric = ("int", "long", "short", "byte", "decimal", "float", "double")
+        if isinstance(value, str) and not value.strip() and any(t in type_str for t in numeric):
+            # Validation takes a number of spaces for a blank. So does this.
+            return None
+
         if any(token in type_str for token in ("int", "long", "short", "byte")):
-            # Parse exactly: a round trip through float changes integers above
-            # 2**53 (xs:long, xs:unsignedLong) and accepts "Infinity".
-            if isinstance(value, bool):
-                number = Decimal(int(value))
-            else:
-                try:
-                    number = Decimal(str(value).strip())
-                except InvalidOperation as exc:
-                    raise ValueError(f"{value!r} is not an integer") from exc
-            if not number.is_finite() or number != number.to_integral_value():
+            # Read exactly and within a length limit. A float rounds integers
+            # above 2**53 (xs:long, xs:unsignedLong) and accepts "Infinity";
+            # an unbounded "1e2000000" expands to two million digits.
+            integer = int(value) if isinstance(value, bool) else exact_integer(value)
+            if integer is None:
                 raise ValueError(f"{value!r} is not an integer")
-            integer = int(number)
             if isinstance(value_type, type) and value_type is not int:
                 # Bounded integer types (xs:unsignedByte ...) check their range.
                 return value_type(integer)
@@ -934,10 +934,10 @@ class HydratorService:
         if "decimal" in type_str:
             if isinstance(value, Decimal):
                 return value
-            try:
-                return Decimal(str(value))
-            except (InvalidOperation, ValueError) as exc:
-                raise ValueError(f"{value!r} is not a decimal") from exc
+            number = exact_number(value)
+            if number is None:
+                raise ValueError(f"{value!r} is not a decimal")
+            return number
         if any(t in type_str for t in ["float", "double"]):
             return float(value)
         if "bool" in type_str:

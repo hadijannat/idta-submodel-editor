@@ -9,6 +9,7 @@ import type {
   FormatHintSchema,
   UIElementSchema,
 } from '../types/ui-schema';
+import { compareForType, integerLimits } from './exactNumbers';
 
 /** Segments of a form path that are structure, not element names. */
 const STRUCTURAL_SEGMENTS = new Set([
@@ -221,17 +222,22 @@ export function requirementError(schema: UIElementSchema, value: unknown): strin
     return `Does not match the pattern required by the template: ${schema.pattern}`;
   }
 
-  const numeric = Number(text);
-  if (!Number.isNaN(numeric)) {
-    for (const bounds of [schema.allowedRange, schema.constraints]) {
-      if (!bounds) continue;
-      if (bounds.min !== null && bounds.min !== undefined && numeric < bounds.min) {
-        return `Must be at least ${bounds.min}`;
-      }
-      if (bounds.max !== null && bounds.max !== undefined && numeric > bounds.max) {
-        return `Must be at most ${bounds.max}`;
-      }
-    }
+  return limitError(schema, text);
+}
+
+/**
+ * Check a number against the range the template allows and the limits of its
+ * value type. Applies to a Property value and to each end of a Range.
+ * Returns an error message or null.
+ */
+export function limitError(schema: UIElementSchema, value: unknown): string | null {
+  // An integer or a decimal is compared digit by digit: a JavaScript number
+  // rounds integers above 2^53. A double is compared as the double it is.
+  const order = (limit: unknown) => compareForType(schema.valueType, value, limit) ?? 0;
+  for (const bounds of [schema.allowedRange, schema.constraints, integerLimits(schema.valueType)]) {
+    if (!bounds) continue;
+    if (order(bounds.min) < 0) return `Must be at least ${bounds.min}`;
+    if (order(bounds.max) > 0) return `Must be at most ${bounds.max}`;
   }
   return null;
 }

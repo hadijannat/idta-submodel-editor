@@ -5,9 +5,12 @@ These models define the structure of the JSON schema sent to the frontend
 for form rendering.
 """
 
+from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.utils.exact_numbers import exact_number, plain_number
 
 
 class QualifierSchema(BaseModel):
@@ -39,10 +42,24 @@ class AllowedValueSchema(BaseModel):
 
 
 class AllowedRangeSchema(BaseModel):
-    """Numeric range declared with an SMT/AllowedRange qualifier."""
+    """
+    Numeric range declared with an SMT/AllowedRange qualifier.
 
-    min: int | float | None = None
-    max: int | float | None = None
+    The limits are plain decimal digits such as ``"18446744073709551615"`` or
+    ``"0.5"``. A JSON number would be rounded by a browser above 2**53.
+    """
+
+    min: str | None = None
+    max: str | None = None
+
+    @field_validator("min", "max", mode="before")
+    @classmethod
+    def _digits(cls, value: Any) -> Any:
+        """Accept a number from a schema built before the limits were text."""
+        if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+            return value
+        number = exact_number(value)
+        return None if number is None else plain_number(number)
 
 
 class FormatHintSchema(BaseModel):

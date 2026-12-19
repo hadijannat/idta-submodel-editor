@@ -188,7 +188,7 @@ describe('PropertyField', () => {
         exampleValues: null,
         value: null,
         constraints: { min: 0, max: 255 },
-        allowedRange: { min: 0, max: 63 },
+        allowedRange: { min: '0', max: '63' },
       },
       { value: '' }
     );

@@ -48,7 +48,7 @@ Types are matched by family.
 | `SMT/Cardinality`, `Cardinality`, `Multiplicity` | Required marker, optional hint | Error when a required value is missing |
 | `SMT/AllowedValue` (enumeration such as `pass;fail`) | Dropdown | Error when the value is not listed |
 | `SMT/AllowedValue` (regular expression) | Pattern shown as constraint | Error when the value does not match |
-| `SMT/AllowedRange` | `min`/`max` on the input | Error when out of range |
+| `SMT/AllowedRange` | `min`/`max` on the input | Error when out of range. An integer or an `xs:decimal` value is compared with the limits digit for digit, any other value as a double. See [Exact numbers](#exact-numbers) |
 | `SMT/RequiredLang` | Required languages listed first | Error when a required translation is missing |
 | `SMT/EitherOr` | Constraint shown on each alternative | Error when none of the alternatives is provided |
 | `SMT/ExampleValue`, `ExampleValue` | Placeholder and example line | Warning while the example is still in the field |
@@ -73,6 +73,82 @@ Types are matched by family.
 XSD value types select the input control (date picker, number input,
 checkbox) and are checked on validation, including the bounds of the integer
 types and the lexical form of `xs:duration` and `xs:gYearMonth`.
+
+### Exact numbers
+
+Numbers keep every digit between the package, the form and the export.
+
+A browser reads a JSON number as a double, which holds every integer only up
+to 2^53 (9007199254740992). The next integer, 9007199254740993, would come
+back as 9007199254740992, and so would any `xs:long` or `xs:unsignedLong`
+value near its limit. The editor therefore does this:
+
+- **Values.** The UI schema sends an integer beyond ±9007199254740991 as its
+  digits in a string (`"value": "9007199254740993"`). Smaller integers and
+  `xs:double` values stay JSON numbers. `xs:decimal` values are strings, as
+  before. The same holds for the `min` and `max` of a Range.
+- **Form data.** The form sends a number when a double holds the typed text
+  exactly and the typed digits as a string otherwise. The server accepts
+  both for every numeric type.
+- **Allowed ranges.** `allowedRange.min` and `allowedRange.max` in the UI
+  schema are strings of plain decimal digits, for example
+  `{"min": "0", "max": "18446744073709551615"}` or `{"min": "0.5", "max": null}`.
+  They were JSON numbers before. A range written in hexadecimal or with an
+  exponent is sent in plain digits. A limit that cannot be read as described
+  under long input below (`inf`, `1e401`) is left out and bounds nothing,
+  whatever the value type; when neither limit can be read, the range is
+  shown as a note.
+- **Integer types.** Every integer type is checked as a whole number and
+  against its limits, including `xs:long`
+  (−9223372036854775808 to 9223372036854775807) and `xs:unsignedLong`
+  (0 to 18446744073709551615). `constraints` in the UI schema still carries
+  the limits of the smaller types as numbers and none for the 64-bit types.
+- **Ranges.** The order of `min` and `max` is compared digit for digit for
+  an integer type and for `xs:decimal`, and as doubles for any other type,
+  as before. A Range may leave one end blank.
+- **Blank values.** A numeric value of spaces only is a blank, in validation
+  and in the export.
+- **Long input.** An integer or `xs:decimal` value is read only when it is
+  written in the digits 0 to 9 and in at most 4302 characters, has at most
+  4300 digits before the decimal point, zeros in front not counted, and at
+  most 4300 places after it, and has an exponent of at most 400 either way,
+  written in at most six digits. An integer sent as a JSON number is held to
+  the same 4300 digits.
+  `1e2000000`, `1e401` and `1e0000001` are refused instead of being
+  expanded, and so are `1_000` and digits of other scripts. A sign counts
+  towards the 4302 characters, so `-0.` followed by 4300 places is refused.
+  Such a value is reported as not matching the type. The limits of an `SMT/AllowedRange` are read the same
+  way, also when they are written in hexadecimal and also when the value
+  type is `xs:double`, `xs:float` or not a number type. A limit that cannot
+  be read this way is left out and bounds nothing: `inf`, `1_000`, `1e401`,
+  `1e-401`, `1e0000001`, a limit of 4301 digits. Earlier versions read such
+  a limit through a float, as infinity or as zero where it was too large or
+  too small, and held values to that. That includes a negative limit
+  with exactly 4300 places that is written without its zero or with an
+  exponent, such as `-.` followed by 4300 digits: written out in plain
+  digits it would be one character too long. A qualifier of more than 8664
+  characters is not read at all and bounds nothing. Where Python runs with a
+  lower limit for integer digits (`PYTHONINTMAXSTRDIGITS`), the server uses
+  that lower limit.
+- **`xs:double` and `xs:float`.** These values have no digit limit. A double
+  rounds the text, to `INF` or to zero where it must, as before. The value
+  is held to an allowed range as that double, and so is each limit, as
+  before: `0.30000000000000001` is the double 0.3 and lies within a range
+  that ends at 0.3. A limit beyond every double, from `1e309` to `1e400`, is
+  infinity for these values: as a maximum it bounds nothing, and as a
+  minimum it refuses every finite value. A limit written in hexadecimal is
+  rounded to a double like one written in decimal, so a maximum of
+  `0x20000000000003` (2^53 + 3) admits 2^53 + 4; earlier versions compared
+  a hexadecimal limit as the integer it is. Only an integer type or
+  `xs:decimal` is compared with its limits digit for digit. A value of any
+  other type that has an allowed range is compared as a double too.
+- **`xs:decimal`.** `NaN` and `Infinity` are not decimals and are refused.
+  `xs:double` and `xs:float` still accept `INF`, `-INF` and `NaN`.
+
+The browser gives early feedback on the limits of the value type and of
+`SMT/AllowedRange`, for a Property and for each end of a Range. It does not
+check the order of the two ends of a Range. The server checks every value
+again when it validates and when it exports.
 
 ### Lists
 

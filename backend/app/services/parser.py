@@ -36,6 +36,7 @@ from app.utils.semantic_resolver import (
 )
 from app.utils.semantic_index import SemanticIndex
 from app.utils.aasx_reader import SafeAASXReader
+from app.utils.exact_numbers import json_integer
 from app.utils.xsd_mapping import (
     get_input_type,
     get_range_constraints,
@@ -66,8 +67,11 @@ def xsd_type_name(value_type: Any) -> str | None:
 
 def serialize_xsd_value(value: Any) -> Any:
     """Serialize a typed AAS value to its JSON form (lexical XSD for dates etc.)."""
-    if value is None or isinstance(value, (bool, int, float, str)):
+    if value is None or isinstance(value, (bool, float, str)):
         return value
+    if isinstance(value, int):
+        # Beyond 2**53 a browser would round a JSON number: send the digits.
+        return json_integer(int(value))
     try:
         return model.datatypes.xsd_repr(value)
     except Exception:  # noqa: BLE001 - never fail a schema over one value

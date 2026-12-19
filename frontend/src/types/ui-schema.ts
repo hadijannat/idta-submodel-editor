@@ -45,6 +45,16 @@ export interface ConstraintSchema {
 }
 
 /**
+ * Range declared with an SMT/AllowedRange qualifier. The limits are plain
+ * decimal digits such as `"18446744073709551615"` or `"0.5"`: a JSON number
+ * would be rounded above 2^53.
+ */
+export interface AllowedRangeSchema {
+  min: string | null;
+  max: string | null;
+}
+
+/**
  * One entry of an enumeration the template defines for a value.
  */
 export interface AllowedValueSchema {
@@ -103,7 +113,7 @@ export interface UIElementSchema {
   allowedValues?: AllowedValueSchema[] | null;
   allowedValuesStrict?: boolean | null;
   pattern?: string | null;
-  allowedRange?: ConstraintSchema | null;
+  allowedRange?: AllowedRangeSchema | null;
   requiredLanguages?: string[] | null;
   eitherOr?: string | null;
   allowedIdShort?: string | null;

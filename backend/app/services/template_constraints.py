@@ -24,7 +24,10 @@ for the UI schema and for validation.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from typing import Any
+
+from app.utils.exact_numbers import MAX_DIGITS, exact_number, plain_number
 
 CARDINALITY_VALUES = {
     "zerotoone": "[0..1]",
@@ -98,41 +101,80 @@ def _split_choices(value: str, separators: str) -> list[str]:
     return result
 
 
-def _parse_number(token: str) -> float | int | None:
+def _parse_number(token: str) -> Decimal | None:
     text = token.strip()
     if not text:
         return None
-    try:
-        if re.fullmatch(r"[+-]?0[xX][0-9a-fA-F]+", text):
-            return int(text, 16)
-        number = float(text.replace(",", "."))
-    except ValueError:
+    if re.fullmatch(r"[+-]?0[xX][0-9a-fA-F]+", text):
+        # Through the same limit: 4300 hexadecimal digits are 5176 decimal ones.
+        return exact_number(int(text, 16))
+    return exact_number(text.replace(",", "."))
+
+
+def _two_ends(text: str) -> tuple[str, str] | None:
+    """
+    Split ``[low, high]`` into its two ends, or return None.
+
+    One bracket may open and one may close the text. The ends are separated
+    by the only ``,`` or ``;``, or else by the first ``..``. This was one
+    pattern, which tried every way to share a run of blanks or dots between
+    its parts: four thousand blanks in a qualifier took a minute.
+    """
+    inner = text[1:] if text[:1] in ("[", "(") else text
+    if inner[-1:] in ("]", ")"):
+        inner = inner[:-1]
+    if any(char in inner for char in "[]()"):
         return None
-    return int(number) if number.is_integer() else number
+    separators = [index for index, char in enumerate(inner) if char in ",;"]
+    if len(separators) > 1:
+        return None
+    if separators:
+        return inner[: separators[0]], inner[separators[0] + 1 :]
+    low, dots, high = inner.partition("..")
+    return (low, high) if dots else None
 
 
-def parse_allowed_range(value: Any) -> dict[str, float | int | None] | None:
-    """Parse ``[0,63]``, ``[0x00 , 0xff]``, ``0..100`` or ``>= 0``."""
+def parse_allowed_range(value: Any) -> dict[str, str | None] | None:
+    """
+    Parse ``[0,63]``, ``[0x00 , 0xff]``, ``0..100`` or ``>= 0``.
+
+    The limits are returned as plain decimal digits, so that no limit is
+    rounded: ``{"min": "0", "max": "18446744073709551615"}``. A qualifier
+    longer than two full numbers and what stands around them is not read,
+    and a limit that cannot be read is left out.
+    """
     if value is None:
         return None
     text = str(value).strip()
-    if not text:
+    # Two numbers of full length and what stands around them.
+    if not text or len(text) > 2 * MAX_DIGITS + 64:
         return None
 
-    match = re.fullmatch(r"[\[(]?\s*([^,;\]\[()]*?)\s*(?:,|;|\.\.)\s*([^,;\]\[()]*?)\s*[\])]?", text)
-    if match:
-        low, high = _parse_number(match.group(1)), _parse_number(match.group(2))
+    def digits(token: str) -> str | None:
+        number = _parse_number(token)
+        if number is None:
+            return None
+        written = plain_number(number)
+        # ``-.`` and 4300 places is read, and written out as ``-0.`` and 4300
+        # places it is one character longer than a number may be. Validation
+        # and the browser could not read that limit, so it is left out here
+        # like any other limit that cannot be read.
+        return written if exact_number(written) is not None else None
+
+    ends = _two_ends(text)
+    if ends:
+        low, high = digits(ends[0]), digits(ends[1])
         if low is not None or high is not None:
             return {"min": low, "max": high}
 
     match = re.fullmatch(r"(>=|<=|>|<)\s*(\S+)", text)
     if match:
-        number = _parse_number(match.group(2))
-        if number is not None:
+        limit = digits(match.group(2))
+        if limit is not None:
             return (
-                {"min": number, "max": None}
+                {"min": limit, "max": None}
                 if match.group(1).startswith(">")
-                else {"min": None, "max": number}
+                else {"min": None, "max": limit}
             )
     return None
 

@@ -20,7 +20,8 @@ import {
 import { getListItemBounds, isRequired } from '../types/aas-elements';
 import { newInstanceId } from '../utils/instance-id';
 import { useDraftAutoSave } from './useDraftAutoSave';
-import { requirementError } from '../utils/fieldRequirements';
+import { limitError, requirementError } from '../utils/fieldRequirements';
+import { exactNumber, isWideInteger } from '../utils/exactNumbers';
 
 interface UseSubmodelFormOptions {
   /** Template name to load */
@@ -89,6 +90,31 @@ interface UseSubmodelFormReturn {
   dismissDraft: () => Promise<void>;
 }
 
+const INTEGER_TYPE = /(int|integer|long|short|byte)(['>]*)$/;
+
+/**
+ * Zod schema for an integer value.
+ *
+ * Zod's own integer stops at 2^53 - 1, the last integer a JavaScript number
+ * holds exactly, so it would refuse a valid xs:long or xs:unsignedLong. A
+ * wider whole number passes as typed. The limits of its type are checked
+ * digit by digit with the other requirements, and again by the server.
+ */
+function integerSchema(): z.ZodTypeAny {
+  const ordinary = z.coerce.number().int();
+  return z.unknown().superRefine((value, ctx) => {
+    if (isWideInteger(value)) return;
+    // Past 2^53 a JavaScript number has no digits after the point left, so a
+    // fraction of any size is judged as the fraction it is.
+    const fraction = exactNumber(value)?.fraction ? 0.5 : value;
+    const result = ordinary.safeParse(fraction);
+    if (result.success) return;
+    for (const issue of result.error.issues) {
+      ctx.addIssue({ code: 'custom', message: issue.message });
+    }
+  });
+}
+
 /**
  * Zod schema for an element, including the further occurrences of a
  * repeatable element. Each occurrence is validated like the element itself.
@@ -120,8 +146,8 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
       let propSchema: z.ZodTypeAny;
       const valueType = (element.valueType || 'xs:string').toLowerCase();
 
-      if (/(int|integer|long|short|byte)(['>]*)$/.test(valueType)) {
-        propSchema = z.coerce.number().int();
+      if (INTEGER_TYPE.test(valueType)) {
+        propSchema = integerSchema();
       } else if (
         valueType.includes('float') ||
         valueType.includes('double') ||
@@ -248,16 +274,17 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
 
     case 'Range': {
       const valueType = (element.valueType || 'xs:double').toLowerCase();
-      const numSchema = /(int|integer|long|short|byte)(['>]*)$/.test(valueType)
-        ? z.coerce.number().int()
-        : z.coerce.number();
+      const numSchema = INTEGER_TYPE.test(valueType) ? integerSchema() : z.coerce.number();
+      // Each end is held to the limits of the value type, as the server does.
+      const withinLimits = z.unknown().superRefine((raw, ctx) => {
+        const message = limitError(element, raw);
+        if (message) {
+          ctx.addIssue({ code: 'custom', message });
+        }
+      });
+      const end = withinLimits.pipe(required ? numSchema : numSchema.optional().nullable());
 
-      return withSemanticFields(
-        z.object({
-          min: required ? numSchema : numSchema.optional().nullable(),
-          max: required ? numSchema : numSchema.optional().nullable(),
-        })
-      );
+      return withSemanticFields(z.object({ min: end, max: end }));
     }
 
     case 'ReferenceElement': {

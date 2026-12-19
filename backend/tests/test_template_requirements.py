@@ -236,7 +236,7 @@ class TestParserRequirements:
         assert conformity["allowedValuesStrict"] is True
         assert conformity["exampleValues"] == ["pass"]
 
-        assert elements["canv_offset"]["allowedRange"] == {"min": 0, "max": 63}
+        assert elements["canv_offset"]["allowedRange"] == {"min": "0", "max": "63"}
 
         phone_type = elements["TypeOfTelephone"]
         assert phone_type["allowedValues"] == [
