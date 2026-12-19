@@ -1,4 +1,4 @@
-import { API_BASE_URL } from '../services/api';
+import { API_BASE_URL } from '../services/apiBase';
 import { hash } from './integrity';
 import { standalone } from './runtime';
 

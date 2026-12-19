@@ -377,6 +377,46 @@ was not compared with the code. `docker compose config` lists the worker
 for the `dataspace` and `magic-import` profiles and not without a profile,
 and gives the worker and the backend the same four values.
 
+### Studio dependency boundaries · 2026-12-19
+
+**P3 · Supplier Studio.** Supplier Studio loaded parts of the classic
+editor that it does not use, in the browser and in the service.
+`frontend/src/studio/http.ts` imported the classic API client from
+`services/api.ts` to read the address of the service, so the Studio bundle
+loaded that client. `backend/app/services/__init__.py` imported the template
+fetcher, the parser and the hydrator, and Python loads a package before any
+module below it. Importing any Studio module, the buyer schema included,
+therefore loaded the GitHub client with `httpx`, the classic parser, the
+hydrator and 26 further classic modules. A fault in the classic editor's
+imports would have stopped Studio from loading, and a Studio module could
+come to depend on classic code without an import that names it. The address
+now lives in `frontend/src/services/apiBase.ts`, which imports nothing, and
+`api.ts` still exports it. The services package still offers its three
+services and loads each when it is first used. Tests in
+`frontend/tests/studio-dependencies.test.ts`,
+`frontend/tests/studio-import-effects.test.ts` and
+`backend/tests/test_studio_dependencies.py` hold the direction of imports,
+the libraries of each Studio module, the single owner of network and
+storage access, the absence of import circles and the independence of the
+read-back, and tie what the macOS service loads to the files its build
+copies. Each rule is also run on the tree with one fault added. Of 268
+single faults tried in the source tree, the macOS build script, the two
+import readers and the checks themselves, all 268 fail a test. The rules
+read import statements. They do not see a module named by a computed string
+or a browser global reached under another name. The scan for written files
+reads names: it reports `open`, the methods of a path that change, move,
+link or copy a file on Python 3.11 to 3.15 (`replace` with one argument
+given by position), an archive unpacked to disk or
+opened for writing on a file, a log file handler, a library's `save` and
+four named writers of Studio's libraries.
+It passes a writer kept under another name, a library that writes through
+a method it does not know, and an `open` method given one argument that is
+not a text. Tests state these limits. Two tests that load the modules cover those cases while the modules
+load, not afterwards, and are themselves run on modules that must be
+reported. Not changed: `backend/app/routers/__init__.py` imports nine
+classic routers, so the Studio routes load them. The application loads all
+routers in any case.
+
 ### Exact numbers in the classic editor · 2026-12-18
 
 **P1 · Classic editor.** An integer beyond 2^53 was changed when a template
@@ -495,7 +535,7 @@ about nine million digits, in any field that is not of an integer type or
 now read in one pass from left to right, and a value is not read at all
 where a limit is empty. A test holds that the pass reads exactly the texts
 the pattern matched, for every text of up to six characters over six
-letters, and that ten million characters are read.
+letters, and that twelve million characters are read.
 An eighth review found that this last test held its reading to four
 seconds and took 3.4 to 3.9 of them where the tests run with coverage, as
 they do in CI, so that a slower machine would have failed it. Running out

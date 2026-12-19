@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `EXPORT_SUBMODEL_KIND=template` restores the previous export (the template with values filled in)
 - The editor proposes a `urn:uuid:` identifier for each new instance instead of pre-filling the template's identifier
 - Validation requires a global asset ID for self-managed entities
+- Importing `app.services` no longer loads the template fetcher, the parser and the hydrator. `TemplateFetcherService`, `ParserService` and `HydratorService` are still available from it and load on first use. Supplier Studio no longer loads the classic editor's API client in the browser or its GitHub client in the service
 
 ## [1.0.0] - 2025-01-27
 
