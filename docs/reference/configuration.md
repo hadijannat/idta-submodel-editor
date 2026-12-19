@@ -146,6 +146,21 @@ Security/operations note:
 
 In the Kubernetes manifests, Mnestix reads the last two from the keys of the same names in the Secret `dataspace-secrets` (`kubernetes/base/dataspace/dataspace-secrets.yaml`). The file sets the same local placeholders, which anyone can read in the repository. Replace both in every cluster that is not a local test.
 
+Every other value of that Secret is a local placeholder as well: `POSTGRES_PASSWORD`, `DTR_DB_PASSWORD`, `EDC_DB_PASSWORD`, `VAULT_DEV_ROOT_TOKEN` and `EDC_API_KEY`. Replace each one in every cluster that is not a local test. Postgres creates the database users of the DTR and the EDC with `DTR_DB_PASSWORD` and `EDC_DB_PASSWORD` when it initialises an empty volume, and it does not read them again.
+
+The EDC of the Kubernetes manifests reads its identity settings from the ConfigMap `dataspace-config` (`kubernetes/base/dataspace/dataspace-configmap.yaml`), which holds a local placeholder for each. Set all six for a real dataspace.
+
+| Key of `dataspace-config` | Description | Placeholder |
+|---|---|---|
+| `EDC_IAM_ISSUER_ID` | DID of the connector | `did:web:edc.invalid` |
+| `EDC_IAM_STS_OAUTH_TOKEN_URL` | Token address of the secure token service | `http://sts.invalid/token` |
+| `EDC_IAM_STS_OAUTH_CLIENT_ID` | Client ID at the secure token service | `local-client` |
+| `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS` | Name of the Vault entry that holds the client secret | `local-sts-client-secret` |
+| `EDC_IAM_STS_DIM_URL` | Address of the Decentralized Identity Management service | `http://dim.invalid` |
+| `TX_IAM_IATP_BDRS_SERVER_URL` | Address of the BPN-DID Resolution Service | `http://bdrs.invalid` |
+
+The DTR of the Kubernetes manifests runs without sign-in, as in Compose. Every pod in the cluster can reach its Service.
+
 ### Feature Flags for Additional Tools
 
 | Variable | Description | Default |

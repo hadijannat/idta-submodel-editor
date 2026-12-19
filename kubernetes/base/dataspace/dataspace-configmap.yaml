@@ -31,6 +31,18 @@ data:
   DTR_ALLOW_ALL_TENANTS: "true"
   DTR_ID_TYPE_URL: "false"
 
+  # EDC identity. The control plane and the data plane do not start without
+  # these six settings. The values are local placeholders: with them the EDC
+  # starts and serves its management API, and it cannot identify itself to
+  # another connector, because the addresses do not exist. Set all six for a
+  # real dataspace.
+  EDC_IAM_ISSUER_ID: "did:web:edc.invalid"
+  EDC_IAM_STS_OAUTH_TOKEN_URL: "http://sts.invalid/token"
+  EDC_IAM_STS_OAUTH_CLIENT_ID: "local-client"
+  EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS: "local-sts-client-secret"
+  EDC_IAM_STS_DIM_URL: "http://dim.invalid"
+  TX_IAM_IATP_BDRS_SERVER_URL: "http://bdrs.invalid"
+
   # Vault
   VAULT_HEALTH_CHECK_ENABLED: "false"
 
