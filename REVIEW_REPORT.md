@@ -45,8 +45,8 @@ publication again. The sandbox provider then issues new asset IDs.
 Docker Compose started its only Celery worker with the `magic-import`
 profile. It now starts it with the `dataspace` profile as well, and the
 worker gets `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend
-does. The Kubernetes manifests have no worker. Without a worker the tasks
-wait in Redis.
+does. The Kubernetes manifests have a worker only with the dataspace
+component switched on. Without a worker the tasks wait in Redis.
 While Redis is unreachable, each request that queues a task waits about 19
 seconds. Unpublishing and transfers queue in the same way.
 A task that starts while dataspace is switched off returns without a change,
@@ -67,11 +67,12 @@ the base or in an overlay. Its addresses did not follow the `namePrefix` of
 an overlay, its Mnestix deployment named
 `mnestix/mnestix-browser:3.2.1`, a tag the image registry does not list,
 and its DTR and its two EDC deployments did not start.
-All three are fixed. The last three findings of this entry describe the
-changes.
-Two other parts of the component do not work, with or without a prefix.
-The backend deployment has no dataspace setting, so it would use its
-default addresses, which have no prefix. And the component adds its label
+All three are fixed. The backend deployment also had no dataspace setting,
+and the manifests had no queue and no worker. The component now holds
+both and gives the backend its settings. The last four findings of this
+entry describe the changes.
+One other part of the component does not work, with or without a prefix.
+The component adds its label
 `app.kubernetes.io/part-of: dataspace` to every resource of the overlay,
 also to the selectors of the backend and frontend deployments. A selector
 cannot be changed, so switching the component on where these deployments
@@ -430,9 +431,76 @@ does not contain the name of its setting, `edc.ids.id`, so nothing reads
 it. The data plane image likewise does not contain the name of the setting
 behind `EDC_CONTROLPLANE_VALIDATION_ENDPOINT`. The EDC logs two of the
 identity settings as deprecated names, as in Compose.
-Not checked: the backend against the component, a contract negotiation or
-a transfer, which the placeholder identity cannot do, and a volume that an
-earlier version of the manifests initialised.
+Not checked: a contract negotiation or a transfer, which the placeholder
+identity cannot do, and a volume that an earlier version of the manifests
+initialised. The next finding checks the backend against the component.
+**P2 · Dataspace.** With the dataspace component switched on, the editor of
+the Kubernetes manifests still did not use it. The manifests had no Redis
+and no Celery worker. The backend deployment had no dataspace setting: it
+did not read `DATASPACE_ENABLED`, it had no address of a queue, and it
+would have stored its default addresses in every connection. They carry no
+prefix: from a pod of the development overlay `http://dtr:4003` does not
+resolve, and `http://dev-dtr:4003` answers 200.
+The component now holds Redis (`redis-dataspace`, with a volume and
+append-only files, as in Compose), a Celery worker and Celery beat. A patch
+(`backend-patch.yaml`) gives the backend the queue, the switch, the Vault
+token, the EDC API key and the addresses of Vault, the DTR, the EDC and the
+BaSyx server. Every address is built from a `*_HOST` key. `REDIS_HOST` is a
+new key with its rule in `name-reference.yaml`. The backend stores the
+addresses in each connection, and the worker reads them from there. The
+worker runs the image of the backend and shares its volume claim, because
+the dataspace records are files on it. The worker and beat get the settings
+that the backend checks at its start. Beat queues the health check of all
+connections every five minutes and the removal of expired Magic Import
+jobs once a day. Compose starts no beat. Each new resource carries the
+label `app.kubernetes.io/part-of: dataspace` itself.
+Checked in a local k3s cluster (Kubernetes 1.31.4). The backend image was
+built from `backend/Dockerfile` and served by a local registry in place of
+`registry.example.com`. The `ReadWriteMany` claim of the backend got a
+volume made for the test, because the local storage class provides none.
+Each run started from an empty namespace, and no container restarted.
+Development overlay (`dev-`): 12 of the 13 deployments were ready after
+about 165 seconds. The frontend did not run: its image is a placeholder. A
+sandbox connection stored `http://dev-dtr:4003` and
+`http://dev-edc-control-plane:19192`, the worker ran `dataspace.onboard`,
+and the connection was connected with both health checks at 200. A
+publication with fictional data was published by `dataspace.register_asset`.
+With the worker scaled to zero, a second connection stayed
+`configuring_edc` with one task in Redis. The task was still there after
+the Redis pod was deleted and had started again, and the connection was
+connected once the worker ran. Beat queued `dataspace.health_check_all` at
+15:15:00 and 15:20:00 UTC. The worker checked no connection the first time
+and both connections the second time, both healthy. The worker used up to
+270 MiB of its 512 MiB limit and beat 81 MiB of 256 MiB.
+Production overlay (`prod-`) with a fictional `SECRET_KEY`, `OIDC_ENABLED`
+true and a fictional issuer in the cluster: 12 of the 13 deployments were
+ready after about 156 seconds, the backend with three pods. The backend
+pods held `redis://prod-redis-dataspace:6379/0`, `http://prod-vault:8200`,
+`http://prod-dtr:4003`, `http://prod-edc-control-plane:19192`,
+`http://prod-edc-data-plane:19291` and `http://prod-basyx-aas-server:4001`.
+A dataspace request without a token got 401, so no dataspace route was
+used there. The worker ran a `dataspace.health_check_all` that was sent
+from a backend pod, and the one beat queued at 15:25:00 UTC. With the
+values of the manifests (the placeholder `SECRET_KEY`, `OIDC_ENABLED`
+false) the worker and beat stop with `SECRET_KEY must be overridden in
+production environments`, as the backend does. This was seen with the
+image run directly.
+The renders of the base and both overlays without the component are
+unchanged byte for byte. The address check of the branch below this one
+(`.github/scripts/check_kubernetes_addresses.py`, which this branch does
+not contain) was run on these manifests. For the base and both overlays,
+without and with the component, it reports no wrong address, no setting
+that Kubernetes would not fill in and no missing key: 87, 89 and 87
+addresses with the component. Its 19 tests pass.
+Left as they are: `REDIS_URL` of `submodel-editor-config` names a host
+`redis` that the manifests do not contain, and no code of the backend uses
+the setting. The Redis of the component has another name, so the value
+names no Service in any render. The worker and the backend pods write the
+record files without a lock, as the open finding above says. The label of
+the component still reaches the resources of the editor.
+Not checked: Magic Import with this queue, the removal of expired Magic
+Import jobs, a signed-in request in the production overlay, the frontend,
+and applying the component over an install without it.
 Also not checked: the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend, worker and PLC

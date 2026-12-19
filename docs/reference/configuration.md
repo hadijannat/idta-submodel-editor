@@ -161,6 +161,8 @@ The EDC of the Kubernetes manifests reads its identity settings from the ConfigM
 
 The DTR of the Kubernetes manifests runs without sign-in, as in Compose. Every pod in the cluster can reach its Service.
 
+With the dataspace component, the backend of the Kubernetes manifests gets `DATASPACE_ENABLED`, `VAULT_TOKEN` and `EDC_API_KEY` from `dataspace-config` and `dataspace-secrets`, and `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, `VAULT_URL`, `DTR_URL`, `EDC_CONTROL_PLANE_URL`, `EDC_DATA_PLANE_URL` and `BASYX_AAS_SERVER_URL` built from the `*_HOST` keys of `dataspace-config`, so they follow a `namePrefix` (`kubernetes/base/dataspace/backend-patch.yaml`). The Celery worker and Celery beat of the component get the queue in the same way. Without the component the manifests set none of these.
+
 ### Feature Flags for Additional Tools
 
 | Variable | Description | Default |
