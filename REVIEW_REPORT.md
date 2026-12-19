@@ -45,8 +45,8 @@ publication again. The sandbox provider then issues new asset IDs.
 Docker Compose started its only Celery worker with the `magic-import`
 profile. It now starts it with the `dataspace` profile as well, and the
 worker gets `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend
-does. The Kubernetes manifests have a worker only with the dataspace
-component. Without a worker the tasks wait in Redis.
+does. The Kubernetes manifests have no worker. Without a worker the tasks
+wait in Redis.
 While Redis is unreachable, each request that queues a task waits about 19
 seconds. Unpublishing and transfers queue in the same way.
 A task that starts while dataspace is switched off returns without a change,
@@ -63,187 +63,19 @@ same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
 The dataspace component of the Kubernetes manifests is not switched on in
-the base or in an overlay. Without it the manifests have no queue and no
-worker: the backend deployment sets no `CELERY_BROKER_URL`, so the backend
-looks for the queue in its own pod. Magic Import queues its jobs through
-the same setting. It was not examined, without the component or with it.
-The frontend image is a placeholder at `registry.example.com`, as the
-backend image is, and the frontend was not started. The volume claim of the
-backend asks for `ReadWriteMany`. The storage of the local cluster offers
-`ReadWriteOnce` only, so the claim stays pending there until someone makes
-a volume for it. `celery_app.py` schedules a health check of all connections
-every five minutes and the removal of expired Magic Import jobs once a day.
-Compose does not start the scheduler of Celery, so nothing queues the two
-tasks there. The dataspace component now starts it.
-**P2 · Kubernetes manifests.** The dataspace component did not start
-completely. Switched on in the production overlay and started in a local
-cluster on 2026-12-19, four of its eight deployments became ready: the two
-BaSyx services, Postgres and Vault. A second local cluster of the same kind
-showed the same on the same day. Each of the other four had more than one
-cause, and the later ones showed only after the first was removed.
-Postgres refused the DTR with `password authentication failed for user
-"dtr"`: the initialisation script gave the users `dtr` and `edc` the
-passwords `dtr_password` and `edc_password`, and `dataspace-secrets` gives
-the DTR and the EDC other ones. The script now creates each user with the
-name and the password of the Secret, and grants it the schema `public`, as
-the script of Compose does. A password with quotation marks and a dollar
-sign logs in; a wrong one is refused. Postgres runs the script once, on an
-empty volume. A volume initialised earlier keeps its passwords.
-With the password right the DTR stopped twice more: `owningTenantId must not
-be empty`, then a missing `JwtDecoder`, which is its identity provider. It
-now gets the participant ID of the Secret and the profile `local`, as in
-Compose. With that profile it accepts every request. Its Service has no
-Ingress and is reachable from every pod of the cluster.
-The registry `ghcr.io` answered `denied` for the two EDC images. It gave an
-anonymous pull token for another public image and answered 403 for both EDC
-names, so the answer belongs to the names. Docker Hub lists both under
-`tractusx/` with the tag `0.7.3`, as Compose names them, and the manifests
-now do too. These requests left the test machine through its outbound
-proxy; no machine with a direct connection was used.
-The EDC images then started and stopped. Each of five identity settings and
-the token address is mandatory, among them the addresses of a wallet and of
-a BPN directory. `dataspace-config` now holds the placeholders of Compose
-for all six. With them the connector serves its management API and cannot
-identify itself to another connector. The two placeholder addresses are
-`http://dim.invalid` and `http://bdrs.invalid`. They name no Service, so the
-address check lists them as its only two exceptions, with that reason.
-With one data source the control plane reported ready and answered 500 to
-an asset query, because it creates the tables of a store only when the
-store has a data source of its own. Each store now has one, eight in the
-control plane and two in the data plane. The data plane also gets the
-address at which it registers itself. The three probes of each deployment
-asked for `/management/v2/health` and `/public/health`; the control plane
-answers 404 to the first. They now ask for the checks the EDC serves on its
-default port.
-`mnestix/mnestix-browser:3.2.1` is a tag Docker Hub does not list. The
-deployment now names `2.1.1`, as Compose does. That version stopped with
-`SECRET_ENC_KEY is required`, so the Secret now holds a placeholder key and
-a placeholder session secret for it.
-With the production overlay and the component, all eight deployments
-became available in each of three runs into an empty namespace, in the
-timed one after 166 seconds. The data plane restarted once or twice on the
-way: it registers at the Service of the control plane, which has no
-endpoint until the control plane passes its first probe after 60 seconds.
-In one run the control plane restarted once, because Postgres did not yet
-accept connections.
-From another pod, with fictional data: the control plane stored an asset
-and listed it with the API key of the Secret, and answered 401 to a wrong
-key. It listed the data plane at
-`http://edc-data-plane:19292/control/v1/dataflows`. The DTR stored a shell
-descriptor with 201 and listed it. Mnestix showed a shell that was stored
-in the BaSyx server.
-The address check reports no failure for 98 addresses and 216 key
-references in the six renders. Its 18 tests pass. The test that puts the
-prefix back now expects 26 failures, five more than before: the token
-address, the registration address, the data source of the data plane and
-the two host names of the EDC.
-The component stays a local stack, as the Compose profile is: an open DTR,
-placeholder identity for the EDC, Vault in development mode and placeholder
-secrets. Its kustomization says so. The control plane keeps four
-`EDC_DATAPLANE_SELECTOR_DEFAULTPLANE` settings that Compose does not have;
-they were not examined.
-**P2 · Kubernetes manifests.** With the dataspace component switched on the
-editor still did not use it. The manifests contained no Redis and no Celery
-worker, the backend deployment set no `CELERY_BROKER_URL`, and it read no
-key of `dataspace-config`, so `DATASPACE_ENABLED` did not reach the backend.
-The component now contains Redis with a volume, as in Compose, and a
-worker. A patch of the component gives the backend deployment the queue,
-`DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN` and `EDC_API_KEY`, the
-settings Compose gives it. Without the component the three renders are the
-same as before, byte for byte.
-The worker runs the image of the backend with the command of Compose. It
-mounts the volume claim of the backend, because the dataspace records are
-files below `/app/cache`, and it reads `ENV`, `SECRET_KEY` and the OIDC
-settings, because it checks them at its start as the backend does. Its
-first start in the cluster failed: the root file system is read-only, and
-Celery found no temporary directory. The worker now has `TMPDIR=/app/tmp`.
-For the cluster the image was built from `backend/Dockerfile` and put into
-a registry on the test machine. A copy of the Dockerfile got lines that
-reach the package mirrors through the proxy of the machine. The test
-renders name that registry in place of `registry.example.com`. The claim of
-the backend got a volume made by hand.
-With the development overlay and the component, 11 of the 12 deployments
-became ready, all but the frontend. Through the API of the backend, with
-two backend pods: a sandbox connection ended as connected, with the checks
-of the DTR and the EDC healthy, and the worker log shows `dataspace.onboard`
-received and succeeded. A fictional publication ended as published. The
-sandbox provider simulates the registration, as recorded above. With the
-worker scaled to zero a second connection stayed at `configuring_edc` with
-one task in Redis. The task was still there after the Redis pod was deleted
-and had started again, and the connection ended as connected once the
-worker ran. The probe of the worker, the ping of Compose, took 3.2 seconds,
-and the worker used 157 MiB of its 512 MiB.
-In production the worker stops with the values of the manifests:
-`SECRET_KEY must be overridden in production environments`, and with a key
-of its own `OIDC_ENABLED must be true in production`. The backend checks
-the same settings. With a
-fictional key, OIDC switched on and a fictional issuer, the production
-overlay with the component had 11 of 12 deployments ready about 165 seconds
-after the first apply, among them three backend pods and the worker. The
-backend answered 401 to a dataspace request without a token, so the routes
-were not exercised there. A task queued from a backend pod was received and
-run by the worker.
-The address check reports no failure for 104 addresses and 288 key
-references. The test that puts the prefix back expects 28 failures, two
-more for the two addresses of the queue.
-The component also starts Celery beat, the scheduler, as a deployment of
-its own with one pod. It keeps its schedule file on the temporary volume of
-the pod, because the root file system is read-only, and it has no probe:
-beat opens no port and answers no ping. With the development overlay beat
-sent `dataspace.health_check_all` at 09:35:00 and at 09:40:00 UTC. The
-worker ran both, the first with no connection and the second with the one
-sandbox connection made in between, whose time of the last check moved to
-09:40. Beat used 84 MiB of its 256 MiB. A second beat would queue every
-task once more, so the deployment replaces its pod instead of starting a
-new one beside it. Beat also queues `magic_import.cleanup_expired` daily at
-03:00 UTC, which deletes Magic Import jobs older than 24 hours. That task
-was not run in the cluster.
-**P2 · Kubernetes manifests.** The two overlays put `dev-` and `prod-`
-before the name of every resource. Kustomize then renames the Services but
-not the addresses written in a ConfigMap or a container setting. With the
-dataspace component switched on, each overlay rendered Services such as
-`prod-basyx-registry`, and all 21 addresses of the component still named
-`basyx-registry` and the other names of the base. The base itself rendered
-matching names. `REDIS_URL` named a Service `redis` that no render
-contains, with or without a prefix. The backend stores that setting and
-never uses it.
-The overlays now add no prefix. Their namespaces, `idta-editor-dev` and
-`idta-editor`, keep the two deployments apart, and every address is the
-same in the base, in both overlays and in Docker Compose. `REDIS_URL` is
-removed from the ConfigMap and from the backend deployment. The renders
-differ from the earlier ones in the names and in that setting only.
-Kustomize `replacements` and addresses composed from a host name were the
-other two ways. Both need a rule for each address, the first in each
-overlay, and neither reaches an address that is not in the manifests: the
-backend has `http://basyx-registry:4002` and five more as built-in
-defaults, and its deployment sets none of them.
-A deployment made earlier from an overlay keeps its resources with the
-prefix, among them the volume claim `prod-template-cache-pvc`, until
-someone deletes them. Applying the new render creates the resources
-without the prefix beside them.
-`.github/scripts/check_kubernetes_addresses.py` renders the base and both
-overlays, each without and with the component. Every address in a
-ConfigMap, a Secret or a container setting must name a Service of the same
-render and namespace on a port that Service offers, a host of an Ingress of
-the render, or the pod itself. Every referenced ConfigMap or Secret key
-must exist. On the earlier manifests it reports 48 failures: `REDIS_URL` in
-all six renders and the 21 addresses in each overlay with the component.
-It now reports none for 77 addresses and 150 key references. CI runs it
-when the manifests change. Its 18 tests pass. The three that render the
-manifests of the repository fail on the earlier ones, and one of them puts
-the prefix back and expects the 21 failures.
-The local cluster was k3s 1.31 with one node. It ran its containers with
-Docker and a wrapper that drops the out-of-memory score of a container,
-which the test machine does not allow to be set. It got a storage class
-named `standard`, the one the volume claims of the manifests name.
-With the earlier production overlay and the component, posting a fictional
-shell to `prod-basyx-aas-server` answered 500 with a connection error to
-the registry. The server stored no shell, the registry listed none, and
-`basyx-registry` did not resolve in the namespace. With the new render the
-same request to `basyx-aas-server` answers 201. The registry lists the
-shell with the address
-`http://basyx-aas-server:4001/shells/dXJuOmV4YW1wbGU6ZmljdGlvbmFsOmFhczpwdW1wLTAwMDE`,
-and that address returns the shell to a request from another pod.
+the base or in an overlay. Its addresses did not follow the `namePrefix` of
+an overlay, its Mnestix deployment named
+`mnestix/mnestix-browser:3.2.1`, a tag the image registry does not list,
+and its DTR and its two EDC deployments did not start.
+All three are fixed. The last three findings of this entry describe the
+changes.
+Two other parts of the component do not work, with or without a prefix.
+The backend deployment has no dataspace setting, so it would use its
+default addresses, which have no prefix. And the component adds its label
+`app.kubernetes.io/part-of: dataspace` to every resource of the overlay,
+also to the selectors of the backend and frontend deployments. A selector
+cannot be changed, so switching the component on where these deployments
+exist is refused. The cluster refused it for the backend.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -434,9 +266,174 @@ their timing: the server passed its startup probe after 30 seconds and the
 registry after 45, and no probe would have restarted a container. A
 fictional shell stored on the server appears in the registry with
 `http://basyx-aas-server:4001`.
-Not checked: a Kubernetes cluster, which could not be run, and the other
-deployments of the dataspace component (DTR, EDC, Vault, Postgres,
-Mnestix), which were rendered and not started. Also not checked: the
+**P2 · Dataspace.** The Mnestix deployment of the Kubernetes manifests
+could not start. It named `mnestix/mnestix-browser:3.2.1`, and `docker
+manifest inspect` answers "no such manifest" for that tag and lists `2.1.1`.
+It set neither `SECRET_ENC_KEY` nor `NEXTAUTH_SECRET`, it set no
+`SUBMODEL_REPO_API_URL`, and it named the AAS registry as submodel registry.
+The deployment now names `2.1.1` with the settings of Compose: the BaSyx
+server as AAS repository and submodel repository, the BaSyx registry as AAS
+registry, and no submodel registry. It reads the key and the session secret
+from two new keys of the Secret `dataspace-secrets`
+(`MNESTIX_SECRET_ENC_KEY`, `MNESTIX_NEXTAUTH_SECRET`). The file sets the two
+placeholders of Compose. Both are readable in the repository, and the docs
+say that every cluster other than a local test must replace them.
+The probes are unchanged. They are `httpGet` probes on `/`, which need no
+tool in the image. Mnestix answers `/` with a redirect to `/en`, and the
+probe counts that as a success.
+A cluster was run for this finding. `kind` had not started a pod because the
+sandbox does not let a process lower its OOM score, which containerd does
+for every pod. With `restrict_oom_score_adj` set for containerd in the
+`kind` configuration, the node became ready. The three images were loaded
+into the node. From the rendered base with the component switched on, the
+BaSyx and Mnestix deployments and services, `dataspace-config` and
+`dataspace-secrets` were applied.
+With the earlier settings and only the tag corrected, the Mnestix pod
+restarted three times in 90 seconds with `SECRET_ENC_KEY is required`.
+With the changed manifests the three pods became ready within 71
+seconds in two runs from an empty namespace, without a restart, and the
+CPU and memory limits of the manifests applied to the containers. In five
+further starts Mnestix listened after 11 to 12 seconds and was ready after
+18 to 23. Its liveness probe allows 60, so it has no startup probe.
+In a browser, Mnestix lists a fictional shell stored on the BaSyx server and
+shows its submodel with the values of two properties. It did the same after
+both values of the Secret had been replaced in the cluster with generated
+ones.
+Two counter-checks ran in the same cluster. Without `NEXTAUTH_SECRET`,
+Mnestix lists no shell and logs `NO_SECRET`. With the earlier addresses, it
+lists the shell and shows its submodel as a link it cannot resolve.
+`kubectl kustomize` renders the base and both overlays, and in copies each
+of the three with the component switched on. Every rendered resource is
+valid for the schemas of Kubernetes 1.31, and each setting of the rendered
+Mnestix deployment names a key that the rendered ConfigMap or Secret has.
+**P2 · Dataspace.** With the dataspace component switched on in an
+overlay, no address of the component followed the `namePrefix`. kustomize
+renames a Service and each field that holds its name. It does not rename a
+name inside a longer text such as `http://basyx-registry:4002`. The rendered
+production and development overlays each held 29 such addresses: 16 in
+`dataspace-config` and 13 in the settings of five deployments. In a `kind`
+cluster with the production overlay all pods ran, storing a shell on the
+BaSyx server answered 500 ("Unable to link the element ... with the
+Registry"), and Mnestix listed nothing.
+`dataspace-config` now holds one key for each Service of the component with
+the name alone (`BASYX_REGISTRY_HOST` and seven more). A rule in
+`kubernetes/base/dataspace/name-reference.yaml` tells kustomize that these
+keys name Services, so it renames the values with the Services, for any
+prefix or suffix. The five deployments read the keys and build their
+addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. Kubernetes
+fills in the name when it starts the container. The 15 keys that held a
+whole address are removed. Four of them were read by a deployment, and
+eleven by nothing in the manifests.
+A script expands the settings of each rendered deployment as Kubernetes
+does and compares every host with the rendered Services. It reports 29
+wrong addresses for each overlay before the change and none after. The
+renders without the component are unchanged byte for byte, and every
+rendered resource is valid for the schemas of Kubernetes 1.31.
+In the cluster, with the production overlay, a shell stored on the server
+is registered under `http://prod-basyx-aas-server:4001`, and Mnestix lists
+it and shows its submodel with the values of two properties. The same ran
+with the development overlay (`dev-`) and with the base without a prefix.
+The settings of the five deployments were also given to test pods, so that
+Kubernetes filled them in: each of the 13 addresses named a Service with
+the prefix and resolved to it. Postgres and Vault ran under their new
+names, and the DTR reached Postgres there. The DTR and the EDC did not run
+in that check. The next finding names the reasons and the changes. For
+this run the EDC images came from Docker Hub.
+**P2 · Dataspace.** The DTR and the two EDC deployments of the Kubernetes
+manifests did not start. Each cause was reproduced in a `kind` cluster
+(Kubernetes 1.31.2) with the production overlay and the component switched
+on in a copy.
+The EDC deployments named two images on `ghcr.io`. The registry answers
+`DENIED` to an anonymous token request for both. They now name the images
+of Compose on Docker Hub, and both tags were pulled from there.
+Both EDC containers then stopped on a missing
+`edc.iam.sts.oauth.token.url`. They now have the settings of Compose. The
+six identity settings are keys of `dataspace-config` with local
+placeholders: the five of Compose and the token address. Compose points
+the issuer and the token address at the control plane. A value of the
+ConfigMap must not hold a Service name, so here both end in `.invalid`, as
+the other placeholder addresses do. Each store has a data source of its
+own, eight in the control plane and two in the data plane, which had no
+database. They are built from the user and the password of the Secret,
+which Kubernetes fills in when it starts the container. The data plane has
+the address of the control plane to register at, and each container takes
+its host name and its runtime ID from its `*_HOST` key. Four deprecated
+settings of the control plane that named the data plane are removed: the
+control plane lists the data plane without them.
+The probes of both deployments asked for `/management/v2/health` and
+`/public/health`. The control plane answers 404 and the data plane 401, so
+the startup probe restarted a container that had started. The probes now
+ask the default port for `/api/check/startup`, `/api/check/readiness` and
+`/api/check/liveness`, which answer 200 without the API key.
+Postgres refused the DTR with `password authentication failed for user
+"dtr"`. The init script created each user with the password
+`<database>_password`, and `dataspace-secrets` holds other placeholders.
+The script now takes the users and the passwords from the Secret
+(`DTR_DB_USER`, `DTR_DB_PASSWORD`, `EDC_DB_USER`, `EDC_DB_PASSWORD`), which
+the Postgres deployment passes on, and `psql` quotes them. It also grants
+each user the `public` schema of its database, as the script of Compose
+does. The Secret keeps its placeholders. A comment in the file and the docs
+say that every value of the file is one, and that Postgres reads the
+passwords only when it initialises an empty volume.
+With the password accepted, the DTR stopped on an empty
+`registry.idm.owningTenantId`, which Compose sets, and after that on a
+missing `JwtDecoder`, as it did in Compose. It now gets the participant ID
+of the Secret as owning tenant and runs with the `local` profile of its
+image. It then accepts every request, and every pod in the cluster can
+reach its Service. The docs say so.
+With these changes the five pods became ready after 164 seconds, but the
+control plane had restarted once, because it could not reach Postgres yet,
+and the data plane twice, because it stops when it cannot register at the
+control plane. With Vault stopped, the control plane waited about 15
+seconds for each of the 27 settings it looks up there first. After 100
+seconds it answered no probe, and its startup probe allows 180. Compose
+orders these starts with `depends_on`. The DTR and the control plane now
+wait for Postgres in an init container, the control plane also for Vault,
+and the data plane for the control plane.
+The results below are from the final manifests. Each run started from an
+empty namespace, and no container restarted.
+The whole rendered production overlay with the component: the eight pods of
+the component were ready after 146 seconds. From the start of its
+container the DTR needed 83 seconds, the control plane 77 and the data
+plane 44. Their startup probes allow 135, 180 and 90. The backend and
+frontend pods of the overlay did not run: their images are placeholders on
+`registry.example.com`.
+The development overlay (`dev-`) and the base without a prefix: the five
+pods were ready after 137 and 133 seconds.
+In the production run neither EDC log has a line of level SEVERE. The
+management API answers an asset query with 200 for the API key of the
+Secret and with 401 without a key. The control plane lists the data plane
+under `http://prod-edc-data-plane:19292/control/v1/dataflows`. The DTR
+answers `/api/v3/shell-descriptors` with 200 and an empty list. The
+databases of the EDC and the DTR have 22 tables each, which belong to
+their users. Stopped and started again on the same volumes, the five pods
+were ready after 133 seconds, Postgres did not run the init script again,
+and the control plane still listed one data plane.
+With five generated values in the Secret of the cluster, the five pods were
+ready after 146 seconds. The two database passwords held quotes, a space,
+a backslash and `$(...)`. From another pod, Postgres accepted both users
+with the passwords of the Secret and refused them with the placeholders of
+the repository and with `<database>_password`. The management API refused
+the placeholder key with 401.
+`kubectl kustomize` renders the base and both overlays, and in copies each
+of the three with the component switched on. The renders without the
+component are unchanged byte for byte, and every rendered resource is
+valid for the schemas of Kubernetes 1.31. A script expands the settings of
+every rendered container as Kubernetes does. Each of the 70 references
+names a key that the rendered ConfigMap or Secret has, and every address
+of the component names a rendered Service, the container itself or a
+placeholder.
+Left as they are: `EDC_IDS_ID` of the control plane holds
+`urn:connector:edc-control-plane`, as in Compose. It is an identifier and
+not an address, and it does not follow a prefix. The control plane image
+does not contain the name of its setting, `edc.ids.id`, so nothing reads
+it. The data plane image likewise does not contain the name of the setting
+behind `EDC_CONTROLPLANE_VALIDATION_ENDPOINT`. The EDC logs two of the
+identity settings as deprecated names, as in Compose.
+Not checked: the backend against the component, a contract negotiation or
+a transfer, which the placeholder identity cannot do, and a volume that an
+earlier version of the manifests initialised.
+Also not checked: the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend, worker and PLC
 bridge images of Docker Compose were not built: in the sandbox the image

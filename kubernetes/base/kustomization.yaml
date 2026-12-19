@@ -15,10 +15,9 @@ resources:
   - ingress.yaml
   - hpa.yaml
 
-# Optional components - uncomment to include. The dataspace component is a
-# local stack, see dataspace/kustomization.yaml.
+# Optional components - uncomment to include
 # components:
-#   - dataspace  # Enables BaSyx, DTR, EDC, Vault, Mnestix, Redis, worker and beat
+#   - dataspace  # Enables BaSyx, DTR, EDC, Vault, Mnestix
 
 commonLabels:
   app.kubernetes.io/name: idta-submodel-editor

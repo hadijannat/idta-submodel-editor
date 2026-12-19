@@ -78,6 +78,11 @@ spec:
             configMapKeyRef:
               name: submodel-editor-config
               key: OIDC_AUDIENCE
+        - name: REDIS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: submodel-editor-config
+              key: REDIS_URL
         - name: SECRET_KEY
           valueFrom:
             secretKeyRef:

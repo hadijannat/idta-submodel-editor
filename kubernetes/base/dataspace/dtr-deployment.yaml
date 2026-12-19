@@ -17,6 +17,29 @@ spec:
         app.kubernetes.io/name: idta-submodel-editor
         app.kubernetes.io/component: dtr
     spec:
+      initContainers:
+      # The DTR stops when it starts before Postgres accepts connections. This
+      # waits for Postgres, as "depends_on" does in Docker Compose.
+      - name: wait-for-postgres
+        image: postgres:15-alpine
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - until pg_isready -h "$(POSTGRES_HOST)" -p 5432; do sleep 2; done
+        env:
+        - name: POSTGRES_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: POSTGRES_HOST
+        resources:
+          requests:
+            memory: "16Mi"
+            cpu: "10m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
       containers:
       - name: dtr
         image: tractusx/sldt-digital-twin-registry:0.4.3
@@ -34,15 +57,22 @@ spec:
             cpu: "500m"
         env:
         # The local profile of the image runs the registry without an identity
-        # provider, so it accepts every request. Its Service is reachable from
-        # inside the cluster only. Without the profile the registry needs an
-        # identity provider to start, and these manifests contain none.
+        # provider. Without it the DTR does not start. With it every request
+        # is accepted, so this is for a local test only: the Service lets
+        # every pod of the cluster reach the registry.
         - name: SPRING_PROFILES_ACTIVE
           value: "local"
         - name: SERVER_PORT
           value: "4003"
+        # Service names from dataspace-config. They follow a namePrefix, and the
+        # addresses below are built from them.
+        - name: POSTGRES_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: POSTGRES_HOST
         - name: SPRING_DATASOURCE_URL
-          value: "jdbc:postgresql://postgres-dataspace:5432/dtr"
+          value: "jdbc:postgresql://$(POSTGRES_HOST):5432/dtr"
         - name: SPRING_DATASOURCE_USERNAME
           valueFrom:
             secretKeyRef:
@@ -67,7 +97,8 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: DTR_ALLOW_ALL_TENANTS
-        # The registry does not start without the tenant that owns it
+        # The tenant that owns the registry: the participant of the EDC. The
+        # DTR does not start without it.
         - name: REGISTRY_IDM_OWNINGTENANTID
           valueFrom:
             secretKeyRef:

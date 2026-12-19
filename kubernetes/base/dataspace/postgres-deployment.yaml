@@ -45,9 +45,8 @@ spec:
             secretKeyRef:
               name: dataspace-secrets
               key: POSTGRES_PASSWORD
-        - name: POSTGRES_MULTIPLE_DATABASES
-          value: "edc,dtr"
-        # The users of the two databases, for the initialisation script below
+        # The init script below creates the users of the EDC and the DTR with
+        # these names and passwords. The two deployments read the same keys.
         - name: EDC_DB_USER
           valueFrom:
             secretKeyRef:
@@ -109,32 +108,31 @@ metadata:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: postgres-dataspace
 data:
-  # Runs once, when the data volume is empty. Each database gets the user and
-  # the password that dataspace-secrets holds for it, the ones the DTR and
-  # the EDC log in with. A volume that was initialised earlier keeps its
-  # users and passwords: change them there, or delete the volume claim.
   init-multiple-dbs.sh: |
     #!/bin/bash
+    # Creates the databases "edc" and "dtr", each with the user and the
+    # password that the Secret dataspace-secrets holds for it. Postgres runs
+    # this script once, when it initialises an empty data directory. A later
+    # change of the Secret does not change a password in the database.
     set -e
 
     function create_user_and_database() {
       local database=$1
       local user=$2
       local password=$3
-      echo "Creating user and database '$database'"
+      echo "Creating user '$user' and database '$database'"
+      # psql quotes the values itself (:"name" and :'text'), so a password
+      # may hold any character.
       psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" \
-        -v database="$database" -v user="$user" -v password="$password" <<-'EOSQL'
-        CREATE USER :"user" WITH PASSWORD :'password';
-        CREATE DATABASE :"database";
-        GRANT ALL PRIVILEGES ON DATABASE :"database" TO :"user";
-        \c :"database"
-        GRANT ALL ON SCHEMA public TO :"user";
+        -v db_name="$database" -v db_user="$user" -v db_password="$password" <<-EOSQL
+        CREATE USER :"db_user" WITH PASSWORD :'db_password';
+        CREATE DATABASE :"db_name";
+        GRANT ALL PRIVILEGES ON DATABASE :"db_name" TO :"db_user";
+        \c :"db_name"
+        GRANT ALL ON SCHEMA public TO :"db_user";
     EOSQL
     }
 
-    if [ -n "$POSTGRES_MULTIPLE_DATABASES" ]; then
-      echo "Multiple database creation requested: $POSTGRES_MULTIPLE_DATABASES"
-      create_user_and_database "edc" "$EDC_DB_USER" "$EDC_DB_PASSWORD"
-      create_user_and_database "dtr" "$DTR_DB_USER" "$DTR_DB_PASSWORD"
-      echo "Multiple databases created"
-    fi
+    create_user_and_database "edc" "${EDC_DB_USER:?is not set}" "${EDC_DB_PASSWORD:?is not set}"
+    create_user_and_database "dtr" "${DTR_DB_USER:?is not set}" "${DTR_DB_PASSWORD:?is not set}"
+    echo "Databases created"

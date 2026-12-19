@@ -15,4 +15,5 @@ data:
   OIDC_ENABLED: "false"
   OIDC_ISSUER_URL: ""
   OIDC_AUDIENCE: "idta-editor"
+  REDIS_URL: "redis://redis:6379"
   GITHUB_REPO: "admin-shell-io/submodel-templates"

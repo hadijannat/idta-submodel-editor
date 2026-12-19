@@ -17,6 +17,51 @@ spec:
         app.kubernetes.io/name: idta-submodel-editor
         app.kubernetes.io/component: edc-control-plane
     spec:
+      initContainers:
+      # The control plane stops when it starts before Postgres accepts
+      # connections, and it reads its settings from Vault first: without
+      # Vault it does not start in the time its startup probe allows. These
+      # two wait for both, as "depends_on" does in Docker Compose.
+      - name: wait-for-postgres
+        image: postgres:15-alpine
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - until pg_isready -h "$(POSTGRES_HOST)" -p 5432; do sleep 2; done
+        env:
+        - name: POSTGRES_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: POSTGRES_HOST
+        resources:
+          requests:
+            memory: "16Mi"
+            cpu: "10m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
+      - name: wait-for-vault
+        image: tractusx/edc-controlplane-postgresql-hashicorp-vault:0.7.3
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - until wget -q -T 5 -O /dev/null "http://$(VAULT_HOST):8200/v1/sys/health"; do sleep 2; done
+        env:
+        - name: VAULT_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: VAULT_HOST
+        resources:
+          requests:
+            memory: "16Mi"
+            cpu: "10m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
       containers:
       - name: edc-control-plane
         image: tractusx/edc-controlplane-postgresql-hashicorp-vault:0.7.3
@@ -45,6 +90,23 @@ spec:
             memory: "1Gi"
             cpu: "500m"
         env:
+        # Service names from dataspace-config. They follow a namePrefix, and the
+        # addresses below are built from them.
+        - name: EDC_CONTROL_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_CONTROL_PLANE_HOST
+        - name: VAULT_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: VAULT_HOST
+        - name: POSTGRES_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: POSTGRES_HOST
         # EDC Identity
         - name: EDC_PARTICIPANT_ID
           valueFrom:
@@ -54,15 +116,21 @@ spec:
         - name: EDC_IDS_ID
           value: "urn:connector:edc-control-plane"
         - name: EDC_RUNTIME_ID
-          value: "edc-control-plane"
+          value: "$(EDC_CONTROL_PLANE_HOST)"
         - name: EDC_HOSTNAME
-          value: "edc-control-plane"
-        # Identity (placeholders, see dataspace-config)
+          value: "$(EDC_CONTROL_PLANE_HOST)"
+        # Identity. The EDC does not start without these six settings.
+        # dataspace-config holds local placeholders for them.
         - name: EDC_IAM_ISSUER_ID
           valueFrom:
             configMapKeyRef:
               name: dataspace-config
               key: EDC_IAM_ISSUER_ID
+        - name: EDC_IAM_STS_OAUTH_TOKEN_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_TOKEN_URL
         - name: EDC_IAM_STS_OAUTH_CLIENT_ID
           valueFrom:
             configMapKeyRef:
@@ -73,11 +141,6 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS
-        - name: EDC_IAM_STS_OAUTH_TOKEN_URL
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: EDC_IAM_STS_OAUTH_TOKEN_URL
         - name: EDC_IAM_STS_DIM_URL
           valueFrom:
             configMapKeyRef:
@@ -87,7 +150,7 @@ spec:
           valueFrom:
             configMapKeyRef:
               name: dataspace-config
-              key: EDC_BDRS_SERVER_URL
+              key: TX_IAM_IATP_BDRS_SERVER_URL
         # API ports
         - name: WEB_HTTP_PORT
           value: "19191"
@@ -111,25 +174,10 @@ spec:
           value: "/control"
         # DSP Protocol
         - name: EDC_DSP_CALLBACK_ADDRESS
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: EDC_DSP_CALLBACK_ADDRESS
-        # Data plane
-        - name: EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_URL
-          value: "http://edc-data-plane:19292/control"
-        - name: EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_SOURCETYPES
-          value: "HttpData"
-        - name: EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_DESTINATIONTYPES
-          value: "HttpProxy,HttpData"
-        - name: EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_PROPERTIES_PUBLICAPIURL
-          value: "http://edc-data-plane:19291/public"
+          value: "http://$(EDC_CONTROL_PLANE_HOST):19193/protocol"
         # Vault
         - name: EDC_VAULT_HASHICORP_URL
-          valueFrom:
-            configMapKeyRef:
-              name: dataspace-config
-              key: VAULT_URL
+          value: "http://$(VAULT_HOST):8200"
         - name: EDC_VAULT_HASHICORP_TOKEN
           valueFrom:
             secretKeyRef:
@@ -140,92 +188,100 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: VAULT_HEALTH_CHECK_ENABLED
-        # PostgreSQL
-        - name: EDC_DATASOURCE_DEFAULT_URL
-          value: "jdbc:postgresql://postgres-dataspace:5432/edc"
-        - name: EDC_DATASOURCE_DEFAULT_USER
+        # PostgreSQL. The three EDC_DB_* values are used by the data sources
+        # below. Kubernetes fills them in when it starts the container, so
+        # the password stays in the Secret.
+        - name: EDC_DB_URL
+          value: "jdbc:postgresql://$(POSTGRES_HOST):5432/edc"
+        - name: EDC_DB_USER
           valueFrom:
             secretKeyRef:
               name: dataspace-secrets
               key: EDC_DB_USER
-        - name: EDC_DATASOURCE_DEFAULT_PASSWORD
+        - name: EDC_DB_PASSWORD
           valueFrom:
             secretKeyRef:
               name: dataspace-secrets
               key: EDC_DB_PASSWORD
+        - name: EDC_DATASOURCE_DEFAULT_URL
+          value: "$(EDC_DB_URL)"
+        - name: EDC_DATASOURCE_DEFAULT_USER
+          value: "$(EDC_DB_USER)"
+        - name: EDC_DATASOURCE_DEFAULT_PASSWORD
+          value: "$(EDC_DB_PASSWORD)"
         # The EDC creates the tables of a store only when the store has a data
         # source of its own with these four settings.
         - name: EDC_DATASOURCE_ASSET_NAME
           value: "asset"
         - name: EDC_DATASOURCE_ASSET_URL
-          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+          value: "$(EDC_DB_URL)"
         - name: EDC_DATASOURCE_ASSET_USER
-          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+          value: "$(EDC_DB_USER)"
         - name: EDC_DATASOURCE_ASSET_PASSWORD
-          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+          value: "$(EDC_DB_PASSWORD)"
         - name: EDC_DATASOURCE_CONTRACTDEFINITION_NAME
           value: "contractdefinition"
         - name: EDC_DATASOURCE_CONTRACTDEFINITION_URL
-          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+          value: "$(EDC_DB_URL)"
         - name: EDC_DATASOURCE_CONTRACTDEFINITION_USER
-          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+          value: "$(EDC_DB_USER)"
         - name: EDC_DATASOURCE_CONTRACTDEFINITION_PASSWORD
-          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+          value: "$(EDC_DB_PASSWORD)"
         - name: EDC_DATASOURCE_CONTRACTNEGOTIATION_NAME
           value: "contractnegotiation"
         - name: EDC_DATASOURCE_CONTRACTNEGOTIATION_URL
-          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+          value: "$(EDC_DB_URL)"
         - name: EDC_DATASOURCE_CONTRACTNEGOTIATION_USER
-          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+          value: "$(EDC_DB_USER)"
         - name: EDC_DATASOURCE_CONTRACTNEGOTIATION_PASSWORD
-          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+          value: "$(EDC_DB_PASSWORD)"
         - name: EDC_DATASOURCE_POLICY_NAME
           value: "policy"
         - name: EDC_DATASOURCE_POLICY_URL
-          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+          value: "$(EDC_DB_URL)"
         - name: EDC_DATASOURCE_POLICY_USER
-          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+          value: "$(EDC_DB_USER)"
         - name: EDC_DATASOURCE_POLICY_PASSWORD
-          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+          value: "$(EDC_DB_PASSWORD)"
         - name: EDC_DATASOURCE_POLICY-MONITOR_NAME
           value: "policy-monitor"
         - name: EDC_DATASOURCE_POLICY-MONITOR_URL
-          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+          value: "$(EDC_DB_URL)"
         - name: EDC_DATASOURCE_POLICY-MONITOR_USER
-          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+          value: "$(EDC_DB_USER)"
         - name: EDC_DATASOURCE_POLICY-MONITOR_PASSWORD
-          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+          value: "$(EDC_DB_PASSWORD)"
         - name: EDC_DATASOURCE_TRANSFERPROCESS_NAME
           value: "transferprocess"
         - name: EDC_DATASOURCE_TRANSFERPROCESS_URL
-          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+          value: "$(EDC_DB_URL)"
         - name: EDC_DATASOURCE_TRANSFERPROCESS_USER
-          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+          value: "$(EDC_DB_USER)"
         - name: EDC_DATASOURCE_TRANSFERPROCESS_PASSWORD
-          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+          value: "$(EDC_DB_PASSWORD)"
         - name: EDC_DATASOURCE_BPN_NAME
           value: "bpn"
         - name: EDC_DATASOURCE_BPN_URL
-          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+          value: "$(EDC_DB_URL)"
         - name: EDC_DATASOURCE_BPN_USER
-          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+          value: "$(EDC_DB_USER)"
         - name: EDC_DATASOURCE_BPN_PASSWORD
-          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+          value: "$(EDC_DB_PASSWORD)"
         - name: EDC_DATASOURCE_EDR_NAME
           value: "edr"
         - name: EDC_DATASOURCE_EDR_URL
-          value: "$(EDC_DATASOURCE_DEFAULT_URL)"
+          value: "$(EDC_DB_URL)"
         - name: EDC_DATASOURCE_EDR_USER
-          value: "$(EDC_DATASOURCE_DEFAULT_USER)"
+          value: "$(EDC_DB_USER)"
         - name: EDC_DATASOURCE_EDR_PASSWORD
-          value: "$(EDC_DATASOURCE_DEFAULT_PASSWORD)"
+          value: "$(EDC_DB_PASSWORD)"
         # API Key
         - name: EDC_API_AUTH_KEY
           valueFrom:
             secretKeyRef:
               name: dataspace-secrets
               key: EDC_API_KEY
-        # The EDC serves its checks on the default port
+        # The EDC serves its checks on the default port, without the API key.
         livenessProbe:
           httpGet:
             path: /api/check/liveness

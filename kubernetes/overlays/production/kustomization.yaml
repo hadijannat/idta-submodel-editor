@@ -6,17 +6,11 @@ namespace: idta-editor
 resources:
   - ../../base
 
-# Uncomment to enable dataspace components (BaSyx, DTR, EDC, Vault, Mnestix,
-# Redis, the worker and beat). They are a local stack, see
-# ../../base/dataspace/kustomization.yaml.
+# Uncomment to enable dataspace components (BaSyx, DTR, EDC, Vault, Mnestix)
 # components:
 #   - ../../base/dataspace
 
-# No namePrefix or nameSuffix: the namespace above keeps this deployment
-# apart from the others. A prefix renames the Services, but not the
-# addresses written in ConfigMaps and container settings, such as
-# http://basyx-registry:4002. They would then name no Service.
-# .github/scripts/check_kubernetes_addresses.py checks every address.
+namePrefix: prod-
 
 patches:
   - patch: |-
