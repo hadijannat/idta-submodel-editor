@@ -45,11 +45,12 @@ class DataspaceConnectorTool(BaseTool):
         self._connection_manager = None
 
     async def initialize(self) -> None:
-        """Initialize the Dataspace Connector tool."""
-        if not self.is_enabled():
-            logger.info("Dataspace Connector tool is disabled, skipping initialization")
-            return
+        """
+        Initialize the Dataspace Connector tool.
 
+        Runs whether or not dataspace is enabled, because the switch can be
+        stored while the app runs and the tool must then be ready.
+        """
         from app.services.dataspace.connection_manager import ConnectionManager
 
         self._connection_manager = ConnectionManager()
@@ -83,10 +84,12 @@ class DataspaceConnectorTool(BaseTool):
         return (True, None)
 
     def get_router(self) -> APIRouter | None:
-        """Get the Dataspace Connector API router."""
-        if not self.is_enabled():
-            return None
+        """
+        Get the Dataspace Connector API router.
 
+        Returned whether or not dataspace is enabled: the routes check the
+        switch on each request.
+        """
         from app.routers import dataspace
 
         return dataspace.router

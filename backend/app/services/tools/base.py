@@ -234,6 +234,23 @@ class BaseTool(ABC):
             return True
         return self._context.is_feature_enabled(flag)
 
+    def can_change_at_runtime(self) -> bool:
+        """
+        Check if this tool can be switched on or off while the app runs.
+
+        Such a tool is always mounted and initialized, and its feature flag
+        decides on each use, because the flag can change after startup.
+
+        Returns:
+            True if the tool's feature flag can be stored at runtime.
+        """
+        flag = self.metadata.feature_flag
+        if flag is None:
+            return False
+        from app.services import settings_service
+
+        return settings_service.is_runtime_feature_flag(flag)
+
     def get_disabled_reason(self, registry: "ToolRegistry | None" = None) -> str | None:
         """
         Return a human-readable reason why this tool is disabled.
