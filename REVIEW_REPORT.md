@@ -48,10 +48,11 @@ integers of 4300 digits took 14 seconds to check, because each was written
 out as text and turned into a decimal. `main` refused them as `xs:integer`
 in a tenth of a second and took more than eight seconds for them as
 `xs:long` or `xs:string`. Such an integer is now held to the 4300 digits by
-two comparisons, stays an integer while it is compared with a limit, and is
-written out only when it is short enough to equal the pattern, allowed value
-or example it is compared with. A limit is read once and kept for the next
-value, and a value is read as a number only where its element has a limit.
+two comparisons, stays an integer while it is compared with a limit, and
+where a pattern, allowed value or example needs it as text it is written
+out only when it is short enough to equal one. The value of a Property is
+read as a number only where its element has a limit. The two ends of a Range
+are always read, to be put in order.
 The same list now takes a tenth of a second, and 0.8 seconds when the
 integers are sent as text.
 A later review found one comparison that still turned such an integer into a
@@ -59,6 +60,18 @@ decimal: 20,000 Ranges with one end sent as a number and the other as text
 of the same length took six seconds. Beside a long integer the decimal is
 now rounded to a whole number through its digits instead. Such Ranges take
 about three seconds, as Ranges of two texts do.
+A fifth review found two more costs. A list or an object in the place of a
+value was written out to learn that it is no number, with every long integer
+in it, up to three times for each end of a Range: a request of 35 MB took
+5.2 seconds, against 1.8 on `main`. Such a value is now refused without
+being written out. And a limit was kept in a fixed number of places, which a
+template with more than 128 different long limits used up: every value then
+had both its limits read and rounded again, and 20,000 ordinary values took
+16 seconds through the validation route, against 0.4 on `main`. A limit is
+now read once while a request is checked and kept until the check returns,
+however many the template declares, and it is rounded to a whole number
+only beside a long integer. Checking those values now takes 0.12 seconds,
+against 0.07 on `main`.
 `xs:double` and `xs:float` values have no digit limit and are rounded by a
 double as before. The server used to accept `1_000` and digits of other
 scripts as numbers. It now refuses them, as the browser did.
@@ -98,8 +111,8 @@ the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
 checks of values, the order of the repeated ranges, identifiers, references,
 semantics and the file hash passed. The test suite sends the same package
-through the upload, export and validation routes. Of 145 single faults tried
-in the changed code, all 145 fail a test. The browser and the server decide
+through the upload, export and validation routes. Of 157 single faults tried
+in the changed code, all 157 fail a test. The browser and the server decide
 the 182 cases of one shared file alike: 90 numbers, 21 long numbers, 22
 orderings and 49 limits. The two readers remove the same space around a
 number. Firefox

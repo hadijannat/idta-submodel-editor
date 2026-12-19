@@ -249,6 +249,10 @@ def test_required_form_data_generates_valid_gyear_sample():
         ("xs:int", {"min": 5, "max": 63}, 5),
         ("xs:double", {"min": None, "max": 0.5}, 0.5),
         ("xs:int", {"min": "five", "max": None}, 1),
+        # The short integer types get a whole number as well.
+        ("xs:short", {"min": "5", "max": "63"}, 5),
+        ("xs:byte", {"min": None, "max": None}, 1),
+        ("xs:unsignedByte", {"min": None, "max": "3"}, 1),
     ],
 )
 def test_a_sample_is_held_to_limits_given_as_digits_or_numbers(

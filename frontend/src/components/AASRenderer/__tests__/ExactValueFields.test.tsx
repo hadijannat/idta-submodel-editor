@@ -223,7 +223,10 @@ describe('a range with wide ends', () => {
     expect(ends().map((input) => input.step)).toEqual(['any', 'any']);
   });
 
-  it('orders neighbours above 2^53', async () => {
+  // The classic form validates through its schema resolver, which does not
+  // run this rule: there the server reports swapped ends. This test holds
+  // the rule of the field itself, which runs only without that resolver.
+  it('orders neighbours above 2^53 where the rule of the field itself runs', async () => {
     renderField(range({}));
     const [min, max] = ends();
 

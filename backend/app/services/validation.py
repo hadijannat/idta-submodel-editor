@@ -6,8 +6,8 @@ Keeps API validation logic consistent across validate/export/hydrate endpoints.
 
 import math
 import re
+from contextvars import ContextVar
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
-from functools import lru_cache
 from typing import Any
 
 from app.schemas.form_data import ValidationError
@@ -53,13 +53,18 @@ def validate_form_data(
     errors: list[ValidationError] = []
     warnings: list[ValidationError] = []
 
-    _validate_elements(
-        schema.get("elements", []),
-        form_data.get("elements", {}),
-        errors,
-        warnings,
-        "",
-    )
+    # The limits read for this call are kept until it returns, see ``_limit``.
+    kept = _LIMITS.set({})
+    try:
+        _validate_elements(
+            schema.get("elements", []),
+            form_data.get("elements", {}),
+            errors,
+            warnings,
+            "",
+        )
+    finally:
+        _LIMITS.reset(kept)
 
     return errors, warnings
 
@@ -538,7 +543,9 @@ def _as_number(value: Any) -> Decimal | int | None:
     if isinstance(value, int) and not isinstance(value, bool) and is_whole(value):
         return value
     number = exact_number(value)
-    if number is not None or value is None or isinstance(value, bool):
+    # Only text and a float can stand for a number that was not read. A list
+    # or an object cannot, and writing one out costs its whole length.
+    if number is not None or not isinstance(value, (str, float, Decimal)):
         return number
     try:
         approximate = float(str(value).strip())
@@ -591,43 +598,85 @@ def _exceeds(low: Decimal | int, high: Decimal | int) -> bool:
     return low > high
 
 
-@lru_cache(maxsize=128, typed=True)
-def _read_limit(limit: Any) -> tuple[Decimal, int, int] | None:
+class _Limit:
+    """A limit as a number, rounded to a whole number only when one is needed."""
+
+    __slots__ = ("number", "_up", "_down")
+
+    def __init__(self, number: Decimal) -> None:
+        self.number = number
+        self._up: int | None = None
+        self._down: int | None = None
+
+    @property
+    def up(self) -> int:
+        """The smallest whole number that is not below the limit."""
+        if self._up is None:
+            self._up = _whole(self.number, ROUND_CEILING)
+        return self._up
+
+    @property
+    def down(self) -> int:
+        """The largest whole number that is not above the limit."""
+        if self._down is None:
+            self._down = _whole(self.number, ROUND_FLOOR)
+        return self._down
+
+
+# The limits read during one call of ``validate_form_data``.
+_LIMITS: ContextVar[dict[Any, _Limit | None] | None] = ContextVar(
+    "_LIMITS", default=None
+)
+
+
+def _read_limit(limit: Any) -> _Limit | None:
     number = exact_number(limit)
-    if number is None:
-        return None
-    return number, math.ceil(number), math.floor(number)
+    return None if number is None else _Limit(number)
 
 
-def _limit(limit: Any) -> tuple[Decimal, int, int] | None:
+def _limit(limit: Any) -> _Limit | None:
     """
-    A limit as a number, and rounded up and down to whole numbers.
+    Return a limit as a number, or None when it is not one.
 
-    Every value of a list meets the same limits, so a limit is read once and
-    kept. Only what a schema ordinarily holds is kept: a number, or text no
-    longer than a number can be. Anything else is read each time.
+    Every value of a list meets the same limits, so a limit is read once in
+    a call of ``validate_form_data`` and kept until that call returns. Each
+    limit of the template is kept, however many it declares: a fixed number
+    of places would be used up by a template with more limits than that, and
+    every value would then pay for reading its limits again. What is kept is
+    no larger than the limits of the template itself, and nothing outlives
+    the call. Only what a schema ordinarily holds is kept: a number, or text
+    no longer than a number can be. Anything else is read each time.
     """
     if isinstance(limit, bool) or limit is None:
         return None
     if isinstance(limit, int):
-        # An integer too long to be a number is no limit, and is not kept.
-        return _read_limit(limit) if is_whole(limit) else None
-    if isinstance(limit, float) or (
-        isinstance(limit, str) and len(limit) <= _MAX_LIMIT_TEXT
+        if not is_whole(limit):
+            # An integer too long to be a number is no limit, and is not kept.
+            return None
+    elif not (
+        isinstance(limit, float)
+        or (isinstance(limit, str) and len(limit) <= _MAX_LIMIT_TEXT)
     ):
         return _read_limit(limit)
-    return _read_limit.__wrapped__(limit)
+    kept = _LIMITS.get()
+    if kept is None:
+        return _read_limit(limit)
+    # 1 and 1.0 share a place, and are the same limit.
+    if limit not in kept:
+        kept[limit] = _read_limit(limit)
+    return kept[limit]
 
 
 def _outside(number: Decimal | int, low: Any, high: Any, label: str) -> str | None:
     lowest, highest = _limit(low), _limit(high)
-    # An integer is below a limit exactly when it is below the limit rounded
-    # up, and above it when above the limit rounded down. Compared that way
-    # it need not become a decimal first.
-    whole = isinstance(number, int)
-    if lowest is not None and number < (lowest[1] if whole else lowest[0]):
+    # A long integer is below a limit exactly when it is below the limit
+    # rounded up, and above it when above the limit rounded down. Compared
+    # that way it need not become a decimal first. A short integer becomes
+    # one at once, and for it the limit need not be rounded.
+    long = isinstance(number, int) and number.bit_length() > _SHORT_BITS
+    if lowest is not None and number < (lowest.up if long else lowest.number):
         return f"Value must be at least {low} ({label})"
-    if highest is not None and number > (highest[2] if whole else highest[0]):
+    if highest is not None and number > (highest.down if long else highest.number):
         return f"Value must be at most {high} ({label})"
     return None
 

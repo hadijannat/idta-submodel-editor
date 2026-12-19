@@ -158,6 +158,7 @@ def test_a_limit_that_cannot_be_read_is_left_out(value, expected):
         ("<=-5", {"min": None, "max": "-5"}),
         ("[-0x10, 0x10]", {"min": "-16", "max": "16"}),
         ("[+0x10, +0xFF]", {"min": "16", "max": "255"}),
+        ("[0X10, 0XFF]", {"min": "16", "max": "255"}),
         (">= -0xff", {"min": "-255", "max": None}),
         ("= 5", None),
         ("=> 5", None),

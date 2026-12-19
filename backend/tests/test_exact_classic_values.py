@@ -370,13 +370,29 @@ class TestSavingWithoutTyping:
         assert manual.getvalue() == SUPPLEMENT
 
     def test_an_instance_keeps_the_values_too(self):
-        _, _, written = _read_back(
+        store, files, written = _read_back(
             _save(_form(_as_a_browser_reads(_schema())), "instance")
         )
 
         assert written["Serial"].value == ABOVE_SAFE
         assert written["Counter"].value == UNSIGNED_LONG_MAX
         assert (written["Window"].min, written["Window"].max) == (ABOVE_SAFE, LONG_MAX)
+        # The instance gets an identifier of its own, names the template it
+        # was made from, and the shell points at the instance.
+        submodel = next(item for item in store if isinstance(item, model.Submodel))
+        shell = next(
+            item for item in store if isinstance(item, model.AssetAdministrationShell)
+        )
+        assert submodel.id != TEMPLATE_ID
+        assert submodel.administration.template_id == TEMPLATE_ID
+        assert submodel.kind is model.ModellingKind.INSTANCE
+        assert [reference.key[-1].value for reference in shell.submodel] == [
+            submodel.id
+        ]
+        assert written["Serial"].semantic_id == _ref(DEFINITION_ID)
+        manual = BytesIO()
+        files.write_file("/aasx/files/manual.pdf", manual)
+        assert manual.getvalue() == SUPPLEMENT
 
     def test_a_second_save_changes_nothing(self):
         first = _save(_form(_as_a_browser_reads(_schema())))
@@ -725,6 +741,20 @@ def expected_codes(rules: dict, value_type: str) -> list[str]:
     return codes
 
 
+def _list_of(item: dict) -> dict:
+    """A schema with one list, ``Values``, of the given item."""
+    return {
+        "elements": [
+            {
+                "idShort": "Values",
+                "modelType": "SubmodelElementList",
+                "cardinality": "[0..1]",
+                "itemTemplate": item,
+            }
+        ]
+    }
+
+
 class TestLongInput:
     @pytest.mark.parametrize(
         "typed", ["1e300000", "1e2000000", "9" * 5000, "1e-300000", "1" + "0" * 4300]
@@ -971,45 +1001,185 @@ class TestLongInput:
         for value in (-(10**30), 0, "5", 10**30):
             assert _codes(_with(Whole=value), schema) == set(), value
 
-    def test_a_limit_is_read_once_and_only_a_short_one_is_kept(self):
+    def test_a_limit_is_read_once_in_a_call_and_only_a_short_one_is_kept(
+        self, monkeypatch
+    ):
         from app.services import validation
 
-        validation._read_limit.cache_clear()
-        schema = _schema()
-        _by_id(schema)["Whole"]["allowedRange"] = {"min": "3", "max": "9" * 4303}
+        read = []
+        reader = validation._read_limit
+        monkeypatch.setattr(
+            validation, "_read_limit", lambda limit: read.append(limit) or reader(limit)
+        )
+        item = {
+            "idShort": "Item",
+            "modelType": "Property",
+            "valueType": "xs:integer",
+            "allowedRange": {"min": "3", "max": "9" * 4303},
+        }
+        schema = _list_of(item)
+        form = {"elements": {"Values": {"items": [{"value": 2}, {"value": "4"}] * 50}}}
 
-        for value in (2, "2", 3, "3"):
-            _codes(_with(Whole=value), schema)
+        errors, _ = validate_form_data(schema, form)
 
-        kept = validation._read_limit.cache_info()
-        # The limits of the type of each field in the form are kept as well.
-        assert kept.hits > 0
-        assert 0 < kept.currsize < 20
+        assert len(errors) == 50
+        # The limit that is a number is read once for a hundred values. The
+        # text too long for a number is read each time, which costs nothing.
+        assert read.count("3") == 1
+        assert read.count("9" * 4303) == 100
+        # Nothing is kept once the call has returned.
+        assert validation._LIMITS.get() is None
 
-        # A text too long for a number, a number behind more blanks than a
-        # number has digits, and an integer too long are read each time.
-        validation._read_limit.cache_clear()
-        assert validation._limit("3") == (Decimal(3), 3, 3)
-        assert validation._limit("2.5") == (Decimal("2.5"), 3, 2)
-        assert validation._limit("-2.5") == (Decimal("-2.5"), -2, -3)
-        assert validation._read_limit.cache_info().currsize == 3
-        assert validation._limit("9" * 4303) is None
-        assert validation._limit(" " * 5000 + "7") == (Decimal(7), 7, 7)
-        assert validation._limit(10**5000) is None
-        assert validation._limit(-(10**5000)) is None
-        assert validation._limit([3]) is None
-        assert validation._read_limit.cache_info().currsize == 3
+        # Outside a call nothing is kept either. A text too long for a
+        # number, a number behind more blanks than a number has digits, an
+        # integer too long, a list and a float that is no number are limits
+        # of nothing.
+        for text, number, up, down in (
+            ("3", Decimal(3), 3, 3),
+            ("2.5", Decimal("2.5"), 3, 2),
+            ("-2.5", Decimal("-2.5"), -2, -3),
+            (" " * 5000 + "7", Decimal(7), 7, 7),
+            (2.5, Decimal("2.5"), 3, 2),
+            (7, Decimal(7), 7, 7),
+        ):
+            limit = validation._limit(text)
+            assert (limit.number, limit.up, limit.down) == (number, up, down)
+        for none in ("9" * 4303, 10**5000, -(10**5000), [3], float("nan"), True):
+            assert validation._limit(none) is None
+        assert validation._LIMITS.get() is None
 
-    def test_no_more_than_a_fixed_number_of_limits_is_kept(self):
+    def test_nothing_is_kept_when_a_call_fails(self, monkeypatch):
         from app.services import validation
 
-        schema = _schema()
-        for limit in range(1_000, 1_400):
-            _by_id(schema)["Whole"]["allowedRange"] = {"min": str(limit), "max": None}
-            assert _codes(_with(Whole=limit - 1), schema) == {("Whole", "out_of_range")}
-            assert _codes(_with(Whole=limit), schema) == set()
+        def fail(*_):
+            validation._limit("3")
+            assert list(validation._LIMITS.get()) == ["3"]
+            raise RuntimeError("stopped")
 
-        assert validation._read_limit.cache_info().currsize <= 128
+        monkeypatch.setattr(validation, "_validate_elements", fail)
+
+        with pytest.raises(RuntimeError, match="stopped"):
+            validate_form_data({"elements": []}, {"elements": {}})
+
+        assert validation._LIMITS.get() is None
+
+    @pytest.mark.parametrize(
+        "value", [5, "5", 10**4299 + 7], ids=["number", "text", "long"]
+    )
+    def test_a_template_with_many_different_limits_has_each_read_once(
+        self, value, monkeypatch
+    ):
+        # A fixed number of kept limits was used up by a template with more
+        # limits than that: every value then had both of its limits read
+        # and rounded again, and 20,000 ordinary values took sixteen seconds.
+        from app.services import validation
+
+        read, rounded = [], []
+        reader, whole = validation._read_limit, validation._whole
+        monkeypatch.setattr(
+            validation, "_read_limit", lambda limit: read.append(1) or reader(limit)
+        )
+        monkeypatch.setattr(
+            validation, "_whole", lambda *given: rounded.append(1) or whole(*given)
+        )
+        fields = [
+            {
+                "idShort": f"Field{index}",
+                "modelType": "Property",
+                "valueType": "xs:integer",
+                "allowedRange": {
+                    "min": "-" + str(10**4299 + index),
+                    "max": str(10**4299 + index + 70),
+                },
+            }
+            for index in range(70)
+        ]
+        schema = _list_of(
+            {
+                "idShort": "Item",
+                "modelType": "SubmodelElementCollection",
+                "elements": fields,
+            }
+        )
+        one = {"elements": {field["idShort"]: {"value": value} for field in fields}}
+        form = {"elements": {"Values": {"items": [one] * 300}}}
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(schema, form)
+
+        elapsed = time.perf_counter() - started
+        assert errors == []
+        # 140 different limits and 21,000 values.
+        assert len(read) == 140
+        # Only a long integer has its limits rounded, each of them once.
+        assert len(rounded) == (140 if isinstance(value, int) and value > 5 else 0)
+        assert elapsed < 3
+
+    @pytest.mark.parametrize("as_text", [False, True], ids=["number", "text"])
+    def test_a_long_integer_meets_a_limit_between_two_whole_numbers(self, as_text):
+        # Beside a long integer the limit is rounded: up where the integer
+        # must not be below it, down where it must not be above it.
+        from fractions import Fraction
+
+        below = 10**4000
+        limit = f"{below}.5"
+        values = [below - 1, below, below + 1, below + 2]
+        values += [-value for value in values]
+        sent = [{"value": str(value) if as_text else value} for value in values]
+        for low, high in (
+            (limit, None),
+            (None, limit),
+            ("-" + limit, None),
+            (None, "-" + limit),
+            ("-" + limit, limit),
+        ):
+            item = {
+                "idShort": "Item",
+                "modelType": "Property",
+                "valueType": "xs:integer",
+                "allowedRange": {"min": low, "max": high},
+            }
+
+            errors, _ = validate_form_data(
+                _list_of(item), {"elements": {"Values": {"items": sent}}}
+            )
+
+            assert {error.code for error in errors} == {"out_of_range"}
+            refused = [
+                index
+                for index, value in enumerate(values)
+                if (low is not None and value < Fraction(low))
+                or (high is not None and value > Fraction(high))
+            ]
+            assert 0 < len(refused) < len(values)
+            assert [
+                int(error.field.split("[")[1].split("]")[0]) for error in errors
+            ] == refused
+
+    def test_limits_that_equal_each_other_are_kept_apart_within_a_call(self):
+        # 1 and 1.0 are one limit, "1.5" is another, and true is none at all
+        # although it equals 1. One call must not answer for true with 1.
+        fields = [
+            {
+                "idShort": f"Field{index}",
+                "modelType": "Property",
+                "valueType": "xs:integer",
+                "allowedRange": {"min": None, "max": limit},
+            }
+            for index, limit in enumerate((1, True, 1.0, "1", "1.5", True, 1))
+        ]
+        schema = {"elements": fields}
+        form = {"elements": {field["idShort"]: {"value": 2} for field in fields}}
+
+        errors, _ = validate_form_data(schema, form)
+
+        assert sorted(error.field for error in errors) == [
+            "Field0",
+            "Field2",
+            "Field3",
+            "Field4",
+            "Field6",
+        ]
 
     def test_a_kept_limit_answers_for_its_own_spelling_only(self):
         # 3, 3.0 and "3.5" are different limits, and true is none at all
@@ -1308,6 +1478,40 @@ class TestANumberBesideItsText:
                     compared += 2
         assert compared > 10_000
 
+    def test_random_integers_and_decimals_are_ordered_as_fractions_are(self):
+        import random
+        from fractions import Fraction
+
+        from app.services import validation
+
+        chosen = random.Random(20261219)
+
+        def digits(most):
+            lengths = (1, 2, 17, 76, 77, 78, 300, 2000, most)
+            length = chosen.choice([length for length in lengths if length <= most])
+            return str(chosen.randrange(10 ** (length - 1), 10**length))
+
+        wrong = []
+        for index in range(1_500):
+            # A text of at most 4302 characters is read exactly.
+            whole = int(digits(4290)) * chosen.choice((1, -1))
+            near = whole + chosen.choice((-1, 0, 0, 1))
+            for text in (
+                f"{near}.{chosen.choice(('0', '5', '000', '0001', '9999'))}",
+                f"{chosen.choice(('', '-'))}{digits(4200)}.{digits(40)}",
+            ):
+                number = validation._as_number(text)
+                exact = Fraction(text)
+                if (
+                    not isinstance(number, Decimal)
+                    or not number.is_finite()
+                    or validation._exceeds(whole, number) is not (whole > exact)
+                    or validation._exceeds(number, whole) is not (exact > whole)
+                ):
+                    # The numbers are too long to print.
+                    wrong.append(index)
+        assert wrong == []
+
     @pytest.mark.parametrize("whole", [0, 5, -5, 2**300, -(2**300)])
     def test_an_integer_beside_a_number_beyond_every_number(self, whole):
         from app.services import validation
@@ -1593,6 +1797,87 @@ class TestANumberBesideItsText:
         assert warned("abc") == []
         assert warned("abcd") == ["value_format"]
         assert warned("  abcd  ") == ["value_format"]
+
+    @pytest.mark.parametrize("kind", ["Property", "Range"])
+    @pytest.mark.parametrize(
+        "value_type", ["xs:integer", "xs:long", "xs:decimal", "xs:double", "xs:string"]
+    )
+    @pytest.mark.parametrize("shape", ["list", "object"])
+    def test_long_integers_inside_a_list_or_an_object_are_not_written_out(
+        self, kind, value_type, shape
+    ):
+        # A value is whatever the JSON of a request holds. A list was written
+        # out to learn that it is no number, with every long integer in it,
+        # up to three times for each end of a Range.
+        written = []
+
+        class Listed(list):
+            def __repr__(self):
+                written.append(1)
+                return super().__repr__()
+
+        class Named(dict):
+            def __repr__(self):
+                written.append(1)
+                return super().__repr__()
+
+        longest = 10**4300 - 1
+        value = Listed([longest]) if shape == "list" else Named(a=longest)
+        item = {
+            "idShort": "Item",
+            "modelType": kind,
+            "valueType": value_type,
+            "allowedRange": {"min": "0", "max": "9" * 4300},
+        }
+        one = {"value": value} if kind == "Property" else {"min": value, "max": value}
+        text_rules = kind == "Property" and value_type == "xs:string"
+
+        errors, _ = validate_form_data(
+            _list_of(item), {"elements": {"Values": {"items": [one] * 3}}}
+        )
+
+        codes = {error.code for error in errors}
+        assert codes == (set() if value_type == "xs:string" else {"type_mismatch"})
+        # Text is what an ``xs:string`` field holds, so its value is written
+        # out to be checked as text, as before. Nothing else writes it out.
+        assert bool(written) is text_rules
+
+    def test_a_list_or_an_object_is_no_number(self):
+        from app.services import validation
+        from app.utils.exact_numbers import exact_integer, exact_number, is_whole
+
+        class Loud:
+            def __str__(self):
+                raise AssertionError("written out")
+
+            __repr__ = __str__
+
+        for value in ([5], {"a": 5}, (5,), {5}, b"5", bytearray(b"5"), Loud()):
+            assert exact_number(value) is None
+            assert exact_integer(value) is None
+            assert is_whole(value) is False
+            assert validation._as_number(value) is None
+        # Text and the number types are read as before.
+        assert exact_number(" 5 ") == exact_number(Decimal(5)) == exact_number(5.0) == 5
+        assert validation._as_number("1e5000") == Decimal("Infinity")
+        assert validation._as_number(float("inf")) == Decimal("Infinity")
+        assert validation._as_number(Decimal("1e5000")) == Decimal("Infinity")
+
+    @pytest.mark.parametrize("value_type", ["xs:integer", "xs:double"])
+    def test_a_long_range_end_that_is_no_number_costs_its_length_once(self, value_type):
+        # An end of a Range that is not a number is still tried as a float,
+        # as before, which reads it once from end to end.
+        item = {"idShort": "Item", "modelType": "Range", "valueType": value_type}
+        end = "7" * 1_000_000 + "x"
+        form = {"elements": {"Values": {"items": [{"min": end, "max": "1"}] * 20}}}
+        started = time.perf_counter()
+
+        errors, _ = validate_form_data(_list_of(item), form)
+
+        elapsed = time.perf_counter() - started
+        assert {error.code for error in errors} == {"type_mismatch"}
+        assert len(errors) == 20
+        assert elapsed < 2
 
 
 class TestKeptFromBefore:

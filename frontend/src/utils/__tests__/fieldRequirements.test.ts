@@ -173,6 +173,13 @@ describe('requirementError', () => {
     expect(requirementError(schema, 64)).toBe('Must be at most 63');
     expect(requirementError(schema, -1)).toBe('Must be at least 0');
   });
+
+  it('holds a value to limits narrower than its type when a schema carries them', () => {
+    const schema = element({ valueType: 'xs:int', constraints: { min: 0, max: 10 } });
+    expect(requirementError(schema, 10)).toBeNull();
+    expect(requirementError(schema, 11)).toBe('Must be at most 10');
+    expect(requirementError(schema, -1)).toBe('Must be at least 0');
+  });
 });
 
 describe('template example values', () => {

@@ -75,8 +75,12 @@ def exact_number(value: Any) -> Decimal | None:
         if not math.isfinite(value):
             return None
         text = repr(value)
-    else:
+    elif isinstance(value, (str, Decimal)):
         text = str(value).strip()
+    else:
+        # A list or an object is not a number. Writing it out to find that
+        # out would write out every long integer inside it.
+        return None
     if not text or len(text) > MAX_DIGITS + 2:
         return None
     written = _NUMBER.fullmatch(text)
