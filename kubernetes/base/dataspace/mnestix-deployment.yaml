@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
       - name: mnestix
-        image: mnestix/mnestix-browser:3.2.1
+        image: mnestix/mnestix-browser:2.1.1
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 3000
@@ -33,6 +33,16 @@ spec:
             memory: "512Mi"
             cpu: "250m"
         env:
+        - name: SECRET_ENC_KEY
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: MNESTIX_SECRET_ENC_KEY
+        - name: NEXTAUTH_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: MNESTIX_NEXTAUTH_SECRET
         - name: AAS_REPO_API_URL
           valueFrom:
             configMapKeyRef:
