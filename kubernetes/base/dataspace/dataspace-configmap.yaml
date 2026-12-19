@@ -6,9 +6,12 @@ metadata:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: dataspace-config
 data:
-  # Dataspace feature flag. The backend deployment does not read it yet, see
-  # kustomization.yaml.
+  # Dataspace feature flag, read by the backend and the worker
   DATASPACE_ENABLED: "true"
+
+  # Task queue of the backend and the worker
+  CELERY_BROKER_URL: "redis://redis:6379/0"
+  CELERY_RESULT_BACKEND: "redis://redis:6379/0"
 
   # BaSyx AAS Server
   BASYX_AAS_SERVER_URL: "http://basyx-aas-server:4001"
@@ -59,8 +62,8 @@ data:
   MNESTIX_AUTH_FEATURE: "false"
   MNESTIX_TIMESERIES_FEATURE: "true"
 
-  # Integration URLs for backend. The backend deployment reads none of them
-  # yet, see kustomization.yaml.
+  # Integration URLs for backend. Nothing reads them: the backend has the
+  # addresses of these Services built in.
   DATASPACE_BASYX_URL: "http://basyx-aas-server:4001"
   DATASPACE_REGISTRY_URL: "http://basyx-registry:4002"
   DATASPACE_DTR_URL: "http://dtr:4003"

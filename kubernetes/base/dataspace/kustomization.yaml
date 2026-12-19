@@ -3,8 +3,11 @@ kind: Component
 
 # Dataspace component: the services a dataspace connection needs. BaSyx (AAS
 # server and registry), the DTR, the EDC (control plane and data plane) with
-# Postgres and Vault, and the Mnestix browser. Switch it on by removing the
-# comment signs under 'components' in ../kustomization.yaml or in an overlay.
+# Postgres and Vault, and the Mnestix browser. It also makes the editor use
+# them: Redis as task queue, a Celery worker, and the queue, the switch
+# DATASPACE_ENABLED and the keys for the backend (backend-patch.yaml).
+# Switch it on by removing the comment signs under 'components' in
+# ../kustomization.yaml or in an overlay.
 #
 # It is a local stack, as the dataspace profile of Docker Compose is:
 # - The DTR runs without an identity provider and accepts every request
@@ -15,12 +18,14 @@ kind: Component
 # - dataspace-secrets holds placeholders. Replace them before the first
 #   start: Postgres creates its users once, on an empty volume.
 #
-# It is incomplete: the editor does not use these services yet.
-# - The manifests contain no Redis and no Celery worker, and the backend
-#   deployment sets no CELERY_BROKER_URL. The backend queues its dataspace
-#   tasks in Redis, and a worker runs them.
-# - The backend deployment reads no key of dataspace-config, so
-#   DATASPACE_ENABLED does not reach it and its dataspace API stays off.
+# The worker:
+# - It runs the image of the backend and shares its volume claim, which
+#   therefore has to stay ReadWriteMany: the dataspace records are files on
+#   it.
+# - It checks the same settings at its start as the backend. In production
+#   neither starts with the placeholder SECRET_KEY or with OIDC_ENABLED
+#   false.
+# - Without the component the manifests have no queue and no worker.
 
 resources:
   - dataspace-configmap.yaml
@@ -40,6 +45,12 @@ resources:
   - edc-data-service.yaml
   - mnestix-deployment.yaml
   - mnestix-service.yaml
+  - redis-deployment.yaml
+  - redis-service.yaml
+  - worker-deployment.yaml
+
+patches:
+  - path: backend-patch.yaml
 
 commonLabels:
   app.kubernetes.io/part-of: dataspace

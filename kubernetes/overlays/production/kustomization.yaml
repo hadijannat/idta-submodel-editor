@@ -6,8 +6,9 @@ namespace: idta-editor
 resources:
   - ../../base
 
-# Uncomment to enable dataspace components (BaSyx, DTR, EDC, Vault, Mnestix).
-# They are a local stack and incomplete, see ../../base/dataspace/kustomization.yaml.
+# Uncomment to enable dataspace components (BaSyx, DTR, EDC, Vault, Mnestix,
+# Redis and the worker). They are a local stack, see
+# ../../base/dataspace/kustomization.yaml.
 # components:
 #   - ../../base/dataspace
 
