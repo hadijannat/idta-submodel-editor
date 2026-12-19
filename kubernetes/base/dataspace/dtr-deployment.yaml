@@ -33,6 +33,12 @@ spec:
             memory: "1Gi"
             cpu: "500m"
         env:
+        # The local profile of the image runs the registry without an identity
+        # provider, so it accepts every request. Its Service is reachable from
+        # inside the cluster only. Without the profile the registry needs an
+        # identity provider to start, and these manifests contain none.
+        - name: SPRING_PROFILES_ACTIVE
+          value: "local"
         - name: SERVER_PORT
           value: "4003"
         - name: SPRING_DATASOURCE_URL
@@ -61,6 +67,12 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: DTR_ALLOW_ALL_TENANTS
+        # The registry does not start without the tenant that owns it
+        - name: REGISTRY_IDM_OWNINGTENANTID
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_PARTICIPANT_ID
         livenessProbe:
           httpGet:
             path: /actuator/health
