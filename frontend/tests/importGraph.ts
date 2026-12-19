@@ -310,7 +310,7 @@ function pathTest(pattern: string): RegExp | null {
       depth -= 1;
       text += ')';
     } else if (char === ',' && depth > 0) text += '|';
-    else text += char.replace(/[.+^$()|[\]\\{}]/, '\\$&');
+    else text += /[.+^$()|[\]\\{}]/.test(char) ? '\\' + char : char;
   }
   return depth === 0 ? new RegExp(`^${text}$`) : null;
 }
