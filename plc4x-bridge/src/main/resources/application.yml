@@ -32,9 +32,9 @@ basyx:
   aas-server:
     url: ${BASYX_AAS_SERVER_URL:http://basyx-aas-server:4001}
 
-  # Submodel endpoint template
-  # {shellId} and {submodelId} are placeholders
-  submodel-endpoint: ${BASYX_SUBMODEL_ENDPOINT:/shells/{shellId}/submodels/{submodelId}/submodel-elements}
+  # Submodel endpoint template of the submodel repository
+  # {submodelId} and {shellId} are placeholders
+  submodel-endpoint: ${BASYX_SUBMODEL_ENDPOINT:/submodels/{submodelId}/submodel-elements}
 
 # Mapping Configuration
 mapping:

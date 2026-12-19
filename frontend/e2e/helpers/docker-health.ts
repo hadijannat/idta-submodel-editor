@@ -76,7 +76,7 @@ const DATASPACE_SERVICES = {
   },
   basyx_registry: {
     name: 'BaSyx Registry',
-    url: 'http://localhost:4002/api/v1/registry',
+    url: 'http://localhost:4002/shell-descriptors',
     container: 'basyx-registry',
   },
   dtr: {

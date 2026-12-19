@@ -35,7 +35,7 @@ Tests fail if a module imports a name that the tasks module does not define
 as a task, or if a route passes arguments its task does not take. Of the new
 tests, 37 fail on the earlier code. With the same local backend, Redis and
 worker, the four routes now end as connected and published.
-**P2 · Open · Dataspace.** Ten findings are left as they are.
+**P2 · Open · Dataspace.** Nine findings are left as they are.
 The tasks give the provider only the identifiers of a publication. The
 stored form data is not turned into a submodel or sent, the sandbox provider
 simulates the registration, and the Catena-X provider is a placeholder. The
@@ -62,18 +62,11 @@ after that finds no record and unpublishes nothing. The earlier code has the
 same order.
 The two transfer routes still answer as if the task was queued when the
 queue is unreachable.
-Mnestix does not start. With the BaSyx services healthy, Compose now gets
-as far as starting it, and the container (`mnestix/mnestix-browser:2.1.1`)
-exits with `SECRET_ENC_KEY is required`. Compose sets no such value. The
-docs now say so. Whether Mnestix can read the BaSyx 1.5.1 server was not
-tested.
-The PLC bridge writes to a path the BaSyx server of Docker Compose does not
-serve. It calls `/shells/{id}/submodels/{id}/submodel-elements/{path}` with
-encoded identifiers. With a fictional shell and submodel stored on the
-1.5.1 server, that path answers 404, and
-`/shells/{id}/aas/submodels/{idShort}/submodel/submodelElements/{idShort}/value`
-answers 200. The Kubernetes manifests name a BaSyx 2 image. The docs now
-say so. The bridge itself was not run.
+The Kubernetes manifests for BaSyx were read and not run. They name
+`eclipsebasyx/aas-server:2.0.0-SNAPSHOT`, a tag the image registry does not
+list, and they use the registry path of BaSyx 1 (`/api/v1/registry`) as
+setting and as probe. The BaSyx 2 registry that Compose now runs answers
+500 on that path.
 **P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
 serve. The EDC containers were started from the Compose file with further
 fictional settings from a file outside the repository. The control plane
@@ -189,27 +182,60 @@ The registry (`eclipsebasyx/aas-registry:1.5.1`) listened on port 4000 under
 `/registry`, and Compose checked port 4002. It never became healthy, the
 AAS server was not started, and `docker compose --profile dataspace up -d`
 ended with an error. Both images ignore the names Compose set
-(`SERVER_PORT`, `BASYX_...`). They read names that begin with
-`basyxcontext_`, `basyxregistry_` and `basyxaas_`. Compose now sets the
-port and the root path with those names.
-The AAS server served under `/aasServer`. Its health check, the end-to-end
-helper and the CI wait ask for `/shells`, which it now answers. It also
-gets the address to register shells with. A fictional shell stored on it
-appears in the registry with `http://basyx-aas-server:4001`, and another
-container can open that address. The image stops when upload is set as an
-environment variable. Upload is on by default, so Compose leaves it out.
-From empty volumes both containers become healthy in 12 seconds, through
-the `dataspace`, `plc` and `mnestix` profiles, and the eight services of
-the `dataspace` profile that run from public images in 41 seconds.
+(`SERVER_PORT`, `BASYX_...`).
+With the names of BaSyx 1.5.1 both containers became healthy. The PLC bridge
+and Mnestix still could not use them: the bridge and the policy builder of
+the backend use the paths of AAS Part 2 version 3, Mnestix 2 reads that API,
+and a 1.5.1 server stores the earlier metamodel. Compose therefore runs
+BaSyx 2 now: `aas-environment` and `aas-registry-log-mem`, both
+`2.0.0-milestone-17`, on the same ports and service names. The registry
+path in its health check, in the end-to-end helper and in the CI wait
+changed from `/api/v1/registry` to `/shell-descriptors`. A fictional shell
+stored on the server appears in the registry with
+`http://basyx-aas-server:4001`, and another container can open that address.
+**P2 · PLC bridge.** The bridge could not write a value to either BaSyx
+generation. It sent `PATCH
+/shells/{id}/submodels/{id}/submodel-elements/{path}/$value` with the body
+`{"value": 22.5}`. BaSyx 1.5.1 and BaSyx 2 answer 404 on that path, and
+BaSyx 2 answers 500 to that body on the path it does serve. The bridge now
+writes to `/submodels/{id}/submodel-elements/{path}/$value` and sends the
+value as a JSON string, which BaSyx 2 answers with 204. The path comes from
+`basyx.submodel-endpoint`, which the code read from the settings and did
+not use. Four of the six new tests fail on the earlier code.
+With BaSyx 2 from the Compose file, a simulated PLC and two mappings, the
+values on the server changed within two seconds: 14 writes, none failed. The
+same ran with the built bridge in its runtime image on the Compose network.
+A mapping to a missing element is reported as not found.
+**P2 · Dataspace.** Mnestix did not start. With BaSyx healthy, Compose got
+as far as starting it, and the container (`mnestix/mnestix-browser:2.1.1`)
+exited with `SECRET_ENC_KEY is required`. With a key it started, showed no
+shell and logged `NO_SECRET` from `next-auth`. Its health check ran `curl`,
+which the image does not contain. Compose now sets
+a placeholder for the key and for the secret, each replaceable from the
+environment (`MNESTIX_SECRET_ENC_KEY`, `MNESTIX_NEXTAUTH_SECRET`), names the
+BaSyx server as submodel repository, and checks health with the `wget` of
+the image. Both placeholders are readable in the repository, and the docs
+say so. In a browser, Mnestix lists the fictional shell and shows its
+submodel with the value of a property.
 `docker compose --profile mnestix config` failed, because Mnestix depends
 on the AAS server and that was not in the profile. Both BaSyx services are
 now in it, and `config` is valid for each of the five profiles and without
-one.
+one. From empty volumes, the nine services of the `dataspace` and `mnestix`
+profiles that run from public images become healthy in 44 seconds, and the
+BaSyx services through the `plc` profile in 27 seconds.
+The Celery worker of Compose inherited the health check of the backend
+image, which asks an HTTP port the worker does not open, so a working
+worker would be reported as unhealthy. Compose now asks the worker with
+`celery inspect ping`. Against a local worker and the Redis of Compose the
+command exits with 0, and with 69 when no worker runs. It was not run inside
+the worker container, because the image could not be built.
 Not checked: the Kubernetes deployment, which was read and not run, the
 Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
 and the end-to-end helper, which was not run. The backend, worker and PLC
 bridge images of Docker Compose were not built: in the sandbox the image
-builds cannot verify the certificate of the package index. `docker compose config` lists the worker
+builds cannot verify the certificate of the package index. The bridge was
+built with Maven outside Docker. The rest of the PLC bridge page of the docs
+was not compared with the code. `docker compose config` lists the worker
 for the `dataspace` and `magic-import` profiles and not without a profile,
 and gives the worker and the backend the same four values.
 

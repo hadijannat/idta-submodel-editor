@@ -141,6 +141,8 @@ Security/operations note:
 | `MNESTIX_URL` | Browser-accessible Mnestix base URL | `http://mnestix:3000` |
 | `MNESTIX_HOST_BIND` | Host interface used by the optional Mnestix compose profile | `127.0.0.1` |
 | `MNESTIX_HOST_PORT` | Host port used by the optional Mnestix compose profile | `3001` |
+| `MNESTIX_SECRET_ENC_KEY` | Encryption key of Mnestix in Compose: a base64-encoded 32-byte key | a local placeholder |
+| `MNESTIX_NEXTAUTH_SECRET` | Session secret of Mnestix in Compose | a local placeholder |
 
 ### Feature Flags for Additional Tools
 
@@ -168,7 +170,7 @@ Security/operations note:
 - `--profile magic-import` adds a Celery worker.
 - `--profile dataspace` adds dataspace infrastructure and the same Celery worker.
 - The dataspace profile starts the DTR without sign-in, published on `127.0.0.1:4003` (`DTR_HOST_BIND` sets another address), and the EDC with placeholder identity settings: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. Set them for a real dataspace.
-- `--profile dataspace --profile mnestix` additionally starts Mnestix on `127.0.0.1:3001`; set `MNESTIX_ENABLED=true` to expose the AAS Browser in the app UI. The `mnestix` container does not start yet: it stops with `SECRET_ENC_KEY is required`.
+- `--profile dataspace --profile mnestix` additionally starts Mnestix on `127.0.0.1:3001`; set `MNESTIX_ENABLED=true` to expose the AAS Browser in the app UI. Mnestix starts with placeholders for its encryption key and its session secret; set `MNESTIX_SECRET_ENC_KEY` (a base64-encoded 32-byte key) and `MNESTIX_NEXTAUTH_SECRET` for anything but a local run. `--profile mnestix` alone starts Mnestix with the two BaSyx services.
 - `--profile plc` adds PLC4X bridge plus required BaSyx services.
 - `--profile auth` starts Keycloak. The development Compose file sets `OIDC_ENABLED=false` explicitly. A shell variable alone cannot override that literal. Override the backend service environment in your deployment, verify the resolved service settings and test access with and without a token.
 - Keycloak maps to host `8081` by default and can run alongside the frontend.

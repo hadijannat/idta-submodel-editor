@@ -61,8 +61,7 @@ docker compose --profile plc up
 docker compose --profile dataspace --profile plc up
 ```
 
-!!! warning "The BaSyx server of Docker Compose does not serve the path the bridge writes to"
-    The bridge writes to `/shells/{shellId}/submodels/{submodelId}/submodel-elements/...`. The BaSyx 1.5.1 server that Docker Compose starts answers 404 on that path. Values reach an AAS server only if `BASYX_AAS_SERVER_URL` names one that serves it.
+The bridge writes each value with `PATCH /submodels/{submodelId}/submodel-elements/{path}/$value`, the submodel repository API of AAS Part 2, version 3. The BaSyx 2 server that Docker Compose starts serves it. The value is sent as a JSON string, which is what BaSyx 2 accepts for a property.
 
 ### Manual Setup
 
@@ -91,6 +90,7 @@ cd plc4x-bridge
 | `mapping.update-mode` | Update mode (ON_CHANGE / ALWAYS) | ON_CHANGE |
 | `mapping.change-threshold` | Deadband for ON_CHANGE mode | 0.01 |
 | `basyx.aas-server.url` | BaSyx AAS Server URL | http://basyx-aas-server:4001 |
+| `basyx.submodel-endpoint` | Path of the submodel elements on that server. `{submodelId}` and `{shellId}` are replaced by the encoded identifiers. Environment variable: `BASYX_SUBMODEL_ENDPOINT` | /submodels/{submodelId}/submodel-elements |
 
 ### Example Configuration
 
@@ -113,7 +113,7 @@ basyx:
 
 ## Tag Mapping
 
-Map PLC tags to AAS submodel properties:
+Map PLC tags to AAS submodel properties. `shellId` and `submodelId` are the identifiers as stored in the shell and the submodel; the bridge encodes them for the request. `elementPath` is the path of `idShort` values to the property. The submodel and the property must exist on the AAS server: the bridge changes values and creates nothing.
 
 ```bash
 curl -X POST http://localhost:8090/api/plc/mappings \
@@ -121,18 +121,22 @@ curl -X POST http://localhost:8090/api/plc/mappings \
   -d '{
     "mappings": [
       {
-        "tag": "%DB1.DBD0:REAL",
-        "submodel_id": "urn:example:submodel:1",
-        "property_path": "Temperature/CurrentValue"
+        "plcTag": "%DB1.DBD0:REAL",
+        "shellId": "urn:example:aas:1",
+        "submodelId": "urn:example:submodel:1",
+        "elementPath": "Temperature/CurrentValue"
       },
       {
-        "tag": "%DB1.DBD4:REAL",
-        "submodel_id": "urn:example:submodel:1",
-        "property_path": "Pressure/CurrentValue"
+        "plcTag": "%DB1.DBD4:REAL",
+        "shellId": "urn:example:aas:1",
+        "submodelId": "urn:example:submodel:1",
+        "elementPath": "Pressure/CurrentValue"
       }
     ]
   }'
 ```
+
+Without a `connectionId` the mappings go to the first connection. `POST /api/plc/mappings/validate?connectionId=...` then answers `OK` or `Element not found` for each mapping, and `POST /api/plc/start?connectionId=...` starts the writing.
 
 ### Tag Address Syntax
 

@@ -58,7 +58,7 @@ The full dataspace profile uses public images (Tractus-X, BaSyx, Vault, Postgres
 docker compose --profile dataspace up -d
 ```
 
-The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. Both are BaSyx 1.5.1 and keep their data in memory, so a restart empties them. A shell stored on the server is registered at the registry under `http://basyx-aas-server:4001`.
+The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. Both are BaSyx 2 (`2.0.0-milestone-17`) and serve the API of AAS Part 2, version 3: shells under `/shells`, submodels under `/submodels`, and shell descriptors under `/shell-descriptors`. They keep their data in memory, so a restart empties them. A shell stored on the server is registered at the registry under `http://basyx-aas-server:4001`.
 
 ---
 
@@ -364,8 +364,10 @@ Start the browser explicitly when needed:
 MNESTIX_ENABLED=true docker compose --profile dataspace --profile mnestix up -d
 ```
 
-!!! warning "Mnestix does not start yet"
-    The `mnestix` container stops with `SECRET_ENC_KEY is required`. `docker-compose.yaml` sets no such value, so this command ends with an error.
+Mnestix reads the shells and submodels of the BaSyx AAS server and the shell descriptors of the BaSyx registry.
+
+!!! note "Mnestix runs with two local placeholders"
+    Mnestix needs an encryption key and a session secret to start. `docker-compose.yaml` sets a placeholder for each, which anyone can read in the repository. Set `MNESTIX_SECRET_ENC_KEY` (a base64-encoded 32-byte key) and `MNESTIX_NEXTAUTH_SECRET` for anything but a local run.
 
 Access at http://localhost:3001 on the host by default.
 

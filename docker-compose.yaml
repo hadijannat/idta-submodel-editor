@@ -174,22 +174,21 @@ services:
   #   MNESTIX_ENABLED=true docker compose --profile dataspace --profile mnestix up
   # ==========================================================================
 
-  # BaSyx AAS Server - Hosts Asset Administration Shell instances
+  # BaSyx AAS Environment (BaSyx 2) - shells, submodels and concept
+  # descriptions with the AAS Part 2 version 3 API, which the PLC bridge and
+  # Mnestix call
   basyx-aas-server:
-    image: eclipsebasyx/aas-server:1.5.1
+    image: eclipsebasyx/aas-environment:2.0.0-milestone-17
     container_name: basyx-aas-server
     ports:
       - "4001:4001"
     environment:
-      # The image reads these names. Without them it serves under /aasServer
-      # and registers nothing.
-      - basyxcontext_contextport=4001
-      - basyxcontext_contextpath=/
-      - basyxaas_aas_backend=InMemory
-      - basyxaas_registry_path=http://basyx-registry:4002/api/v1/registry
-      # The address the server registers its shells with.
-      - basyxaas_registry_host=http://basyx-aas-server:4001
-      # AASX upload is on by default. The image stops when it is set here.
+      - SERVER_PORT=4001
+      - BASYX_BACKEND=InMemory
+      # Registers each shell at the registry, with the address other
+      # containers reach this server at.
+      - BASYX_AASREPOSITORY_FEATURE_REGISTRYINTEGRATION=http://basyx-registry:4002
+      - BASYX_EXTERNALURL=http://basyx-aas-server:4001
     volumes:
       - basyx_data:/data
     healthcheck:
@@ -208,20 +207,16 @@ services:
       - plc
       - mnestix
 
-  # BaSyx AAS Registry - Service discovery for AAS instances
+  # BaSyx AAS Registry (BaSyx 2, in memory) - Service discovery for AAS instances
   basyx-registry:
-    image: eclipsebasyx/aas-registry:1.5.1
+    image: eclipsebasyx/aas-registry-log-mem:2.0.0-milestone-17
     container_name: basyx-registry
     ports:
       - "4002:4002"
     environment:
-      # The image reads these names. Without them it serves on port 4000
-      # under /registry.
-      - basyxcontext_contextport=4002
-      - basyxcontext_contextpath=/
-      - basyxregistry_registry_backend=InMemory
+      - SERVER_PORT=4002
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:4002/api/v1/registry"]
+      test: ["CMD", "curl", "-f", "http://localhost:4002/shell-descriptors"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -479,9 +474,17 @@ services:
     ports:
       - "${MNESTIX_HOST_BIND:-127.0.0.1}:${MNESTIX_HOST_PORT:-3001}:3000"
     environment:
+      # Mnestix does not start without a base64-encoded 32-byte key. The
+      # default is a local placeholder ("mnestix-local-development-key-00").
+      # Set MNESTIX_SECRET_ENC_KEY anywhere else.
+      - SECRET_ENC_KEY=${MNESTIX_SECRET_ENC_KEY:-bW5lc3RpeC1sb2NhbC1kZXZlbG9wbWVudC1rZXktMDA=}
+      # Without a session secret Mnestix shows no shells, also with sign-in
+      # off. Local placeholder; set MNESTIX_NEXTAUTH_SECRET anywhere else.
+      - NEXTAUTH_SECRET=${MNESTIX_NEXTAUTH_SECRET:-mnestix-local-development-session-secret}
       - AAS_REPO_API_URL=http://basyx-aas-server:4001
+      - SUBMODEL_REPO_API_URL=http://basyx-aas-server:4001
       - REGISTRY_API_URL=http://basyx-registry:4002
-      - SUBMODEL_REGISTRY_API_URL=http://basyx-registry:4002
+      - SUBMODEL_REGISTRY_API_URL=
       - DISCOVERY_API_URL=
       - AAS_LIST_FEATURE_FLAG=true
       - COMPARISON_FEATURE_FLAG=true
@@ -491,7 +494,8 @@ services:
       basyx-aas-server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      # The image has no curl; wget is part of its BusyBox.
+      test: ["CMD", "busybox", "wget", "-q", "-O", "/dev/null", "http://localhost:3000"]
       interval: 30s
       timeout: 10s
       retries: 3
