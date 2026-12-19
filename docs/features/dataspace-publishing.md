@@ -60,7 +60,7 @@ docker compose --profile dataspace up -d
 
 The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. Both are BaSyx 2 (`2.0.0-milestone-17`) and serve the API of AAS Part 2, version 3: shells under `/shells`, submodels under `/submodels`, and shell descriptors under `/shell-descriptors`. They keep their data in memory, so a restart empties them. A shell stored on the server is registered at the registry under `http://basyx-aas-server:4001`.
 
-The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`) names the same two images with the same settings. It has no volume for BaSyx, so there too a restart of a pod empties it.
+The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`) names the same two images with the same settings. It has no volume for BaSyx, so there too a restart of a pod empties it. The overlays keep the resource names of the base and differ by namespace, so the addresses between the services are the same in the base, in both overlays and in Compose. `python3 .github/scripts/check_kubernetes_addresses.py` renders all of them and checks that every address names a Service of its render.
 
 ---
 

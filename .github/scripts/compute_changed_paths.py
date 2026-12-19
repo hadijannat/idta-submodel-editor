@@ -158,6 +158,7 @@ def classify_changed_files(changed_files: Iterable[str]) -> dict[str, bool]:
         "frontend_lockfile": False,
         "plc4x": False,
         "docker": False,
+        "kubernetes": False,
         "workflows": False,
     }
 
@@ -178,6 +179,8 @@ def classify_changed_files(changed_files: Iterable[str]) -> dict[str, bool]:
             "docker-compose.yaml",
         } or file_path.startswith("docker-compose."):
             outputs["docker"] = True
+        if file_path.startswith("kubernetes/"):
+            outputs["kubernetes"] = True
         if file_path.startswith(".github/workflows/") or file_path.startswith(".github/actions/") or file_path.startswith(
             ".github/scripts/"
         ):

@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `EXPORT_SUBMODEL_KIND=template` restores the previous export (the template with values filled in)
 - The editor proposes a `urn:uuid:` identifier for each new instance instead of pre-filling the template's identifier
 - Validation requires a global asset ID for self-managed entities
+- The Kubernetes overlays no longer put `dev-` or `prod-` before resource names, so the addresses in the manifests name the Services of every render. The namespaces keep the deployments apart. A deployment made earlier from an overlay keeps its prefixed resources until they are deleted
+- `REDIS_URL` is removed from the Kubernetes ConfigMap and backend deployment: the manifests contain no Redis, and the backend does not use the setting
 
 ## [1.0.0] - 2025-01-27
 
