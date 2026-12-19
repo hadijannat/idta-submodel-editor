@@ -148,6 +148,70 @@ export function compareToLimit(value: unknown, limit: unknown): number | null {
 }
 
 /**
+ * Whether a value of the type is written out digit for digit. That holds for
+ * the integer types and for xs:decimal. A value of any other type is written
+ * as the double it rounds to, and is held to its limits as that double.
+ */
+export function keepsEveryDigit(valueType: string | null | undefined): boolean {
+  const name = typeof valueType === 'string' ? valueType.toLowerCase() : '';
+  return integerLimits(valueType) !== null || name.includes('int') || name.includes('decimal');
+}
+
+// No two runs of digits stand side by side, so that long text that is no
+// number is refused without trying every way to share its digits out.
+const DIGITS = '[0-9](?:_?[0-9])*';
+const DOUBLE = new RegExp(
+  `^[+-]?(?:${DIGITS}(?:\\.(?:${DIGITS})?)?|\\.${DIGITS})(?:[eE][+-]?${DIGITS})?$`
+);
+const INFINITE = /^[+-]?(?:inf|infinity)$/i;
+
+/**
+ * A form value as the double it rounds to, or null when it is no number.
+ * Reads what the server reads as one. The server decides.
+ */
+export function asDouble(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isNaN(value) ? null : value;
+  if (typeof value !== 'string') return null;
+  const text = stripSpace(value);
+  if (DOUBLE.test(text)) return Number(text.replace(/_/g, ''));
+  if (INFINITE.test(text)) return text.startsWith('-') ? -Infinity : Infinity;
+  return null;
+}
+
+/**
+ * Order a form value against a limit as the type of the value is written:
+ * digit for digit, or as the doubles that both round to. Returns null when
+ * either is not a number.
+ */
+export function compareForType(
+  valueType: string | null | undefined,
+  value: unknown,
+  limit: unknown
+): number | null {
+  if (keepsEveryDigit(valueType)) return compareToLimit(value, limit);
+  const bound = exactNumber(limit);
+  const double = asDouble(value);
+  if (!bound || double === null) return null;
+  const other = Number(plainNumber(bound));
+  return double < other ? -1 : double > other ? 1 : 0;
+}
+
+/**
+ * Order the two ends of a Range as their type is written. Returns null when
+ * either is not a number.
+ */
+export function compareEnds(
+  valueType: string | null | undefined,
+  end: unknown,
+  other: unknown
+): number | null {
+  if (keepsEveryDigit(valueType)) return compareToLimit(end, other);
+  const [a, b] = [asDouble(end), asDouble(other)];
+  if (a === null || b === null) return null;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
  * What a number input stores for the text it holds. The number, when a
  * JavaScript number holds it exactly. Otherwise the text itself, so that the
  * digits reach the server unchanged.

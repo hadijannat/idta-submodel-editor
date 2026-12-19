@@ -8,7 +8,7 @@ import React from 'react';
 import { useFormContext, Controller } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
 import DescriptionText from './DescriptionText';
-import { compareToLimit, integerLimits, numberForForm } from '../../utils/exactNumbers';
+import { compareEnds, integerLimits, numberForForm } from '../../utils/exactNumbers';
 
 interface RangeFieldProps {
   /** Form path for the range element */
@@ -67,8 +67,9 @@ export const RangeField: React.FC<RangeFieldProps> = ({
             rules={{
               required: required ? 'Minimum value is required' : false,
               validate: (value) => {
-                // Compared digit by digit: wide integers differ past 2^53.
-                if ((compareToLimit(value, maxValue) ?? 0) > 0) {
+                // Integers and decimals digit by digit: wide integers differ
+                // past 2^53. Doubles as the doubles they are written as.
+                if ((compareEnds(valueType, value, maxValue) ?? 0) > 0) {
                   return 'Minimum must be less than or equal to maximum';
                 }
                 return true;
@@ -111,7 +112,7 @@ export const RangeField: React.FC<RangeFieldProps> = ({
             rules={{
               required: required ? 'Maximum value is required' : false,
               validate: (value) => {
-                if ((compareToLimit(value, minValue) ?? 0) < 0) {
+                if ((compareEnds(valueType, value, minValue) ?? 0) < 0) {
                   return 'Maximum must be greater than or equal to minimum';
                 }
                 return true;

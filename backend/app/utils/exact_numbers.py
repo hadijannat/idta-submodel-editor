@@ -86,15 +86,20 @@ def exact_number(value: Any) -> Decimal | None:
     written = _NUMBER.fullmatch(text)
     if not written:
         return None
-    if written.group(1) and abs(int(written.group(1))) > MAX_EXPONENT:
+    exponent = int(written.group(1)) if written.group(1) else 0
+    if abs(exponent) > MAX_EXPONENT:
         return None
     try:
         number = Decimal(text)
     except InvalidOperation:  # pragma: no cover - the pattern admits only numbers
         return None
-    exponent = number.as_tuple().exponent
-    if not isinstance(exponent, int):  # infinity or NaN
-        return None
+    # The exponent of the number is the written one less the places after
+    # the point. It is counted in the text: asking the number for it would
+    # lay out every one of its digits.
+    point = text.find(".")
+    if point >= 0:
+        end = written.start(1) - 1 if written.group(1) else len(text)
+        exponent -= end - point - 1
     # Checked on the exponent alone, before anything expands the number.
     if number.adjusted() >= MAX_DIGITS or exponent < -MAX_DIGITS:
         return None

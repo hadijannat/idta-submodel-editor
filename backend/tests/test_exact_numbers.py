@@ -9,6 +9,7 @@ import sys
 import time
 from decimal import Decimal, localcontext
 from pathlib import Path
+from random import Random
 
 import pytest
 
@@ -428,6 +429,62 @@ def test_the_written_limits_are_the_last_that_are_read():
     assert exact_number("-" + "9" * MAX_DIGITS + ".0") is None
     assert exact_number("1e000400") == Decimal(10) ** 400
     assert exact_number("1e+00400") == Decimal(10) ** 400
+
+
+def _read_by_its_digits(text: str) -> Decimal | None:
+    """What ``exact_number`` reads from text, with the exponent the number gives."""
+    text = text.strip()
+    written = exact_numbers._NUMBER.fullmatch(text)
+    if not text or len(text) > MAX_DIGITS + 2 or not written:
+        return None
+    if written.group(1) and abs(int(written.group(1))) > MAX_EXPONENT:
+        return None
+    number = Decimal(text)
+    exponent = number.as_tuple().exponent
+    assert isinstance(exponent, int)
+    if number.adjusted() >= MAX_DIGITS or exponent < -MAX_DIGITS:
+        return None
+    return number
+
+
+def test_the_exponent_counted_in_the_text_is_the_exponent_of_the_number():
+    # The places after the point are counted in the text, which costs less
+    # than asking the number for its digits. Both must refuse the same texts.
+    random = Random(20261219)
+    near = (0, 1, 2, 399, 400, 401, 4298, 4299, 4300, 4301)
+
+    def digits(most):
+        count = random.choice((0, 1, 2, 3, 17, most - 1, most, most + 1))
+        return "".join(random.choice("0123456789") for _ in range(max(count, 0)))
+
+    read = refused = 0
+    texts = [
+        text
+        for length in range(6)
+        for text in map("".join, itertools.product("019.eE+-", repeat=length))
+    ]
+    for _ in range(4000):
+        most = random.choice((3, 40, 4300 - random.choice(near[:6]), 4300))
+        whole, places = digits(most), digits(random.choice((3, 4300, 4300 - 400)))
+        point = random.choice(("", ".", "."))
+        exponent = random.choice(("", "", "e", "E")) and (
+            random.choice("eE")
+            + random.choice(("", "+", "-"))
+            + "0" * random.choice((0, 0, 1, 3))
+            + str(random.choice(near))
+        )
+        sign = random.choice(("", "", "+", "-"))
+        texts.append(sign + whole + point + (places if point else "") + exponent)
+    for text in texts:
+        expected, found = _read_by_its_digits(text), exact_number(text)
+        if expected is None:
+            assert found is None, text[:40]
+            refused += 1
+        else:
+            assert found is not None, text[:40]
+            assert found.as_tuple() == expected.as_tuple(), text[:40]
+            read += 1
+    assert read > 2000 and refused > 2000, (read, refused)
 
 
 def test_the_pattern_reads_what_the_plain_one_read():

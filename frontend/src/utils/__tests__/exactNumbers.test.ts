@@ -5,11 +5,15 @@ import cases from '../../../tests/contracts/classic-numbers.json';
 import type { UIElementSchema } from '../../types/ui-schema';
 import {
   MAX_DIGITS,
+  asDouble,
+  compareEnds,
   compareExact,
+  compareForType,
   compareToLimit,
   exactNumber,
   integerLimits,
   isWideInteger,
+  keepsEveryDigit,
   numberForForm,
   plainNumber,
   stripSpace,
@@ -194,6 +198,127 @@ describe('compareToLimit', () => {
     expect(compareToLimit('64', 63)).toBe(1);
     expect(compareToLimit(63, 63)).toBe(0);
     expect(compareToLimit('0x10', 16)).toBe(0);
+  });
+});
+
+describe('a type that does not keep every digit', () => {
+  it.each([
+    ['xs:integer', true],
+    ['xs:long', true],
+    ['xsd:unsignedLong', true],
+    ['xs:short', true],
+    ['xs:byte', true],
+    ['xs:decimal', true],
+    ['XS:Decimal', true],
+    ['bigint', true],
+    ['Int64', true],
+    ['xs:double', false],
+    ['xs:float', false],
+    ['xs:string', false],
+    ['xs:boolean', false],
+    ['', false],
+    [null, false],
+    [undefined, false],
+  ])('%s keeps every digit: %s', (valueType, expected) => {
+    expect(keepsEveryDigit(valueType)).toBe(expected);
+  });
+
+  it('reads a double as the server does', () => {
+    expect(asDouble(' 2.5 ')).toBe(2.5);
+    expect(asDouble(2.5)).toBe(2.5);
+    expect(asDouble('1e5000')).toBe(Infinity);
+    expect(asDouble('-1e5000')).toBe(-Infinity);
+    expect(asDouble('9007199254740993')).toBe(2 ** 53);
+    expect(asDouble('0.30000000000000001')).toBe(0.3);
+    expect(asDouble('5.')).toBe(5);
+    expect(asDouble('.5')).toBe(0.5);
+    expect(asDouble('1.e2')).toBe(100);
+    expect(asDouble('+1_000.2_5e0_1')).toBe(10002.5);
+    expect(asDouble('9'.repeat(5000))).toBe(Infinity);
+    for (const text of ['inf', '+INF', 'Infinity', 'infinity'])
+      expect(asDouble(text)).toBe(Infinity);
+    for (const text of ['-inf', '-Infinity']) expect(asDouble(text)).toBe(-Infinity);
+  });
+
+  it.each([
+    '',
+    ' ',
+    'x',
+    '.',
+    'e5',
+    '1e',
+    '1_',
+    '_1',
+    '1__0',
+    '1._5',
+    '0x10',
+    '0b1',
+    '1,5',
+    'nan',
+    'NaN',
+    'infinit',
+    '--1',
+    '1 2',
+    null,
+    undefined,
+    true,
+    NaN,
+    [5],
+    {},
+    10n,
+  ])('takes %s for no double', (value) => {
+    expect(asDouble(value)).toBeNull();
+  });
+
+  it('refuses long text that is no double in a time that grows with its length', () => {
+    for (const text of ['7'.repeat(1_000_000) + 'x', '1_'.repeat(500_000), '.'.repeat(1_000_000)]) {
+      const started = performance.now();
+      expect(asDouble(text)).toBeNull();
+      expect(performance.now() - started).toBeLessThan(1000);
+    }
+  });
+
+  it('orders a double against a limit as the doubles both round to', () => {
+    expect(compareForType('xs:double', '0.30000000000000001', '0.3')).toBe(0);
+    expect(compareForType('xs:decimal', '0.30000000000000001', '0.3')).toBe(1);
+    expect(compareForType('xs:double', '0.3', '0.30000000000000001')).toBe(0);
+    expect(compareForType('xs:decimal', '0.3', '0.30000000000000001')).toBe(-1);
+    expect(compareForType('xs:float', ABOVE_SAFE, '9007199254740992')).toBe(0);
+    expect(compareForType('xs:long', ABOVE_SAFE, '9007199254740992')).toBe(1);
+    expect(compareForType(undefined, ABOVE_SAFE, '9007199254740992')).toBe(0);
+    expect(compareForType('xs:double', '0.30000000000000004', '0.3')).toBe(1);
+    expect(compareForType('xs:double', 0.1, 0.2)).toBe(-1);
+    // A limit beyond every double holds nothing back.
+    expect(compareForType('xs:double', '1e5000', '1e400')).toBe(0);
+    expect(compareForType('xs:double', '1e308', '1e400')).toBe(-1);
+    expect(compareForType('xs:double', '-1e5000', '-1e400')).toBe(0);
+    expect(compareForType('xs:double', '1e5000', '1e308')).toBe(1);
+  });
+
+  it('is null when the value or the limit of a double is no number', () => {
+    expect(compareForType('xs:double', 'x', '1')).toBeNull();
+    expect(compareForType('xs:double', '', '1')).toBeNull();
+    expect(compareForType('xs:double', 'nan', '1')).toBeNull();
+    expect(compareForType('xs:double', '1', null)).toBeNull();
+    expect(compareForType('xs:double', '1', 'x')).toBeNull();
+    // A limit is a number the server reads exactly, or no limit.
+    expect(compareForType('xs:double', '1', 'inf')).toBeNull();
+    expect(compareForType('xs:double', '1', '1_0')).toBeNull();
+  });
+
+  it('orders the ends of a Range as their type is written', () => {
+    expect(compareEnds('xs:double', '0.30000000000000001', '0.3')).toBe(0);
+    expect(compareEnds('xs:decimal', '0.30000000000000001', '0.3')).toBe(1);
+    expect(compareEnds('xs:double', ABOVE_SAFE, '9007199254740992')).toBe(0);
+    expect(compareEnds('xs:unsignedLong', ABOVE_SAFE, '9007199254740992')).toBe(1);
+    expect(compareEnds('xs:double', '0.30000000000000004', '0.3')).toBe(1);
+    expect(compareEnds('xs:double', '1', '2')).toBe(-1);
+    expect(compareEnds('xs:double', '1e5000', '1e308')).toBe(1);
+    expect(compareEnds('xs:double', '1e5000', '9'.repeat(400))).toBe(0);
+    expect(compareEnds('xs:double', '-inf', '1')).toBe(-1);
+    expect(compareEnds('xs:double', '', '1')).toBeNull();
+    expect(compareEnds('xs:double', '1', undefined)).toBeNull();
+    expect(compareEnds('xs:long', '', '1')).toBeNull();
   });
 });
 

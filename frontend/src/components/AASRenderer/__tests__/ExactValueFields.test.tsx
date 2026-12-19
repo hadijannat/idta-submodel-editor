@@ -241,6 +241,27 @@ describe('a range with wide ends', () => {
     await waitFor(() => expect(screen.queryByText(/must be/)).toBeNull());
   });
 
+  it('orders the ends of a range of doubles as the doubles they are written as', async () => {
+    renderField(range({ valueType: 'xs:double' }));
+    const [min, max] = ends();
+
+    // 2^53 + 1 is written as 2^53, so these two ends are the same double.
+    type(max, '9007199254740992');
+    type(min, ABOVE_SAFE);
+    await waitFor(() => expect(sent().Window.min).toBe(ABOVE_SAFE));
+    expect(screen.queryByText(/must be/)).toBeNull();
+
+    type(min, '9007199254740994');
+    expect(await screen.findByText('Minimum must be less than or equal to maximum')).toBeTruthy();
+
+    type(min, '0.30000000000000001');
+    type(max, '0.3');
+    await waitFor(() => expect(screen.queryByText(/must be/)).toBeNull());
+
+    type(min, '0.30000000000000004');
+    expect(await screen.findByText('Minimum must be less than or equal to maximum')).toBeTruthy();
+  });
+
   it('accepts a range with one blank end', async () => {
     renderField(range({}));
     const [min, max] = ends();

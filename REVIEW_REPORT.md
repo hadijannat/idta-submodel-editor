@@ -20,7 +20,7 @@ the export wrote the rounded value back. `9007199254740993` came back as
 failed. The form marked every such value as too big. The schema
 now sends an integer beyond ±9007199254740991 as its digits, the form keeps
 the digits the user typed when a double cannot hold them, and the server
-reads, compares and writes numbers as decimals.
+reads, compares and writes integers and `xs:decimal` values digit for digit.
 **P2 · Classic editor.** Validation did not check that an `xs:long`,
 `xs:unsignedLong`, `xs:short`, `xs:byte`, `xs:unsignedShort` or
 `xs:unsignedByte` value is a whole number, or a number at all, and held the
@@ -40,7 +40,7 @@ digits before the decimal point, zeros in front not counted, and at most 4300
 places after it, and has an exponent of at most 400 either way, written in at
 most six digits. That is decided before
 anything is expanded, so `1e4299` is not turned into 4300 digits either: a
-list of 20,000 such values is refused in 0.15 seconds. Long text that is not
+list of 20,000 such values is refused in a tenth of a second. Long text that is not
 a number is refused as quickly: the pattern takes a run of digits whole, so
 4,301 digits and a letter are not tried again at every digit.
 Review found that an integer sent as a JSON number took another path: 20,000
@@ -53,13 +53,14 @@ where a pattern, allowed value or example needs it as text it is written
 out only when it is short enough to equal one. The value of a Property is
 read as a number only where its element has a limit. The two ends of a Range
 are always read, to be put in order.
-The same list now takes a tenth of a second, and 0.8 seconds when the
+The same list now takes a tenth of a second, and 0.4 seconds when the
 integers are sent as text.
 A later review found one comparison that still turned such an integer into a
 decimal: 20,000 Ranges with one end sent as a number and the other as text
 of the same length took six seconds. Beside a long integer the decimal is
 now rounded to a whole number through its digits instead. Such Ranges take
-about three seconds, as Ranges of two texts do.
+2.3 seconds, against 4.3 on `main`. Ranges of two texts of that length take
+1.2 seconds, against 0.3 on `main`.
 A fifth review found two more costs. A list or an object in the place of a
 value was written out to learn that it is no number, with every long integer
 in it, up to three times for each end of a Range: a request of 35 MB took
@@ -70,8 +71,30 @@ had both its limits read and rounded again, and 20,000 ordinary values took
 16 seconds through the validation route, against 0.4 on `main`. A limit is
 now read once while a request is checked and kept until the check returns,
 however many the template declares, and it is rounded to a whole number
-only beside a long integer. Checking those values now takes 0.12 seconds,
+only beside a long integer. Checking those values now takes 0.13 seconds,
 against 0.07 on `main`.
+A sixth review found three more things. A schema built from a template
+carries `constraints` on every Property, with nothing in them where the
+value type has no limits, and those counted as a limit: every value was read
+as a number after all, and 20,000 texts of 4300 digits in a text field took
+0.85 seconds, against 0.10 on `main`. Limits with nothing in them no longer
+count, and such a list takes 0.1 seconds. The batch export of the Smart
+Mapper checks each row with a call of its own, so each row read every limit
+of the template again: 1,000 rows against 140 different limits of 4300
+digits took 5.6 seconds, against 0.24 on `main`. The limits are now kept for
+the whole batch, which takes 0.4 seconds. A single form checked against such
+a template still reads its 140 limits once, in 2.5 milliseconds, against
+0.24 on `main`. And an `xs:double` or `xs:float` value was held to an allowed
+range digit for digit, and so were the two ends of a Range of such a type,
+although the value is written as the double it rounds to:
+`0.30000000000000001` was refused against a maximum of 0.3, and a Range from
+`0.30000000000000001` to `0.3` was refused as out of order. `main` accepted
+both. Only an integer type and `xs:decimal` are compared digit for digit
+now. A value of any other type is compared as a double, with limits that
+are rounded to doubles, as on `main`, on the server and in the browser.
+The exponent of a number is now counted in its text. Asking the number for
+it laid out all its digits, which was more than half the cost of reading a
+long one: the figures for long text above are half what they were.
 `xs:double` and `xs:float` values have no digit limit and are rounded by a
 double as before. The server used to accept `1_000` and digits of other
 scripts as numbers. It now refuses them, as the browser did.
@@ -96,8 +119,8 @@ the same on `main` and with this change.
 **P3 · Open · Smart Mapper.** The CSV and spreadsheet mapper in
 `backend/app/services/mapper/apply.py` still reads numbers through a float
 and returns them as JSON numbers, so an integer beyond 2^53 in a mapped
-column is rounded before it reaches the form. This change does not touch the
-mapper.
+column is rounded before it reaches the form. This change does not alter how
+the mapper reads numbers.
 **P3 · Open · Decimal notation.** An `xs:decimal` value such as `1e3` or
 `0.0000001` is written to the package as `1E+3` or `1E-7`, which is not a
 valid `xs:decimal` literal. BaSyx writes the value the way Python prints it.
@@ -111,10 +134,10 @@ the real form in Chromium, exported untouched, with typed values and with
 replaced values, and read back with the BaSyx SDK in strict mode. All 200
 checks of values, the order of the repeated ranges, identifiers, references,
 semantics and the file hash passed. The test suite sends the same package
-through the upload, export and validation routes. Of 157 single faults tried
-in the changed code, all 157 fail a test. The browser and the server decide
-the 182 cases of one shared file alike: 90 numbers, 21 long numbers, 22
-orderings and 49 limits. The two readers remove the same space around a
+through the upload, export and validation routes. Of 193 single faults tried
+in the changed code, all 193 fail a test. The browser and the server decide
+the 226 cases of one shared file alike: 104 numbers, 21 long numbers, 22
+orderings and 79 limits. The two readers remove the same space around a
 number. Firefox
 and WebKit were not available for the browser run, and the two new browser
 tests run in the nightly suite, not before a merge.

@@ -9,7 +9,7 @@ import type {
   FormatHintSchema,
   UIElementSchema,
 } from '../types/ui-schema';
-import { compareToLimit, integerLimits } from './exactNumbers';
+import { compareForType, integerLimits } from './exactNumbers';
 
 /** Segments of a form path that are structure, not element names. */
 const STRUCTURAL_SEGMENTS = new Set([
@@ -231,11 +231,13 @@ export function requirementError(schema: UIElementSchema, value: unknown): strin
  * Returns an error message or null.
  */
 export function limitError(schema: UIElementSchema, value: unknown): string | null {
-  // Compared digit by digit: a JavaScript number rounds integers above 2^53.
+  // An integer or a decimal is compared digit by digit: a JavaScript number
+  // rounds integers above 2^53. A double is compared as the double it is.
+  const order = (limit: unknown) => compareForType(schema.valueType, value, limit) ?? 0;
   for (const bounds of [schema.allowedRange, schema.constraints, integerLimits(schema.valueType)]) {
     if (!bounds) continue;
-    if ((compareToLimit(value, bounds.min) ?? 0) < 0) return `Must be at least ${bounds.min}`;
-    if ((compareToLimit(value, bounds.max) ?? 0) > 0) return `Must be at most ${bounds.max}`;
+    if (order(bounds.min) < 0) return `Must be at least ${bounds.min}`;
+    if (order(bounds.max) > 0) return `Must be at most ${bounds.max}`;
   }
   return null;
 }

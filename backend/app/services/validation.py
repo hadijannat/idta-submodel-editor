@@ -6,6 +6,8 @@ Keeps API validation logic consistent across validate/export/hydrate endpoints.
 
 import math
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from typing import Any
@@ -54,8 +56,7 @@ def validate_form_data(
     warnings: list[ValidationError] = []
 
     # The limits read for this call are kept until it returns, see ``_limit``.
-    kept = _LIMITS.set({})
-    try:
+    with limits_kept():
         _validate_elements(
             schema.get("elements", []),
             form_data.get("elements", {}),
@@ -63,10 +64,29 @@ def validate_form_data(
             warnings,
             "",
         )
-    finally:
-        _LIMITS.reset(kept)
 
     return errors, warnings
+
+
+@contextmanager
+def limits_kept() -> Iterator[None]:
+    """
+    Keep each limit that is read until the block ends.
+
+    ``validate_form_data`` does so for one call. A caller that checks many
+    forms against one schema, as a batch export does row by row, puts the
+    whole loop in the block, so that the limits of the schema are read once
+    and not once for every row. Inside such a block a call adds to what is
+    kept and removes nothing. Nothing is kept after the outermost block.
+    """
+    if _LIMITS.get() is not None:
+        yield
+        return
+    kept = _LIMITS.set({})
+    try:
+        yield
+    finally:
+        _LIMITS.reset(kept)
 
 
 def _validate_elements(
@@ -406,7 +426,8 @@ def _validate_element(
                         code="type_mismatch",
                     )
                 )
-            low, high = _as_number(min_val), _as_number(max_val)
+            exact = _keeps_every_digit(value_type)
+            low, high = _as_number(min_val, exact), _as_number(max_val, exact)
             if low is not None and high is not None and _exceeds(low, high):
                 errors.append(
                     ValidationError(
@@ -531,15 +552,55 @@ def _base_language(lang: str) -> str:
     return str(lang).strip().lower().split("-", 1)[0]
 
 
-def _as_number(value: Any) -> Decimal | int | None:
+def _keeps_every_digit(value_type: Any) -> bool:
     """
-    Return a value as a number that compares exactly.
+    Whether a value of the type is written out digit for digit.
 
-    A number too long to read exactly is compared as the float it rounds to,
-    as before, so that a value such as ``1e5000`` still exceeds every maximum.
-    An integer stays an integer: turning the 4300 digits of a JSON number
-    into a decimal costs ten times what reading them from text does.
+    That holds for the integer types and for ``xs:decimal``. A value of any
+    other type is written as the double it rounds to, where it is a number
+    at all, and is held to its limits as that double.
     """
+    name = str(value_type or "").lower()
+    return (
+        get_integer_bounds(str(value_type or "")) is not None
+        or "int" in name
+        or "decimal" in name
+    )
+
+
+def _as_double(value: Any) -> float | None:
+    """A value as the double it rounds to, or None when it is no number."""
+    if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+        # A list or an object is no number, and is not written out to see so.
+        return None
+    if isinstance(value, int):
+        try:
+            return float(value)
+        except OverflowError:
+            # Beyond every double, as its digits read as text would be.
+            return math.inf if value > 0 else -math.inf
+    try:
+        number = float(value.strip() if isinstance(value, str) else value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(number) else number
+
+
+def _as_number(value: Any, exact: bool) -> Decimal | int | float | None:
+    """
+    Return a value as a number to hold to its limits.
+
+    With ``exact`` the number compares exactly. One too long to read
+    exactly is compared as the double it rounds to, as before, so that a
+    value such as ``1e5000`` still exceeds every maximum. An integer stays
+    an integer: turning the 4300 digits of a JSON number into a decimal
+    costs ten times what reading them from text does.
+
+    Without ``exact`` the number is the double the value rounds to, which
+    is what is written for a type that does not keep every digit.
+    """
+    if not exact:
+        return _as_double(value)
     if isinstance(value, int) and not isinstance(value, bool) and is_whole(value):
         return value
     number = exact_number(value)
@@ -547,11 +608,8 @@ def _as_number(value: Any) -> Decimal | int | None:
     # or an object cannot, and writing one out costs its whole length.
     if number is not None or not isinstance(value, (str, float, Decimal)):
         return number
-    try:
-        approximate = float(str(value).strip())
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if math.isnan(approximate):
+    approximate = _as_double(value)
+    if approximate is None:
         return None
     if math.isinf(approximate):
         return Decimal("Infinity") if approximate > 0 else Decimal("-Infinity")
@@ -573,9 +631,11 @@ def _whole(number: Decimal, rounding: str) -> int:
     return int(format(rounded, "f"))
 
 
-def _exceeds(low: Decimal | int, high: Decimal | int) -> bool:
+def _exceeds(low: Decimal | int | float, high: Decimal | int | float) -> bool:
     """
     Whether the first end of a Range is greater than the second.
+
+    Both ends are doubles, or neither is.
 
     One end may be an integer from a JSON number and the other a decimal
     read from text. Compared as they stand, the integer would become a
@@ -601,12 +661,13 @@ def _exceeds(low: Decimal | int, high: Decimal | int) -> bool:
 class _Limit:
     """A limit as a number, rounded to a whole number only when one is needed."""
 
-    __slots__ = ("number", "_up", "_down")
+    __slots__ = ("number", "_up", "_down", "_double")
 
     def __init__(self, number: Decimal) -> None:
         self.number = number
         self._up: int | None = None
         self._down: int | None = None
+        self._double: float | None = None
 
     @property
     def up(self) -> int:
@@ -622,9 +683,17 @@ class _Limit:
             self._down = _whole(self.number, ROUND_FLOOR)
         return self._down
 
+    @property
+    def double(self) -> float:
+        """The double the limit rounds to, which a double is held to."""
+        if self._double is None:
+            self._double = float(self.number)
+        return self._double
 
-# The limits read during one call of ``validate_form_data``.
-_LIMITS: ContextVar[dict[Any, _Limit | None] | None] = ContextVar(
+
+# The limits read during one call of ``validate_form_data``, or during one
+# block of ``limits_kept``.
+_LIMITS: ContextVar[dict[tuple[type, Any], _Limit | None] | None] = ContextVar(
     "_LIMITS", default=None
 )
 
@@ -639,13 +708,15 @@ def _limit(limit: Any) -> _Limit | None:
     Return a limit as a number, or None when it is not one.
 
     Every value of a list meets the same limits, so a limit is read once in
-    a call of ``validate_form_data`` and kept until that call returns. Each
+    a call of ``validate_form_data`` and kept until that call returns, or
+    until the block of ``limits_kept`` ends that the call is made in. Each
     limit of the template is kept, however many it declares: a fixed number
     of places would be used up by a template with more limits than that, and
     every value would then pay for reading its limits again. What is kept is
     no larger than the limits of the template itself, and nothing outlives
-    the call. Only what a schema ordinarily holds is kept: a number, or text
-    no longer than a number can be. Anything else is read each time.
+    the call or the block. Only what a schema ordinarily holds is kept: a
+    number, or text no longer than a number can be. Anything else is read
+    each time.
     """
     if isinstance(limit, bool) or limit is None:
         return None
@@ -661,14 +732,25 @@ def _limit(limit: Any) -> _Limit | None:
     kept = _LIMITS.get()
     if kept is None:
         return _read_limit(limit)
-    # 1 and 1.0 share a place, and are the same limit.
-    if limit not in kept:
-        kept[limit] = _read_limit(limit)
-    return kept[limit]
+    # 2**70 and 2.0**70 are equal and are not read alike, so each kind of
+    # limit has its own place.
+    place = (type(limit), limit)
+    if place not in kept:
+        kept[place] = _read_limit(limit)
+    return kept[place]
 
 
-def _outside(number: Decimal | int, low: Any, high: Any, label: str) -> str | None:
+def _outside(
+    number: Decimal | int | float, low: Any, high: Any, label: str
+) -> str | None:
     lowest, highest = _limit(low), _limit(high)
+    if isinstance(number, float):
+        # A double is held to the doubles its limits round to.
+        if lowest is not None and number < lowest.double:
+            return f"Value must be at least {low} ({label})"
+        if highest is not None and number > highest.double:
+            return f"Value must be at most {high} ({label})"
+        return None
     # A long integer is below a limit exactly when it is below the limit
     # rounded up, and above it when above the limit rounded down. Compared
     # that way it need not become a decimal first. A short integer becomes
@@ -682,17 +764,24 @@ def _outside(number: Decimal | int, low: Any, high: Any, label: str) -> str | No
 
 
 def _has_limits(schema_elem: dict[str, Any]) -> bool:
-    """Whether ``_range_violation`` has any limit to hold a number to."""
-    if isinstance(schema_elem.get("allowedRange"), dict) or isinstance(
-        schema_elem.get("constraints"), dict
-    ):
-        return True
+    """
+    Whether ``_range_violation`` has any limit to hold a number to.
+
+    A schema built from a template carries ``constraints`` on every
+    Property, with both ends empty where the value type has no limits.
+    """
+    for key in ("allowedRange", "constraints"):
+        bounds = schema_elem.get(key)
+        if isinstance(bounds, dict) and not (
+            bounds.get("min") is None and bounds.get("max") is None
+        ):
+            return True
     limits = get_integer_bounds(schema_elem.get("valueType"))
     return limits is not None and (limits[0] is not None or limits[1] is not None)
 
 
 def _range_violation(
-    schema_elem: dict[str, Any], number: Decimal | int | None
+    schema_elem: dict[str, Any], number: Decimal | int | float | None
 ) -> str | None:
     """Check a number against SMT/AllowedRange and the XSD type bounds."""
     if number is None:
@@ -778,7 +867,10 @@ def _validate_property_requirements(
 
     # Read as a number only where a limit asks for one.
     range_message = (
-        _range_violation(schema_elem, _as_number(value))
+        _range_violation(
+            schema_elem,
+            _as_number(value, _keeps_every_digit(schema_elem.get("valueType"))),
+        )
         if _has_limits(schema_elem)
         else None
     )

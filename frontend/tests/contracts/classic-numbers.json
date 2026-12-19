@@ -360,6 +360,62 @@
   {
    "text": "\u001c",
    "plain": null
+  },
+  {
+   "text": " 7\u2029",
+   "plain": "7"
+  },
+  {
+   "text": "\u202f7",
+   "plain": "7"
+  },
+  {
+   "text": "\u205f7",
+   "plain": "7"
+  },
+  {
+   "text": "\u16807",
+   "plain": "7"
+  },
+  {
+   "text": "\u000b7",
+   "plain": "7"
+  },
+  {
+   "text": "\f7",
+   "plain": "7"
+  },
+  {
+   "text": "\r7\r",
+   "plain": "7"
+  },
+  {
+   "text": "\u30007\u2028",
+   "plain": "7"
+  },
+  {
+   "text": "\u001c7\u001f",
+   "plain": "7"
+  },
+  {
+   "text": "\u00857\u00a0",
+   "plain": "7"
+  },
+  {
+   "text": "\u200b7",
+   "plain": null
+  },
+  {
+   "text": "\ufeff7",
+   "plain": null
+  },
+  {
+   "text": "7\u180e",
+   "plain": null
+  },
+  {
+   "text": "7\u2060",
+   "plain": null
   }
  ],
  "order": [
@@ -916,6 +972,318 @@
    "valueType": "xs:nonPositiveInteger",
    "value": "0",
    "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000001",
+   "refused": null
+  },
+  {
+   "valueType": "xs:float",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000001",
+   "refused": null
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000001",
+   "refused": {
+    "end": "most",
+    "limit": "0.3"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.3"
+   },
+   "value": "0.30000000000000004",
+   "refused": {
+    "end": "most",
+    "limit": "0.3"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0.30000000000000001",
+    "max": "1"
+   },
+   "value": "0.3",
+   "refused": null
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0.30000000000000001",
+    "max": "1"
+   },
+   "value": "0.3",
+   "refused": {
+    "end": "least",
+    "limit": "0.30000000000000001"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740993",
+   "refused": null
+  },
+  {
+   "valueType": "xs:float",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740993",
+   "refused": null
+  },
+  {
+   "valueType": "xs:string",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740993",
+   "refused": null
+  },
+  {
+   "valueType": "xs:decimal",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740993",
+   "refused": {
+    "end": "most",
+    "limit": "9007199254740992"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "9007199254740992"
+   },
+   "value": "9007199254740994",
+   "refused": {
+    "end": "most",
+    "limit": "9007199254740992"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "9007199254740993",
+    "max": null
+   },
+   "value": "9007199254740992",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "9007199254740993",
+    "max": null
+   },
+   "value": "9007199254740990",
+   "refused": {
+    "end": "least",
+    "limit": "9007199254740993"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "1e400"
+   },
+   "value": "1e5000",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": null,
+    "max": "1e308"
+   },
+   "value": "1e5000",
+   "refused": {
+    "end": "most",
+    "limit": "1e308"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "1_00",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "6_3",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "inf",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "-Infinity",
+   "refused": {
+    "end": "least",
+    "limit": "0"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "nan",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": " 63.0 ",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "63.00000000000001",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": ".5e1",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "63"
+   },
+   "value": "64.",
+   "refused": {
+    "end": "most",
+    "limit": "63"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.1"
+   },
+   "value": "0.1",
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.1"
+   },
+   "value": 0.1,
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0.3",
+    "max": null
+   },
+   "value": "0.3",
+   "refused": null
+  },
+  {
+   "valueType": "xs:float",
+   "allowedRange": {
+    "min": "0.3",
+    "max": null
+   },
+   "value": 0.3,
+   "refused": null
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0",
+    "max": "0.1"
+   },
+   "value": "0.10000000000000002",
+   "refused": {
+    "end": "most",
+    "limit": "0.1"
+   }
+  },
+  {
+   "valueType": "xs:double",
+   "allowedRange": {
+    "min": "0.3",
+    "max": null
+   },
+   "value": "0.29999999999999993",
+   "refused": {
+    "end": "least",
+    "limit": "0.3"
+   }
   }
  ],
  "integerLimits": {

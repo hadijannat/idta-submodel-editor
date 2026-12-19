@@ -48,7 +48,7 @@ Types are matched by family.
 | `SMT/Cardinality`, `Cardinality`, `Multiplicity` | Required marker, optional hint | Error when a required value is missing |
 | `SMT/AllowedValue` (enumeration such as `pass;fail`) | Dropdown | Error when the value is not listed |
 | `SMT/AllowedValue` (regular expression) | Pattern shown as constraint | Error when the value does not match |
-| `SMT/AllowedRange` | `min`/`max` on the input | Error when out of range. The limits are compared exactly. See [Exact numbers](#exact-numbers) |
+| `SMT/AllowedRange` | `min`/`max` on the input | Error when out of range. An integer or an `xs:decimal` value is compared with the limits digit for digit, any other value as a double. See [Exact numbers](#exact-numbers) |
 | `SMT/RequiredLang` | Required languages listed first | Error when a required translation is missing |
 | `SMT/EitherOr` | Constraint shown on each alternative | Error when none of the alternatives is provided |
 | `SMT/ExampleValue`, `ExampleValue` | Placeholder and example line | Warning while the example is still in the field |
@@ -102,8 +102,9 @@ value near its limit. The editor therefore does this:
   (−9223372036854775808 to 9223372036854775807) and `xs:unsignedLong`
   (0 to 18446744073709551615). `constraints` in the UI schema still carries
   the limits of the smaller types as numbers and none for the 64-bit types.
-- **Ranges.** The order of `min` and `max` is compared exactly. A Range may
-  leave one end blank.
+- **Ranges.** The order of `min` and `max` is compared digit for digit for
+  an integer type and for `xs:decimal`, and as doubles for any other type,
+  as before. A Range may leave one end blank.
 - **Blank values.** A numeric value of spaces only is a blank, in validation
   and in the export.
 - **Long input.** An integer or `xs:decimal` value is read only when it is
@@ -125,7 +126,13 @@ value near its limit. The editor therefore does this:
   lower limit for integer digits (`PYTHONINTMAXSTRDIGITS`), the server uses
   that lower limit.
 - **`xs:double` and `xs:float`.** These values have no digit limit. A double
-  rounds the text, to `INF` or to zero where it must, as before.
+  rounds the text, to `INF` or to zero where it must, as before. The value
+  is held to an allowed range as that double, and so is each limit, as
+  before: `0.30000000000000001` is the double 0.3 and lies within a range
+  that ends at 0.3, and a limit beyond every double, such as `1e400`, bounds
+  nothing. Only an integer type or `xs:decimal` is compared with its limits
+  digit for digit. A value of any other type that has an allowed range is
+  compared as a double too.
 - **`xs:decimal`.** `NaN` and `Infinity` are not decimals and are refused.
   `xs:double` and `xs:float` still accept `INF`, `-INF` and `NaN`.
 
