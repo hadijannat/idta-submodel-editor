@@ -9,6 +9,19 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### BaSyx Java list order · 2026-12-20
+
+**P1.** Covers the writer [profile](backend/app/services/studio/writer_profiles.py) and Studio [review](frontend/src/studio/Review.tsx). Results were confirmed against a fresh isolated BaSyx Java instance pinned to `eclipsebasyx/aas-environment@sha256:8b4dcb8a5d1652185fb230a052a5cacd4eea58e4c79ab145e21352afe89f00b3`.
+
+- Comparing Loopline original and opted-in output cut false list default diagnostics from 15 to 0 in both JSON and XML.
+- Opted-in exact matches reached 196 of 199 records in JSON and 193 of 199 in XML. Remaining raw differences are 4 file locations and XML named child positions.
+- Six live controls across 02046, 02099-1 and 02102 in JSON and XML returned the intended flags with zero diagnostics.
+- 144 separate synthetic guide outputs passed the Python reader.
+- Local `pytest backend/tests` reported 5097 passed and 23 skipped before the extra guide negative tests were added. Vitest reported 2079 passed and 1 skipped.
+- Chromium Supplier Studio reported 133 passed plus 44 overlapping Compose checks.
+- Nothing was published externally.
+- The final 45 writer and delivery checks passed on Python 3.11 and 3.14. Repeating all three exports reproduced the exact AASX bytes. The earlier offline verifier accepted all six product and ZIP inputs.
+
 ### Offline buyer inspection · 2026-12-20
 
 **P1 · Shared receipt checks.** The [private wheel](pyproject.toml) maps

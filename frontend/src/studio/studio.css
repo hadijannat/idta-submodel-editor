@@ -2931,6 +2931,7 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
     padding: 0 !important;
   }
   .dialogHead,
+  .writerOption,
   .reviewSettings,
   .dialogBody > .changes {
     display: none !important;

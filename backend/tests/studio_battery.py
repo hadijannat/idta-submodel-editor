@@ -111,7 +111,7 @@ def post(client, path: str, body: dict) -> dict:
     return r.json()
 
 
-def exercise(client, target, fmt, *, payload=None):
+def exercise(client, target, fmt, *, payload=None, expected_environment=None):
     original = order_bytes(target, fmt)
     buyer = json.loads(original)
     if payload is None:
@@ -135,7 +135,10 @@ def exercise(client, target, fmt, *, payload=None):
     assert digest(archive) == delivered["sha256"]
     assert handoff.unwrap_delivery(archive).product == package
     opened = handoff.open_delivery(archive)
-    assert opened["environment"] == payload["environment"]
+    expected = (
+        payload["environment"] if expected_environment is None else expected_environment
+    )
+    assert opened["environment"] == expected
     assert opened["delivery"]["buyer"] == buyer
     assert {p["path"]: p for p in opened["files"]} == {
         p["path"]: p for p in payload["files"]

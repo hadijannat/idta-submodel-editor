@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from .delivery import inspect, review
 from .models import compact
 from .package import archive
-from .received import SCOPE, Delivery as Delivery, unwrap_delivery
+from .received import SCOPE, unwrap_delivery
+from .received import Delivery as Delivery
 from .safety import MAX_TOTAL, MIB, StudioError, b64, digest, read_zip
 
 
@@ -46,6 +47,14 @@ def deliver(payload: dict, peers: set[str]) -> dict:
         "",
         SCOPE,
     ]
+    if "writerProfile" in report:
+        summary.extend(
+            [
+                "",
+                f"BaSyx Java   ·   {report['writerProfile']}",
+                f"  Order flags made explicit   ·   {report['explicitOrderDefaults']}",
+            ]
+        )
     if "requirements" in report:
         checks = [r for g in report["requirements"] for r in g["rules"]]
         summary.extend(

@@ -363,6 +363,14 @@ The 22 affected packages had 108 differences across 54 distinct entity paths in 
 
 A supplied empty list still fails the model check. Missing or changed identifiers, changed attachments and other differences still block a delivery that requires the reader. These local checks do not measure an external server’s behavior.
 
+### Export for BaSyx Java
+
+In the Review dialog, below the **Buyer rules** button, AASX formats show the checkbox `BaSyx Java · Set omitted list order flags to true` (German `BaSyx Java · Fehlende Angaben zur Listenreihenfolge auf „true“ setzen`). Ticking it reruns the checks. Each SubmodelElementList that omits `orderRelevant` gets `true`, and the review reports the count. Adding flags changes the file’s SHA-256. When no flag is missing, the bytes and hash stay as before. Flags you set keep their values. Editing the product or opening another one resets the checkbox to off.
+
+Through the API, add `"writerProfile": "basyx-java-explicit-order"` to a product request on `/api/studio/review` or to each batch row. It is optional and applies to AASX only. Send the same value when requesting the delivery.
+
+[IDTA 01001 v3.1.2](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html) gives `orderRelevant` a default of True, so writing `true` keeps each list's meaning. The profile covers list order flags alone. Other receiver differences remain, so confirm receipt in each system independently. A raw upload of the unticked file can still import differently in BaSyx Java.
+
 ### What two receiving systems returned
 
 On 15 December 2026 we tested 73 synthetic products against two receiving systems on Linux ARM64. The pump (`P402`) combined the quick starts for 02006 v4.0, 02003 v2.0.4, 02004 v2.0.3, 02034 v1.0.1 and 02066 v1.0.1. Each other product used one of the 72 on-demand guides. We exported each as AASX with JSON and with XML, checked all 146 file digests, reopened their buyer ZIPs and verified both serializations with `aas-core3.1`. The separate BaSyx Python 2.1.0 reader matched 124 packages and reported a difference in 22.

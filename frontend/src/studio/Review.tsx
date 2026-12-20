@@ -60,12 +60,16 @@ export default function Review({
   }>();
   const [error, setError] = useState('');
   const [run, setRun] = useState(0);
+  const [explicitOrder, setExplicitOrder] = useState<{ draft: Draft; on: boolean }>();
+  const explicit = explicitOrder?.draft === draft && explicitOrder.on;
   const report =
     checked?.draft === draft && checked.drafts === drafts && checked.run === run
       ? checked.report
       : undefined;
   const target = draft.buyer?.target ?? draft.target;
   const fmt = draft.buyer?.format ?? draft.format;
+  const profile =
+    explicit && fmt.startsWith('aasx-') ? ('basyx-java-explicit-order' as const) : undefined;
   const changes = useMemo(
     () => (draft.baseline ? diff(draft.baseline.fields, snapshot(draft)) : []),
     [draft]
@@ -79,7 +83,9 @@ export default function Review({
     setError('');
     setBundleError('');
     verifyCatalogue(drafts)
-      .then(() => check(draft, drafts, ctrl.signal))
+      .then(() =>
+        profile ? check(draft, drafts, ctrl.signal, profile) : check(draft, drafts, ctrl.signal)
+      )
       .then(async (result) => {
         if (!active) return;
         await verifyCatalogue(drafts);
@@ -96,7 +102,7 @@ export default function Review({
       active = false;
       ctrl.abort();
     };
-  }, [draft, drafts, run, verifyCatalogue, t]);
+  }, [draft, drafts, run, verifyCatalogue, t, profile]);
   const errors = report?.issues.filter((p) => p.severity === 'error') ?? [];
   const warnings = report?.issues.filter((p) => p.severity === 'warning') ?? [];
   const name = filename(draft.label) + '.' + fmt.split('-')[0];
@@ -124,7 +130,9 @@ export default function Review({
       const targetName = bundle ? filename(draft.label) + '-delivery.zip' : name;
       if (!(await currentReview()) || signal.aborted) return;
       const content = bundle
-        ? await buyerArchive(draft, drafts, report.sha256, signal, report.buyerSha256)
+        ? profile
+          ? await buyerArchive(draft, drafts, report.sha256, signal, report.buyerSha256, profile)
+          : await buyerArchive(draft, drafts, report.sha256, signal, report.buyerSha256)
         : bytes(report.data);
       if (bundle && !(await currentReview())) return;
       if (signal.aborted) return;
@@ -228,6 +236,23 @@ export default function Review({
             : t('Buyer rules', 'Kundenregeln')}
         </button>
       </div>
+      {fmt.startsWith('aasx-') && (
+        <label className="check writerOption">
+          <input
+            type="checkbox"
+            checked={explicit}
+            disabled={saving}
+            onChange={(e) => {
+              setExplicitOrder({ draft, on: e.target.checked });
+              setRun((r) => r + 1);
+            }}
+          />
+          {t(
+            'BaSyx Java · Set omitted list order flags to true',
+            'BaSyx Java · Fehlende Angaben zur Listenreihenfolge auf „true“ setzen'
+          )}
+        </label>
+      )}
       {loading && (
         <Loading
           label={t(
@@ -364,6 +389,13 @@ export default function Review({
                     {report.parts.length === 1
                       ? t('file part', 'Dateiteil')
                       : t('file parts', 'Dateiteile')}
+                  </small>
+                )}
+                {report.writerProfile && (
+                  <small>
+                    BaSyx Java ·{' '}
+                    {t('Order flags made explicit', 'Explizit gesetzte Reihenfolge-Flags')} ·{' '}
+                    {report.explicitOrderDefaults}
                   </small>
                 )}
               </dd>
