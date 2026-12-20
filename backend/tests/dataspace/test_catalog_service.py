@@ -355,11 +355,10 @@ class TestCatalogServiceSearch:
         saved = tracked_negotiation
         service = CatalogService(connection_manager=store)
 
-        async def late_response(remote_id):
-            assert remote_id == "neg-1"
+        async def late_response(_remote_id):
             saved.state = ContractState.FINALIZED
             saved.agreement_id = "confirmed"
-            assert store.refresh_negotiation(saved)
+            store.refresh_negotiation(saved)
             if reply == "unavailable":
                 raise httpx.ReadTimeout("Temporary outage")
             if reply == "not_found":
@@ -374,8 +373,10 @@ class TestCatalogServiceSearch:
             "app.services.dataspace.catalog_service.TractusXClient.get_negotiation", side_effect=late_response
         ) as request:
             current = await service.get_negotiation_status(saved.negotiation_id)
-            request.assert_awaited_once()
+        # Assertions in the callback could be caught as a provider failure.
+        request.assert_awaited_once_with("neg-1")
         assert current == store.get_negotiation(saved.negotiation_id) == saved
+        assert current.state == ContractState.FINALIZED and current.agreement_id == "confirmed"
 
     @pytest.mark.asyncio
     async def test_unwritten_refresh_cannot_report_success(
