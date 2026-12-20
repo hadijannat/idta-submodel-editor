@@ -9,6 +9,33 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Benchmarks and interoperability checks · 2026-12-20
+
+**P3 · Supplier Studio evidence.** Earlier measurements were manual. A
+receiver returning HTTP 200 on upload could still lose a reference or a
+file. `backend/scripts/studio_benchmark.py` and
+`frontend/tests/studio-benchmark.test.ts` now time fictional workflows,
+check each result outside the timed interval and compare equivalent runs.
+`backend/scripts/studio_interop.py` compares the retrieved model,
+identifiers, references, semantics and attachment digests with the reviewed
+product. Receiver writes require an explicitly authorized disposable target.
+A pre-existing record or uncertain response stops the upload.
+
+During review a mixed set of traced and untraced rounds still produced a
+comparison. The comparator now rejects that pairing. The receiver probe
+also limits decoded JSON and the size and depth of model paths before
+building comparison tables. Regression tests exercise both limits, separate
+checkouts and the authorization boundary before service construction.
+
+The [measurement record](docs/reference/benchmarks-interoperability.md)
+includes the raw samples. All 17 service and 12 browser-code workloads
+returned the same checked results on both revisions. The application code
+was unchanged. The ordinary suites check small examples without performance
+thresholds. Local read-back preserved both AASX encodings. BaSyx Python
+omitted an explicit default on one record in each format, which the
+strict comparison detected. Probe tests use a loopback stand-in. This cycle
+did not measure a stock, patched or live receiving system.
+
 ### Catalogue field support · 2026-12-19
 
 **P3 · Supplier Studio catalogue.** The IDTA catalogue said whether a release

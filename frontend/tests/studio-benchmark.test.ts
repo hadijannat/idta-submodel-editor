@@ -306,11 +306,29 @@ describe('measurement', () => {
     expect(summarise([3, 1, 2]).p95_ms).toBe(3);
   });
 
-  it('has the documented profiles', () => {
-    expect(PROFILES).toEqual({
-      check: { warmups: 0, repetitions: 1, products: [12] },
-      standard: { warmups: 3, repetitions: 25, products: [100, 1000] },
-    });
+  it('uses the documented profiles to select list sizes and count runs', () => {
+    for (const [name, sizes, warmups, samples] of [
+      ['check', [12], 0, 1],
+      ['standard', [100, 1000], 3, 25],
+    ] as const) {
+      const calls: number[] = [];
+      const result = run(name, SEED, undefined, (_, profile) =>
+        profile.products.map((products) => ({
+          ...workload(() => {
+            calls.push(products);
+            return { products };
+          }),
+          name: 'list-' + products,
+          sizes: { products },
+        }))
+      );
+      expect(result.errors).toEqual([]);
+      expect(result).toMatchObject({ profile: name, warmups, repetitions: samples });
+      expect(calls).toEqual(sizes.flatMap((size) => Array(warmups + samples).fill(size)));
+      for (const size of sizes) {
+        expect(result.workloads['list-' + size].samples_ms).toHaveLength(samples);
+      }
+    }
     expect(() => run('fast', SEED)).toThrow(CheckFailed);
   });
 

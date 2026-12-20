@@ -57,7 +57,7 @@ The service uses a single in-process HTTP client and event loop. Times include r
 | `edit-create-product` | Create a product with five submodels from the quick starts and fill the serial number | Five submodels, fresh identifiers, intact shell links and definitions, the field holds the text |
 | `edit-duplicate-product` | Duplicate that product | New identifiers, unchanged definitions and source, manufacturer retained, serial cleared |
 | `edit-compare-versions` | Compare two versions that differ in one field | Exactly that one change is reported |
-| `index-catalogue` | Index the published IDTA catalogue (84 lines, 235 releases) | No release is lost, guided releases are marked |
+| `index-catalogue` | Index the full pinned catalogue (75 published and 9 deprecated lines, 235 releases) | No release is lost, guided releases are marked |
 | `search-catalogue`, `search-guides` | Six nonempty queries and one empty query per index, plus a guided-only catalogue filter (8 catalogue and 7 guide calls) | Known numbers and names are found, a nonsense word finds nothing, and all expected releases and guides are present |
 | `validate-product-list-N` | Check N products for missing input and shared identifiers | Every fifth product lacks its manufacturer name, two share an identifier, and exactly those are reported |
 | `index-product-list-N`, `search-product-list-N` | Build the list rows and filter them | Every product is in the expected state, the serial number identifies one product and the filters return the expected products |
@@ -92,9 +92,21 @@ PY
 - `environment` records the Git revision, tracked changes (including staged files), Python or Node and V8, OS release, processor, logical processors, physical memory in bytes and service package versions. Untracked files, including new reports, do not set `uncommitted_changes`. Run from a clean checkout and record any copied benchmark files separately. Git fields are null without a checkout. The service reads processor model and memory from Linux procfs or macOS sysctl, leaving unavailable fields null. Host names, user names and folders are omitted.
 - `profile`, `seed`, `warmups`, `repetitions` and the sizes of every workload.
 - `samples_ms`: every timed repetition in the order it ran. `median_ms`, `p95_ms`, `min_ms`, `max_ms`, `mean_ms`, `stdev_ms` are computed from them. With fewer than 20 samples the 95th percentile is the slowest sample.
+- `memory_tracing` records whether the service ran an extra traced pass. Use the same mode for every round on both sides. For earlier reports the comparator infers the mode from peak measurements on successful workloads. It rejects mixed modes and incomplete peak data.
 - `python_peak_bytes` measures the peak Python allocation traced during one extra, untimed operation, before its result check. Native allocations can be absent. The browser-code run omits memory because Node garbage collection makes short heap readings unreliable.
 - `max_rss` records the high-water mark of the whole service process in bytes on Linux and macOS, including startup, and is null elsewhere. Pooled service reports retain the largest available peak for each workload and the largest process high-water mark.
 - `errors` and `failure_count` describe failures. Each workload records `checked`, the facts of each successful timed repetition in `results` and, when there are samples, their agreement in `stable`. Read workloads also reject byte changes during warm-up or the memory pass.
+
+### Check the frontend report with Python
+
+To catch a format mismatch before a longer run, write a small browser-code report and pass it to the service comparator. This checks compatibility and the result of every workload. Both sides use the same file, so these numbers say nothing about performance.
+
+```bash
+reports=$(mktemp -d)
+(cd frontend && STUDIO_BENCH=check STUDIO_BENCH_OUT="$reports/browser.json" npx --offline vitest run tests/studio-benchmark.test.ts)
+PYTHONPATH=backend python backend/scripts/studio_benchmark.py compare \
+    --baseline "$reports/browser.json" --candidate "$reports/browser.json" --out "$reports/check.json"
+```
 
 ### Compare two checkouts
 
@@ -125,7 +137,7 @@ PYTHONPATH=backend python backend/scripts/studio_benchmark.py compare \
     --candidate "$reports/cand-1.json" "$reports/cand-2.json" --out "$reports/compare.json"
 ```
 
-The table gives medians, candidate divided by baseline, noise, a verdict and agreement of the checked results. JSON also includes p95 and sample counts. The command exits with 1 for an empty comparison, errors, incomplete workloads, unstable or different results, or differences in sizes, settings or environment. Tier, profile, seed, warm-ups, repetitions, rounds and all recorded runtime and hardware fields must match. Commit and tracked changes must agree within each pool and can differ between sides. Use only your own reports. Saved diagnostics are counted with generic messages. The `compare` command matches the original runtime and hardware fields before reducing each side’s environment to the Git revision and tracked edit flag for output. Keep the originals for detail.
+The table gives medians, candidate divided by baseline, noise, a verdict and agreement of the checked results. JSON also includes p95 and sample counts. The command exits with 1 for an empty comparison, errors, incomplete workloads, unstable or different results, or differences in sizes, settings or environment. Tier, profile, seed, warm-ups, repetitions, rounds, memory tracing and all recorded runtime and hardware fields must match. Commit and tracked changes must agree within each pool and can differ between sides. Use only your own reports. Saved diagnostics are counted with generic messages. The `compare` command matches the original runtime and hardware fields before reducing each side’s environment to the Git revision and tracked edit flag for output. Keep the originals for detail.
 
 For timing, compare the larger median divided by the smaller against one plus the noise fraction defined below. A ratio above this threshold means `slower` for a larger candidate median and `faster` for a smaller one. All other cases are `within noise`. The verdict alone never fails a check. Only interpret timing when the comparison exits successfully.
 
@@ -191,6 +203,7 @@ The receiver default is a single JSON package. To check XML, use `--format aasx-
 - The base URL takes no credentials, query or fragment. Use a plain unencoded absolute path with a single leading slash for `--upload-path` and a simple name for `--upload-field`. Requests keep the selected origin. Redirects are refused.
 - For optional authentication, pass the **name** of an environment variable with `--authorization-env`. Its complete header value must be nonblank Latin-1 text without control characters. Keep credentials out of the command, labels and patch notes.
 - `--timeout` sets a shared budget in seconds per format (default 30). Requests use the remaining budget and the probe checks it between reads. DNS and a blocking system call can outlast the deadline. The probe accepts at most 64 MiB per response, 128 MiB total per attempt and 1,000 pages per listing. It reads one extra byte to detect overflow.
+- The probe decodes up to 8 MiB of JSON in total per attempt. Before constructing comparison tables it checks the retrieved records against limits of 100,000 values, 64 levels and 4,194,304 estimated path characters, counting repeated parent keys and element names. Exceeding these tool limits ends the comparison without a result. These limits apply to the fictional probe and do not define AAS validity.
 
 Reports include the seed, software and machine specifications, digest, supplied labels, loopback authority and request status, size and timing where available. Positions can reveal the fictional product's record IDs and element paths. The report lists up to 20 examples per group, with counts for the full comparison. It omits record payloads, unrecognized receiver field names, credentials, the remote address, custom upload path, query strings and pagination cursors. The `authorization_sent` flag confirms that a request with the configured header received an HTTP response. A transport failure can leave transmission uncertain. Keep credentials and site names out of labels and review those labels before sharing.
 

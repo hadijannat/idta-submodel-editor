@@ -881,16 +881,101 @@ def test_a_folder_without_the_service_is_not_run(tmp_path):
         bench.matched(tmp_path, ROOT, 1, ["--profile", "check"])
 
 
-def test_the_profiles_are_the_documented_ones():
-    assert bench.PROFILES == {
-        "check": {"warmups": 0, "repetitions": 1, "batch": [3], "rules": [4]},
-        "standard": {
-            "warmups": 2,
-            "repetitions": 15,
-            "batch": [10, 50],
-            "rules": [8, 24],
-        },
-    }
+@pytest.mark.parametrize(
+    "profile,warmups,count", [("check", 0, 1), ("standard", 2, 15)]
+)
+def test_profiles_drive_request_counts(monkeypatch, profile, warmups, count):
+    observed = []
+    get = bench.Service.get
+
+    def observe(client, path, **params):
+        observed.append(path)
+        return get(client, path, **params)
+
+    monkeypatch.setattr(bench.Service, "get", observe)
+    run = bench.run(profile, only=["health"], memory=False)
+    assert not run["errors"]
+    assert (run["profile"], run["warmups"], run["repetitions"]) == (
+        profile,
+        warmups,
+        count,
+    )
+    assert len(run["workloads"]["health"]["samples_ms"]) == count
+    assert observed == ["/health"] * (warmups + count)
+
+
+def test_distinct_checkouts_serve_their_own_catalogue(tmp_path, monkeypatch):
+    # Real child interpreters and a different response from each application.
+    # Neither checkout needs a Git executable or a copy of the Studio resources.
+    for folder, count in (("before", 1), ("after", 2)):
+        package = tmp_path / folder / "backend/app"
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (package / "main.py").write_text(
+            "from starlette.applications import Starlette\n"
+            "from starlette.responses import JSONResponse\n"
+            "from starlette.routing import Route\n"
+            "async def catalogue(request):\n"
+            f"    return JSONResponse({{'entries': list(range({count}))}})\n"
+            "app = Starlette(routes=[Route('/api/studio/catalogue', catalogue)])\n",
+            encoding="utf-8",
+        )
+    monkeypatch.chdir(tmp_path)
+    report = bench.matched(
+        Path("before"),
+        Path("after"),
+        1,
+        ["--profile", "check", "--no-memory", "--only", "catalogue"],
+    )
+    for side, count in (("baseline", 1), ("candidate", 2)):
+        assert not report[side]["errors"]
+        record = report[side]["workloads"]["catalogue"]
+        assert record["result"]["entries"] == count
+    assert report["comparison"]["matched_settings"]
+    assert not report["comparison"]["rows"][0]["same_result"]
+    assert not bench.conclusive(report["comparison"])
+
+
+def test_memory_tracing_must_match_between_sides_and_across_rounds(tmp_path):
+    traced = bench.run("check", only=["health"])
+    plain = bench.run("check", only=["health"], memory=False)
+    assert not traced["errors"] and not plain["errors"]
+    assert traced["memory_tracing"] is True and plain["memory_tracing"] is False
+    assert "python_peak_bytes" in traced["workloads"]["health"]
+    assert "python_peak_bytes" not in plain["workloads"]["health"]
+    assert not bench.compare(traced, plain)["matched_settings"]
+    assert not bench.conclusive(bench.compare(plain, traced))
+    for mode in (traced, plain):
+        assert bench.conclusive(bench.compare(mode, mode))
+        old = {key: value for key, value in mode.items() if key != "memory_tracing"}
+        assert bench.conclusive(bench.compare(old, mode))
+    paths = [tmp_path / "with.json", tmp_path / "without.json"]
+    for path, data in zip(paths, (traced, plain)):
+        path.write_text(json.dumps(data), encoding="utf-8")
+    mixed = bench.merge([traced, plain])
+    assert mixed["errors"] and not mixed["workloads"]["health"]["checked"]
+    assert "python_peak_bytes" not in mixed["workloads"]["health"]
+    a, b = map(str, paths)
+    assert bench.main(["compare", "--baseline", a, b, "--candidate", a, b]) == 1
+    assert bench.main(["compare", "--baseline", a, "--candidate", b]) == 1
+
+
+def test_partial_or_mislabeled_memory_peaks_are_invalid():
+    before = saved({"a": [1.0], "b": [2.0]})
+    for record in before["workloads"].values():
+        record["python_peak_bytes"] = 512
+    assert bench.conclusive(bench.compare(before, before))
+    for bad in (False, None, "false", 1):
+        wrong = before | {"memory_tracing": bad}
+        assert not bench.conclusive(bench.compare(wrong, wrong))
+    for peak in (None, -1, True, "bad"):
+        partial = copy.deepcopy(before)
+        partial["workloads"]["a"]["python_peak_bytes"] = peak
+        assert not bench.conclusive(bench.compare(partial, partial))
+    del before["workloads"]["a"]["python_peak_bytes"]
+    assert not bench.conclusive(bench.compare(before, before))
+    before["memory_tracing"] = False
+    assert not bench.conclusive(bench.compare(before, before))
 
 
 @pytest.mark.parametrize(
@@ -1210,6 +1295,7 @@ def test_incomplete_rounds_and_errors_stay_visible_after_pooling():
     original = saved({"a": [1.0, 2.0], "b": [4.0, 8.0]})
     first = original["workloads"]["a"]
     first["python_peak_bytes"] = 304
+    original["workloads"]["b"]["python_peak_bytes"] = 190
     later = copy.deepcopy(original)
     later["workloads"]["a"]["python_peak_bytes"] = 980
     later["workloads"].pop("b")

@@ -672,7 +672,7 @@ def test_the_local_report_names_its_tiers_and_no_machine(
         "local-api",
         "sdk-read-back",
     ]
-    assert set(interop.TIERS) >= {entry["tier"] for entry in report["results"]}
+    assert report["input"] == "synthetic"
     assert report["seed"] == SEED
     assert set(report["environment"]) >= {"commit", "python", "packages"}
     assert str(tmp_path) not in out.read_text(encoding="utf-8")
@@ -785,6 +785,10 @@ class _Handler(BaseHTTPRequestHandler):
             environment["assetAdministrationShells"][0]["assetInformation"][
                 "globalAssetId"
             ] += "x"
+        elif fault == "long-parent":
+            submodel["private-" + "x" * 4096] = [
+                {"type": "ModelReference", "keys": []} for _ in range(256)
+            ]
         elif fault == "unexpected-text":
             submodel["private-label"] = {
                 "semanticId": {"type": "ModelReference", "keys": []},
@@ -1241,12 +1245,18 @@ def test_only_this_machine_is_local(host, expected):
     assert interop.is_loopback(host) is expected
 
 
-def test_the_command_refuses_before_anything_is_built(capsys, monkeypatch):
-    def unexpected() -> None:
-        raise AssertionError("the service was started")
-
-    monkeypatch.setattr(interop, "Service", unexpected)
-
+def test_the_command_refuses_before_anything_is_built(capsys):
+    service = Mock(side_effect=AssertionError("service started without authorization"))
+    with pytest.raises(interop.Refused, match="authorized-disposable"):
+        interop.receiver_report(
+            "http://127.0.0.1",
+            "stock",
+            seed=SEED,
+            formats=["aasx-json"],
+            receiver_name="example",
+            service_factory=service,
+        )
+    service.assert_not_called()
     code = interop.main(
         [
             "receiver",
@@ -1300,21 +1310,12 @@ def test_an_identifier_is_written_as_the_interface_expects():
     assert _decode(step) == "urn:example:benchmark:shell:1?x=ä/ö"
 
 
-def test_every_tier_is_described():
-    assert list(interop.TIERS) == [
-        "unit",
-        "synthetic",
-        "local-api",
-        "sdk-read-back",
-        "stock-receiver",
-        "patched-receiver",
-        "live-external",
-    ]
-    assert set(interop.RECEIVER_TIERS.values()) == set(list(interop.TIERS)[4:])
-    assert (
-        interop.TIERS["unit"]
-        == "Functions called directly without the service or a browser."
-    )
+def test_receiver_evidence_names_the_synthetic_input_even_on_refusal(stand_in):
+    report = receiver_run(stand_in("refuse"))
+    assert report["input"] == "synthetic"
+    [attempt] = report["results"]
+    assert attempt["tier"] == report["receiver"]["tier"] == "stock-receiver"
+    assert not attempt["accepted"] and interop.failed(report)
 
 
 def assert_private(report):
@@ -1605,6 +1606,41 @@ def test_probe_limits_total_response_bytes(stand_in, monkeypatch):
     assert interop.failed(report)
     assert sum(row.get("bytes", 0) for row in result["requests"]) <= 25
     assert len(result["requests"]) == 39
+
+
+def test_receiver_limits_repeated_paths_before_comparing(stand_in, monkeypatch):
+    monkeypatch.setattr(interop, "MAX_PATH_CHARS", 500_000)
+    assert not interop.failed(receiver_run(stand_in()))
+    report = receiver_run(stand_in("long-parent"))
+    [attempt] = report["results"]
+    assert interop.failed(report) and "comparison" not in attempt
+    assert attempt["error"] == "Receiver model exceeds comparison limits"
+    assert "private-" not in json.dumps(report)
+    assert "private-" not in interop.summary(report)
+
+
+def test_json_budget_is_shared_across_successful_responses(monkeypatch):
+    monkeypatch.setattr(interop, "MAX_JSON_BYTES", 4)
+    target = interop.check_target("http://127.0.0.1", "stock", **ALLOWED)
+    receiver = interop.Receiver(target, authorization=None, timeout=1)
+    monkeypatch.setattr(receiver, "request", Mock(return_value=(200, b"{}")))
+    for _ in range(2):
+        assert receiver.json("/shells") == (200, {})
+    with pytest.raises(interop.ResponseLimit):
+        receiver.json("/submodels")
+
+
+@pytest.mark.parametrize("limit", ["MAX_MODEL_VALUES", "MAX_MODEL_DEPTH"])
+def test_receiver_limits_comparison_work_before_attachment_walk(
+    stand_in, monkeypatch, limit
+):
+    walk = Mock(side_effect=AssertionError("walked an oversized response"))
+    monkeypatch.setattr(interop, "retrieved_attachments", walk)
+    monkeypatch.setattr(interop, limit, 2)
+    report = receiver_run(stand_in())
+    walk.assert_not_called()
+    assert interop.failed(report)
+    assert report["results"][0]["error"] == "Receiver model exceeds comparison limits"
 
 
 @pytest.mark.parametrize(
@@ -1996,6 +2032,8 @@ def test_live_proxy_is_available_and_remote_address_is_omitted(monkeypatch):
         for handler in created[0].opener.handlers
     )
     assert report["receiver"]["address"] == "not recorded"
+    assert report["receiver"]["tier"] == report["results"][0]["tier"] == "live-external"
+    assert report["input"] == "synthetic"
     assert report["receiver"]["authorization_sent"] is False
     assert "receiver.example" not in json.dumps(report)
     assert_private(report)

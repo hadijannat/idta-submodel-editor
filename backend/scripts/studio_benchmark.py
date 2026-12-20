@@ -857,6 +857,7 @@ def run(
         "studioBenchmark": FORMAT,
         "tier": TIER,
         "profile": profile_name,
+        "memory_tracing": memory,
         "seed": seed,
         "warmups": profile["warmups"],
         "repetitions": profile["repetitions"],
@@ -895,6 +896,25 @@ def run(
 # --------------------------------------------------------------------------
 
 
+def _tracing(report: dict) -> bool | None:
+    """Infer the mode for old reports and reject missing or inconsistent peaks."""
+    mode = report.get("memory_tracing", False)
+    if type(mode) is not bool or (report["tier"] == "unit" and mode):
+        return None
+    known = "memory_tracing" in report or report["tier"] == "unit"
+    for record in report["workloads"].values():
+        if not record.get("checked"):
+            continue
+        peak = record.get("python_peak_bytes")
+        traced = "python_peak_bytes" in record
+        if traced and (type(peak) is not int or peak < 0):
+            return None
+        if known and traced != mode:
+            return None
+        known, mode = True, traced
+    return mode
+
+
 def _settings(report: dict, *, source: bool) -> dict:
     """Compare revisions between sides, but never mix them within one side."""
     environment = report["environment"].copy()
@@ -905,6 +925,7 @@ def _settings(report: dict, *, source: bool) -> dict:
         "studioBenchmark": report["studioBenchmark"],
         **{key: report[key] for key in SETTINGS if key != "rounds"},
         "rounds": report.get("rounds", 1),
+        "memory_tracing": _tracing(report),
         "environment": environment,
     }
 
@@ -965,6 +986,7 @@ def _valid_settings(report: dict) -> bool:
         type(report["studioBenchmark"]) is int
         and report["studioBenchmark"] == FORMAT
         and report["tier"] in runtime
+        and _tracing(report) is not None
         and report["profile"] in PROFILES
         and (hardware | runtime[report["tier"]] | {"commit", "uncommitted_changes"})
         == report["environment"].keys()
@@ -1065,7 +1087,7 @@ def conclusive(comparison: dict) -> bool:
     if not comparison["matched_settings"]:
         print(
             "The two sides were not measured with the same settings ("
-            + ", ".join((*SETTINGS, "environment"))
+            + ", ".join((*SETTINGS, "memory tracing", "environment"))
             + "). The table is not a comparison.",
             file=sys.stderr,
         )
@@ -1148,10 +1170,10 @@ def merge(rounds: list[dict]) -> dict:
             ),
         }
         pooled["results"] = [v for r in records for v in r.get("results", [])]
-        peak = _maximum(records, "python_peak_bytes")
-        if peak is not None:
-            pooled["python_peak_bytes"] = peak
         if pooled["checked"]:
+            peak = _maximum(records, "python_peak_bytes")
+            if peak is not None:
+                pooled["python_peak_bytes"] = peak
             pooled.update(summarise(samples))
         merged["workloads"][name] = pooled
     if not names:

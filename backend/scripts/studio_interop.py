@@ -65,17 +65,6 @@ ROUTES = {
     "submodels": "submodels",
     "conceptDescriptions": "concept-descriptions",
 }
-# What each kind of evidence is. Only the last three contact another system.
-TIERS = {
-    "unit": "Functions called directly without the service or a browser.",
-    "synthetic": "A fictional product built from a seed goes through the code under test.",
-    "local-api": "The Studio service in this process answers over its HTTP interface.",
-    "sdk-read-back": "BaSyx Python reads the exported AASX without Studio's own reader.",
-    "stock-receiver": "An unmodified receiver on this machine stores the package and returns it.",
-    "patched-receiver": "A receiver on this machine that was changed for the test. "
-    "The change is named in the report.",
-    "live-external": "A system on another machine. Never contacted unless it is named.",
-}
 RECEIVER_TIERS = {
     "stock": "stock-receiver",
     "patched": "patched-receiver",
@@ -83,6 +72,10 @@ RECEIVER_TIERS = {
 }
 MAX_RESPONSE = 64 * 1024 * 1024
 MAX_TOTAL_RESPONSE = 128 * 1024 * 1024
+MAX_JSON_BYTES = 8 * 1024 * 1024
+MAX_MODEL_VALUES = 100_000
+MAX_MODEL_DEPTH = 64
+MAX_PATH_CHARS = 4 * 1024 * 1024
 MAX_PAGES = 1000
 SHOWN = 20
 
@@ -676,6 +669,45 @@ class ResponseLimit(Exception):
     """The probe exhausted its byte budget. Stop making requests."""
 
 
+class ComparisonLimit(Exception):
+    """A received model is too large to compare with the fictional product."""
+
+
+def _bound_model(environment: dict) -> None:
+    """Budget positions before building reference, semantic or element paths.
+
+    A short response can repeat a long key or idShort in thousands of paths.
+    Count their lengths using integers, without concatenating those strings.
+    """
+    values = characters = 0
+
+    def visit(value: Any, depth: int, length: int) -> None:
+        nonlocal values, characters
+        values += 1
+        if isinstance(value, dict) and "idShort" in value:
+            short = value["idShort"]
+            if not isinstance(short, str):
+                raise ValueError("Invalid idShort")
+            length += len(short) + 1
+        characters += length
+        if (
+            depth > MAX_MODEL_DEPTH
+            or values > MAX_MODEL_VALUES
+            or characters > MAX_PATH_CHARS
+        ):
+            raise ComparisonLimit
+        if isinstance(value, dict):
+            for key, child in value.items():
+                visit(child, depth + 1, length + 1 + len(key))
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                visit(child, depth + 1, length + 2 + len(str(index)))
+
+    for kind in ROOTS:
+        for record in environment[kind]:
+            visit(record, 1, len(kind) + 1 + len(record["id"]))
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -702,6 +734,7 @@ class Receiver:
         self.authorization_sent = False
         self.deadline = time.monotonic() + timeout
         self.remaining_bytes = MAX_TOTAL_RESPONSE
+        self.remaining_json = MAX_JSON_BYTES
         handlers: list[Any] = [_NoRedirect()]
         if is_loopback(target.hostname):
             handlers.append(urllib.request.ProxyHandler({}))
@@ -802,6 +835,9 @@ class Receiver:
         status, content = self.request("GET", path)
         if status != 200:
             return status, None
+        self.remaining_json -= len(content)
+        if self.remaining_json < 0:
+            raise ResponseLimit
         try:
             return status, json.loads(content, object_pairs_hook=_unique_object)
         except (ValueError, RecursionError):
@@ -937,6 +973,7 @@ def probe(
         # record from a different owner is neither compared nor logged.
         if code == 200 and isinstance(found, dict) and found.get("id") == identifier:
             retrieved[kind].append(found)
+    _bound_model(retrieved)
     wanted = attachments(expected, reviewed["files"])
     fetched = retrieved_attachments(
         receiver, expected, reviewed["files"], retrieved, statuses
@@ -1045,6 +1082,8 @@ def receiver_report(
             entry["error"] = "Probe deadline reached"
         except ResponseLimit:
             entry["error"] = "Probe response budget exhausted"
+        except ComparisonLimit:
+            entry["error"] = "Receiver model exceeds comparison limits"
         except Exception:
             # Protocol, input and transport exceptions may contain credentials,
             # response content or private paths. Do not copy their messages.
