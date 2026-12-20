@@ -1,4 +1,4 @@
-# Receiver and dataspace qualification
+# Receiver, dataspace and dictionary qualification
 
 The results below cover the stated fixtures and builds. They do not award an ecosystem certificate.
 
@@ -46,6 +46,12 @@ Coverage spans 72 guide releases in JSON and XML through both the default and Ba
 A separate invocation of the opt-in lab tests passed all 16 receiver checks and all 291 corpus cases without skips.
 
 [Download all AASX Server results](../reference/studio-aasx-server-2026-12-20.csv)
+
+## Dictionary integration
+
+| Work | State | Evidence | Outstanding |
+|---|---|---|---|
+| SEM1 · FTS5 import and exact lookup | Verified locally | 32 semantic tests pass on Python 3.11 and 3.14 · `backend/tests/semantic/test_dictionary_index.py` | Next changes are direct offline CSV handling outside this index and replacing misleading samples |
 
 ## Boundaries
 

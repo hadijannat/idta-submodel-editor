@@ -1,4 +1,5 @@
 #!/usr/bin/env python
+# SPDX-License-Identifier: MPL-2.0
 """Import semantic dictionary entries into a SQLite FTS index.
 
 Supports JSON and CSV inputs with the following fields:
@@ -73,56 +74,98 @@ def to_synonyms(value):
             return json.dumps(parsed, ensure_ascii=False)
     except json.JSONDecodeError:
         pass
-    return json.dumps([v.strip() for v in text.split(",") if v.strip()], ensure_ascii=False)
+    return json.dumps(
+        [v.strip() for v in text.split(",") if v.strip()], ensure_ascii=False
+    )
 
 
 def build_index(output: Path, entries: list[dict]) -> None:
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if output.exists():
-        output.unlink()
+    import os
+    import tempfile
 
-    with sqlite3.connect(output) as conn:
-        conn.execute(
-            "CREATE TABLE semantic_entries ("
-            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-            "canonical_id TEXT UNIQUE NOT NULL,"
-            "canonical_iri TEXT,"
-            "kind TEXT,"
-            "preferred_name_json TEXT,"
-            "definition_json TEXT,"
-            "datatype_hint TEXT,"
-            "unit_hint TEXT,"
-            "synonyms_json TEXT"
-            ")"
-        )
-        conn.execute(
-            "CREATE VIRTUAL TABLE semantic_fts USING fts5("
-            "canonical_id, preferred_name, definition, synonyms, content='semantic_entries', content_rowid='id'"
-            ")"
-        )
+    valid_kinds = {"property", "class", "unit", "value"}
+    if not entries:
+        raise ValueError("No entries to import")
 
-        for entry in entries:
-            canonical_id = entry.get("canonicalId") or entry.get("canonical_id")
-            if not canonical_id:
-                continue
-            conn.execute(
-                "INSERT INTO semantic_entries (canonical_id, canonical_iri, kind, preferred_name_json, "
-                "definition_json, datatype_hint, unit_hint, synonyms_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    canonical_id,
-                    entry.get("canonicalIri") or entry.get("canonical_iri"),
-                    entry.get("kind"),
-                    to_json(entry.get("preferredName") or entry.get("preferred_name")),
-                    to_json(entry.get("definition")),
-                    entry.get("datatypeHint") or entry.get("datatype_hint"),
-                    entry.get("unitHint") or entry.get("unit_hint"),
-                    to_synonyms(entry.get("synonyms")),
-                ),
+    rows = []
+    seen: set[str] = set()
+    for idx, entry in enumerate(entries):
+        canonical_id = entry.get("canonicalId") or entry.get("canonical_id")
+        canonical_id = str(canonical_id).strip() if canonical_id is not None else ""
+        if not canonical_id:
+            raise ValueError(f"Entry {idx} is missing canonicalId")
+        if canonical_id in seen:
+            raise ValueError(f"Duplicate canonicalId: {canonical_id}")
+        seen.add(canonical_id)
+        kind = (entry.get("kind") or "property").strip()
+        if kind not in valid_kinds:
+            raise ValueError(f"Invalid kind '{kind}' for {canonical_id}")
+        rows.append(
+            (
+                canonical_id,
+                entry.get("canonicalIri") or entry.get("canonical_iri"),
+                kind,
+                to_json(entry.get("preferredName") or entry.get("preferred_name")),
+                to_json(entry.get("definition")),
+                entry.get("datatypeHint") or entry.get("datatype_hint"),
+                entry.get("unitHint") or entry.get("unit_hint"),
+                to_synonyms(entry.get("synonyms")),
             )
-
-        conn.execute(
-            "INSERT INTO semantic_fts(semantic_fts) VALUES('rebuild')"
         )
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(
+        dir=output.parent, prefix=output.name + ".", suffix=".tmp", delete=False
+    )
+    tmp_path = Path(tmp.name)
+    tmp.close()
+    try:
+        conn = sqlite3.connect(tmp_path)
+        try:
+            with conn:
+                conn.execute(
+                    "CREATE TABLE semantic_entries ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                    "canonical_id TEXT UNIQUE NOT NULL,"
+                    "canonical_iri TEXT,"
+                    "kind TEXT,"
+                    "preferred_name_json TEXT,"
+                    "definition_json TEXT,"
+                    "datatype_hint TEXT,"
+                    "unit_hint TEXT,"
+                    "synonyms_json TEXT"
+                    ")"
+                )
+                conn.execute(
+                    "CREATE VIRTUAL TABLE semantic_fts USING fts5("
+                    "canonical_id, preferred_name_json, definition_json, synonyms_json, "
+                    "content='semantic_entries', content_rowid='id'"
+                    ")"
+                )
+                conn.executemany(
+                    "INSERT INTO semantic_entries (canonical_id, canonical_iri, kind, preferred_name_json, "
+                    "definition_json, datatype_hint, unit_hint, synonyms_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    rows,
+                )
+                conn.execute("INSERT INTO semantic_fts(semantic_fts) VALUES('rebuild')")
+        finally:
+            conn.close()
+        if os.name == "posix":
+            import stat as _stat
+
+            try:
+                st = os.stat(output, follow_symlinks=False)
+            except FileNotFoundError:
+                os.chmod(tmp_path, 0o600)  # first creation: explicit private mode
+            else:
+                if _stat.S_ISLNK(st.st_mode) or not _stat.S_ISREG(st.st_mode):
+                    raise ValueError(f"Refusing to replace non-regular file: {output}")
+                os.chown(tmp_path, st.st_uid, st.st_gid)
+                os.chmod(tmp_path, _stat.S_IMODE(st.st_mode) & 0o666)
+        os.replace(tmp_path, output)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def main() -> None:

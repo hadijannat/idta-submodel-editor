@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Dictionary index repair · 2026-12-20
+
+**P1** Reproduced the `T.preferred_name` error during the FTS5 rebuild and verified 32 semantic tests passing on Python 3.11 and 3.14. Direct offline CSV handling outside this index and replacing misleading samples are separate next changes.
+
+Fixed the external-content columns in `backend/scripts/semantic_import.py`. Literal terms and IRDIs now work in `sqlite_provider.py`. Replacement preserves existing user, group and read/write permissions on POSIX. New indexes are private to the importer by default. Run the import as the service user or explicitly grant the service access. The full backend run passed 5,257 tests with 23 skips.
+
 ### Receiver verification · 2026-12-20
 
 **P1** The modified AASX Server returned all 17,967 records unchanged across 295 local SQLite imports. These included 200 distinct binaries and 22 attachment comparisons. All rebuilt packages matched the original bytes. Standalone idta-smt 1.0.0 offline inspections matched on macOS and on disconnected Linux. BaSyx Java reached 151/151 exact after checked recovery, including 89 before recovery. The backend suite passed 5,235 tests with 23 skipped on Python 3.11. Studio passed 1,937 on Python 3.14.
