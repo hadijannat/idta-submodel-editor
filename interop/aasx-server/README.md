@@ -1,0 +1,60 @@
+# AASX Server interop lab
+
+This is a local, synthetic, isolated lab only. All packages, requests and results come from synthetic fixtures on one developer machine. Nothing in this directory ships.
+
+## Scope and licensing
+
+- Upstream AASX Server source is Apache-2.0.
+- `build.py` patches one C# file (`src/AasxCsharpLibrary/AdminShellPackageEnv.cs`) in a temporary copy and builds a derived image for local use.
+- The patch adds a null check and sets `openPackage` after JSON deserialization.
+- The upstream repository stays unchanged. No patch goes upstream, and no image is published or shipped.
+- Scripts in this directory carry MPL-2.0 SPDX headers.
+
+## Requirements
+
+- Docker support for linux/arm64. The build downloads the pinned .NET SDK.
+- Docker with BuildKit and a local Unix-socket context
+- Git
+- Python 3.11.13 or newer
+- NuGet access during the image build
+
+## Build and test
+
+Run from the root of this repository with a fresh output path. Keep the printed local tag for the HTTP tests.
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+
+  git clone --filter=blob:none --no-checkout https://github.com/eclipse-aaspe/server.git "$tmp/src"
+  git -C "$tmp/src" cat-file -e b092dbed87d6dcb38a77d9b972d49f270e3bc0a9
+
+  python3 interop/aasx-server/build.py "$tmp/src" ./image.id
+  id=$(cat ./image.id)
+
+  tag="p402-receiver-tmp:$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  docker tag "$id" "$tag"
+  echo "Local image $tag"
+
+  f=backend/tests/fixtures/p402
+  mkdir -p "$tmp/ctx/cases"
+  cp interop/aasx-server/Program.cs interop/aasx-server/Dockerfile.test "$tmp/ctx/"
+  cp "$f/one-json.aasx" "$f/one-xml.aasx" "$tmp/ctx/cases/"
+
+  docker build --platform linux/arm64 --network=none \
+    --build-arg RECEIVER="$tag" \
+    -f "$tmp/ctx/Dockerfile.test" "$tmp/ctx"
+)
+```
+
+Run the Python checks with `python3 -m unittest discover -s interop/aasx-server`.
+
+## JSON startup import on 20 December 2026
+
+P1. Stock JSON fails with 37×404 and does not open. Fixed JSON loads in derivative. Stock XML control returns data identical to fixed JSON.
+
+GET by correct ID 37/37, 136/136 and 199/199 for standard, five-guide P402 and Loopline. Tested attachments 2/2 standard and 4/4 Loopline. Raw exact 35/37, 35/136 and 14/199. Five build tests passed on 3.11 and 3.14. C# direct and indirect passed for both file encodings, thumbnail and malformed JSON.
+
+Extended attachments still return invalid media. Unchanged no-db GET always returns 500. RX5 to address model fidelity.

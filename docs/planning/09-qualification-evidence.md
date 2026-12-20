@@ -11,7 +11,8 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX3b · Large guide budgets | Verified | Commit `c52b441` · 14 tests, 6 live passes | The single-record limit still applies |
 | RX3c · Valid internal hyphens | Verified | Commit `545cf7c` · JSON and XML pass 02062@1.0 | BaSyx Java only. Trailing hyphens still rejected |
 | RX3d · P-402 qualifier defaults | Verified | Commit `485e23b` · 136/136 expanded and 37/37 standard in JSON and XML | `restoredQualifierDefaults` reported with raw preserved |
-| RX4 · AASX Server JSON import | Pending | None | Not started |
+| RX4 · AASX Server JSON import | Verified in local Linux arm64 derivative | GET by correct ID 37/37, 136/136 and 199/199 for standard, five-guide P402 and Loopline. Tested attachments 2/2 standard and 4/4 Loopline. Raw exact 35/37, 35/136 and 14/199. | Extended attachments still return invalid media. Unchanged no-db GET always returns 500. RX5 to address model fidelity. |
+| RX4a · AASX Server JSON save | Reproduced | Reopening a saved P-402 package failed on an unexpected `$id` | Test save and reload of all fields and both files |
 | RX5 · XML values and semantics | Pending | None | Not started |
 | DS0 · Operators, rights and trust boundaries | Pending | None | Not started |
 | DS1 · Two-connector representative lab | Pending | None | Starts after DS0 |

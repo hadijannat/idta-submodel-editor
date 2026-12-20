@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### AASX Server JSON loader · 2026-12-20
+
+**P1** Rebuilt library for local derivative on linux arm64 at `interop/aasx-server`. Fixed JSON load into SQLite. Stock JSON fails with 37×404 and does not open. Fixed JSON loads in derivative. Stock XML control returns data identical to fixed JSON.
+
+GET by correct ID 37/37, 136/136 and 199/199 for standard, five-guide P402 and Loopline. Tested attachments 2/2 standard and 4/4 Loopline. Raw exact 35/37, 35/136 and 14/199. Five build tests passed on 3.11 and 3.14. C# direct and indirect passed for both file encodings, thumbnail and malformed JSON.
+
+Extended attachments still return invalid media. Unchanged no-db GET always returns 500. RX5 to address model fidelity.
+
 ### Local receiver output · 2026-12-20
 
 **P2** `backend/scripts/studio_readback.py` now writes through `NamedTemporaryFile` and performs an atomic hard link that refuses existing destinations. The error message excludes the exception text. Three new failure cases cover temporary file creation errors, memory exhaustion and integer overflow. Each case exits with status 2 and leaves no partial output on disk.
