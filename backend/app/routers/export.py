@@ -7,6 +7,7 @@ Supports AASX, JSON, and PDF export formats.
 import logging
 from typing import Annotated, Literal
 
+from basyx.aas import model
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
@@ -14,12 +15,10 @@ from app.config import get_settings
 from app.dependencies import get_fetcher, get_hydrator, get_parser, get_pdf_service
 from app.errors import APIError, ErrorCode
 from app.schemas.form_data import ExportRequest, SubmodelFormData
-from app.schemas.pcf import PCFValidateRequest
+from app.services.export_validation import validate_export
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService, PDFExportService
 from app.services.parser import ParserService
-from app.services.pcf import is_pcf_template, validate_pcf
-from app.services.validation import validate_form_data
 
 logger = logging.getLogger(__name__)
 
@@ -62,35 +61,7 @@ async def export_submodel(
             template_path = f"{template_path}/{version}"
         template_bytes = await fetcher.fetch_template_aasx(template_path)
         schema = parser.parse_aasx_to_ui_schema(template_bytes)
-        errors, warnings = validate_form_data(schema, form_data.model_dump())
-        if errors:
-            raise APIError(
-                code=ErrorCode.VALIDATION_FAILED,
-                message="Validation failed",
-                detail={
-                    "errors": [e.model_dump() for e in errors],
-                    "warnings": [w.model_dump() for w in warnings],
-                },
-            )
-
-        # PCF-specific validation for Carbon Footprint templates
-        if is_pcf_template(schema):
-            pcf_result = validate_pcf(
-                PCFValidateRequest(
-                    form_data=form_data.model_dump(),
-                    template_schema=schema,
-                )
-            )
-            if not pcf_result.valid:
-                raise APIError(
-                    code=ErrorCode.VALIDATION_FAILED,
-                    message="PCF validation failed",
-                    detail={
-                        "errors": [e.model_dump() for e in pcf_result.errors],
-                        "warnings": [w.model_dump() for w in pcf_result.warnings],
-                        "completeness_score": pcf_result.completeness_score,
-                    },
-                )
+        errors, warnings = validate_export(schema, form_data.model_dump())
 
         if format == "aasx":
             content = hydrator.hydrate_submodel(template_bytes, form_data.model_dump())
@@ -145,6 +116,12 @@ async def export_submodel(
 
     except APIError:
         raise
+    except model.AASConstraintViolation as exc:
+        raise APIError(
+            code=ErrorCode.VALIDATION_FAILED,
+            message="The submitted values violate an AAS constraint.",
+            detail={"constraint_id": exc.constraint_id},
+        ) from exc
     except ValueError as e:
         raise APIError(
             code=ErrorCode.BAD_REQUEST,
@@ -262,39 +239,9 @@ async def batch_export(
                     template_path = f"{template_path}/{version}"
                 template_bytes = await fetcher.fetch_template_aasx(template_path)
                 schema = parser.parse_aasx_to_ui_schema(template_bytes)
-                errors, warnings = validate_form_data(
-                    schema, req.form_data.model_dump()
+                validate_export(
+                    schema, req.form_data.model_dump(), template_name=req.template_name
                 )
-                if errors:
-                    raise APIError(
-                        code=ErrorCode.VALIDATION_FAILED,
-                        message="Validation failed",
-                        detail={
-                            "template_name": req.template_name,
-                            "errors": [e.model_dump() for e in errors],
-                            "warnings": [w.model_dump() for w in warnings],
-                        },
-                    )
-
-                # PCF-specific validation for Carbon Footprint templates
-                if is_pcf_template(schema):
-                    pcf_result = validate_pcf(
-                        PCFValidateRequest(
-                            form_data=req.form_data.model_dump(),
-                            template_schema=schema,
-                        )
-                    )
-                    if not pcf_result.valid:
-                        raise APIError(
-                            code=ErrorCode.VALIDATION_FAILED,
-                            message="PCF validation failed",
-                            detail={
-                                "template_name": req.template_name,
-                                "errors": [e.model_dump() for e in pcf_result.errors],
-                                "warnings": [w.model_dump() for w in pcf_result.warnings],
-                                "completeness_score": pcf_result.completeness_score,
-                            },
-                        )
 
                 if req.format == "aasx":
                     content = hydrator.hydrate_submodel(

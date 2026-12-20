@@ -396,6 +396,21 @@ class ParserService:
             "cardinality": self._extract_cardinality(element),
             "category": getattr(element, "category", None),
         }
+        # Preserve the typed key chain internally. The editor displays only
+        # the last key, which can be identical under two different parents.
+        references = {
+            field: getattr(element, field, None)
+            for field in ("semantic_id", "value_id", "semantic_id_list_element", "value", "first", "second")
+        }
+        for index, ref in enumerate(getattr(element, "supplemental_semantic_id", None) or ()):
+            references[f"supplemental_{index}"] = ref
+        chains = {
+            field: [(key.type.name, key.value) for key in ref.key]
+            for field, ref in references.items()
+            if isinstance(ref, model.Reference) and len(ref.key) > 1
+        }
+        if chains:
+            base_schema["referencePaths"] = chains
         if in_container and is_repeatable(
             base_schema["modelType"], base_schema["cardinality"]
         ):

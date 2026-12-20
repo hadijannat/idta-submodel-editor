@@ -410,7 +410,8 @@ class TestMigrateFormData:
 
         result = await migration_service.migrate_form_data(request)
 
-        assert result.migrated_form_data is not None
+        assert result.migrated_form_data is None and not result.can_apply
+        assert result.preview_form_data is not None
         assert result.migration_coverage == 1.0
 
     @pytest.mark.asyncio
@@ -460,8 +461,9 @@ class TestMigrateFormData:
 
         result = await migration_service.migrate_form_data(request)
 
-        assert result.migrated_form_data is not None
-        migrated = result.migrated_form_data["elements"]["Markings"]["items"]
+        assert result.migrated_form_data is None and not result.can_apply
+        assert result.preview_form_data is not None
+        migrated = result.preview_form_data["elements"]["Markings"]["items"]
         assert migrated[0]["elements"]["MarkingName"]["value"] == "CE"
         assert migrated[1]["elements"]["MarkingName"]["value"] == "UL"
 
@@ -497,8 +499,9 @@ class TestMigrateFormData:
 
         result = await migration_service.migrate_form_data(request)
 
-        assert result.migrated_form_data is not None
-        migrated = result.migrated_form_data["elements"]
+        assert result.migrated_form_data is None and not result.can_apply
+        assert result.preview_form_data is not None
+        migrated = result.preview_form_data["elements"]
         assert migrated["Voltage"]["min"] == 110
         assert migrated["Voltage"]["max"] == 220
         assert migrated["MarkingFile"]["value"] == "file.png"

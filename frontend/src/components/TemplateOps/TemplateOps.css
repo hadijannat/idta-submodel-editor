@@ -1208,3 +1208,13 @@
   border-radius: 8px;
   color: var(--color-text-secondary, #6b7280);
 }
+
+.migration-check {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  margin-block: 0.5rem 1rem;
+}
+
+.migration-check input { margin-inline-end: 0.5rem; }
+.migration-warnings { overflow-wrap: anywhere; }

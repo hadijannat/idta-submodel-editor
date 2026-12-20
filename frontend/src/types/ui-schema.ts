@@ -270,6 +270,7 @@ export interface SpecificationNotes {
 export interface SubmodelUISchema {
   templateName?: string | null;
   templatePath?: string | null;
+  templateSha256?: string | null;
   template?: TemplateSource | null;
   kind?: string | null;
   formTitle?: string | null;

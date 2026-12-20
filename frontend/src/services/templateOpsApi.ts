@@ -59,6 +59,7 @@ export interface ValueMigrationItem {
 }
 
 export interface FormDataMigrationRequest {
+  source_sha256?: string | null;
   form_data: Record<string, unknown>;
   source_template: string;
   source_version?: string | null;
@@ -70,6 +71,13 @@ export interface FormDataMigrationRequest {
 }
 
 export interface FormDataMigrationResult {
+  preview_form_data?: Record<string, unknown> | null;
+  can_apply?: boolean;
+  target_verified?: boolean;
+  updated_template_id?: string | null;
+  source_sha256?: string | null;
+  target_sha256?: string | null;
+  target_version?: string | null;
   migrated_form_data: Record<string, unknown> | null;
   value_migrations: ValueMigrationItem[];
   migration_coverage: number;

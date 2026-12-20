@@ -2778,3 +2778,19 @@ body {
 .app-export-sidebar li {
   overflow-wrap: anywhere;
 }
+
+.migration-history {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 0.5rem;
+}
+
+.migration-history summary { cursor: pointer; font-weight: 600; }
+.migration-history > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}

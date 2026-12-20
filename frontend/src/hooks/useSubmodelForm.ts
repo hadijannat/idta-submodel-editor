@@ -62,6 +62,8 @@ interface UseSubmodelFormReturn {
   validationResult: { valid: boolean; errors: string[]; warnings: string[] } | null;
   /** Draft auto-save info */
   draftInfo: DraftInfo | null;
+  /** Use a verified revision without fetching a second, possibly different schema. */
+  activateRevision: (target: SubmodelUISchema, data: SubmodelFormData) => void;
   /** Load or reload schema */
   loadSchema: (
     templateName: string,
@@ -523,27 +525,31 @@ export function useSubmodelForm(
   const draftAutoSave = useDraftAutoSave(form, {
     templateName: templateName ?? '',
     templateVersion,
+    templateSha256: schema?.templateSha256,
     enabled: !!templateName,
   });
 
-  // Check for existing draft on mount
+  // A new return object from the auto-save hook is not a release change.
+  const { loadDraft, getDraftAge } = draftAutoSave;
   useEffect(() => {
     if (!templateName) return;
-
+    let active = true;
     const checkDraft = async () => {
-      const draft = await draftAutoSave.loadDraft();
+      const draft = await loadDraft();
+      if (!active) return;
       if (draft) {
         setDraftInfo({
           hasDraft: true,
           timestamp: draft.timestamp,
-          age: draftAutoSave.getDraftAge(draft.timestamp),
+          age: getDraftAge(draft.timestamp),
         });
       } else {
         setDraftInfo({ hasDraft: false });
       }
     };
-    checkDraft();
-  }, [templateName, draftAutoSave]);
+    void checkDraft();
+    return () => { active = false; };
+  }, [templateName, loadDraft, getDraftAge]);
 
   // Recover draft data
   const recoverDraft = useCallback(async (): Promise<boolean> => {
@@ -597,8 +603,20 @@ export function useSubmodelForm(
     [allowUnindexedVersion]
   );
 
+  const prepared = useRef<{ target: SubmodelUISchema; data: SubmodelFormData } | null>(null);
+  const activateRevision = useCallback((target: SubmodelUISchema, data: SubmodelFormData) => {
+    ++schemaRequest.current;
+    prepared.current = { target, data };
+    setError(null);
+    setLoading(false);
+    setSchema(target);
+  }, []);
+
   // Load on mount if templateName provided
   useEffect(() => {
+    const pending = prepared.current?.target.template;
+    if (pending && pending.name === templateName && pending.version === templateVersion &&
+        pending.status === templateStatus) return;
     if (templateName && !initialSchema) {
       loadSchema(templateName, templateStatus, templateVersion);
     }
@@ -607,8 +625,11 @@ export function useSubmodelForm(
   // Reset form when schema changes
   useEffect(() => {
     if (schema) {
-      const newDefaults = generateDefaultValues(schema);
-      form.reset(newDefaults);
+      const revision = prepared.current;
+      prepared.current = null;
+      setConformanceResult(null);
+      setValidationResult(null);
+      form.reset(revision?.target === schema ? revision.data : generateDefaultValues(schema));
     }
   }, [schema, form]);
 
@@ -727,6 +748,7 @@ export function useSubmodelForm(
     validating,
     validationResult,
     draftInfo,
+    activateRevision,
     loadSchema,
     validate,
     exportAasx: handleExportAasx,

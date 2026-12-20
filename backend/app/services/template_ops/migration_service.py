@@ -8,11 +8,10 @@ when upstream templates change.
 from __future__ import annotations
 
 import hashlib
-import logging
 import re
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.services.fetcher import TemplateFetcherService
@@ -29,15 +28,15 @@ from app.schemas.template_ops import (
     VersionMismatchCheck,
     VersionMismatchRequest,
 )
-
-logger = logging.getLogger(__name__)
+from app.services.template_ops.form_projection import project
+from app.services.template_ops.migration_check import check_export
 
 
 class MigrationService:
     """
     Applies MigrationPlan to recipes and form data.
 
-    Uses a three-phase migration algorithm:
+    Recipes use a three-phase migration algorithm:
     1. Exact path match (confidence 1.0)
     2. Semantic ID match (confidence 0.95 same type, 0.75 different type)
     3. Fuzzy matching with weighted scoring
@@ -246,7 +245,7 @@ class MigrationService:
         """
         Migrate form data to a new template version.
 
-        Returns migrated form data with values placed in their new paths.
+        Preserve exact typed paths and verify the exported candidate before release.
         """
         # Fetch source schema
         source_path = f"{request.source_status}/{request.source_template}"
@@ -262,87 +261,66 @@ class MigrationService:
         target_bytes = await self.fetcher.fetch_template_aasx(target_path)
         target_schema = self.parser.parse_aasx_to_ui_schema(target_bytes)
 
-        # Build indices
-        source_index = self._build_path_index(source_schema.get("elements", []))
-        target_index = self._build_path_index(target_schema.get("elements", []))
-
-        # Build migration mapping
-        path_migration = self._build_migration_mapping(
-            source_index, target_index, request.min_confidence
-        )
-
-        # Extract values from form data
-        form_values = self._extract_form_values(request.form_data)
-
-        # Migrate values
-        migrated_form_data: dict = {"elements": {}}
-        value_migrations: list[ValueMigrationItem] = []
+        moves: list[ValueMigrationItem] = []
         warnings: list[str] = []
+        candidate = project(request.form_data, source_schema, target_schema, moves, warnings)
+        count = sum(move.migrated_path is not None for move in moves)
+        source_digest = hashlib.sha256(source_bytes).hexdigest()
+        if request.source_sha256 != source_digest:
+            warnings.append("Reload the source release to confirm its package fingerprint.")
+        if not moves:
+            warnings.append("There are no draft elements to migrate.")
+        if source_schema.get("semanticId") != target_schema.get("semanticId"):
+            warnings.append("The submodel semantic identifier changed.")
+        if source_schema.get("readWarnings") or target_schema.get("readWarnings"):
+            warnings.append("A selected package has unresolved reader warnings.")
+        if (
+            request.source_template != request.target_template
+            or request.source_status != request.target_status
+            or request.target_status == "local"
+            or not request.source_version
+            or not request.target_version
+            or request.target_version == request.source_version
+        ):
+            warnings.append("Select two explicit releases of the same catalogue template.")
 
-        normalized_migration: dict[str, dict] = {}
-        for path, info in path_migration.items():
-            normalized = self._normalize_path_for_matching(path)
-            existing = normalized_migration.get(normalized)
-            if existing is None or info.get("confidence", 0) > existing.get("confidence", 0):
-                normalized_migration[normalized] = info
+        # Keep the instance ID. Only a template ID inherited from the source
+        # can be advanced automatically, and the wizard discloses this edit.
+        updated_template_id = None
+        metadata = candidate.get("metadata") or {}
+        admin = metadata.get("administration") if isinstance(metadata, dict) else None
+        if isinstance(admin, dict) and "templateId" in admin:
+            original = (source_schema.get("administration") or {}).get(
+                "templateId"
+            ) or source_schema.get("submodelId")
+            destination = (target_schema.get("administration") or {}).get(
+                "templateId"
+            ) or target_schema.get("submodelId")
+            if admin["templateId"] != destination:
+                if original and destination and admin["templateId"] == original:
+                    updated_template_id = destination
+                    admin["templateId"] = destination
+                else:
+                    warnings.append("Review the custom template ID before changing release.")
 
-        for original_path, original_value in form_values.items():
-            normalized_path = self._normalize_path_for_matching(original_path)
-            migration_info = normalized_migration.get(normalized_path)
-            if migration_info is None and "[]" in normalized_path:
-                # Try to match list item templates by inserting itemTemplate idShort
-                list_prefix = normalized_path.split("[]", 1)[0] + "[]"
-                suffix = normalized_path.split("[]", 1)[1]
-                candidate = None
-                for key, info in normalized_migration.items():
-                    if key.startswith(list_prefix) and key.endswith(suffix):
-                        candidate = info
-                        break
-                migration_info = candidate
-            if migration_info:
-                migrated_path = migration_info["target_path"]
-                indices = [int(i) for i in re.findall(r"\[(\d+)\]", original_path)]
-                migrated_path = self._apply_list_indices(migrated_path, indices)
-                confidence = migration_info["confidence"]
-                match_reason = migration_info["match_reason"]
-
-                # Place value in migrated location
-                self._set_form_value(migrated_form_data, migrated_path, original_value)
-
-                value_migrations.append(
-                    ValueMigrationItem(
-                        original_path=original_path,
-                        migrated_path=migrated_path,
-                        original_value=original_value,
-                        migrated_value=original_value,  # Value unchanged
-                        confidence=confidence,
-                        match_reason=match_reason,
-                    )
-                )
-            else:
-                value_migrations.append(
-                    ValueMigrationItem(
-                        original_path=original_path,
-                        migrated_path=None,
-                        original_value=original_value,
-                        migrated_value=None,
-                        confidence=0.0,
-                        match_reason="unmapped",
-                    )
-                )
-                warnings.append(f"Value at {original_path} could not be migrated")
-
-        # Calculate coverage
-        total_values = len(form_values)
-        mapped_count = sum(
-            1 for m in value_migrations if m.match_reason != "unmapped"
+        verification = check_export(
+            candidate, target_schema, target_bytes, self.parser,
+            source=source_bytes, source_schema=source_schema,
         )
-        coverage = mapped_count / total_values if total_values > 0 else 1.0
-
+        warnings.extend(verification)
+        can_apply = bool(count) and count == len(moves) and not warnings
         return FormDataMigrationResult(
-            migrated_form_data=migrated_form_data if mapped_count > 0 else None,
-            value_migrations=value_migrations,
-            migration_coverage=coverage,
+            # Older clients reset their form on any non-null migrated_form_data.
+            migrated_form_data=candidate if can_apply else None,
+            preview_form_data=candidate if count and not can_apply else None,
+            value_migrations=moves,
+            migration_coverage=count / len(moves) if moves else 0.0,
+            target_verified=bool(count) and not verification,
+            can_apply=can_apply,
+            source_sha256=source_digest,
+            target_sha256=hashlib.sha256(target_bytes).hexdigest(),
+            target_version=request.target_version,
+            updated_template_id=updated_template_id,
             warnings=warnings,
         )
 
@@ -519,24 +497,6 @@ class MigrationService:
 
         return migration
 
-    def _normalize_path_for_matching(self, path: str) -> str:
-        """Normalize list indices to list markers for matching (A[0].B -> A[].B)."""
-        if not path:
-            return path
-        return re.sub(r"\[\d+\]", "[]", path)
-
-    def _apply_list_indices(self, path: str, indices: list[int]) -> str:
-        """Apply captured list indices to a normalized path (A[].B[] -> A[0].B[1])."""
-        if not indices:
-            return path
-        parts = path.split("[]")
-        rebuilt: list[str] = []
-        for idx, part in enumerate(parts):
-            rebuilt.append(part)
-            if idx < len(indices):
-                rebuilt.append(f"[{indices[idx]}]")
-        return "".join(rebuilt)
-
     def _build_semantic_index(
         self, index: dict[str, dict], exclude: set[str]
     ) -> dict[str, list[tuple[str, dict]]]:
@@ -659,161 +619,3 @@ class MigrationService:
             migrated.pop("transform", None)
 
         return migrated
-
-    def _extract_form_values(
-        self, form_data: dict, prefix: str = ""
-    ) -> dict[str, Any]:
-        """
-        Extract all values from form data with their paths.
-
-        Form data structure: {"elements": {"Path": {"value": ...}}}
-        """
-        values: dict[str, Any] = {}
-        elements = form_data.get("elements", {})
-
-        for path, data in elements.items():
-            full_path = f"{prefix}.{path}" if prefix else path
-
-            if isinstance(data, dict):
-                # Check for direct value and typed payloads
-                if "value" in data:
-                    values[full_path] = {"value": data.get("value")}
-                    if "contentType" in data:
-                        values[full_path]["contentType"] = data.get("contentType")
-                elif "langStrings" in data:
-                    values[full_path] = {"langStrings": data.get("langStrings")}
-                elif "min" in data or "max" in data:
-                    values[full_path] = {"min": data.get("min"), "max": data.get("max")}
-
-                if "first" in data or "second" in data or "annotations" in data:
-                    values[full_path] = {
-                        "first": data.get("first"),
-                        "second": data.get("second"),
-                        "annotations": data.get("annotations"),
-                    }
-
-                if "globalAssetId" in data or "statements" in data:
-                    values[full_path] = {
-                        "globalAssetId": data.get("globalAssetId"),
-                        "statements": data.get("statements"),
-                    }
-
-                # Check for nested elements
-                if "elements" in data:
-                    nested = self._extract_form_values(data, full_path)
-                    values.update(nested)
-
-                # Check for list items
-                if "items" in data and isinstance(data["items"], list):
-                    for idx, item in enumerate(data["items"]):
-                        item_path = f"{full_path}[{idx}]"
-                        if isinstance(item, dict):
-                            if "value" in item:
-                                values[item_path] = {"value": item.get("value")}
-                                if "contentType" in item:
-                                    values[item_path]["contentType"] = item.get(
-                                        "contentType"
-                                    )
-                            elif "elements" in item:
-                                nested = self._extract_form_values(item, item_path)
-                                values.update(nested)
-
-        return values
-
-    def _set_form_value(self, form_data: dict, path: str, value: Any) -> None:
-        """Set a value in form data at the given path."""
-        parts = path.replace('[', '.[').split('.')
-
-        if len(parts) >= 2 and parts[1].startswith("["):
-            list_name = parts[0]
-            list_index = int(parts[1].strip("[]"))
-            tail = parts[2:]
-            list_container = form_data.setdefault("elements", {}).setdefault(
-                list_name, {}
-            )
-            items = list_container.setdefault("items", [])
-            while len(items) <= list_index:
-                items.append({})
-            current = items[list_index].setdefault("elements", {})
-
-            for part in tail[:-1]:
-                if part not in current:
-                    current[part] = {"elements": {}}
-                current = current[part].setdefault("elements", {})
-
-            final_part = tail[-1] if tail else "value"
-            if not isinstance(value, dict):
-                current[final_part] = {"value": value}
-                return
-
-            payload: dict[str, Any] = {}
-            if "value" in value:
-                payload["value"] = value.get("value")
-            if "contentType" in value:
-                payload["contentType"] = value.get("contentType")
-            if "langStrings" in value:
-                payload["langStrings"] = value.get("langStrings")
-            if "min" in value or "max" in value:
-                payload["min"] = value.get("min")
-                payload["max"] = value.get("max")
-            if "first" in value or "second" in value or "annotations" in value:
-                payload["first"] = value.get("first")
-                payload["second"] = value.get("second")
-                payload["annotations"] = value.get("annotations")
-            if "globalAssetId" in value or "statements" in value:
-                payload["globalAssetId"] = value.get("globalAssetId")
-                payload["statements"] = value.get("statements")
-
-            if payload:
-                current[final_part] = payload
-            return
-
-        current = form_data.setdefault("elements", {})
-
-        for part in parts[:-1]:
-            if part.startswith("["):
-                index = int(part.strip("[]"))
-                items = current.setdefault("items", [])
-                while len(items) <= index:
-                    items.append({})
-                current = items[index].setdefault("elements", {})
-                continue
-
-            if part not in current:
-                current[part] = {"elements": {}}
-            current = current[part].setdefault("elements", {})
-
-        # Set the final value
-        final_part = parts[-1]
-        if final_part.startswith("["):
-            index = int(final_part.strip("[]"))
-            items = current.setdefault("items", [])
-            while len(items) <= index:
-                items.append({})
-            current = items[index].setdefault("elements", {})
-            final_part = "value"
-
-        if not isinstance(value, dict):
-            current[final_part] = {"value": value}
-            return
-
-        payload: dict[str, Any] = {}
-        if "value" in value:
-            payload["value"] = value.get("value")
-        if "contentType" in value:
-            payload["contentType"] = value.get("contentType")
-        if "langStrings" in value:
-            payload["langStrings"] = value.get("langStrings")
-        if "min" in value or "max" in value:
-            payload["min"] = value.get("min")
-            payload["max"] = value.get("max")
-        if "first" in value or "second" in value or "annotations" in value:
-            payload["first"] = value.get("first")
-            payload["second"] = value.get("second")
-            payload["annotations"] = value.get("annotations")
-        if "globalAssetId" in value or "statements" in value:
-            payload["globalAssetId"] = value.get("globalAssetId")
-            payload["statements"] = value.get("statements")
-
-        if payload:
-            current[final_part] = payload

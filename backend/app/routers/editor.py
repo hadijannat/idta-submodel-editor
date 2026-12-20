@@ -4,6 +4,7 @@ Editor endpoints for parsing, editing, and hydrating submodels.
 Provides the core API for the submodel editor functionality.
 """
 
+import hashlib
 import logging
 from io import BytesIO
 from typing import Annotated, Literal
@@ -81,6 +82,7 @@ async def get_template_schema(
             schema = ensure_activity_list_schema(schema)
         schema["templateName"] = template_name
         schema["templatePath"] = template_path
+        schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
         schema["template"] = await _describe_template(fetcher, template_path)
         return SubmodelUISchema(**schema)
     except ValueError as e:

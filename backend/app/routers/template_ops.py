@@ -6,6 +6,7 @@ Provides import, diff, migrate, and validate operations for templates.
 
 import logging
 from typing import Annotated, Literal
+from zipfile import BadZipFile
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import BaseModel
@@ -846,13 +847,17 @@ async def migrate_form_data(
         return await migration_service.migrate_form_data(request)
     except APIError:
         raise
+    except (ValueError, BadZipFile) as exc:
+        raise APIError(
+            code=ErrorCode.VALIDATION_FAILED,
+            message="Cannot read the selected releases or draft structure.",
+        ) from exc
     except Exception as e:
         logger.exception("Failed to migrate form data")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
             message="Failed to migrate form data",
-            detail={"error": str(e)},
-        )
+        ) from e
 
 
 @router.post("/check-mismatch", response_model=VersionMismatchCheck)

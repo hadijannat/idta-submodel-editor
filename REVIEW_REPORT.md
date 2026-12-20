@@ -9,6 +9,39 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Classic draft migration · 2026-12-20
+
+**P1 · Resolved for the checked paths.** Scalar rows were written below an
+extra field and nested rows could lose their indices. Empty collections
+and Range rows could disappear. The form projection now keeps named
+children and ordered rows separate. It reports every submitted node and
+holds changed meanings, shapes and unresolved attachments for review.
+The API withholds `migrated_form_data` on all blocked previews, including
+requests from older tabs without a source fingerprint.
+
+**P1 · Resolved for explicit release changes.** The previous wrapper reset
+the draft against the old schema. The editor now checks source and target
+bytes, verifies an AASX export, saves both revisions and switches schema
+and data together. A storage failure, a closed wizard or a changed draft
+prevents the switch. See the [operator instructions](docs/features/template-ops.md#form-data-migration)
+for local retention and restore.
+
+**Verification.** `backend/scripts/audit_draft_migrations.py` exercised
+151 consecutive pairs in both required and populated profiles plus 15
+multi-row battery and passport cases. The local mirror matched the catalogue
+at `e629f8ecfa05253b0e3b3e9aa1e2307404855bdd`. Of the 317 requests, 91
+were eligible for application and reopened without a detected value
+difference. Another 222 required review and four received a structured
+422 for unreadable input. The migration and re-export probes had zero
+server errors. A separate path comparison found zero changed values
+reported as mapped. These results describe synthetic drafts at this change.
+The two Part 3 examples still require a validation profile correction.
+The Chromium scenarios cover two declaration IDs, retained versions,
+restoration after reload, stale packages and cancellation. Five browser tests
+passed three times in isolation. The backend suite passed 4,970 tests with
+23 skipped. The frontend passed 2,053 with one skipped. Ruff, configured
+mypy, ESLint, TypeScript, Vite and strict documentation builds passed.
+
 ### Kubernetes dataspace integration · 2026-12-20
 
 **P1 · Resolved for the sandbox.** Enabling the component changed all four

@@ -274,7 +274,7 @@ explains which submodel is edited and what to check before sharing.
 | `POST /api/template-ops/validate` | Validate template data against schema constraints |
 | `POST /api/template-ops/schema-digest` | Compute schema digest |
 | `POST /api/template-ops/migrate-recipe` | Migrate Smart Mapper recipe |
-| `POST /api/template-ops/migrate-form` | Migrate saved form data |
+| `POST /api/template-ops/migrate-form` | [Preview a saved draft and check the exported result](../features/template-ops.md#api-contract) |
 | `POST /api/template-ops/check-mismatch` | Detect version/schema mismatch |
 
 ## Tools Registry

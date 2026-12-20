@@ -308,6 +308,7 @@ class SubmodelUISchema(BaseModel):
     aas: AASMetadataSchema | None = None
     templateName: str | None = None
     templatePath: str | None = None
+    templateSha256: str | None = None
     # Resolved release of the template and its companion documents
     template: TemplateSourceSchema | None = None
     kind: str | None = None

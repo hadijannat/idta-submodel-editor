@@ -95,9 +95,9 @@ curl -X POST /api/template-ops/diff \
 
 ---
 
-## Three-Phase Migration Algorithm
+## Recipe matching algorithm
 
-When migrating data between template versions, the system uses a three-phase matching algorithm:
+Smart Mapper recipes use three matching phases.
 
 ### Phase 1: Exact Path Match
 
@@ -124,7 +124,7 @@ Each fuzzy match includes a confidence score (0.0-1.0).
 When a Smart Mapper recipe references a template that has been updated, migrate the recipe to the new schema:
 
 ```bash
-curl -X POST /api/template-ops/migrate/recipe \
+curl -X POST /api/template-ops/migrate-recipe \
   -H "Content-Type: application/json" \
   -d '{
     "recipe_name": "my-csv-mapping",
@@ -157,34 +157,62 @@ curl -X POST /api/template-ops/migrate/recipe \
 
 ## Form Data Migration
 
-Migrate in-progress form data when switching template versions:
+Choose **Template Operations → Migrate Artifacts → Current Form Data** in
+the classic editor. Select another release of the same guide and run
+**Compute Migration**. Each named child stays under its parent. Each list
+row keeps its position, including nested rows, ranges and empty collections.
+The recipe matching algorithm above applies only to recipes.
+
+**Matched paths** measures how many submitted nodes have a compatible
+destination. Even a complete match can still fail export. Before offering
+**Apply Migration**, the server validates the candidate, writes an AASX,
+reopens it, compares submitted values and checks the contents and media types
+of the original supplementary files. External web links are checked as
+references only. The server never downloads the linked documents for this check.
+
+Choose **Download migration report** to keep a list of the paths, release
+fingerprints and reasons for manual review. This report omits field values.
+A changed unit, meaning, type or parent, an ambiguous path, an unsupported
+repeat or a failed export keeps the original open. Resolve those differences
+in a separate draft. Check the buyer's acceptance rules separately.
+
+When you confirm a verified preview, the editor checks the selected release
+and the current draft again. It saves both revisions in this browser before
+switching the release and its form together. An inherited Template ID changes
+to the destination ID shown in the preview. A custom ID requires review.
+The instance ID stays with your product. **Saved migration drafts** lets
+you restore a revision, including after reload. Restoring saves the draft
+you are leaving. These copies contain product data. Remove them when they
+are no longer needed, especially on shared computers. A storage error or a
+different package at the selected version blocks the switch.
+
+### API contract
+
+Send the source schema's `templateSha256` as `source_sha256` to
+`POST /api/template-ops/migrate-form` along with `form_data`, the source
+and target template names, explicit versions and publication statuses.
+The response includes `value_migrations`, `migration_coverage`, `warnings`,
+`target_verified`, `can_apply` and the SHA-256 values of both packages.
+A blocked request has a null `migrated_form_data`. A partial candidate may
+be available as `preview_form_data` for inspection. This also protects
+older clients that omit the fingerprint. An unreadable release or malformed
+draft produces a structured 422 error.
+
+### Reproduce the migration audit
+
+Use a local copy of the IDTA submodel templates at the commit in
+`backend/app/services/studio/resources/idta-catalogue.json`. From the project
+root, run the following command with the backend test dependencies installed.
 
 ```bash
-curl -X POST /api/template-ops/migrate/form-data \
-  -H "Content-Type: application/json" \
-  -d '{
-    "form_data": { ... },
-    "source_template": "DigitalNameplate",
-    "source_version": "2.0.0",
-    "target_template": "DigitalNameplate",
-    "target_version": "2.1.0"
-  }'
+PYTHONPATH=backend python backend/scripts/audit_draft_migrations.py \
+  /path/to/submodel-templates --report /tmp/draft-migrations.json
 ```
 
-### Response
-
-```json
-{
-  "migrated_data": { ... },
-  "migration_report": {
-    "total_fields": 20,
-    "migrated": 18,
-    "dropped": 1,
-    "new_required": 1
-  },
-  "warnings": [...]
-}
-```
+The audit checks source hashes, tests required and populated drafts for
+each consecutive pair and repeats the battery and passport cases with
+multiple rows. It fails on an unreported path, a changed mapped value or
+an unsafe Apply decision. A review result is a recorded limitation.
 
 ---
 
@@ -232,10 +260,10 @@ Imported templates are stored in `LOCAL_TEMPLATES_DIR` (default: `./templates/lo
 |--------|----------|-------------|
 | POST | `/api/template-ops/diff` | Compare two template versions |
 | POST | `/api/template-ops/import` | Import AASX as local template |
-| POST | `/api/template-ops/migrate/recipe` | Migrate Smart Mapper recipe |
-| POST | `/api/template-ops/migrate/form-data` | Migrate form data |
+| POST | `/api/template-ops/migrate-recipe` | Migrate Smart Mapper recipe |
+| POST | `/api/template-ops/migrate-form` | Migrate form data |
 | POST | `/api/template-ops/check-mismatch` | Check version mismatch |
-| POST | `/api/template-ops/digest` | Compute schema digest |
+| POST | `/api/template-ops/schema-digest` | Compute schema digest |
 
 ---
 

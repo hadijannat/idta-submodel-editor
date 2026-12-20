@@ -81,6 +81,7 @@ class FormDataMigrationRequest(BaseModel):
     """Request to migrate form data to a new template version."""
 
     form_data: dict
+    source_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     source_template: str
     source_version: str | None = None
     source_status: Literal["published", "deprecated", "local"] = "published"
@@ -94,6 +95,15 @@ class FormDataMigrationResult(BaseModel):
     """Result of form data migration operation."""
 
     migrated_form_data: dict | None
+    preview_form_data: dict | None = None
+    # Coverage measures structural matches. Only an independently checked
+    # target and an unambiguous draft can be offered for application.
+    can_apply: bool = False
+    target_verified: bool = False
+    updated_template_id: str | None = None
+    source_sha256: str | None = None
+    target_sha256: str | None = None
+    target_version: str | None = None
     value_migrations: list[ValueMigrationItem] = Field(default_factory=list)
     migration_coverage: float = Field(ge=0.0, le=1.0, default=0.0)
     warnings: list[str] = Field(default_factory=list)

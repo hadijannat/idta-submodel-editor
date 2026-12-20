@@ -695,3 +695,64 @@ describe('MigrationWizard', () => {
     });
   });
 });
+
+describe('MigrationWizard form migration apply gating', () => {
+  afterEach(cleanup);
+  const buildResult = (extra: Record<string, unknown>) =>
+    ({
+      ...mockFormMigrationResult,
+      migration_coverage: 1.0,
+      target_version: '2.0',
+      source_sha256: 'a'.repeat(64),
+      target_sha256: 'b'.repeat(64),
+      ...extra,
+    }) as templateOpsApi.FormDataMigrationResult;
+
+  const setup = async (
+    result: templateOpsApi.FormDataMigrationResult,
+    onMigrationComplete = vi.fn()
+  ) => {
+    vi.mocked(templateOpsApi.migrateFormData).mockResolvedValue(result);
+    const user = userEvent.setup();
+    render(
+      <MigrationWizard
+        templateName="Digital Nameplate"
+        templateVersion="1.0"
+        availableVersions={mockVersions}
+        currentFormData={{ elements: { Title: { value: "Sample" } } }}
+        onMigrationComplete={onMigrationComplete}
+      />
+    );
+    await user.click(screen.getByText('Current Form Data'));
+    await user.click(screen.getByText('v2.0'));
+    await user.click(screen.getByText('Compute Migration'));
+    await waitFor(() => expect(templateOpsApi.migrateFormData).toHaveBeenCalled());
+    const apply = await screen.findByRole('button', { name: /Apply Migration/i });
+    return { user, apply, onMigrationComplete };
+  };
+
+  it.each([
+    ['can_apply is false', { can_apply: false, target_verified: true }],
+    ['target_verified is missing', { can_apply: true }],
+  ])('disables Apply Migration at 100%% coverage when %s', async (_, extra) => {
+    const { apply } = await setup(buildResult(extra));
+    expect(apply).toHaveProperty('disabled', true);
+  });
+
+  it('requires confirmation checkbox and surfaces async onMigrationComplete rejection', async () => {
+    const onMigrationComplete = vi.fn().mockRejectedValue(new Error('Storage full'));
+    const { user, apply } = await setup(
+      buildResult({ can_apply: true, target_verified: true }),
+      onMigrationComplete
+    );
+
+    expect(apply).toHaveProperty('disabled', true);
+    await user.click(screen.getByRole('checkbox'));
+    expect(apply).toHaveProperty('disabled', false);
+
+    await user.click(apply);
+
+    await waitFor(() => expect(onMigrationComplete).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/Storage full/)).toBeTruthy();
+  });
+});

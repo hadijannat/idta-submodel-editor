@@ -32,9 +32,9 @@ export function useTemplateSelection() {
     }));
   }, []);
 
-  function selectVersion(version: string | null) {
+  const selectVersion = useCallback((version: string | null) => {
     setSelection((current) => current && { ...current, version });
-  }
+  }, []);
 
   function retryVersions() {
     setSelection(
