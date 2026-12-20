@@ -251,6 +251,24 @@ def lookup(
             "semantic_details": {},
             "classSuggestions": [],
         }
+        conn = _connect(db)
+        try:
+            kv = dict(
+                conn.execute(
+                    "SELECT key, value FROM semantic_meta "
+                    "WHERE key IN ('adapter', 'loss_json')"
+                ).fetchall()
+            )
+        finally:
+            conn.close()
+        if kv.get("adapter") == "eclass_get":
+            loss = json.loads(kv.get("loss_json") or "null")
+            if not isinstance(loss, dict) or not all(
+                isinstance(k, str) and type(v) is int for k, v in loss.items()
+            ):
+                raise PrivateLookupError("release unavailable")
+            out["sourceFormat"] = "eclass_get"
+            out["projectionLoss"] = loss
         if query.op == "search":
             entries, total = asyncio.run(
                 sp.search(

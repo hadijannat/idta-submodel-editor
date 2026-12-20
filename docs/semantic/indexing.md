@@ -223,3 +223,50 @@ List the live properties of a class, or the classes that use a property.
 ### Public and private lookup
 
 Public and project routes use separate providers and never consult the private release store. Private routes read only the active or pinned release of the token's organisation. That data is licensed for internal use and must not be embedded in exported models.
+
+## Import ECLASS GET responses
+
+The SEM5a adapter turns captured ECLASS JSON v1 single GET responses into a private release. It covers a narrow verified subset of the published schemas and makes no claim of full conformance. The reference schemas are [ECLASS_Download_JSON 1.4.2](https://app.swaggerhub.com/apis-docs/ECLASS_Standard/ECLASS_Download_JSON/1.4.2) and the shared domain [ECLASS_JSON 1.0.9](https://api.swaggerhub.com/domains/ECLASS_Standard/ECLASS_JSON/1.0.9). The units endpoint links domain version 1.0.7, which was confirmed identical to 1.0.9 for the fields used here. Confirm rights to use and store the selected content under the [ECLASS licence terms](https://eclass.eu/en/eclass-standard/licenses).
+
+### Verified scope
+
+The supported endpoints are `properties`, `applicationClasses`, `units`, `values` and `valueLists`. Every identifier must be an ECLASS IRDI of the form `0173-1#NN-AAA999#999`. Each body `release` must equal the envelope `release` and the CLI `--version`. Unknown fields, malformed language maps, duplicate IRDIs and dangling class property links abort the import.
+
+### Capture the envelope
+
+Operators fetch responses with their own authorized ECLASS access, outside this project. This tool makes no network calls. Wrap the raw bodies in a file ending in `.eclass.json` with exactly the keys `format` (`eclass-json-get/1`), `release` and `responses`. Each response item holds exactly `endpoint`, `irdi` and `body`. Publish it with provider `eclass`.
+
+### Synthetic example
+
+```sh
+# Fictional IRDIs. Local files with no network or keys.
+set -eu
+S="$PWD/backend/scripts/semantic_release.py"
+R=$(realpath "$(mktemp -d)"); chmod 700 "$R"
+cat > "$R/demo.eclass.json" <<'JSON'
+{"format":"eclass-json-get/1","release":"16.0","responses":[
+{"endpoint":"properties","irdi":"0173-1#02-ZZZ991#001","body":{"irdi":"0173-1#02-ZZZ991#001","release":"16.0","preferredName":{"en":"FictionLength"},"propertyType":"non-dependent","propertyDataType":"Real (measure)","unit":{"irdi":"0173-1#05-ZZZ993#001"}}},
+{"endpoint":"units","irdi":"0173-1#05-ZZZ993#001","body":{"irdi":"0173-1#05-ZZZ993#001","release":"16.0","preferredName":{"en":"FictionUnit"}}}]}
+JSON
+SHA=$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$R/demo.eclass.json")
+python3 "$S" publish --root "$R" --org demo-org --provider eclass \
+  --source "$R/demo.eclass.json" --sha256 "$SHA" --version 16.0 \
+  --licence DEMO-ONLY --rights internal-use --expires-at 2030-01-01T00:00:00+00:00
+```
+
+### Provenance
+
+The index records `adapter` as `eclass_get` together with the source SHA-256 and a loss summary. Lookups return `sourceFormat`, `projectionLoss`, `sourceSha256`, `indexSha256` and `internalUseOnly`. The raw envelope is parsed in memory and never written to the store.
+
+### Subtype restrictions
+
+- `classType`, if present, must be `application class (basic)` or `application class (advanced)`
+- Non-empty `propertyValueConstraints` are rejected
+- `unit` and `quantity` require a measure datatype, `currency` requires a currency datatype and `referencedClass` requires `Reference`
+- `isLevelType` is limited to numeric, date and time datatypes
+- `allowedValues` are built when `suggestedValueList` is `false`, the list is `CODED` or `EXPLICIT`, and datatype and unit match
+- Value lists feed `allowedValues` and never become entries
+
+### Diagnostic loss
+
+Fields outside the projection are counted per endpoint as `<endpoint>.<field>.omitted`. Deprecated links, missing targets, open or mismatched lists, empty lists and unreferenced value lists are reported when encountered in supported projections. Counts appear in `projectionLoss` so operators can judge what the index leaves out.

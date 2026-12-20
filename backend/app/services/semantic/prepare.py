@@ -133,7 +133,11 @@ def validate_details(entries, details):
 
 
 def build_snapshot(
-    work: Path, source: Path, provider: str, expected_sha256: str
+    work: Path,
+    source: Path,
+    provider: str,
+    expected_sha256: str,
+    release: str | None = None,
 ) -> tuple[str, int]:
     if provider not in PREFIXES:
         raise ValueError(f"Unknown provider {provider!r}")
@@ -145,6 +149,11 @@ def build_snapshot(
         raise ValueError("Source must be .json or .csv")
     if os.path.realpath(source) != str(source.absolute()):
         raise ValueError("Symlinks are not allowed in source path")
+    adapter = source.name.endswith(".eclass.json")
+    if adapter and (
+        provider != "eclass" or not isinstance(release, str) or not release
+    ):
+        raise ValueError("eclass_get needs provider eclass and explicit release")
     _check_work(work)
 
     fd = os.open(
@@ -165,14 +174,36 @@ def build_snapshot(
         raise ValueError("Source sha256 mismatch")
 
     snap, out = work / f"snapshot{suffix}", work / "semantic.sqlite"
-    try:
-        sfd = os.open(snap, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(sfd, "wb") as fh:
-            fh.write(data)
+    loss = None
+    if adapter:
+        from app.services.semantic import eclass_get
+
+        env = strict_json(data.decode("utf-8"))
         del data
-        entries = load_entries(snap, strict_wrapper=True)
-    finally:
-        snap.unlink(missing_ok=True)  # no raw export retained
+        if not isinstance(env, dict):
+            raise ValueError("eclass_get envelope must be an object")
+        entries, loss = eclass_get.project(env, release)
+        if (
+            not isinstance(entries, list)
+            or not all(isinstance(e, dict) for e in entries)
+            or not isinstance(loss, dict)
+            or not all(
+                isinstance(k, str) and type(v) is int and v >= 0
+                for k, v in loss.items()
+            )
+        ):
+            raise ValueError("invalid eclass_get projection")
+    else:
+        try:
+            sfd = os.open(
+                snap, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+            )
+            with os.fdopen(sfd, "wb") as fh:
+                fh.write(data)
+            del data
+            entries = load_entries(snap, strict_wrapper=True)
+        finally:
+            snap.unlink(missing_ok=True)  # no raw export retained
 
     prefixes = PREFIXES[provider]
     details = [
@@ -201,7 +232,15 @@ def build_snapshot(
             )
             conn.executemany(
                 "INSERT INTO semantic_meta VALUES (?, ?)",
-                [("provider", provider), ("source_sha256", expected_sha256)],
+                [("provider", provider), ("source_sha256", expected_sha256)]
+                + (
+                    [
+                        ("adapter", "eclass_get"),
+                        ("loss_json", json.dumps(loss, sort_keys=True)),
+                    ]
+                    if adapter
+                    else []
+                ),
             )
         if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("SQLite integrity check failed")

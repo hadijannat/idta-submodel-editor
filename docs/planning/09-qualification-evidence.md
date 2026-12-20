@@ -59,6 +59,7 @@ A separate invocation of the opt-in lab tests passed all 16 receiver checks and 
 | SEM3 · Project concepts | Verified locally | 109 semantic tests on each Python version, 3.11 and 3.14. P-402 JSON and XML have the same digest over 130 definitions. The two selected IDs retain distinct field and key types. [API](../semantic/indexing.md#project-dictionary-lookup) | Project data only. Authoritative release checks remain pending |
 | SEM4a · Operator release store | Verified locally | 157 semantic checks on each of Python 3.11 and 3.14. A fictional CSV ran through two activations and rollback. [Operator instructions](../semantic/indexing.md#sem4a-operator-cli) | Synthetic data only. Authoritative releases and online access remain unverified |
 | SEM4b · Private release lookup | Done locally | `private_semantic.py` and `private_service.py` gate private reads by OIDC claims and org scope. They serve immutable read-only SQLite. 192 semantic tests pass on Python 3.11 and 3.14 within 500 targeted tests each. Tests use locally signed RS256 tokens with a pinned JWKS | No authoritative ECLASS or IEC CDD release has been loaded. No run against an external IDP has taken place. |
+| SEM5a · ECLASS adapter | Verified locally | Offline `.eclass.json` envelope import for five endpoints with digest binding, `eclass_get` provenance and loss counters, 205 semantic checks within 513 targeted checks pass on Python 3.11 and 3.14 using synthetic fixtures | Validation against licensed real responses, broader schema coverage, `propertyValueConstraints` support |
 
 ## Boundaries
 

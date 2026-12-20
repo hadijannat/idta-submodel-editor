@@ -9,6 +9,26 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM5a ECLASS GET imports · 2026-12-20
+
+The adapter imports captured ECLASS JSON v1 single GET responses from an operator envelope into a private digest-bound release. Scope follows ECLASS_Download_JSON 1.4.2 and ECLASS_JSON 1.0.9, with the units link through 1.0.7 confirmed identical. The adapter makes no network calls and keeps no raw source copy.
+
+**P1 resolved.** `backend/app/services/semantic/eclass_get.py` refuses to treat open suggestions as closed lists. It rejects unsupported class restrictions. The two-entry CLI example ran locally. A fresh backend run passed 5,448 tests and skipped 23 optional checks.
+
+Verified limits
+
+- 205 semantic checks within 513 targeted checks pass on Python 3.11 and on Python 3.14
+- All tests use synthetic fixtures with fictional IRDIs
+- Release mismatch, IEC CDD identifiers, foreign endpoints, duplicate IRDIs and unknown fields fail closed
+- Publish failures leave the active release unchanged, and rollback restores earlier content
+
+Risks
+
+- Coverage is a narrow subset, so real responses may use fields the adapter rejects
+- Behaviour against licensed production responses remains unverified
+- Projection drops omitted fields, and the counters report how many without detail
+- Capture correctness and licence compliance rest with the operator
+
 ### DS1c agreement · 2026-12-20
 
 Both live runs passed. The lost ACK run surfaced an unknown outcome and reconciled to a single negotiation. The direct run finalized and replay matched its result. Each run recorded one POST to initiate the approved negotiation and one negotiation and one agreement on each side. The denied participant reached TERMINATED with zero agreements. A changed offer was refused. After withdrawal a fresh request terminated with no new agreement. The policy digest matched across both runs.

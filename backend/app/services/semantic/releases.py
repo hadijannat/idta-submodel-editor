@@ -130,6 +130,12 @@ class ReleaseStore:
                 or kv.get("provider") != provider
             ):
                 raise ValueError("semantic_meta mismatch")
+            if "adapter" in kv and (
+                kv["adapter"] != "eclass_get"
+                or provider != "eclass"
+                or "loss_json" not in kv
+            ):
+                raise ValueError("semantic_meta adapter mismatch")
             n = conn.execute("SELECT COUNT(*) FROM semantic_entries").fetchone()[0]
             if n != meta.entry_count:
                 raise ValueError("entry count mismatch")
@@ -171,7 +177,9 @@ class ReleaseStore:
         work = Path(tempfile.mkdtemp(prefix=".stage-", dir=base))
         try:
             db = work / "semantic.sqlite"
-            sha, count = build_snapshot(work, Path(source), provider, expected_sha256)
+            sha, count = build_snapshot(
+                work, Path(source), provider, expected_sha256, release=version
+            )
             if not hmac.compare_digest(sha, sha256_private_file(db)):
                 raise ValueError("index sha256 mismatch")
             for p in work.iterdir():
