@@ -298,6 +298,14 @@ class TemplateSourceSchema(BaseModel):
     variants: list[str] = Field(default_factory=list)
 
 
+class TemplateValidationProfile(BaseModel):
+    """Pinned guide and every release sharing the original archive bytes."""
+
+    number: str
+    versions: list[str]
+    sha256: str
+
+
 class SubmodelUISchema(BaseModel):
     """
     Complete UI schema for a Submodel.
@@ -309,6 +317,7 @@ class SubmodelUISchema(BaseModel):
     templateName: str | None = None
     templatePath: str | None = None
     templateSha256: str | None = None
+    validationProfile: TemplateValidationProfile | None = None
     # Resolved release of the template and its companion documents
     template: TemplateSourceSchema | None = None
     kind: str | None = None

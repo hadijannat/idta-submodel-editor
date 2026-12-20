@@ -17,6 +17,8 @@ import {
 import { PCF_SEMANTIC_IDS } from '../../../types/pcf';
 import type { PCFActivity } from '../../../types/pcf';
 
+import { detectPassportType } from '../../PassportMode/utils/passportRegistry';
+
 // Helper to create a minimal schema
 const createSchema = (
   semanticId: string | null,
@@ -76,6 +78,16 @@ const createListElement = (
 });
 
 describe('isPCFTemplate', () => {
+  it.each(['02023', '02035-3', '02004', '02035-2'])(
+    'respects the server-resolved guide %s over the shared semantic reference',
+    (number) => {
+      const schema = createSchema(PCF_SEMANTIC_IDS.CarbonFootprint);
+      schema.validationProfile = { number, versions: ['1.0'], sha256: 'a'.repeat(64) };
+      expect(isPCFTemplate(schema)).toBe(number === '02023');
+      expect(detectPassportType(schema)).toBe(number === '02023' ? 'pcf' : 'generic');
+    }
+  );
+
   it('returns false for null schema', () => {
     expect(isPCFTemplate(null)).toBe(false);
   });

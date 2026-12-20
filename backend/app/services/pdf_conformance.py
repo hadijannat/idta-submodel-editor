@@ -11,6 +11,8 @@ Generates compliance summary blocks for PDF export showing:
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from app.services.pcf import is_pcf_template
+
 
 @dataclass
 class ConformanceCheck:
@@ -205,7 +207,10 @@ def _check_template_specific(
         _check_nameplate_requirements(schema, form_data, summary)
 
     # Product Carbon Footprint (IDTA 02023)
-    elif "carbonfootprint" in id_short or "02023" in semantic_id:
+    elif is_pcf_template(schema) or (
+        not schema.get("validationProfile")
+        and ("carbonfootprint" in id_short or "02023" in semantic_id)
+    ):
         _check_pcf_requirements(schema, form_data, summary)
 
 

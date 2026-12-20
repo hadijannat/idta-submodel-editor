@@ -118,3 +118,8 @@ def test_report_treats_supplier_values_as_text_and_blocks_resource_loading(monke
         ],
     }
     assert PDFExportService(template_dir=_TEMPLATE_DIR).generate_pdf(data) == b"%PDF-FAKE"
+
+
+def test_default_report_is_resolved_relative_to_the_application(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert (Path(PDFExportService().template_dir) / "pdf_report.html").is_file()

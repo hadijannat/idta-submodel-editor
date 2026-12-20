@@ -110,7 +110,7 @@ Use the [pump procurement request](pump-v2.request.json) with **Pump P-402** to 
 
 Each guide is required, including a guide with no added field rules. With **Every occurrence**, each relevant row in each matching submodel needs a value. With **At least one per submodel**, one matching row in each submodel suffices. **Add guide** selects the requested release when available. Resolve an incompatible existing template before trying to add a substitute. Guide checks and package rules still apply if a field is only recommended.
 
-Use a new request version when instructions change. A saved name and version cannot be overwritten with different rules. **Save request** downloads a portable copy. A v2 request is read-only in the supplier checklist. Send a correction back to the buyer before changing the agreed terms. When the request requires BaSyx read-back for AAS 3.0, use AASX with JSON. BaSyx Python 2.1 cannot read the AAS 3.0 XML namespace.
+Use a new request version when instructions change. A saved name and version cannot be overwritten with different rules. **Save request** downloads a portable copy. A v2 request is read-only in the supplier checklist. Send a correction back to the buyer before changing the agreed terms. When the request requires BaSyx read-back for AAS 3.0, use AASX with JSON. BaSyx Python 2.1 cannot read the AAS 3.0 XML namespace. The designer checks the package choice with the server before issuing a new request. An existing order with this combination can still be opened and inspected. Delivery remains blocked if its required reader cannot verify the package.
 
 ## Find the right IDTA release
 

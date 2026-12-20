@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 
+from app.services.template_profiles import identify_template
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
@@ -141,7 +142,10 @@ class ParserService:
         if not submodel:
             raise ValueError("No Submodel found in AASX file")
 
-        return self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
+        schema = self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
+        if profile := identify_template(aasx_bytes):
+            schema["validationProfile"] = profile
+        return schema
 
     def schema_for_submodel(
         self,

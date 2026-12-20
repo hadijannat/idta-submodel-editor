@@ -63,6 +63,7 @@ export interface PCFInstanceContainer {
  */
 export function isPCFTemplate(schema: SubmodelUISchema | null): boolean {
   if (!schema) return false;
+  if (schema.validationProfile) return schema.validationProfile.number === '02023';
 
   const semanticId = schema.semanticId;
   if (!semanticId) return false;

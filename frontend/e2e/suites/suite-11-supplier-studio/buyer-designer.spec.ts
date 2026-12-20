@@ -242,7 +242,7 @@ test('keeps the previous service result out of a different guide and refuses a c
   await expect(field(page)).toBeVisible();
   await add(page, 'SerialNumber');
   await page.route(
-    '**/requirements/validate',
+    '**/requirements/issue',
     async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), version: '8.2' } });
@@ -374,10 +374,10 @@ test('keeps unsaved terms on hash navigation, cancels slow checks and confirms d
     release = resolve;
   });
   const ready = page.waitForRequest(
-    (r) => r.url().endsWith('/requirements/validate') && r.method() === 'POST'
+    (r) => r.url().endsWith('/requirements/issue') && r.method() === 'POST'
   );
   await page.route(
-    '**/requirements/validate',
+    '**/requirements/issue',
     async (route) => {
       const response = await route.fetch();
       await wait;

@@ -17,11 +17,13 @@ import uuid
 from decimal import Decimal
 from importlib import import_module
 from io import BytesIO
+from pathlib import Path
 from typing import Any, Literal
 
 from basyx.aas import model
 from basyx.aas.adapter import aasx, json as aas_json
 
+from app.services.template_profiles import identify_template
 from app.services.occurrences import (
     additional_occurrences,
     is_repeatable,
@@ -1101,8 +1103,8 @@ class PDFExportService:
     Uses WeasyPrint to render Jinja2 templates to PDF.
     """
 
-    def __init__(self, template_dir: str = "app/templates"):
-        self.template_dir = template_dir
+    def __init__(self, template_dir: str | None = None):
+        self.template_dir = template_dir or str(Path(__file__).resolve().parents[1] / "templates")
 
     def generate_pdf(
         self,
@@ -1189,6 +1191,8 @@ class PDFExportService:
         """
         objects, files, edited = HydratorService().hydrate_package(template_aasx_bytes, form_data)
         parsed = ParserService().schema_for_submodel(objects, files, edited)
+        if profile := identify_template(template_aasx_bytes):
+            parsed["validationProfile"] = profile
 
         # Generate conformance summary if requested
         conformance_data = None

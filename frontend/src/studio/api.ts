@@ -158,7 +158,7 @@ export async function validateBuyer(buyer: BuyerRequest, signal: AbortSignal) {
       `Keep the request within ${requestSize}.`,
       `Die Anfrage darf höchstens ${requestSize} groß sein.`
     );
-  const result = await request<BuyerRequest>('/requirements/validate', {
+  const result = await request<BuyerRequest>('/requirements/issue', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body,

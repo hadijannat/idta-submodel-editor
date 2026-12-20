@@ -9,6 +9,35 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Guide identity and buyer issuance · 2026-12-20
+
+**P1 · Resolved for the pinned guides.** The same semantic reference is used
+for general Carbon Footprint and battery Part 3. The general validator
+demanded a field the battery guide does not contain. The parser and PDF
+service now use `backend/app/services/template_profiles.py` to look up
+the original AASX in the release catalogue. The two handover guides are
+also distinguished. Identical 02023 archives retain both release labels.
+The explicit PCF API keeps its 02023 rules even when the submitted schema
+claims to be Part 3. Unknown carbon archives retain the legacy checks.
+
+**P1 · Resolved for new requests.** The designer now submits a new order
+to `/requirements/issue`. The server verifies all pins and rules and rejects
+AAS 3.0 XML in AASX when the order requires this independent reader.
+`/requirements/validate` and file import still accept existing orders.
+The original reader requirement continues to block delivery on failure.
+See [API contracts](docs/reference/api-endpoints.md#author-a-buyer-request)
+and [profile selection](docs/features/pcf-calculator.md).
+
+**Verification.** All 17 published and deprecated releases across the four
+guide numbers returned the correct identity from the pinned mirror.
+All seven published carbon releases produced AASX, JSON and PDF exports.
+Removing PublicationDate from 02023 or either required battery-specific
+field from Part 3 yielded HTTP 422 on export and form conformance checks.
+Only six decisions changed in the 317-case migration audit. Both Part 3
+transitions passed for required, populated and repeated inputs. All 16
+target, format and reader combinations were exercised in the designer
+and API tests. The PDF report also loads outside the backend directory.
+
 ### Classic draft migration · 2026-12-20
 
 **P1 · Resolved for the checked paths.** Scalar rows were written below an

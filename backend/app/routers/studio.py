@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 from threading import BoundedSemaphore
 from typing import Literal
@@ -23,7 +23,7 @@ from app.services.studio.inspection import inspect_receipt
 from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
 from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV2
-from app.services.studio.requirements import validate_requirements
+from app.services.studio.requirements import validate_for_issue, validate_requirements
 from app.services.studio.safety import (
     MAX_FILE,
     MAX_TOTAL,
@@ -84,6 +84,18 @@ def fields_for_guide(code: str) -> requirement_fields.FieldCatalogue:
 @router.post("/requirements/validate")
 async def validate_profile(request: Request, response: Response) -> BuyerV2:
     """Check a request without saving it or making a delivery decision."""
+    return await _checked_request(request, response, validate_requirements)
+
+
+@router.post("/requirements/issue")
+async def issue_profile(request: Request, response: Response) -> BuyerV2:
+    """Check a new request against the reader available on this installation."""
+    return await _checked_request(request, response, validate_for_issue)
+
+
+async def _checked_request(
+    request: Request, response: Response, check: Callable[[dict], BuyerV2]
+) -> BuyerV2:
     response.headers["Cache-Control"] = "no-store"
     if (
         request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -94,7 +106,7 @@ async def validate_profile(request: Request, response: Response) -> BuyerV2:
         request, MAX_REQUEST, "Keep the buyer request within 64 KiB."
     )
     try:
-        return await run_in_threadpool(validate_requirements, read_json(data))
+        return await run_in_threadpool(check, read_json(data))
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except StudioError as exc:

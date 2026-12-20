@@ -56,6 +56,11 @@ def _check_header(path: str, media: str, role: str) -> None:
         raise StudioError("Incompatible OPC core properties.")
 
 
+def can_read_package(target: str, fmt: str) -> bool:
+    """Package encodings the bundled BaSyx reader can attempt for new orders."""
+    return fmt == "aasx-json" or (target == "3.1" and fmt == "aasx-xml")
+
+
 @dataclass(frozen=True)
 class Part:
     path: str
