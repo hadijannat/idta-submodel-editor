@@ -225,3 +225,63 @@ def test_admin(image):
         "urn:example:template:1",
     )
     assert "administration" not in got["conceptDescriptions"][0]
+
+
+def test_lists(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "five-json.aasx").read_bytes())
+    env = json.loads(src)
+
+    def lists(e):
+        return {
+            (sm["id"], p): x
+            for sm in e.get("submodels") or []
+            for p, x in interop.elements(sm)
+            if x.get("modelType") == "SubmodelElementList"
+        }
+
+    found = lists(env)
+    marks = next(x for x in found.values() if x.get("idShort") == "Markings")
+    marks.pop("orderRelevant", None)
+    next(x for (_, p), x in found.items() if x is not marks and ("." in p or "[" in p))[
+        "orderRelevant"
+    ] = False
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+    want = lists(expected)
+    have = {
+        (sm["id"], p): x
+        for sm in got.get("submodels") or []
+        for p, x in interop.elements(sm)
+    }
+    fields = (
+        "orderRelevant",
+        "typeValueListElement",
+        "valueTypeListElement",
+        "semanticIdListElement",
+    )
+    for k, w in want.items():
+        h = have.get(k)
+        assert h is not None and h.get("modelType") == w["modelType"], k
+        for f in fields:
+            assert (f in w, type(w.get(f)), w.get(f)) == (
+                f in h,
+                type(h.get(f)),
+                h.get(f),
+            ), (k, f)
+    assert lists(got).keys() == want.keys()
+
+    def seen(f):
+        return {w.get(f, "absent") for w in want.values()}
+
+    assert {"absent", False, True} <= seen("orderRelevant")
+    assert {"absent", "xs:string"} <= seen("valueTypeListElement")
+    assert any(
+        w.get("idShort") == "Language" and w.get("valueTypeListElement") == "xs:string"
+        for w in want.values()
+    )

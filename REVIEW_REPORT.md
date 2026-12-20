@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SQLite list fields · 2026-12-20
+
+**P1** RX5b verified. Patch `interop/aasx-server/patches/02-list-presence.patch` passes admin regression and preserves explicit true and false `orderRelevant` plus absent `valueTypeListElement` in local AASX Server SQLite profile. All 304 exact comparisons match across 76 lists, 6 packages, JSON and XML. Earlier reads supplied defaults of `true` or `xs:anyURI`. Other submodel differences remain.
+
 ### SQLite administration · 2026-12-20
 
 **P1** The lab uses a fresh SQLite receiver database. Omitted administration and an explicitly present empty `{}` remain distinct. The value `[]` serves as an internal reserved marker in `AEmbeddedDataSpecifications` only for present empty administration, since embedded data specification lists require at least one entry. When all administration fields are SQL `NULL`, administration is absent and other fields stay untouched. Creator-only administration is preserved on submodel import. Validation covered a dedicated 37-record control, including `{}` and creator-only cases. The old database is not reusable. Measurements for P-402 standard and extended and for Loopline cover both formats.

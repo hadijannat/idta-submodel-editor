@@ -16,6 +16,7 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX5.0 · SQLite runtime | Verified locally | Active x64 library 3.55.0 on three launches, both native hashes pinned. All 372 returned records unchanged and 75 save tests passed | No native arm64 runtime qualification |
 | RX5 · XML values and semantics | In progress | Same loss in SQLite after JSON and XML import | Preserve the full model on API read-back |
 | RX5a · Preserve administration | Verified locally | 744/744 administration values across the two pumps and Loopline, JSON and XML. Dedicated 37-record control includes empty objects and creator-only metadata. Fully exact per format 36/37, 131/136 and 191/199 | Fresh imports only. Remaining differences within submodels |
+| RX5b · List fields in SQLite | Verified | Admin regression passes. Omitted, true and false `orderRelevant` and absent `valueTypeListElement` now round-trip across 76 lists in 6 packages in JSON and XML. Four fields yield 304 of 304 exact comparisons. Before the patch one control invented True and the others invented `xs:anyURI` | Other submodel differences remain |
 | DS0 · Operators, rights and trust boundaries | Pending | None | Not started |
 | DS1 · Two-connector representative lab | Pending | None | Starts after DS0 |
 | DS2 · Studio approval and policy flow | Pending | None | Starts after DS1 |
