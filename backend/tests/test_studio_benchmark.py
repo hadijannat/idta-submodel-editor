@@ -1484,32 +1484,99 @@ def test_standard_percentiles_and_noise_are_robust_and_symmetric(n, rank):
         assert (fwd["verdict"], rev["verdict"]) == (verdict, reverse)
 
 
+def saved_browser_report() -> dict:
+    # Mirrors Report and Measurement in tests/benchmarks/studioBenchmark.ts.
+    first = saved(
+        {"index-catalogue": [2.0, 4.0]},
+        tier="unit",
+        warmups=3,
+        environment={
+            "node": "20.19.0",
+            "v8": "11.3",
+            "system": "linux",
+            "machine": "arm64",
+            "release": "6",
+            "cpu": "Example",
+            "logical_cpus": 4,
+            "memory_total": 4000,
+            "commit": "a" * 40,
+            "uncommitted_changes": False,
+        },
+    )
+    facts = {"rows": 235, "guided": 76, "guides": 77, "current": 84}
+    first["failure_count"] = 0
+    first["workloads"]["index-catalogue"].update(
+        sizes={"lines": 84, "releases": 235},
+        result=facts,
+        results=[facts, facts],
+        failure_count=0,
+    )
+    return first
+
+
 def test_comparison_checks_every_runtime_and_hardware_field():
-    a = saved({"api": [1.0, 2.0]})
-    for field in (
-        "system",
-        "release",
-        "machine",
-        "cpu",
-        "logical_cpus",
-        "memory_total",
-        "python",
-        "implementation",
-        "packages",
-        "node",
-        "v8",
-    ):
-        b = copy.deepcopy(a)
-        b["environment"][field] = "different"
-        c = bench.compare(a, b)
-        assert not c["matched_settings"] and not bench.conclusive(c), field
-        assert "ratio" not in c["rows"][0]
-        pool = bench.merge([a, b])
-        assert pool["errors"] and not bench.conclusive(bench.compare(pool, pool))
-    other = copy.deepcopy(a)
-    other["environment"].update(commit="f" * 40, uncommitted_changes=True)
-    assert bench.conclusive(bench.compare(a, other))
-    assert bench.merge([a, other])["errors"]
+    common = {
+        "system": "Other OS",
+        "release": "7",
+        "machine": "x86_64",
+        "cpu": "Other CPU",
+        "logical_cpus": 12,
+        "memory_total": 8000,
+    }
+    api = saved({"api": [1.0, 2.0]})
+    python = {
+        "python": "3.14.4",
+        "implementation": "PyPy",
+        "packages": api["environment"]["packages"] | {"httpx": "0.28.0"},
+    }
+    browser = {"node": "25.7.0", "v8": "14.1"}
+    for report, runtime in ((api, python), (saved_browser_report(), browser)):
+        changes = common | runtime
+        assert changes.keys() == report["environment"].keys() - {
+            "commit",
+            "uncommitted_changes",
+        }
+        assert bench.conclusive(bench.compare(report, report))
+        assert not bench.merge([report])["errors"]
+        for field, value in changes.items():
+            other = copy.deepcopy(report)
+            other["environment"][field] = value
+            # A malformed report would be rejected even if the field was ignored.
+            assert bench.conclusive(bench.compare(other, other)), field
+            assert not bench.merge([other])["errors"], field
+
+            comparison = bench.compare(report, other)
+            assert not comparison["matched_settings"], field
+            assert not bench.conclusive(comparison), field
+            assert "ratio" not in comparison["rows"][0], field
+            pool = bench.merge([report, other])
+            assert pool["errors"], field
+            assert not bench.conclusive(bench.compare(pool, pool)), field
+
+        # Source state can differ between sides, but must agree within a pool.
+        revision = {"commit": "f" * 40}
+        edits = {"uncommitted_changes": True}
+        for change in (revision, edits, revision | edits):
+            other = copy.deepcopy(report)
+            other["environment"].update(change)
+            assert bench.conclusive(bench.compare(report, other)), change
+            assert not bench.merge([other])["errors"], change
+            assert bench.merge([report, other])["errors"], change
+
+
+def test_invalid_machine_facts_are_rejected_even_on_both_sides():
+    report = saved({"api": [1.0, 2.0]})
+    for field in ("logical_cpus", "memory_total", "packages", "node", "v8"):
+        invalid = copy.deepcopy(report)
+        invalid["environment"][field] = "different"
+        for other in (report, invalid):
+            comparison = bench.compare(other, invalid)
+            assert not comparison["matched_settings"], field
+            assert not bench.conclusive(comparison), field
+            assert "ratio" not in comparison["rows"][0], field
+            pool = bench.merge([other, invalid])
+            assert pool["errors"], field
+            assert not bench.conclusive(bench.compare(pool, pool)), field
 
 
 @pytest.mark.parametrize(
@@ -1749,32 +1816,7 @@ def test_tracked_changes_are_distinct_from_untracked_reports(monkeypatch, tmp_pa
 
 
 def test_compare_reads_browser_reports(tmp_path):
-    # Mirrors Report and Measurement in tests/benchmarks/studioBenchmark.ts.
-    first = saved(
-        {"index-catalogue": [2.0, 4.0]},
-        tier="unit",
-        warmups=3,
-        environment={
-            "node": "20.19.0",
-            "v8": "11.3",
-            "system": "linux",
-            "machine": "arm64",
-            "release": "6",
-            "cpu": "Example",
-            "logical_cpus": 4,
-            "memory_total": 4000,
-            "commit": "a" * 40,
-            "uncommitted_changes": False,
-        },
-    )
-    facts = {"rows": 235, "guided": 76, "guides": 77, "current": 84}
-    first["failure_count"] = 0
-    first["workloads"]["index-catalogue"].update(
-        sizes={"lines": 84, "releases": 235},
-        result=facts,
-        results=[facts, facts],
-        failure_count=0,
-    )
+    first = saved_browser_report()
     base, candidate, out = [
         tmp_path / (name + ".json") for name in ("base", "candidate", "result")
     ]

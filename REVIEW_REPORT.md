@@ -61,6 +61,12 @@ now preserves the comparison summary and warns receiver operators before
 they retry. Tests use altered replies and a missing output directory after
 one upload to a loopback stand-in.
 
+**P3 · Environment coverage.** Five hardware and runtime inputs in a
+test could fail schema validation before exercising the comparison. Each
+valid alternative is now accepted on its own before testing that changing
+one field prevents a comparison or combining two rounds. Invalid reports
+are checked separately.
+
 The [measurement record](docs/reference/benchmarks-interoperability.md)
 includes the raw samples. All 17 service and 12 browser-code workloads
 returned the same checked results on both revisions. The application code
