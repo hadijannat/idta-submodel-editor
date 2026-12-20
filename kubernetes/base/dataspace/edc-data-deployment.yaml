@@ -5,21 +5,49 @@ metadata:
   labels:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: edc-data-plane
+    app.kubernetes.io/part-of: dataspace
 spec:
   replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: idta-submodel-editor
       app.kubernetes.io/component: edc-data-plane
+      app.kubernetes.io/part-of: dataspace
   template:
     metadata:
       labels:
         app.kubernetes.io/name: idta-submodel-editor
         app.kubernetes.io/component: edc-data-plane
+        app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
+      initContainers:
+      # The data plane registers itself at the control plane when it starts,
+      # and it stops when that fails. This waits until the control plane is
+      # ready, as "depends_on" does in Docker Compose.
+      - name: wait-for-control-plane
+        image: tractusx/edc-dataplane-hashicorp-vault:0.7.3
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - until wget -q -T 5 -O /dev/null "http://$(EDC_CONTROL_PLANE_HOST):19191/api/check/readiness"; do sleep 2; done
+        env:
+        - name: EDC_CONTROL_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_CONTROL_PLANE_HOST
+        resources:
+          requests:
+            memory: "16Mi"
+            cpu: "10m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
       containers:
       - name: edc-data-plane
-        image: ghcr.io/eclipse-tractusx/edc-dataplane-hashicorp-vault:0.7.3
+        image: tractusx/edc-dataplane-hashicorp-vault:0.7.3
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 19290
@@ -46,11 +74,63 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: EDC_CONTROL_PLANE_HOST
+        - name: EDC_DATA_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_DATA_PLANE_HOST
         - name: VAULT_HOST
           valueFrom:
             configMapKeyRef:
               name: dataspace-config
               key: VAULT_HOST
+        - name: POSTGRES_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: POSTGRES_HOST
+        # EDC Identity
+        - name: EDC_PARTICIPANT_ID
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_PARTICIPANT_ID
+        - name: EDC_RUNTIME_ID
+          value: "$(EDC_DATA_PLANE_HOST)"
+        - name: EDC_HOSTNAME
+          value: "$(EDC_DATA_PLANE_HOST)"
+        # Identity. The EDC does not start without these six settings.
+        # dataspace-config holds local placeholders for them.
+        - name: EDC_IAM_ISSUER_ID
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_ISSUER_ID
+        - name: EDC_IAM_STS_OAUTH_TOKEN_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_TOKEN_URL
+        - name: EDC_IAM_STS_OAUTH_CLIENT_ID
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_CLIENT_ID
+        - name: EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS
+        - name: EDC_IAM_STS_DIM_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_IAM_STS_DIM_URL
+        - name: TX_IAM_IATP_BDRS_SERVER_URL
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: TX_IAM_IATP_BDRS_SERVER_URL
         # Data plane ports
         - name: WEB_HTTP_PORT
           value: "19290"
@@ -64,7 +144,9 @@ spec:
           value: "19292"
         - name: WEB_HTTP_CONTROL_PATH
           value: "/control"
-        # Control plane
+        # Control plane. The data plane registers itself there.
+        - name: EDC_DPF_SELECTOR_URL
+          value: "http://$(EDC_CONTROL_PLANE_HOST):19195/control/v1/dataplanes"
         - name: EDC_CONTROLPLANE_VALIDATION_ENDPOINT
           value: "http://$(EDC_CONTROL_PLANE_HOST):19195/control/token"
         # Vault
@@ -80,26 +162,64 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: VAULT_HEALTH_CHECK_ENABLED
+        # PostgreSQL. The three EDC_DB_* values are used by the data sources
+        # below. Kubernetes fills them in when it starts the container, so
+        # the password stays in the Secret.
+        - name: EDC_DB_URL
+          value: "jdbc:postgresql://$(POSTGRES_HOST):5432/edc"
+        - name: EDC_DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_DB_USER
+        - name: EDC_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_DB_PASSWORD
+        - name: EDC_DATASOURCE_DEFAULT_URL
+          value: "$(EDC_DB_URL)"
+        - name: EDC_DATASOURCE_DEFAULT_USER
+          value: "$(EDC_DB_USER)"
+        - name: EDC_DATASOURCE_DEFAULT_PASSWORD
+          value: "$(EDC_DB_PASSWORD)"
+        - name: EDC_DATASOURCE_DATAPLANE_NAME
+          value: "dataplane"
+        - name: EDC_DATASOURCE_DATAPLANE_URL
+          value: "$(EDC_DB_URL)"
+        - name: EDC_DATASOURCE_DATAPLANE_USER
+          value: "$(EDC_DB_USER)"
+        - name: EDC_DATASOURCE_DATAPLANE_PASSWORD
+          value: "$(EDC_DB_PASSWORD)"
+        - name: EDC_DATASOURCE_ACCESSTOKENDATA_NAME
+          value: "accesstokendata"
+        - name: EDC_DATASOURCE_ACCESSTOKENDATA_URL
+          value: "$(EDC_DB_URL)"
+        - name: EDC_DATASOURCE_ACCESSTOKENDATA_USER
+          value: "$(EDC_DB_USER)"
+        - name: EDC_DATASOURCE_ACCESSTOKENDATA_PASSWORD
+          value: "$(EDC_DB_PASSWORD)"
+        # The EDC serves its checks on the default port, without the API key.
         livenessProbe:
           httpGet:
-            path: /public/health
-            port: 19291
+            path: /api/check/liveness
+            port: 19290
           initialDelaySeconds: 60
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
         readinessProbe:
           httpGet:
-            path: /public/health
-            port: 19291
+            path: /api/check/readiness
+            port: 19290
           initialDelaySeconds: 30
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
         startupProbe:
           httpGet:
-            path: /public/health
-            port: 19291
+            path: /api/check/startup
+            port: 19290
           initialDelaySeconds: 30
           periodSeconds: 5
           failureThreshold: 12

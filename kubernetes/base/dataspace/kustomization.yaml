@@ -1,11 +1,26 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 
-# Dataspace component - provides AAS infrastructure
-# Include with: kustomize build --enable-alpha-plugins kubernetes/overlays/production
-# Or add to kustomization.yaml under 'components'
+# Optional local sandbox. Add ../../base/dataspace under components in
+# an overlay, or dataspace in the base. Use exactly one inclusion point.
+# The DTR local profile, Vault dev mode, Redis and placeholder credentials
+# require an isolated test namespace and an enforcing network plugin.
+#
+# It also makes the editor use that infrastructure: Redis as task queue, a
+# Celery worker, Celery beat for the scheduled tasks, and the queue, the
+# switch DATASPACE_ENABLED, the keys and the addresses for the backend
+# (backend-patch.yaml). Without the component the manifests have no queue
+# and no worker.
+# - API and worker use the same image and ReadWriteMany claim. The worker
+#   sees only the dataspace subdirectory and its runtime switch.
+# - The worker and beat check the same settings at their start as the
+#   backend. In production none of them starts with the placeholder
+#   SECRET_KEY or with OIDC_ENABLED false.
+# - One Beat queues connection checks every five minutes. Magic Import
+#   needs a separate worker and is disabled in this component.
 
 resources:
+  - network-policy.yaml
   - dataspace-configmap.yaml
   - dataspace-secrets.yaml
   - dataspace-pvc.yaml
@@ -23,10 +38,23 @@ resources:
   - edc-data-service.yaml
   - mnestix-deployment.yaml
   - mnestix-service.yaml
+  - redis-deployment.yaml
+  - redis-service.yaml
+  - worker-deployment.yaml
+  - beat-deployment.yaml
+
+# The settings of the backend for the component
+patches:
+  - path: backend-patch.yaml
 
 # Lets the Service names in dataspace-config follow a namePrefix.
 configurations:
   - name-reference.yaml
 
-commonLabels:
-  app.kubernetes.io/part-of: dataspace
+# No commonLabels or labels here. In a component they apply to every
+# resource of the kustomization that includes it, so they would also change
+# the labels and the selectors of the backend and frontend, and the selector
+# of an existing Deployment cannot be changed. Each resource file of the
+# component carries `app.kubernetes.io/part-of: dataspace` itself: in its
+# labels, a Deployment also in its selector and its pod template, and a
+# Service in its selector. A new resource needs the same lines.

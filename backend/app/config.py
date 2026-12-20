@@ -175,6 +175,8 @@ class Settings(BaseSettings):
     edc_control_plane_url: str = "http://edc-control-plane:19192"
     edc_data_plane_url: str = "http://edc-data-plane:19291"
     edc_api_key: str | None = None
+    # Operator-approved DSP endpoints. Saving a provider never grants network access.
+    edc_allowed_provider_urls: tuple[str, ...] = ()
 
     # EDC - AAS Extension
     edc_aas_extension_url: str | None = None

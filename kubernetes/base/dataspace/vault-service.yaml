@@ -5,11 +5,13 @@ metadata:
   labels:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: vault
+    app.kubernetes.io/part-of: dataspace
 spec:
   type: ClusterIP
   selector:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: vault
+    app.kubernetes.io/part-of: dataspace
   ports:
   - name: http
     port: 8200

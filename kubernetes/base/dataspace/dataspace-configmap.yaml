@@ -5,6 +5,7 @@ metadata:
   labels:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: dataspace-config
+    app.kubernetes.io/part-of: dataspace
 data:
   # Dataspace feature flag
   DATASPACE_ENABLED: "true"
@@ -23,6 +24,8 @@ data:
   EDC_DATA_PLANE_HOST: "edc-data-plane"          # ports 19290 to 19292
   POSTGRES_HOST: "postgres-dataspace"            # port 5432
   MNESTIX_HOST: "mnestix"                        # port 3000
+  REDIS_HOST: "redis-dataspace"                  # port 6379
+  EDITOR_BACKEND_HOST: "submodel-editor-backend" # Service port 80
 
   # BaSyx AAS Server
   BASYX_BACKEND: "InMemory"
@@ -30,6 +33,18 @@ data:
   # Digital Twin Registry (DTR)
   DTR_ALLOW_ALL_TENANTS: "true"
   DTR_ID_TYPE_URL: "false"
+
+  # EDC identity. The control plane and the data plane do not start without
+  # these six settings. The values are local placeholders: with them the EDC
+  # starts and serves its management API, and it cannot identify itself to
+  # another connector, because the addresses do not exist. Set all six for a
+  # real dataspace.
+  EDC_IAM_ISSUER_ID: "did:web:edc.invalid"
+  EDC_IAM_STS_OAUTH_TOKEN_URL: "http://sts.invalid/token"
+  EDC_IAM_STS_OAUTH_CLIENT_ID: "local-client"
+  EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS: "local-sts-client-secret"
+  EDC_IAM_STS_DIM_URL: "http://dim.invalid"
+  TX_IAM_IATP_BDRS_SERVER_URL: "http://bdrs.invalid"
 
   # Vault
   VAULT_HEALTH_CHECK_ENABLED: "false"

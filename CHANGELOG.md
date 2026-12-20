@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repeatable Supplier Studio benchmarks and read-back comparisons with fictional products (`backend/scripts/studio_benchmark.py`, `backend/scripts/studio_interop.py`, `npm run bench:studio`). Receiver probes are opt-in
 
 ### Fixed
+- The optional Kubernetes dataspace component keeps the existing editor selectors and Service prefixes, starts the registry and connector with their database roles, and runs its own queue, worker and scheduler. Render checks reject unknown hosts, wrong namespaces and incorrect ports.
 - The oldest release of a template was loaded instead of the newest
 - Only the first part of multi-part templates could be opened
 - Value types were emitted as Python class names, so date, number and boolean fields were rendered as text inputs

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -97,6 +98,38 @@ EDC_CONTEXT = {
 # ---------------------------------------------------------------------------
 # Client Implementation
 # ---------------------------------------------------------------------------
+
+
+def catalog_datasets(catalog: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read compact or expanded DCAT without treating an error page as an empty catalog."""
+    for key in ("dcat:dataset", "dataset", EDC_CONTEXT["dcat"] + "dataset"):
+        if key in catalog:
+            value = catalog[key]
+            if isinstance(value, dict):
+                return [value]
+            if isinstance(value, list) and all(isinstance(item, dict) for item in value):
+                return value
+            raise EDCClientError("Invalid catalog datasets")
+
+    # JSON-LD may omit the dataset property of an empty catalog.
+    types = catalog.get("@type", [])
+    if isinstance(types, str):
+        types = [types]
+    if isinstance(types, list) and any(t in ("dcat:Catalog", EDC_CONTEXT["dcat"] + "Catalog") for t in types):
+        return []
+    raise EDCClientError("Missing catalog datasets")
+
+
+def _negotiation_segment(identifier: object) -> str:
+    """Treat the remote ID as data, including any path and query delimiters."""
+    if (
+        not isinstance(identifier, str)
+        or not identifier.isprintable()
+        or not identifier.strip()
+        or identifier in {".", ".."}
+    ):
+        raise EDCNegotiationError("Invalid EDC negotiation identifier")
+    return quote(identifier, safe="")
 
 
 class TractusXClient:
@@ -242,7 +275,9 @@ class TractusXClient:
                 response_body=response.text,
             )
 
-        if response.status_code >= 400:
+        # A redirect body can look like a valid catalog or negotiation.
+        # Only a direct success from the configured management API counts.
+        if not 200 <= response.status_code < 300:
             raise EDCClientError(
                 f"{operation} failed: {response.status_code}",
                 status_code=response.status_code,
@@ -829,10 +864,7 @@ class TractusXClient:
             EDCNegotiationError: If negotiation initiation fails
             EDCClientError: For other errors
         """
-        logger.info(
-            "Initiating EDC contract negotiation with %s",
-            counter_party_address,
-        )
+        logger.info("Initiating EDC contract negotiation")
 
         client = await self._get_client()
 
@@ -860,17 +892,11 @@ class TractusXClient:
                 response, "Initiate negotiation", resource_type="negotiation"
             )
 
-            if result is None:
-                raise EDCNegotiationError(
-                    "Negotiation initiation returned no result",
-                    status_code=response.status_code,
-                    response_body=response.text,
-                )
+            if not isinstance(result, dict):
+                raise EDCNegotiationError("Invalid negotiation response", status_code=response.status_code)
+            _negotiation_segment(result.get("@id") or result.get("id"))
 
-            logger.info(
-                "Successfully initiated EDC negotiation: %s",
-                result.get("@id", "unknown"),
-            )
+            logger.info("Successfully initiated EDC negotiation")
             return result
         except httpx.HTTPError as e:
             logger.error("Failed to initiate EDC negotiation: %s", str(e))
@@ -894,12 +920,12 @@ class TractusXClient:
             - counterPartyAddress: Provider address
             - contractAgreementId: Agreement ID if finalized
         """
-        logger.debug("Getting EDC negotiation state: %s", negotiation_id)
+        segment = _negotiation_segment(negotiation_id)
 
         client = await self._get_client()
         try:
             response = await client.get(
-                f"/management/v3/contractnegotiations/{negotiation_id}"
+                f"/management/v3/contractnegotiations/{segment}"
             )
             return await self._handle_response(
                 response, "Get negotiation", resource_type="negotiation"
@@ -957,7 +983,7 @@ class TractusXClient:
 
         try:
             response = await client.post(
-                f"/management/v3/contractnegotiations/{negotiation_id}/terminate",
+                f"/management/v3/contractnegotiations/{_negotiation_segment(negotiation_id)}/terminate",
                 json=termination_request,
             )
             await self._handle_response(
@@ -1136,7 +1162,7 @@ class TractusXClient:
         Returns:
             Catalog response containing DCAT datasets
         """
-        logger.info("Requesting EDC catalog from %s", counter_party_address)
+        logger.info("Requesting EDC catalog")
 
         client = await self._get_client()
 
@@ -1160,16 +1186,10 @@ class TractusXClient:
             )
             result = await self._handle_response(response, "Request catalog")
 
-            if result is None:
-                return {
-                    "@type": "dcat:Catalog",
-                    "dcat:dataset": [],
-                }
-
-            logger.info(
-                "Received EDC catalog with %d datasets",
-                len(result.get("dcat:dataset", result.get("dataset", []))),
-            )
+            if not isinstance(result, dict):
+                raise EDCClientError("Invalid catalog response", status_code=response.status_code)
+            # Keep the original envelope. Each consumer calls catalog_datasets
+            # once when reading its compact or expanded dataset property.
             return result
         except httpx.HTTPError as e:
             logger.error("Failed to request EDC catalog: %s", str(e))
@@ -1214,14 +1234,7 @@ class TractusXClient:
             query_spec=query_spec,
         )
 
-        # Extract datasets from catalog
-        datasets = catalog.get("dcat:dataset", catalog.get("dataset", []))
-
-        # Ensure it's a list
-        if isinstance(datasets, dict):
-            datasets = [datasets]
-
-        return datasets
+        return catalog_datasets(catalog)
 
     # -------------------------------------------------------------------------
     # Transfer Process

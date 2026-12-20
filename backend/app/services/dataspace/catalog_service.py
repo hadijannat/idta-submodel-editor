@@ -11,13 +11,18 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
 from app.services.dataspace.connection_manager import ConnectionManager
-from app.services.dataspace.edc.tractus_x_client import TractusXClient
+from app.services.dataspace.edc.credentials import management_key
+from app.services.dataspace.edc.tractus_x_client import (
+    EDCClientError,
+    TractusXClient,
+    catalog_datasets,
+)
 from app.services.dataspace.models import (
     ConnectionStatus,
     ContractNegotiation,
@@ -85,62 +90,37 @@ class CatalogOffer:
         Returns:
             CatalogOffer instance
         """
-        # Extract offer/dataset ID
-        offer_id = (
-            dataset.get("@id")
-            or dataset.get("dcat:dataset/@id")
-            or dataset.get("id")
-            or str(uuid.uuid4())
-        )
+        def field(*keys: str, default: Any = None) -> Any:
+            # Fallbacks apply only to missing fields. A malformed false or 0
+            # must be checked as supplied, not silently replaced by a default.
+            for key in keys:
+                if key in dataset:
+                    return dataset[key]
+            return default
 
-        # Extract asset ID from properties or dataset
-        asset_id = (
-            dataset.get("https://w3id.org/edc/v0.0.1/ns/id")
-            or dataset.get("edc:id")
-            or dataset.get("assetId")
-            or offer_id
-        )
-
-        # Extract BPN from participant ID or use provided
-        extracted_bpn = (
-            dataset.get("dcat:participantId")
-            or dataset.get("edc:participantId")
-            or provider_bpn
-            or "unknown"
-        )
-
-        # Extract policy - could be hasPolicy or odrl:hasPolicy
-        policy = (
-            dataset.get("odrl:hasPolicy")
-            or dataset.get("hasPolicy")
-            or dataset.get("policy")
-            or {}
-        )
+        edc = "https://w3id.org/edc/v0.0.1/ns/"
+        offer_id = field("@id", "dcat:dataset/@id", "id")
+        asset_id = field(edc + "id", "edc:id", "assetId", default=offer_id)
+        extracted_bpn = field("dcat:participantId", "edc:participantId", default=provider_bpn or "unknown")
+        policy = field("odrl:hasPolicy", "hasPolicy", "policy", default={})
         if isinstance(policy, list):
             policy = policy[0] if policy else {}
 
-        # Extract properties
-        properties = {}
-        for key in dataset:
-            if key.startswith("https://") or key.startswith("edc:"):
-                properties[key] = dataset[key]
+        properties = {
+            k: v for k, v in dataset.items() if k.startswith(("https://", "edc:"))
+        }
+        name = field("dct:title", "name", edc + "name")
+        description = field("dct:description", "description", edc + "description")
+        content_type = field("dct:format", "contentType", edc + "contenttype")
 
-        # Extract name and description
-        name = (
-            dataset.get("dct:title")
-            or dataset.get("name")
-            or dataset.get("https://w3id.org/edc/v0.0.1/ns/name")
-        )
-        description = (
-            dataset.get("dct:description")
-            or dataset.get("description")
-            or dataset.get("https://w3id.org/edc/v0.0.1/ns/description")
-        )
-        content_type = (
-            dataset.get("dct:format")
-            or dataset.get("contentType")
-            or dataset.get("https://w3id.org/edc/v0.0.1/ns/contenttype")
-        )
+        # Check the API fields before reporting an offer or counting a page.
+        # Never invent an ID that the provider cannot resolve.
+        if (
+            not all(isinstance(s, str) and s.strip() for s in (offer_id, asset_id, extracted_bpn))
+            or not isinstance(policy, dict)
+            or not all(s is None or isinstance(s, str) for s in (name, description, content_type))
+        ):
+            raise CatalogServiceError("Invalid EDC catalog offer")
 
         return cls(
             offer_id=offer_id,
@@ -193,6 +173,27 @@ class ProviderInfo:
         )
 
 
+def _negotiation_update(
+    saved: ContractNegotiation, remote_id: str, reply: object
+) -> ContractNegotiation | None:
+    """Only apply a recognized state for the requested negotiation."""
+    if not isinstance(reply, dict):
+        return None
+    if any(reply.get(key, remote_id) != remote_id for key in ("@id", "id")):
+        return None
+    agreement = reply.get("contractAgreementId")
+    if agreement is not None and (not isinstance(agreement, str) or not agreement.strip()):
+        return None
+    state = reply.get("state")
+    if not isinstance(state, str):
+        return None
+    try:
+        confirmed = ContractState(state.lower())
+    except ValueError:
+        return None
+    return replace(saved, state=confirmed, agreement_id=agreement or saved.agreement_id)
+
+
 class CatalogService:
     """
     Service for browsing dataspace catalogs and negotiating contracts.
@@ -218,48 +219,37 @@ class CatalogService:
         self.providers_dir = self.conn_manager.base_dir / "providers"
         self.providers_dir.mkdir(parents=True, exist_ok=True)
 
-        # Client cache
-        self._edc_clients: dict[str, TractusXClient] = {}
-
-    async def _get_edc_client(self, connection_id: str) -> TractusXClient:
-        """
-        Get or create an EDC client for a connection.
-
-        Args:
-            connection_id: Connection ID
-
-        Returns:
-            TractusXClient instance
-
-        Raises:
-            CatalogServiceError: If connection not found or not connected
-        """
-        if connection_id in self._edc_clients:
-            return self._edc_clients[connection_id]
-
+    async def _get_edc_client(
+        self, connection_id: str, provider_address: str | None
+    ) -> TractusXClient:
+        """Check current records for every operation, even a negotiation refresh."""
         connection = await asyncio.to_thread(self.conn_manager.get_connection, connection_id)
         if connection is None:
             raise CatalogServiceError(f"Connection not found: {connection_id}")
 
-        if connection.status != ConnectionStatus.CONNECTED:
+        if connection.status != ConnectionStatus.CONNECTED or connection.disconnect_requested:
             raise CatalogServiceError(
                 f"Connection not active: {connection.status.value}"
             )
 
+        # Provider URLs are user-editable. Only an operator may authorize the
+        # connector to contact one. An empty list keeps the sandbox offline.
+        if not provider_address or provider_address not in self.settings.edc_allowed_provider_urls:
+            raise CatalogServiceError("EDC provider is not approved for this deployment")
+        if connection.metadata.get("edc_mode", "tractus-x") != "tractus-x":
+            raise CatalogServiceError("Catalog operations require a Tractus-X connection")
         if not connection.edc_url:
             raise CatalogServiceError("Connection has no EDC URL configured")
 
-        # Get API key from settings or metadata
-        api_key = connection.metadata.get("edc_api_key") or self.settings.edc_api_key
+        try:
+            api_key = management_key(self.settings, connection.edc_url)
+        except ValueError as exc:
+            raise CatalogServiceError(str(exc)) from exc
 
-        client = TractusXClient(
-            control_plane_url=connection.edc_url,
-            data_plane_url=connection.metadata.get("edc_data_url"),
-            api_key=api_key,
-        )
+        if not api_key:
+            raise CatalogServiceError("EDC management key is not configured")
 
-        self._edc_clients[connection_id] = client
-        return client
+        return TractusXClient(base_url=self.settings.edc_control_plane_url, api_key=api_key)
 
     # -------------------------------------------------------------------------
     # Catalog Search
@@ -290,13 +280,7 @@ class CatalogService:
         Returns:
             Tuple of (offers, total_count)
         """
-        logger.info(
-            "Searching catalog at %s (connection=%s)",
-            provider_address,
-            connection_id,
-        )
-
-        client = await self._get_edc_client(connection_id)
+        client = await self._get_edc_client(connection_id, provider_address)
 
         # Build query spec with filters
         query_spec = None
@@ -319,28 +303,18 @@ class CatalogService:
         if filter_expressions:
             query_spec = {"filterExpression": filter_expressions}
 
-        # Request catalog
-        catalog = await client.request_catalog(
-            counter_party_address=provider_address,
-            counter_party_id=provider_bpn,
-            query_spec=query_spec,
-        )
+        try:
+            async with client:
+                catalog = await client.request_catalog(
+                    counter_party_address=provider_address,
+                    counter_party_id=provider_bpn,
+                    query_spec=query_spec,
+                )
+            datasets = catalog_datasets(catalog)
+        except EDCClientError as exc:
+            raise CatalogServiceError("EDC catalog request failed") from exc
 
-        # Extract datasets
-        datasets = catalog.get("dcat:dataset", catalog.get("dataset", []))
-        if isinstance(datasets, dict):
-            datasets = [datasets]
-
-        # Transform to domain models
-        offers = []
-        for dataset in datasets:
-            try:
-                offer = CatalogOffer.from_dcat_dataset(dataset, provider_bpn)
-                offers.append(offer)
-            except Exception as e:
-                logger.warning("Failed to parse catalog dataset: %s", e)
-                continue
-
+        offers = [CatalogOffer.from_dcat_dataset(dataset, provider_bpn) for dataset in datasets]
         total = len(offers)
 
         # Apply pagination
@@ -472,13 +446,7 @@ class CatalogService:
         Raises:
             CatalogServiceError: If negotiation fails to start
         """
-        logger.info(
-            "Initiating negotiation for asset %s with %s",
-            asset_id,
-            provider_address,
-        )
-
-        client = await self._get_edc_client(connection_id)
+        client = await self._get_edc_client(connection_id, provider_address)
         connection = await asyncio.to_thread(self.conn_manager.get_connection, connection_id)
 
         if not connection or connection.disconnect_requested:
@@ -491,16 +459,16 @@ class CatalogService:
             "policy": policy,
         }
 
-        # Initiate negotiation via EDC
         try:
-            result = await client.initiate_negotiation(
-                counter_party_address=provider_address,
-                protocol="dataspace-protocol-http",
-                offer=offer,
-                counter_party_id=provider_bpn,
-            )
-        except Exception as e:
-            raise CatalogServiceError(f"Failed to initiate negotiation: {e}", cause=e)
+            async with client:
+                result = await client.initiate_negotiation(
+                    counter_party_address=provider_address,
+                    protocol="dataspace-protocol-http",
+                    offer=offer,
+                    counter_party_id=provider_bpn,
+                )
+        except EDCClientError as exc:
+            raise CatalogServiceError("EDC negotiation request failed") from exc
 
         edc_negotiation_id = result.get("@id") or result.get("id")
         if not edc_negotiation_id:
@@ -543,7 +511,7 @@ class CatalogService:
         Returns:
             Updated negotiation state or None if not found
         """
-        negotiation = self.conn_manager.get_negotiation(negotiation_id)
+        negotiation = await asyncio.to_thread(self.conn_manager.get_negotiation, negotiation_id)
         if negotiation is None:
             return None
 
@@ -553,44 +521,24 @@ class CatalogService:
 
         # Fetch current state from EDC
         try:
-            client = await self._get_edc_client(negotiation.connection_id)
-            edc_state = await client.get_negotiation(edc_negotiation_id)
+            client = await self._get_edc_client(
+                negotiation.connection_id, negotiation.metadata.get("provider_address")
+            )
+            async with client:
+                edc_state = await client.get_negotiation(edc_negotiation_id)
 
-            if edc_state:
-                # Map EDC state to our state
-                state_str = edc_state.get("state", "").upper()
-                state_map = {
-                    "INITIAL": ContractState.INITIAL,
-                    "REQUESTING": ContractState.REQUESTING,
-                    "OFFERED": ContractState.OFFERED,
-                    "AGREEING": ContractState.AGREEING,
-                    "AGREED": ContractState.AGREED,
-                    "VERIFYING": ContractState.VERIFYING,
-                    "VERIFIED": ContractState.VERIFIED,
-                    "FINALIZED": ContractState.FINALIZED,
-                    "TERMINATED": ContractState.TERMINATED,
-                    "ERROR": ContractState.ERROR,
-                }
-                new_state = state_map.get(state_str, negotiation.state)
+            updated = _negotiation_update(negotiation, edc_negotiation_id, edc_state)
+            if updated is not None and await asyncio.to_thread(
+                self.conn_manager.refresh_negotiation,
+                updated,
+                expected_updated_at=negotiation.updated_at,
+            ):
+                return updated
+        except Exception:
+            logger.warning("Failed to refresh EDC negotiation. Reading the last saved state.")
 
-                # Get agreement ID if finalized
-                agreement_id = edc_state.get("contractAgreementId")
-
-                # Update our record
-                negotiation.state = new_state
-                if agreement_id:
-                    negotiation.agreement_id = agreement_id
-                negotiation.updated_at = datetime.now(timezone.utc)
-
-                if not await asyncio.to_thread(
-                    self.conn_manager.refresh_negotiation, negotiation
-                ):
-                    return None
-
-        except Exception as e:
-            logger.warning("Failed to fetch EDC negotiation state: %s", e)
-
-        return negotiation
+        # A concurrent refresh or disconnect may have finished during the call.
+        return await asyncio.to_thread(self.conn_manager.get_negotiation, negotiation_id)
 
     async def list_negotiations(
         self,

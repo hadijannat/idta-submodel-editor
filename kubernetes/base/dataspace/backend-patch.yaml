@@ -1,0 +1,82 @@
+# What the backend needs to use the component: the queue, the switch, the
+# keys and the addresses of the services. The addresses are built from the
+# Service names in dataspace-config, so they follow a namePrefix. Without
+# them the backend uses the names built into it, which carry no prefix.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: submodel-editor-backend
+spec:
+  template:
+    spec:
+      containers:
+      - name: backend
+        env:
+        # This component has no Magic Import consumer.
+        - name: MAGIC_IMPORT_ENABLED
+          value: "false"
+        - name: REDIS_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: REDIS_HOST
+        - name: VAULT_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: VAULT_HOST
+        - name: DTR_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: DTR_HOST
+        - name: EDC_CONTROL_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_CONTROL_PLANE_HOST
+        - name: EDC_DATA_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_DATA_PLANE_HOST
+        - name: BASYX_AAS_SERVER_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: BASYX_AAS_SERVER_HOST
+        - name: CELERY_BROKER_URL
+          value: "redis://$(REDIS_HOST):6379/0"
+        - name: CELERY_RESULT_BACKEND
+          value: "redis://$(REDIS_HOST):6379/0"
+        - name: DATASPACE_CACHE_DIR
+          value: "/app/cache/dataspace"
+        - name: FEATURE_FLAGS_DIR
+          value: "/app/cache/dataspace/runtime"
+        - name: DATASPACE_ENABLED
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: DATASPACE_ENABLED
+        - name: VAULT_URL
+          value: "http://$(VAULT_HOST):8200"
+        - name: VAULT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: VAULT_DEV_ROOT_TOKEN
+        - name: EDC_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_API_KEY
+        # Stored in each connection when it is created. The worker reads them
+        # from there.
+        - name: DTR_URL
+          value: "http://$(DTR_HOST):4003"
+        - name: EDC_CONTROL_PLANE_URL
+          value: "http://$(EDC_CONTROL_PLANE_HOST):19192"
+        - name: EDC_DATA_PLANE_URL
+          value: "http://$(EDC_DATA_PLANE_HOST):19291"
+        - name: BASYX_AAS_SERVER_URL
+          value: "http://$(BASYX_AAS_SERVER_HOST):4001"

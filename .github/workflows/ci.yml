@@ -95,9 +95,11 @@ jobs:
         run: kubectl version --client
 
       # Render the base and overlays with and without optional components.
-      # Catch stale Service names and unresolved Kubernetes references.
+      # Reject invalid Service addresses, selectors, references and worker wiring.
       - name: Render Kubernetes manifests and check addresses
-        run: python .github/scripts/check_kubernetes_addresses.py
+        run: |
+          python .github/scripts/check_kubernetes_addresses.py
+          python .github/scripts/verify_kubernetes_component.py
 
   backend:
     runs-on: ubuntu-latest

@@ -9,6 +9,74 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Kubernetes dataspace integration · 2026-12-20
+
+**P1 · Resolved for the sandbox.** Enabling the component changed all four
+editor Deployment and Service selectors. Existing deployments could reject
+the update while Services lost their endpoints. Component labels now stay
+on component resources. Existing installations with the former selectors
+still need the [migration procedure](docs/features/dataspace-publishing.md#overlay-compatibility-and-recovery).
+
+**P1 · Resolved.** A worker with no queue filter read the default, PDF and
+dataspace queues. It also read a test file under the editor's settings
+directory. The worker now subscribes only to `dataspace` and mounts its own
+subdirectory after API readiness. It receives the same EDC management URL
+as the API so the endpoint-scoped key works on prefixed Services. The
+scheduler omits PDF cleanup when Magic Import is disabled.
+
+**P2 · Resolved for the sandbox.** A Redis failure could fail both worker
+probes and interrupt in-flight work. Only readiness uses a broker ping now.
+The worker runs in the foreground and container restarts follow process
+exit. Upgrade instructions keep workers and Beat stopped until the API
+rollout and saved switch verification finish.
+
+**P2 · Resolved.** A bare Redis ping returned exit status zero during a slow
+append-only recovery even though the reply said `LOADING`. Readiness now
+uses `redis-cli -e ping` and liveness stays independent. A local Redis 7
+reload rejected readiness until all 400 synthetic keys were available.
+
+**P2 · Resolved.** The old address check accepted a misspelled Service,
+a wrong namespace and an unserved port. The checker now rejects each one,
+checks required references including `envFrom`, and redacts Secret-derived
+diagnostics. The existing overlay prefixes and host name references remain.
+The registry and connector now use the expected database roles, startup
+dependencies and probes. PostgreSQL logged failed column conversions when
+Hibernate attempted to rewrite the registry's Liquibase schema. The
+Kubernetes component lets Liquibase own the DTR schema.
+
+**P2 · Resolved.** The new component supplies a management key to the API.
+The existing catalog path paired that key with a saved URL, then called
+the real Tractus-X client with obsolete arguments and failed before sending
+a request. The client now uses the configured management base and shares
+the health check’s endpoint and key checks. Only operator-approved provider
+addresses can start catalog or negotiation traffic. The default list is
+empty. HTTP transport tests cover key scope, rotation, refused redirects,
+malformed response bodies, negotiation persistence and closure of client
+sessions. The client no longer logs full provider URLs for these operations.
+
+**P2 · Resolved.** A malformed or late EDC status reply could replace a
+valid agreement. The service validates the state, agreement ID and any
+returned negotiation ID before writing a separate copy. A revision check
+keeps newer records intact. Failed writes leave the previous result visible.
+Catalog readers validate the dataset list once and reject unusable offers
+instead of generating IDs or omitting records. The regression tests use
+a mock HTTP transport and read saved negotiations from a temporary store.
+
+**Evidence.** The workflow helper tests cover addresses and redaction.
+`.github/scripts/verify_kubernetes_component.py` checks the actual base and both
+overlays with the sandbox off and on. The Celery routing test covers both
+Magic Import settings. With the local stock images, direct DTR create, update
+and delete returned 201, 204 and 204. Separate reads returned 200, 200
+and 404. The EDC asset query returned 401 without its key and 200 with it.
+During a broker outage three original sandbox withdrawals survived restart
+and completed before deletion.
+
+**Limits.** Those service checks used Docker with rendered development
+settings and disposable volumes. The DTR test used a synthetic descriptor
+and an explicit tenant. The editor's sandbox does not write to the DTR.
+Static checks do not prove cluster network enforcement, multi-node storage
+semantics, authenticated exchange or safe migration of existing installations.
+
 ### Dataspace withdrawal and retries · 2026-12-20
 
 **P1 · Resolved.** In `backend/app/routers/dataspace.py`, disconnect deleted

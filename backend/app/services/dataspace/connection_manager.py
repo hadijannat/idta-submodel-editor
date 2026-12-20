@@ -589,13 +589,18 @@ class ConnectionManager:
         return ContractNegotiation.from_dict(data)
 
     @_serialized
-    def refresh_negotiation(self, negotiation: ContractNegotiation) -> bool:
-        """A status read finishing after cleanup must never re-create a child."""
+    def refresh_negotiation(
+        self, negotiation: ContractNegotiation, *, expected_updated_at: datetime | None = None
+    ) -> bool:
+        """A late provider reply must not undo cleanup or replace a newer reply."""
         existing = self.get_negotiation(negotiation.negotiation_id)
         if not existing or existing.connection_id != negotiation.connection_id:
             return False
+        if expected_updated_at is not None and existing.updated_at != expected_updated_at:
+            return False
         if not self.get_connection(existing.connection_id):
             return False
+        negotiation.updated_at = _next_revision(existing.updated_at)
         self._save_negotiation(negotiation)
         return True
 

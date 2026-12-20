@@ -5,18 +5,45 @@ metadata:
   labels:
     app.kubernetes.io/name: idta-submodel-editor
     app.kubernetes.io/component: dtr
+    app.kubernetes.io/part-of: dataspace
 spec:
   replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: idta-submodel-editor
       app.kubernetes.io/component: dtr
+      app.kubernetes.io/part-of: dataspace
   template:
     metadata:
       labels:
         app.kubernetes.io/name: idta-submodel-editor
         app.kubernetes.io/component: dtr
+        app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
+      initContainers:
+      # The DTR stops when it starts before Postgres accepts connections. This
+      # waits for Postgres, as "depends_on" does in Docker Compose.
+      - name: wait-for-postgres
+        image: postgres:15-alpine
+        imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - until pg_isready -h "$(POSTGRES_HOST)" -p 5432; do sleep 2; done
+        env:
+        - name: POSTGRES_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: POSTGRES_HOST
+        resources:
+          requests:
+            memory: "16Mi"
+            cpu: "10m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
       containers:
       - name: dtr
         image: tractusx/sldt-digital-twin-registry:0.4.3
@@ -33,6 +60,12 @@ spec:
             memory: "1Gi"
             cpu: "500m"
         env:
+        # The local profile starts without an identity provider and accepts
+        # unauthenticated requests. The included NetworkPolicy restricts
+        # port 4003 to the API and worker in this namespace. Use a private
+        # sandbox with a network plugin that enforces the policy.
+        - name: SPRING_PROFILES_ACTIVE
+          value: "local"
         - name: SERVER_PORT
           value: "4003"
         # Service names from dataspace-config. They follow a namePrefix, and the
@@ -56,8 +89,10 @@ spec:
               key: DTR_DB_PASSWORD
         - name: SPRING_DATASOURCE_DRIVER_CLASS_NAME
           value: "org.postgresql.Driver"
+        # The stock image uses its Liquibase changelog. A second schema
+        # writer attempts incompatible column conversions on PostgreSQL.
         - name: SPRING_JPA_HIBERNATE_DDL_AUTO
-          value: "update"
+          value: "none"
         - name: REGISTRY_IDTYPE_URL
           valueFrom:
             configMapKeyRef:
@@ -68,6 +103,13 @@ spec:
             configMapKeyRef:
               name: dataspace-config
               key: DTR_ALLOW_ALL_TENANTS
+        # The tenant that owns the registry: the participant of the EDC. The
+        # DTR does not start without it.
+        - name: REGISTRY_IDM_OWNINGTENANTID
+          valueFrom:
+            secretKeyRef:
+              name: dataspace-secrets
+              key: EDC_PARTICIPANT_ID
         livenessProbe:
           httpGet:
             path: /actuator/health
