@@ -129,6 +129,8 @@ def main():
                 REVISION,
                 "src/AasxCsharpLibrary",
                 "src/AasCore.Aas3_1",
+                "src/Contracts",
+                "src/AasxServerDB",
             ],
             check=True,
             stdout=subprocess.PIPE,

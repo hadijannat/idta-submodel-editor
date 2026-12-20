@@ -64,3 +64,9 @@ Extended attachments still return invalid media. Unchanged no-db GET always retu
 RX4a fixes how the local derivative writes AAS files. Earlier builds emitted internal serializer `$id` references on save, which produced malformed AAS JSON. Saves now go through the native AAS serializer instead. Any affected file should be re-exported from the original reviewed input. Never repair such files by only stripping the `$id` references. The tests confirm full structural equality of the P-402 model after one JSON resave, with both SVG attachments preserved exactly. They also confirm that fresh environment-only saves produce JSON and XML with the expected MIME types. This change makes no claim about converting attachments between formats.
 
 The extended run covered 72 guide packages, both P-402 variants and the original Loopline battery. All 75 JSON models matched after save and reopen. To add cases, put synthetic packages with filenames ending in `-json.aasx` in the temporary cases directory before the test build.
+
+## Native SQLite override (local derivative only)
+
+In this local derivative only, stock NuGet restore flagged [GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q) for SQLitePCLRaw.lib.e_sqlite3 2.1.10. We replaced both Linux arm64 and x64 native libraries with those from [SourceGear.sqlite3 3.55.0](https://www.nuget.org/packages/SourceGear.sqlite3/3.55.0). The builder checks both SHA-256 digests. The process reported 3.55.0 on all three launches. The stock deps manifest and inactive runtime files remain in the base. This change makes no wider security claims.
+
+Docker labels the stock image `linux/arm64`. Its .NET process reported `linux-x64` and mapped the x64 library under emulation. The original process selected system SQLite 3.45.1. The derivative explicitly selects the embedded provider. Only x64 has runtime evidence, and this lab requires x64 emulation on ARM hosts.

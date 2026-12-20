@@ -60,6 +60,53 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
         self.assertFalse(self.out.exists())
 
+    def test_build_binds_inspected_context_and_pinned_dirs(self):
+        import io
+        import tarfile
+
+        dirs = [
+            "src/AasxCsharpLibrary",
+            "src/AasCore.Aas3_1",
+            "src/Contracts",
+            "src/AasxServerDB",
+        ]
+        buf, data = io.BytesIO(), b"db\n"
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            info = tarfile.TarInfo("src/AasxServerDB/x.cs")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        digest = "sha256:" + "a" * 64
+        calls, seen = [], []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            if "inspect" in cmd:
+                return mock.Mock(stdout="unix:///var/run/docker.sock\n")
+            if "archive" in cmd:
+                return mock.Mock(stdout=buf.getvalue())
+            Path(cmd[cmd.index("--iidfile") + 1]).write_text(digest)
+            return mock.Mock()
+
+        def stub(root):
+            seen.append((root / "src/AasxServerDB/x.cs").read_bytes())
+
+        with (
+            clean_env(),
+            mock.patch("build.patch", side_effect=stub),
+            mock.patch("build.shutil.copyfile"),
+        ):
+            self.run_main(run)
+
+        inspect, archive, docker = calls
+        self.assertEqual(inspect[3], "desktop-linux")
+        self.assertEqual(archive[archive.index(build.REVISION) + 1 :], dirs)
+        self.assertEqual(
+            (docker[1:3], docker[4:6]),
+            (["--context", "desktop-linux"], ["--builder", "desktop-linux"]),
+        )
+        self.assertEqual(seen, [data])
+        self.assertEqual(self.out.read_text(), digest + "\n")
+
     def test_existing_output_preserved(self):
         self.out.write_text("keep\n")
         run = mock.Mock()

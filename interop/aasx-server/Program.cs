@@ -5,6 +5,17 @@ using System.IO.Packaging;
 using System.Net.Mime;
 using System.Text.Json.Nodes;
 using AdminShellNS;
+using System.Reflection;
+
+var init = Assembly.Load("AasxServerDB")
+    .GetType("AasxServerDB.SqliteProviderInitializer", throwOnError: true)!;
+(init.GetMethod("Initialize", BindingFlags.Public | BindingFlags.Static)
+    ?? throw new MissingMethodException("Initialize")).Invoke(null, null);
+var ver = (string?)(init.GetProperty("ActiveLibraryVersion")
+    ?? throw new MissingMemberException("ActiveLibraryVersion")).GetValue(null);
+Console.WriteLine($"SQLite version: {ver}");
+if (ver != "3.55.0")
+    throw new InvalidOperationException($"Expected SQLite 3.55.0, got '{ver}'");
 
 const string Json = "/cases/one-json.aasx", Xml = "/cases/one-xml.aasx";
 const string Logo = "/aasx/files/company-logo.svg", Mark = "/aasx/files/test-marking.svg";

@@ -14,4 +14,4 @@ FROM receiver AS test
 WORKDIR /AasxServerBlazor
 COPY --from=build /o/Test.dll /o/Test.runtimeconfig.json ./
 COPY cases /cases
-RUN --network=none dotnet Test.dll
+RUN --network=none dotnet exec --depsfile AasxServerBlazor.deps.json --runtimeconfig AasxServerBlazor.runtimeconfig.json Test.dll
