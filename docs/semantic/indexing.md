@@ -278,3 +278,64 @@ The importer now accepts the IEC TC3 example form `0112/2///61360_7#CAA000#001` 
 Both spellings keep their version suffix. When they share a code, they remain two independent identities throughout import and resolution. The logic is in `backend/app/services/semantic/normalize.py` and `prepare.py`.
 
 Live validation against licensed CDD data is still pending.
+
+## IEC CDD class and property exports
+
+The `iec_cdd` provider reads a `.cdd.zip` operator archive. It is meant for authorized internal use only. An admin must hold the licence and must verify the source SHA-256 before publishing. This project has no IEC endorsement.
+
+The dialect is narrow. Its layout follows the [AASX Package Explorer CDD parser](https://github.com/eclipse-aaspe/package-explorer/blob/87120be6012545ae44d1ba9ab45123471902d00f/src/AasxDictionaryImport/Cdd/Parser.cs), used as a layout reference only. Formula handling follows the cached-value limitation documented in the [xlrd documentation](https://xlrd.readthedocs.io/en/latest/).
+
+### Exact minimal layout
+
+The archive holds exactly three flat members.
+
+- `release.json` holds `{"format": "iec-cdd-tstm/1", "release": "<version>"}` and the release must equal `--version`
+- `export_class_TSTM-<slug>.xls` is a BIFF8 workbook with one visible worksheet
+- `export_property_TSTM-<slug>.xls` uses the same slug
+
+Each sheet needs exactly one `#PROPERTY_ID` header row. The row must contain the code column, the version column `MDC_P002_1` and at least one `MDC_P004_1.<lang>` name column. Header names are case-sensitive and must be unique.
+
+### Field mapping
+
+| Header | Sheet | Output |
+| --- | --- | --- |
+| `MDC_P001_5` | class | code part of `canonicalId` |
+| `MDC_P001_6` | property | code part of `canonicalId` |
+| `MDC_P002_1` | both | version part of `canonicalId`, zero-padded to three digits |
+| `MDC_P004_1.<lang>` | both | `preferredName` |
+| `MDC_P005.<lang>` | both | `definition` |
+| `MDC_P010` | class | superclass reference |
+| `MDC_P014`, `MDC_P090` | class | property references, merged into `propertyIds` |
+| `MDC_P022` | property | `datatypeHint` |
+| `MDC_P023` | property | `unitHint` |
+| `MDC_P041` | property | `unitId` when it is an IRDI |
+
+Relationships are limited to the superclass link and class-to-property links. References use the placeholder forms `<CODE>` or `<CODE>#<VER>`. Lists are comma-separated and may be wrapped in `( )` or `{ }`, for example `(<CODE>#<VER>, <CODE>)`. References resolve only within the same archive. A bare `<CODE>` must match exactly one version. A class may have at most 512 references, and a superclass chain may be at most 64 levels deep. Cyclic references, duplicates on the same row, unresolved or ambiguous references reject the archive.
+
+### Critical limitations and loss
+
+- Formula cells, dates, booleans, error cells and extra sheets reject the whole archive
+- Superclass links are flattened into effective `propertyIds`
+- Datatypes and units become plain hints
+- Comment rows, unused columns and unit codes that are not IRDIs are dropped and counted in the loss report
+- Error messages name the failed check and do not quote cell values
+
+### Repeatable CLI example
+
+Run from the repo root with Python 3 on macOS or Linux. The store root is a fresh private temporary directory.
+
+    export PYTHONPATH=backend
+    ROOT=$(python -c "import tempfile,os; print(os.path.realpath(tempfile.mkdtemp()))")
+    SRC=backend/tests/fixtures/cdd/fiction.cdd.zip
+    SHA=$(python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$SRC")
+    RID=$(python backend/scripts/semantic_release.py publish --root "$ROOT" \
+      --org demo-org --provider iec_cdd --source "$SRC" --sha256 "$SHA" \
+      --rights internal-use --expires-at 2030-01-01T00:00:00+00:00 \
+      --version lab-1 --licence DEMO-ONLY \
+      | python -c "import json,sys; print(json.load(sys.stdin)['release_id'])")
+    python backend/scripts/semantic_release.py activate --root "$ROOT" \
+      --org demo-org --provider iec_cdd --release-id "$RID"
+    python backend/scripts/semantic_release.py status --root "$ROOT" \
+      --org demo-org --provider iec_cdd
+
+The synthetic fixture yields two classes and two properties. A later archive containing a formula failed to publish, and the previous active release stayed in service.

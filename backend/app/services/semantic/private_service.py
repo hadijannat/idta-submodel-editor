@@ -261,13 +261,14 @@ def lookup(
             )
         finally:
             conn.close()
-        if kv.get("adapter") == "eclass_get":
+        if kv.get("adapter") in ("eclass_get", "cdd_tstm"):
             loss = json.loads(kv.get("loss_json") or "null")
             if not isinstance(loss, dict) or not all(
-                isinstance(k, str) and type(v) is int for k, v in loss.items()
+                isinstance(k, str) and type(v) is int and v >= 0
+                for k, v in loss.items()
             ):
                 raise PrivateLookupError("release unavailable")
-            out["sourceFormat"] = "eclass_get"
+            out["sourceFormat"] = kv["adapter"]
             out["projectionLoss"] = loss
         if query.op == "search":
             entries, total = asyncio.run(

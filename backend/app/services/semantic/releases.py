@@ -131,8 +131,8 @@ class ReleaseStore:
             ):
                 raise ValueError("semantic_meta mismatch")
             if "adapter" in kv and (
-                kv["adapter"] != "eclass_get"
-                or provider != "eclass"
+                {"eclass_get": "eclass", "cdd_tstm": "iec_cdd"}.get(kv["adapter"])
+                != provider
                 or "loss_json" not in kv
             ):
                 raise ValueError("semantic_meta adapter mismatch")

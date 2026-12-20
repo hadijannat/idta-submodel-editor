@@ -9,6 +9,16 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM5b2 · 2026-12-20
+
+Added the `iec_cdd` adapter for operator `.cdd.zip` archives with strict ZIP checks, a BIFF8 preflight and class and property projection with a loss report. The dialect is narrow and covers only layout notes from the pinned AASX Package Explorer parser and the xlrd cached formula limitation. This work has no IEC endorsement.
+
+Evidence covers 51 new tests, 284 semantic tests and 592 selected tests passing on Python 3.11 and 3.14. Full local pytest counts are 5,527 passed and 23 skipped. CLI publish, activate and status verified 4 records. A formula archive was rejected and the previous release was retained.
+
+**P1** The adapter has only been checked against a synthetic fixture. Real TSTM exports may use columns, encodings or formulas that cause rejection or silent field loss.
+
+**Remedy** A licensed admin validates one authorized real export in a private environment, reviews the loss counts and records the outcome before any production activation.
+
 ### SEM5b1 · 2026-12-20
 
 **P1 resolved.** The importer rejected the IEC TC3 example form `0112/2///61360_7#CAA000#001`. `normalize.py` and `prepare.py` now accept it. They also preserve the two-slash project spelling (`0112//2///61360_7#CBA031#001`), keep the version and treat the two spellings as independent identities. Separate test data covers both spellings with the same code. Coverage is 233 semantic tests within 541 targeted, on Python 3.11 and 3.14. A clean backend run passed 5,476 tests with 23 skips.

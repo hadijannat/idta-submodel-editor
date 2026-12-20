@@ -61,6 +61,7 @@ A separate invocation of the opt-in lab tests passed all 16 receiver checks and 
 | SEM4b · Private release lookup | Done locally | `private_semantic.py` and `private_service.py` gate private reads by OIDC claims and org scope. They serve immutable read-only SQLite. 192 semantic tests pass on Python 3.11 and 3.14 within 500 targeted tests each. Tests use locally signed RS256 tokens with a pinned JWKS | No authoritative ECLASS or IEC CDD release has been loaded. No run against an external IDP has taken place. |
 | SEM5a · ECLASS adapter | Verified locally | Offline `.eclass.json` envelope import for five endpoints with digest binding, `eclass_get` provenance and loss counters, 205 semantic checks within 513 targeted checks pass on Python 3.11 and 3.14 using synthetic fixtures | Validation against licensed real responses, broader schema coverage, `propertyValueConstraints` support |
 | SEM5b1 · IEC identifiers | Implemented in offline tests only | 233 semantic tests within 541 targeted, on Python 3.11 and 3.14. Separate test data for both spellings with the same code | Live licensed validation |
+| SEM5b2 · IEC CDD TSTM | Done for synthetic fixture | 51 new tests, 284 semantic, 592 selected on Python 3.11 and 3.14, full local pytest 5,527 passed and 23 skipped | No authorized real CDD export validated yet |
 
 ## Boundaries
 

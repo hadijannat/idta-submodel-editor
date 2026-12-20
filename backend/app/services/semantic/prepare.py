@@ -145,8 +145,9 @@ def build_snapshot(
         raise ValueError("expected_sha256 must be 64 lowercase hex chars")
     work, source = Path(work), Path(source)
     suffix = source.suffix.lower()
-    if suffix not in (".json", ".csv"):
-        raise ValueError("Source must be .json or .csv")
+    cdd = source.name.endswith(".cdd.zip")
+    if suffix not in (".json", ".csv") and not cdd:
+        raise ValueError("Source must be .json, .csv or .cdd.zip")
     if os.path.realpath(source) != str(source.absolute()):
         raise ValueError("Symlinks are not allowed in source path")
     adapter = source.name.endswith(".eclass.json")
@@ -154,6 +155,8 @@ def build_snapshot(
         provider != "eclass" or not isinstance(release, str) or not release
     ):
         raise ValueError("eclass_get needs provider eclass and explicit release")
+    if cdd and (provider != "iec_cdd" or not isinstance(release, str) or not release):
+        raise ValueError("cdd_tstm needs provider iec_cdd and explicit release")
     _check_work(work)
 
     fd = os.open(
@@ -175,7 +178,12 @@ def build_snapshot(
 
     snap, out = work / f"snapshot{suffix}", work / "semantic.sqlite"
     loss = None
-    if adapter:
+    if cdd:
+        from app.services.semantic import cdd_tstm
+
+        entries, loss = cdd_tstm.project(data, release)
+        del data
+    elif adapter:
         from app.services.semantic import eclass_get
 
         env = strict_json(data.decode("utf-8"))
@@ -183,6 +191,7 @@ def build_snapshot(
         if not isinstance(env, dict):
             raise ValueError("eclass_get envelope must be an object")
         entries, loss = eclass_get.project(env, release)
+    if adapter or cdd:
         if (
             not isinstance(entries, list)
             or not all(isinstance(e, dict) for e in entries)
@@ -192,7 +201,7 @@ def build_snapshot(
                 for k, v in loss.items()
             )
         ):
-            raise ValueError("invalid eclass_get projection")
+            raise ValueError("invalid adapter projection")
     else:
         try:
             sfd = os.open(
@@ -235,10 +244,10 @@ def build_snapshot(
                 [("provider", provider), ("source_sha256", expected_sha256)]
                 + (
                     [
-                        ("adapter", "eclass_get"),
+                        ("adapter", "cdd_tstm" if cdd else "eclass_get"),
                         ("loss_json", json.dumps(loss, sort_keys=True)),
                     ]
-                    if adapter
+                    if adapter or cdd
                     else []
                 ),
             )
