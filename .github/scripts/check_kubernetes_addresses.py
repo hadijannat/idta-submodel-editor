@@ -8,21 +8,13 @@ that way keeps pointing at a name that no longer exists.
 
 This script renders ``kubernetes/base`` and every overlay with
 ``kubectl kustomize``, as they are and with every component of the base
-switched on in a copy. For each render it reports:
+switched on in a copy. Resolve the effective container environment, named
+Services and TCP ports in each namespace. Reject missing sources and keys,
+unresolved references and unknown hosts. Ingress hosts, loopback and
+explicitly documented external hosts are accepted.
 
-- an address whose host is the name a Service has without the prefix, while
-  the render has no Service of that name,
-- a ``$(NAME)`` in a container setting that Kubernetes would not fill in,
-- a setting that reads a ConfigMap or Secret key the render does not have.
-
-Hosts that are no Service of the manifests, such as an external Redis, are
-listed and not counted as errors.
-
-A value of a Secret is checked like any other, and no message shows it, nor
-the name of the Secret or of its key. A setting that reads a Secret is
-reported by its workload, container and variable. A setting built from one
-is shown as the manifest writes it, with ``$(NAME)`` not filled in, and a
-host found in such a value is not listed.
+Never log a Secret, its keys, or the addresses and ports derived from it.
+Diagnostics identify the workload and field without printing raw values.
 
 Run it from anywhere in the repository. It needs ``kubectl`` and PyYAML.
 """
@@ -38,13 +30,17 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 MANIFESTS = REPOSITORY / "kubernetes"
 
-LOCAL_HOSTS = {"localhost", "0.0.0.0", "127.0.0.1", "::1"}
-# The host follows a user and password, if the address has them.
-ADDRESS = re.compile(r"[a-z][a-z0-9+.:-]*://(?:[^/@\s,\"']*@)?([^/:\s,\"'@]+)")
+LOCAL_HOSTS = {"localhost", "0.0.0.0", "127.0.0.1", "::1", "::"}
+EXTERNAL_HOSTS: dict[str, str] = {}
+DEFAULT_PORTS = {"http": 80, "https": 443, "redis": 6379, "postgresql": 5432, "amqp": 5672}
+ADDRESS = re.compile(r"""[a-zA-Z][a-zA-Z0-9+.\-]*://[^/\s,;?#"'<>]*""")
+HOST_PORT = re.compile(r"(?P<host>[A-Za-z0-9][A-Za-z0-9.\-]*|\[[0-9A-Fa-f:.]+\]):(?P<port>[0-9]+)")
+HOST_KEY = re.compile(r"(^|_)HOST(?:NAME)?$")
 REFERENCE = re.compile(r"\$\(([A-Za-z_][A-Za-z0-9_.-]*)\)")
 
 Document = dict[str, Any]
@@ -87,28 +83,63 @@ def unfilled(raw: str, environment: dict[str, str]) -> list[str]:
     return [name for name in referenced(raw) if name not in environment]
 
 
+def addresses(value: str, key: str = "", siblings: dict[str, str] | None = None) -> Iterable[tuple[str, int | None]]:
+    """Parse URL authorities, bare host:port and related FOO_HOST/FOO_PORT keys.
+
+    A malformed authority or port produces a rejected address. Do not print
+    the matched text or parser exception, which can include credentials.
+    """
+    found = False
+    for match in ADDRESS.finditer(value):
+        found = True
+        try:
+            url = urlsplit(match.group(0))
+            port = url.port
+            if not url.hostname or url.netloc.endswith(":"):
+                raise ValueError
+            yield url.hostname, port if port is not None else DEFAULT_PORTS.get(url.scheme)
+        except ValueError:
+            yield "", None
+    if found:
+        return
+
+    text = value.strip()
+    pair = HOST_PORT.fullmatch(text)
+    if pair:
+        yield pair["host"].strip("[]"), parse_port(pair["port"])
+    elif HOST_KEY.search(key) and text:
+        port = (siblings or {}).get(port_key(key))
+        yield text.strip("[]"), parse_port(port) if port is not None else None
+
+
+def parse_port(value: str) -> int:
+    """Return zero for an invalid port. A Service cannot expose port zero."""
+    return int(value) if re.fullmatch(r"[0-9]{1,5}", value) else 0
+
+
+def port_key(key: str) -> str:
+    return HOST_KEY.sub(r"\1PORT", key)
+
+
 def hosts(value: str) -> list[str]:
-    """The host of every ``scheme://host`` in a text."""
-    return ADDRESS.findall(value)
+    return [host for host, _ in addresses(value)]
 
 
 def service_names(documents: Iterable[Document]) -> set[str]:
     return {d["metadata"]["name"] for d in documents if d.get("kind") == "Service"}
 
 
-def service_of(host: str, namespaces: set[str]) -> str:
-    """The Service name in a host, which can carry the namespace.
+def namespace(document: Document) -> str:
+    return document["metadata"].get("namespace") or "default"
 
-    ``name.namespace.svc`` and ``name.namespace.svc.cluster.local`` name the
-    Service ``name``, and so does ``name.namespace`` for a namespace of the
-    render. Any other host is returned as it is.
-    """
+
+def service_key(host: str, current: str) -> tuple[str, str] | None:
     labels = host.split(".")
-    if len(labels) >= 3 and labels[2] == "svc":
-        return labels[0]
-    if len(labels) == 2 and labels[1] in namespaces:
-        return labels[0]
-    return host
+    if len(labels) == 1:
+        return current, host
+    if len(labels) == 2 or labels[2:] in (["svc"], ["svc", "cluster", "local"]):
+        return labels[1], labels[0]
+    return None
 
 
 def pod_specs(document: Document) -> list[Document]:
@@ -124,163 +155,162 @@ def pod_specs(document: Document) -> list[Document]:
     return []
 
 
-def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str], set[str], int]:
-    """Check one render.
-
-    ``plain_services`` are the Service names of the render without a prefix.
-    Returns the errors, the hosts that are no Service of the manifests, and
-    the number of addresses looked at.
-    """
-    services = service_names(documents)
+def check(
+    documents: list[Document],
+    plain_services: set[str],
+    *,
+    external_hosts: dict[str, str] | None = None,
+) -> tuple[list[str], set[str], int]:
+    """Return errors, explicitly permitted external hosts, and the number of addresses checked."""
+    allowed = EXTERNAL_HOSTS if external_hosts is None else external_hosts
+    services = {
+        (namespace(d), d["metadata"]["name"]): {
+            p["port"] for p in (d.get("spec") or {}).get("ports") or [] if p.get("protocol", "TCP") == "TCP"
+        }
+        for d in documents if d.get("kind") == "Service"
+    }
+    ingress = {
+        rule["host"].lower()
+        for d in documents if d.get("kind") == "Ingress"
+        for rule in (d.get("spec") or {}).get("rules") or [] if rule.get("host")
+    }
     errors: list[str] = []
-    stored: dict[tuple[str, str], dict[str, str]] = {}
+    external: set[str] = set()
+    seen = 0
+
+    def inspect(
+        current: str, where: str, key: str, value: str, siblings: dict[str, str], hidden: bool = False
+    ) -> None:
+        nonlocal seen
+        for host, port in addresses(value, key, siblings):
+            seen += 1
+            host = host.lower().removesuffix(".")
+            target = service_key(host, current)
+            if not host or (port is not None and not 0 < port <= 65535):
+                problem = "invalid host or port"
+            elif host in LOCAL_HOSTS:
+                continue
+            elif target in services:
+                if port is None or port in services[target]:
+                    continue
+                problem = f"Service {target[1]!r} in {target[0]} does not expose TCP port {port}"
+            elif host in ingress:
+                continue
+            elif host in allowed and allowed[host].strip():
+                if not hidden:
+                    external.add(host)
+                continue
+            else:
+                hint = " (check the overlay prefix)" if target and target[1] in plain_services else ""
+                problem = f"no matching Service for {host!r} from namespace {current}{hint}"
+            errors.append(f"{where}: " + ("invalid address from a Secret" if hidden else problem))
+
+    stored: dict[tuple[str, str, str], dict[str, str]] = {}
     for document in documents:
         kind = document.get("kind")
         if kind not in ("ConfigMap", "Secret"):
             continue
-        values = dict(document.get("data") or {})
+        current = namespace(document)
+        name = document["metadata"]["name"]
+        values = {k: str(v) for k, v in (document.get("data") or {}).items()}
         if kind == "Secret":
             for key, encoded in values.items():
                 try:
-                    # Binary data can be mounted in a Secret alongside text.
-                    # Never interpolate a key, value or decoder error into CI logs.
                     raw = base64.b64decode(encoded, validate=True)
                     values[key] = raw.decode("utf-8", errors="replace")
                 except (TypeError, ValueError):
                     errors.append("A Secret contains invalid base64 data")
                     values[key] = ""
-            values.update(document.get("stringData") or {})
-        stored[(kind, document["metadata"]["name"])] = values
-
-    namespaces = {d["metadata"]["name"] for d in documents if d.get("kind") == "Namespace"}
-    namespaces |= {d["metadata"]["namespace"] for d in documents if d["metadata"].get("namespace")}
-
-    external: set[str] = set()
-    seen = 0
-
-    def judge(host: str, where: str, hidden: bool = False) -> None:
-        """Check one host. ``hidden`` is set for a host from a value of a Secret."""
-        nonlocal seen
-        seen += 1
-        if host in LOCAL_HOSTS:
-            return
-        name = service_of(host, namespaces)
-        if name in services:
-            return
-        if name in plain_services:
-            # The name equals that of a Service of the manifests, so showing
-            # it shows nothing of a Secret.
-            errors.append(f"{where}: no Service is named {name!r} in this render")
-        elif not hidden:
-            external.add(host)
+            values.update({k: str(v) for k, v in (document.get("stringData") or {}).items()})
+        stored[kind, current, name] = values
+        for key, value in values.items():
+            label = "A Secret" if kind == "Secret" else f"ConfigMap {name}, {key}"
+            inspect(current, label, key, value, values, kind == "Secret")
 
     for document in documents:
+        current = namespace(document)
         kind = document.get("kind")
-        name = (document.get("metadata") or {}).get("name", "")
-
-        if kind == "ConfigMap":
-            for key, value in (document.get("data") or {}).items():
-                text = str(value)
-                found = hosts(text) + ([text] if key.endswith("_HOST") else [])
-                for host in found:
-                    judge(host, f"ConfigMap {name}, {key} = {text}")
-
+        name = document["metadata"]["name"]
         for pod in pod_specs(document):
             containers = (pod.get("initContainers") or []) + (pod.get("containers") or [])
             for container in containers:
                 where = f"{kind} {name}, container {container.get('name', '')}"
                 environment: dict[str, str] = {}
-                # Variables whose value holds text of a Secret. No message
-                # shows the value of one.
                 from_secret: set[str] = set()
-                # Kubernetes defines the variables of envFrom before those of env.
+                labels: dict[str, str] = {}
+                # envFrom sources are processed in order before explicit env.
                 for source in container.get("envFrom") or []:
                     reference = source.get("configMapRef") or source.get("secretRef") or {}
                     store = "ConfigMap" if "configMapRef" in source else "Secret"
-                    values = stored.get((store, reference.get("name", "")), {})
+                    values = stored.get((store, current, reference.get("name", "")))
+                    if values is None:
+                        if not reference.get("optional"):
+                            errors.append(f"{where}, envFrom: no such {store} in {current}")
+                        continue
                     for key, value in values.items():
                         variable = f"{source.get('prefix', '')}{key}"
-                        environment[variable] = str(value)
+                        environment[variable] = value
                         if store == "Secret":
                             from_secret.add(variable)
+                            labels[variable] = "envFrom read from a Secret"
                         else:
                             from_secret.discard(variable)
-                # Check values imported directly by envFrom as well as references
-                # expanded below. An explicit env entry overrides the inherited value.
-                explicit = {item.get("name") for item in container.get("env") or []}
-                for variable in from_secret - explicit:
-                    value = environment[variable]
-                    found = hosts(value) + ([value] if variable.endswith("_HOST") and value else [])
-                    for host in found:
-                        judge(host, f"{where}, envFrom read from a Secret", hidden=True)
+                            labels[variable] = f"envFrom {variable}"
+
                 for entry in container.get("env") or []:
-                    variable = entry.get("name", "")
+                    variable = entry["name"]
                     source = entry.get("valueFrom") or {}
                     config_ref = source.get("configMapKeyRef")
                     secret_ref = source.get("secretKeyRef")
-                    if config_ref:
-                        values = stored.get(("ConfigMap", config_ref.get("name", "")))
-                        key = config_ref.get("key", "")
-                        if values is None or key not in values:
-                            if not config_ref.get("optional"):
-                                errors.append(
-                                    f"{where}, {variable}: reads ConfigMap "
-                                    f"{config_ref.get('name')}/{key}, which this render does not have"
-                                )
+                    shown = variable
+                    if config_ref or secret_ref:
+                        hidden = bool(secret_ref)
+                        store = "Secret" if hidden else "ConfigMap"
+                        ref = secret_ref or config_ref
+                        values = stored.get((store, current, ref.get("name", "")), {})
+                        key = ref.get("key", "")
+                        if key not in values:
+                            if not ref.get("optional"):
+                                what = "a key of a Secret" if hidden else f"ConfigMap {ref.get('name')}/{key}"
+                                errors.append(f"{where}, {variable}: reads {what} that this render does not have")
                             continue
-                        value = str(values[key])
-                        hidden = False
-                        shown = f"{variable} = {value}"
-                    elif secret_ref:
-                        # Nothing of the reference goes into a message: the
-                        # variable is enough to find it in the manifest.
-                        values = stored.get(("Secret", secret_ref.get("name", "")))
-                        secret_key = secret_ref.get("key", "")
-                        if values is None or secret_key not in values:
-                            if not secret_ref.get("optional"):
-                                errors.append(
-                                    f"{where}, {variable}: reads a key of a Secret "
-                                    "that this render does not have"
-                                )
-                            continue
-                        value = str(values[secret_key])
-                        hidden = True
-                        shown = f"{variable}, read from a Secret"
+                        value = values[key]
+                        if hidden:
+                            shown += ", read from a Secret"
                     elif source:
-                        # A field or resource reference: Kubernetes fills it in.
-                        environment[variable] = ""
-                        from_secret.discard(variable)
-                        continue
+                        # The kubelet fills in field and resource references at runtime.
+                        value, hidden = "", False
                     else:
                         raw = str(entry.get("value", ""))
-                        for missing in unfilled(raw, environment):
+                        missing = unfilled(raw, environment)
+                        for refname in missing:
                             errors.append(
-                                f"{where}, {variable} = {raw}: $({missing}) is not "
-                                "defined earlier in this container"
+                                f"{where}, {variable}: $({refname}) is not defined earlier in this container"
                             )
                         value = expand(raw, environment)
-                        hidden = any(name in from_secret for name in referenced(raw))
-                        shown = f"{variable} = {raw if hidden else value}"
+                        hidden = any(refname in from_secret for refname in referenced(raw))
+                        if missing:
+                            # Already reported. An unresolved reference is not a DNS name.
+                            value = ""
                     environment[variable] = value
+                    labels[variable] = shown
                     if hidden:
                         from_secret.add(variable)
                     else:
                         from_secret.discard(variable)
-                    found = hosts(value) + ([value] if variable.endswith("_HOST") and value else [])
-                    for host in found:
-                        judge(host, f"{where}, {shown}", hidden)
+
+                # Pair hosts with ports after overrides and single-pass expansion.
+                for key, value in environment.items():
+                    hidden = key in from_secret or (HOST_KEY.search(key) is not None and port_key(key) in from_secret)
+                    inspect(current, f"{where}, {labels[key]}", key, value, environment, hidden)
 
                 for field in ("command", "args"):
-                    for raw in container.get(field) or []:
-                        raw = str(raw)
+                    for index, word in enumerate(container.get(field) or []):
+                        raw = str(word)
                         for missing in unfilled(raw, environment):
-                            errors.append(
-                                f"{where}, {field}: $({missing}) is not defined in this container"
-                            )
-                        text = expand(raw, environment)
-                        hidden = any(name in from_secret for name in referenced(raw))
-                        for host in hosts(text):
-                            judge(host, f"{where}, {field} {raw if hidden else text}", hidden)
+                            errors.append(f"{where}, {field}: $({missing}) is not defined in this container")
+                        hidden = any(refname in from_secret for refname in referenced(raw))
+                        inspect(current, f"{where}, {field}[{index}]", "", expand(raw, environment), {}, hidden)
 
     return errors, external, seen
 
@@ -375,7 +405,7 @@ def main() -> int:
 
         for label, documents, plain_services in renders:
             errors, external, seen = check(documents, plain_services)
-            others = f"; not a Service of the manifests: {', '.join(sorted(external))}" if external else ""
+            others = f"; explicitly external: {', '.join(sorted(external))}" if external else ""
             print(f"{label}: {len(documents)} resources, {seen} addresses, {len(errors)} wrong{others}")
             for error in errors:
                 print(f"  {error}")
