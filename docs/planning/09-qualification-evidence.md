@@ -24,6 +24,7 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX5g · Element semantic references | Verified locally | 660 elements in five classes matched and 5 extra reference cases passed on Python 3.11 and 3.14 | Top-level submodel and child ordering still under review. |
 | RX5g2 · Submodel semantic references | Verified locally | 4 dedicated cases covered and 220/220 header fields exact across 28 submodels | Fresh SQLite only. Child ordering remains open. |
 | RX5h · Child order | Verified locally | Regression failed before fix, passed three fresh launches on Python 3.11 and 3.14. 660 children matched their original positions. Raw record equality 37/37 standard P402, 135/136 expanded P402, 198/199 Loopline per encoding. | Fresh SQLite only. Omitted arrays still need a fix. |
+| RX5i · Optional child arrays | Verified locally | 744 of 744 JSON and XML records unchanged, 18 attachment checks, six packages rebuilt byte-for-byte, focused check passed on 3.11 and 3.14 | Separate entity identifiers and omitted submodel kind still under review. |
 | DS0 · Operators, rights and trust boundaries | Pending | None | Not started |
 | DS1 · Two-connector representative lab | Pending | None | Starts after DS0 |
 | DS2 · Studio approval and policy flow | Pending | None | Starts after DS1 |

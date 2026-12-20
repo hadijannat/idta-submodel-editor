@@ -821,3 +821,135 @@ def test_child_order(image):
     ]
     assert seq(expected) == want
     assert seq(got) == want
+
+
+def test_absent_children(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    assert env["submodels"] and env["assetAdministrationShells"]
+    sm = env["submodels"][0]
+    shell = env["assetAdministrationShells"][0]
+    elements = sm.setdefault("submodelElements", [])
+    sid = "urn:example:aasx-absent-test:sm:0"
+    assert sid not in {s["id"] for s in env["submodels"]}
+    first = {
+        "type": "ModelReference",
+        "keys": [{"type": "Submodel", "value": sm["id"]}],
+    }
+    second = {
+        "type": "ModelReference",
+        "keys": [
+            {"type": "Submodel", "value": sm["id"]},
+            {"type": "SubmodelElementCollection", "value": "AbsentColl"},
+        ],
+    }
+    absent = {
+        "AbsentColl": ("value",),
+        "AbsentList": ("value",),
+        "AbsentEntity": ("statements",),
+        "AbsentOp": ("inputVariables", "outputVariables", "inoutputVariables"),
+        "AbsentRel": ("annotations",),
+    }
+    assert not {e.get("idShort") for e in elements} & absent.keys()
+    new = [
+        {"modelType": "SubmodelElementCollection", "idShort": "AbsentColl"},
+        {
+            "modelType": "SubmodelElementList",
+            "idShort": "AbsentList",
+            "typeValueListElement": "Property",
+            "valueTypeListElement": "xs:string",
+        },
+        {
+            "modelType": "Entity",
+            "idShort": "AbsentEntity",
+            "entityType": "CoManagedEntity",
+        },
+        {"modelType": "Operation", "idShort": "AbsentOp"},
+        {
+            "modelType": "AnnotatedRelationshipElement",
+            "idShort": "AbsentRel",
+            "first": first,
+            "second": second,
+        },
+    ]
+    elements.extend(json.loads(json.dumps(new)))
+    env["submodels"].append({"modelType": "Submodel", "id": sid, "idShort": "AbsentSm"})
+    shell.setdefault("submodels", []).append(
+        {"type": "ModelReference", "keys": [{"type": "Submodel", "value": sid}]}
+    )
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def view(e):
+        subs = {s["id"]: s for s in e.get("submodels") or []}
+        assert sm["id"] in subs and sid in subs
+        els = {
+            x.get("idShort"): x for x in subs[sm["id"]].get("submodelElements") or []
+        }
+        assert absent.keys() <= els.keys()
+        return subs[sid], els
+
+    for e in (expected, got):
+        extra, els = view(e)
+        assert "submodelElements" not in extra
+        for name, keys in absent.items():
+            for k in keys:
+                assert k not in els[name], (name, k)
+        assert els["AbsentColl"]["modelType"] == "SubmodelElementCollection"
+        assert els["AbsentList"]["typeValueListElement"] == "Property"
+        assert els["AbsentList"]["valueTypeListElement"] == "xs:string"
+        assert els["AbsentEntity"]["entityType"] == "CoManagedEntity"
+        assert els["AbsentOp"]["modelType"] == "Operation"
+        assert els["AbsentRel"]["first"] == first
+        assert els["AbsentRel"]["second"] == second
+
+
+CASES = [
+    (n, f, r, v)
+    for n, r, v in (("one", 37, 2), ("five", 136, 3))
+    for f in ("json", "xml")
+]
+
+
+@pytest.mark.parametrize(("name", "fmt", "records", "files"), CASES)
+def test_p402_read_back_exact(image, monkeypatch, name, fmt, records, files):
+    reference = (FIXTURES / f"{name}-{fmt}.aasx").read_bytes()
+    order = (FIXTURES / f"{fmt}.request.json").read_bytes()
+    inspected, real = [], rb.inspect_receipt
+
+    def spy(data, *args, **kwargs):
+        receipt = real(data, *args, **kwargs)
+        reader = receipt.get("reader") if isinstance(receipt, dict) else None
+        status = reader.get("status") if isinstance(reader, dict) else None
+        inspected.append((data == reference, status))
+        return receipt
+
+    monkeypatch.setattr(rb, "inspect_receipt", spy)
+    with receiver(image, reference) as target:
+        report, rebuilt = rb.read_back(
+            rb.Repository(target, authorization=None, timeout=90), reference, order
+        )
+
+    same = rebuilt is not None and rebuilt == reference
+    assert same, "returned bytes differ from reference"
+    assert inspected == [(True, "passed"), (True, "passed")]
+    assert report["passed"] is True
+    assert report["rawExact"] is True
+    assert report["restoredExact"] is True
+    assert report["rawExactRecords"] == records
+    assert report["restoredExactRecords"] == records
+    assert report["records"] == records
+    assert report["verifiedFiles"] == files
+    assert report["restoredQualifierDefaults"] == 0
+    assert report["movedFiles"] == 0
+    assert report["alignedNamedArrays"] == 0
+    assert "reason" not in report
+    assert report["referenceSha256"] == rb.digest(reference)
+    assert report["orderSha256"] == rb.digest(order)
+    assert report["rebuiltSha256"] == report["referenceSha256"]
