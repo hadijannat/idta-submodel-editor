@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Local connector qualification · 2026-12-20
+
+**P1 · interop/dataspace.** The DS0 local gate passed. Buyer and denied each authenticated and received the supplier’s empty catalogue. Unauthenticated and foreign-key requests to private APIs were refused. 238 jars matched SHA-256 pins and 18 Java checks passed. This is local operator engineering evidence only. It shows no partner interoperability, production DCP behaviour or certification. It grants no access, rollout or publication authority. Do not cite it as TRL, onboarding or ecosystem readiness.
+
 ### Dictionary source isolation · 2026-12-20
 
 **P1** Missing sources in `backend/app/services/semantic/service.py` previously selected sample data. The two misleading samples have been removed. Only an explicit development provider can resolve fictional examples. Direct JSON, CSV and SQLite read UTF-8 data with shared validation. Each language map contributes text values to the search index. Regression coverage includes identifier collisions, absent and malformed sources, punctuation, and the risk of returning “Torque” for a real manufacturer identifier. All 60 semantic tests passed on Python 3.11 and 3.14. Six API tests passed with demo mode off and again with it on.

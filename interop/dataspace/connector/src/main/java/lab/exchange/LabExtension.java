@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MPL-2.0
+package lab.exchange;
+
+import org.eclipse.edc.spi.EdcException;
+import org.eclipse.edc.spi.security.Vault;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.KeyFactory;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.util.Base64;
+import org.eclipse.edc.connector.controlplane.catalog.spi.policy.CatalogPolicyContext;
+import org.eclipse.edc.connector.controlplane.contract.spi.policy.ContractNegotiationPolicyContext;
+import org.eclipse.edc.connector.controlplane.contract.spi.policy.TransferProcessPolicyContext;
+import org.eclipse.edc.participant.spi.ParticipantAgent;
+import org.eclipse.edc.participant.spi.ParticipantAgentPolicyContext;
+import org.eclipse.edc.policy.engine.spi.PolicyEngine;
+import org.eclipse.edc.policy.engine.spi.RuleBindingRegistry;
+import org.eclipse.edc.policy.model.Operator;
+import org.eclipse.edc.policy.model.Permission;
+import org.eclipse.edc.protocol.spi.DefaultParticipantIdExtractionFunction;
+import org.eclipse.edc.runtime.metamodel.annotation.Extension;
+import org.eclipse.edc.runtime.metamodel.annotation.Inject;
+import org.eclipse.edc.runtime.metamodel.annotation.Provider;
+import org.eclipse.edc.runtime.metamodel.annotation.Provides;
+import org.eclipse.edc.spi.iam.AudienceResolver;
+import org.eclipse.edc.spi.iam.IdentityService;
+import org.eclipse.edc.spi.result.Result;
+import org.eclipse.edc.spi.system.ServiceExtension;
+import org.eclipse.edc.spi.system.ServiceExtensionContext;
+
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.Set;
+
+@Provides(IdentityService.class)
+@Extension(value = LabExtension.NAME)
+public class LabExtension implements ServiceExtension {
+
+    public static final String NAME = "Lab Exchange";
+    static final String RECIPIENT = "urn:studio:recipient";
+    static final String BUYER = "buyer";
+    private static final Set<String> HOSTS = Set.of("supplier", "buyer", "denied");
+
+    @Inject
+    private Vault vault;
+
+    private void loadTransferKeys() {
+        try {
+            String keyPem = Files.readString(Path.of("/keys/transfer-key.pem"), StandardCharsets.US_ASCII);
+            String certPem = Files.readString(Path.of("/keys/transfer-cert.pem"), StandardCharsets.US_ASCII);
+            X509Certificate cert = (X509Certificate) CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(certPem.getBytes(StandardCharsets.US_ASCII)));
+            cert.checkValidity();
+            String b64 = keyPem.replace("-----BEGIN PRIVATE KEY-----", "")
+                    .replace("-----END PRIVATE KEY-----", "").replaceAll("\\s", "");
+            if (!keyPem.contains("-----BEGIN PRIVATE KEY-----") || b64.isEmpty()) {
+                throw new EdcException("transfer keys invalid");
+            }
+            String alg = cert.getPublicKey().getAlgorithm();
+            var pk = KeyFactory.getInstance(alg)
+                    .generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(b64)));
+            String sa = "RSA".equals(alg) ? "SHA256withRSA" : "EC".equals(alg) ? "SHA256withECDSA" : null;
+            if (sa == null) {
+                throw new EdcException("transfer keys invalid");
+            }
+            byte[] probe = new byte[32];
+            new java.security.SecureRandom().nextBytes(probe);
+            var s = java.security.Signature.getInstance(sa);
+            s.initSign(pk);
+            s.update(probe);
+            byte[] sig = s.sign();
+            var v = java.security.Signature.getInstance(sa);
+            v.initVerify(cert.getPublicKey());
+            v.update(probe);
+            if (!v.verify(sig)) {
+                throw new EdcException("transfer keys mismatch");
+            }
+            if (vault.storeSecret("private-key", keyPem).failed()
+                    || vault.storeSecret("public-key", certPem).failed()) {
+                vault.deleteSecret("private-key");
+                throw new EdcException("transfer keys unavailable");
+            }
+        } catch (EdcException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new EdcException("transfer keys unavailable");
+        }
+    }
+
+    @Inject
+    private PolicyEngine policyEngine;
+    @Inject
+    private RuleBindingRegistry ruleBindingRegistry;
+
+    @Override
+    public String name() {
+        return NAME;
+    }
+
+    @Override
+    public void initialize(ServiceExtensionContext context) {
+        loadTransferKeys();
+        context.registerService(IdentityService.class,
+                new LabIdentity(context.getSetting("edc.participant.id", ""), Path.of("/keys")));
+        register(CatalogPolicyContext.class, CatalogPolicyContext.CATALOG_SCOPE);
+        register(ContractNegotiationPolicyContext.class, ContractNegotiationPolicyContext.NEGOTIATION_SCOPE);
+        register(TransferProcessPolicyContext.class, TransferProcessPolicyContext.TRANSFER_SCOPE);
+    }
+
+    private <C extends ParticipantAgentPolicyContext> void register(Class<C> type, String scope) {
+        ruleBindingRegistry.bind(RECIPIENT, scope);
+        policyEngine.registerFunction(type, Permission.class, RECIPIENT,
+                (Operator op, Object right, Permission rule, C ctx) -> {
+                    if (op != Operator.EQ || !BUYER.equals(right) || ctx == null) {
+                        return false;
+                    }
+                    ParticipantAgent agent = ctx.participantAgent();
+                    return agent != null && BUYER.equals(agent.getIdentity());
+                });
+    }
+
+    @Provider(isDefault = true)
+    public DefaultParticipantIdExtractionFunction defaultParticipantIdExtractionFunction() {
+        return token -> {
+            Object v = token == null ? null : token.getClaim("client_id");
+            return v instanceof String s && !s.isBlank() ? s : null;
+        };
+    }
+
+    @Provider
+    public AudienceResolver audienceResolver() {
+        return msg -> {
+            try {
+                String addr = msg == null ? null : msg.getCounterPartyAddress();
+                if (addr == null) {
+                    return Result.failure("denied");
+                }
+                URI u = new URI(addr);
+                String path = u.getPath();
+                boolean ok = u.isAbsolute()
+                        && "http".equals(u.getScheme())
+                        && u.getRawUserInfo() == null
+                        && u.getRawQuery() == null
+                        && u.getRawFragment() == null
+                        && u.getHost() != null && HOSTS.contains(u.getHost())
+                        && u.getPort() == 8184
+                        && path != null
+                        && (path.equals("/protocol") || (path.startsWith("/protocol/") && !path.contains("..")));
+                return ok ? Result.success(u.getHost()) : Result.failure("denied");
+            } catch (Exception e) {
+                return Result.failure("denied");
+            }
+        };
+    }
+}

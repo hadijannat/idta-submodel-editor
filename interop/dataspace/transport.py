@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: MPL-2.0
+import base64
+import json
+import pathlib
+import re
+import subprocess
+
+ROLES = frozenset({"supplier", "buyer", "denied"})
+_NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")
+_PATH = re.compile(r"^/v3/[A-Za-z0-9/_.-]*$")
+_KEY = re.compile(r"^[\x21-\x7e]{8,512}$")
+
+
+class TransportError(RuntimeError):
+    pass
+
+
+class Transport:
+    def __init__(self, container: str, keys: pathlib.Path):
+        if not _NAME.match(container):
+            raise TransportError("invalid container name")
+        self._container = container
+        self._keys = pathlib.Path(keys).resolve(strict=True)
+
+    def request(self, method, url, body: bytes = b"", headers: dict | None = None):
+        payload = json.dumps(
+            {
+                "method": method,
+                "url": url,
+                "headers": headers or {},
+                "body": base64.b64encode(body).decode("ascii") if body else "",
+            }
+        ).encode()
+        try:
+            p = subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    "-i",
+                    self._container,
+                    "python",
+                    "-I",
+                    "/opt/bridge.py",
+                ],
+                input=payload,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            out = json.loads(p.stdout)
+            status = int(out["status"])
+            hdrs = {str(k): str(v) for k, v in out["headers"].items()}
+            data = base64.b64decode(out["body"], validate=True)
+        except (
+            subprocess.SubprocessError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ):
+            raise TransportError("bridge failure") from None
+        if p.returncode != 0 or status == 0:
+            raise TransportError("bridge rejected request")
+        return status, hdrs, data
+
+    def _key(self, role: str) -> str:
+        f = (self._keys / role / "runtime.properties").resolve(strict=True)
+        if f.parent.parent != self._keys:
+            raise TransportError("key path escape")
+        for line in f.read_text("utf-8").splitlines():
+            k, sep, v = line.partition("=")
+            if sep and k.strip() in (
+                "edc.api.auth.key",
+                "web.http.management.auth.key",
+            ):
+                v = v.strip()
+                if _KEY.match(v):
+                    return v
+        raise TransportError(f"no valid key for role {role}")
+
+    def management(
+        self,
+        role,
+        method,
+        path,
+        data: dict | list | None = None,
+        expected=(200, 201, 204),
+    ):
+        if role not in ROLES:
+            raise TransportError("role not allowed")
+        if not _PATH.match(path) or ".." in path.split("/"):
+            raise TransportError("path not allowed")
+        if data is not None and not isinstance(data, (dict, list)):
+            raise TransportError("invalid body type")
+        hdrs = {
+            "X-Api-Key": self._key(role),
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        body = json.dumps(data).encode() if data is not None else b""
+        status, _, raw = self.request(
+            method, f"http://{role}:8188/management{path}", body, hdrs
+        )
+        del hdrs
+        if status not in expected:
+            raise TransportError(f"{method} {role}{path} -> HTTP {status}")
+        if not raw.strip():
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise TransportError(f"{method} {role}{path}: invalid JSON") from None

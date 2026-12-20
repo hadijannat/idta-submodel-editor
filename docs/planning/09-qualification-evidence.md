@@ -27,7 +27,7 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX5i · Optional child arrays | Verified locally | 744 of 744 JSON and XML records unchanged, 18 attachment checks, six packages rebuilt byte-for-byte, focused check passed on 3.11 and 3.14 | Separate entity identifiers and omitted submodel kind still under review. |
 | RX5j · Entity identifiers | Verified locally | 24 fresh receiver imports pass, 744/744 records match across six pump and battery imports | Check omitted submodel kind and repeat full run. |
 | RX5k · Submodel kind | Verified locally | 220/220 header fields exact across 28 submodels, one NULL and both enum values exact in SQLite snapshot, HTTP regression on 3.11 and 3.14 | Repeat both full guide runs and buyer checks. |
-| DS0 · Operators, rights and trust boundaries | Pending | None | Not started |
+| DS0 · Local operator and trust boundary | Passed for this isolated lab | `interop/dataspace/qualify.py` · 3 real Eclipse EDC 0.18.2 runtimes · DSP 2025-1 · authenticated empty catalogues from two identities · missing and foreign management keys refused · no published ports | No DCP, industrial operator, partner tenancy or certification. P-402 offer and enforced denial require DS1 |
 | DS1 · Two-connector representative lab | Pending | None | Starts after DS0 |
 | DS2 · Studio approval and policy flow | Pending | None | Starts after DS1 |
 | DS3 · Independent partner interoperability | Pending | None | Starts after DS2 |
