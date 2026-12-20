@@ -96,7 +96,15 @@ def patch_database(root: Path) -> None:
             raise RuntimeError(f"{name}: sha256 {got} != {want}")
         # Apply the text patches to LF-normalized copies only after checking the original bytes.
         source = db / name
-        source.write_bytes(source.read_bytes().replace(b"\r\n", b"\n"))
+        data = source.read_bytes().replace(b"\r\n", b"\n")
+        if source.name == "VisitorAASX.cs":
+            old = b" " * 24 + b"case DataTypeDefXsd.DateTime:" + b" " * 7 + b"\n"
+            if data.count(old) != 1:
+                raise RuntimeError(
+                    f"{name}: expected exactly one trailing-space DateTime line"
+                )
+            data = data.replace(old, old[:-8] + b"\n")
+        source.write_bytes(data)
     patches = sorted((Path(__file__).resolve().parent / "patches").glob("*.patch"))
     if not patches:
         raise RuntimeError("no patches found")

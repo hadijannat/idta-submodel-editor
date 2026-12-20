@@ -348,3 +348,72 @@ def test_ranges(image):
         assert want[name] == have[name], name
     assert have["EmptyRange"]["min"] == "" and "max" not in have["EmptyRange"]
     assert not {"min", "max"} & (have["MissingRange"].keys() | have["OpenRange"].keys())
+
+
+def test_properties(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    sm = next(s for s in env["submodels"] if s.get("submodelElements"))
+    ext = {
+        "type": "ExternalReference",
+        "keys": [{"type": "GlobalReference", "value": "urn:example:unit:mm"}],
+    }
+    cases = {
+        "HugeProp": ("xs:integer", "-9007199254740993", None),
+        "BigProp": ("xs:integer", "123456789012345678901234567890", None),
+        "SignedProp": ("xs:integer", "+0042", None),
+        "NegLeadProp": ("xs:long", "-007", None),
+        "TrueProp": ("xs:boolean", "true", None),
+        "OneProp": ("xs:boolean", "1", None),
+        "DecimalProp": (
+            "xs:decimal",
+            "12345678901234567890.123456789012345678901",
+            None,
+        ),
+        "TinyProp": ("xs:decimal", "-0.000000000000000000000000000001", None),
+        "OffsetProp": ("xs:dateTime", "2026-03-16T14:00:00+05:30", None),
+        "ZuluProp": ("xs:dateTime", "2026-03-16T08:30:00Z", None),
+        "DateProp": ("xs:date", "2026-03-16", None),
+        "BinaryProp": ("xs:hexBinary", "00aFFf", None),
+        "EmptyProp": ("xs:string", "", None),
+        "MissingProp": ("xs:string", None, None),
+        "AbsentNumProp": ("xs:int", None, None),
+        "ValueIdProp": ("xs:string", "mm", ext),
+    }
+    assert not {x.get("idShort") for x in sm["submodelElements"]} & cases.keys()
+    built = {}
+    for name, (vt, val, vid) in cases.items():
+        p = {"modelType": "Property", "idShort": name, "valueType": vt}
+        if val is not None:
+            p["value"] = val
+        if vid is not None:
+            p["valueId"] = vid
+        built[name] = p
+        sm["submodelElements"].append(dict(p))
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def props(e):
+        s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
+        return {
+            x["idShort"]: x
+            for x in s.get("submodelElements") or []
+            if x.get("idShort") in cases
+        }
+
+    want, have = props(expected), props(got)
+    assert want.keys() == have.keys() == cases.keys()
+    for name in cases:
+        assert want[name] == have[name], name
+        assert have[name] == built[name], name
+    assert have["EmptyProp"]["value"] == ""
+    assert "value" not in have["MissingProp"]
+    assert "value" not in have["AbsentNumProp"]
+    assert have["OneProp"]["value"] == "1"
+    assert have["ValueIdProp"]["valueId"] == ext
