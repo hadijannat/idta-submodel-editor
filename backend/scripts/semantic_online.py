@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -19,7 +20,7 @@ from app.services.semantic.online_config import _dir  # noqa: E402
 from app.services.semantic.release_meta import safe_org, safe_provider  # noqa: E402
 from scripts.semantic_release import _root  # noqa: E402
 
-_CMDS = ("status", "purge-cache")
+_CMDS = ("status", "purge-cache", "disable", "enable", "audit")
 _KEYS = ("--root", "--org", "--provider")
 
 
@@ -70,6 +71,19 @@ def main(argv=None) -> int:
                     "remainingMinute",
                 )
             }
+        elif cmd == "disable":
+            seq = online_store.switch(directory, False, int(time.time()))
+            out = {"enabled": False, "sequence": int(seq)}
+        elif cmd == "enable":
+            now = int(time.time())
+            online_service._cfg(root, org, provider, now)
+            seq = online_store.switch(directory, True, now)
+            out = {"enabled": True, "sequence": int(seq)}
+        elif cmd == "audit":
+            recs = online_store.audit(directory)
+            if not isinstance(recs, list):
+                raise ValueError
+            out = {"records": recs[-100:]}
         else:
             online_store.purge(directory)  # cache only; budget persists
             out = {"purged": True}

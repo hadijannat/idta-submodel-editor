@@ -9,6 +9,15 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM6d · 2026-12-20
+
+- Independent re-review passed after the stale purge issue was corrected.
+- Purge now logs a `purge` record, advances the generation and preserves the enable flag.
+- Disable clears the cache, succeeds after clock steps back and fails in-flight requests at the generation check.
+- 465 semantic tests in 773 selected pass on Python 3.11 and 3.14 including failure controls.
+- Clean backend run for SEM6d passed 5,799 tests with 23 skips.
+- Documented limitations cover the managed host UID only, no secure erase, no distributed guarantee and possible upstream charges.
+
 ### SEM6c · 2026-12-20
 
 - Added 62 new tests.

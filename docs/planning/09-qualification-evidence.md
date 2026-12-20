@@ -68,6 +68,7 @@ A separate invocation of the opt-in lab tests passed all 16 receiver checks and 
 | SEM6a · Online source config and budget | Strict private config, sqlite budget and cache, flock concurrency, no HTTP | 48 new tests, 332 semantic in 640 selected on 3.11 and 3.14 | HTTPS and authenticated API checks follow separately |
 | SEM6b · Single-property HTTPS adapters | ECLASS and IEC CDD mTLS GET with pinned release, strict media and framing, deadline, budget and cache | 61 new tests incl real local mTLS end to end for both providers, 393 semantic tests in 701 selected on Python 3.11 and 3.14 | Reviewed 2026-12-20 with no live authoritative use and no route yet |
 | SEM6c · Authenticated online lookup | Gated online routes with read and online permissions | 62 new tests on 3.11 and 3.14 including local mTLS, isolated organisations and cache purge with preserved quota | Authoritative releases and live rights still unverified |
+| SEM6d · Per-organisation online stop control | Disable, purge-cache, enable, status and audit CLI with UID audit trail | 465 semantic tests in 773 selected pass on Python 3.11 and 3.14 incl failure controls | Local host control only. No distributed stop guarantee |
 
 ## Boundaries
 

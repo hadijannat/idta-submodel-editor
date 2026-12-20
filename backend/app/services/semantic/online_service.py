@@ -137,16 +137,21 @@ def resolve(root: Path, org: str, provider: str, identifier: str, release: str) 
         _id(identifier, PREFIXES[provider], "identifier")
         if _demo(identifier):
             raise ValueError
-        raw = online_store.reserve(cfg, identifier, now)
+        gen = online_store.generation(cfg.directory)
+        raw = online_store.reserve(cfg, identifier, now, generation=gen)
         cached = raw is not None
         if not cached:
+            if online_store.generation(cfg.directory) != gen:
+                raise ValueError
             raw = wire.fetch(cfg, identifier)
         entry, loss = _validate(provider, raw, identifier, release)
         _same(root, org, provider, cfg)
         if not cached:
-            online_store.finish(cfg, identifier, bytes(raw), int(time.time()))
+            online_store.finish(
+                cfg, identifier, bytes(raw), int(time.time()), generation=gen
+            )
             _same(root, org, provider, cfg)
-        return {
+        out = {
             "provider": provider,
             "release": release,
             "sourceFormat": "eclass-json-get/1" if provider == "eclass" else _IEC_FMT,
@@ -157,6 +162,9 @@ def resolve(root: Path, org: str, provider: str, identifier: str, release: str) 
             "entry": entry,
             "projectionLoss": loss,
         }
+        if online_store.generation(cfg.directory) != gen:
+            raise ValueError
+        return out
     except OnlineError as e:
         raise OnlineError("budget" if str(e) == "budget" else "unavailable") from None
     except Exception:

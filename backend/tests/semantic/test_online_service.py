@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 import json
+from app.services.semantic import online_store
 import os
 import time
 from pathlib import Path
@@ -209,3 +210,66 @@ def test_no_secret_echo(root, fetch):
     assert SECRET not in str(e.value) and e.value.__cause__ is None
     s = svc.status(root, "org-a", "eclass")
     assert SECRET not in repr(s) and "client-key" not in repr(s)
+
+
+def _d(root, org="org-a", prov="eclass"):
+    return root / org / prov
+
+
+def _flip(root, flags):
+    def f(c, i):
+        if c.org == "org-a":
+            for fl in flags:
+                online_store.switch(_d(root), fl, int(time.time()))
+        return _ec(i)
+
+    return f
+
+
+@pytest.mark.parametrize("flags", [[False], [False, True]])
+def test_switch_midfetch_aborts(root, fetch, flags):
+    before = svc.status(root, "org-a", "eclass")["remainingDaily"]
+    calls = fetch(_flip(root, flags))
+    with pytest.raises(OnlineError):
+        svc.resolve(root, "org-a", "eclass", P, REL)
+    assert len(calls) == 1
+    if flags[-1] is False:
+        with pytest.raises(OnlineError):
+            svc.status(root, "org-a", "eclass")
+        with pytest.raises(OnlineError):
+            svc.resolve(root, "org-a", "eclass", P, REL)
+        assert len(calls) == 1
+        online_store.switch(_d(root), True, int(time.time()))
+    s = svc.status(root, "org-a", "eclass")
+    assert s["cachedCount"] == 0 and s["remainingDaily"] == before - 1
+    fetch(lambda c, i: _ec(i))
+    assert not svc.resolve(root, "org-a", "eclass", P, REL)["cached"]
+
+
+def test_purge_midfetch_rejects_no_refill(root, fetch):
+    before = svc.status(root, "org-a", "eclass")["remainingDaily"]
+    g0 = online_store.generation(_d(root))
+
+    def f(c, i):
+        online_store.purge(_d(root))
+        return _ec(i)
+
+    calls = fetch(f)
+    with pytest.raises(OnlineError):
+        svc.resolve(root, "org-a", "eclass", P, REL)
+    assert len(calls) == 1
+    assert online_store.generation(_d(root)) > g0
+    s = svc.status(root, "org-a", "eclass")
+    assert s["cachedCount"] == 0 and s["remainingDaily"] == before - 1
+
+
+def test_disable_other_org_unaffected(root, fetch):
+    calls = fetch(lambda c, i: _ec(i))
+    svc.resolve(root, "org-b", "eclass", P, REL)
+    online_store.switch(_d(root), False, int(time.time()))
+    with pytest.raises(OnlineError):
+        svc.resolve(root, "org-a", "eclass", P, REL)
+    assert calls == [("org-b", P)]
+    assert svc.resolve(root, "org-b", "eclass", P, REL)["cached"]
+    fetch(lambda c, i: _iec(i))
+    assert svc.resolve(root, "org-a", "iec_cdd", IP, IREL)["provider"] == "iec_cdd"

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 import json
+import sqlite3
 import os
 import time
 from types import SimpleNamespace
@@ -165,3 +166,107 @@ def test_unsafe_dirs_refused_cache_kept(tmp_path, capsys, level, kind, cmd):
     rc, out, _ = _run(capsys, "status", root)
     s = json.loads(out)
     assert rc == 0 and s["cachedCount"] == 1 and s["remainingDaily"] == 99
+
+
+def _cli(capsys, cmd, root):
+    rc, out, err = _run(capsys, cmd, root)
+    return rc, (json.loads(out) if rc == 0 else None), err
+
+
+def test_disable_purges_and_blocks(tmp_path, capsys):
+    root, d, _ = _setup(tmp_path, rights_until=NOW + 3600)
+    _w(d / "online.json", json.dumps(_raw(rights_until=NOW - 1)).encode())
+    rc, o, _ = _cli(capsys, "disable", root)
+    assert rc == 0 and o["enabled"] is False and o["sequence"] >= 1
+    with pytest.raises(online_store.OnlineError):
+        online_store.generation(d)
+    _refused(*_run(capsys, "status", root))
+
+
+def test_enable_requires_valid_config(tmp_path, capsys):
+    root, d, _ = _setup(tmp_path)
+    good = (d / "online.json").read_bytes()
+    assert _cli(capsys, "disable", root)[0] == 0
+    for bad in (_raw(rights_until=NOW - 1), _raw(enabled=False)):
+        _w(d / "online.json", json.dumps(bad).encode())
+        _refused(*_run(capsys, "enable", root))
+        with pytest.raises(online_store.OnlineError):
+            online_store.generation(d)
+    _w(d / "online.json", good)
+    rc, o, _ = _cli(capsys, "enable", root)
+    assert rc == 0 and o["enabled"] is True
+    assert online_store.generation(d) == o["sequence"]
+    s = _cli(capsys, "status", root)[1]
+    assert s["cachedCount"] == 0 and s["remainingDaily"] == 99
+
+
+def test_two_flips_abort_stale_write(tmp_path, capsys):
+    root, d, cfg = _setup(tmp_path)
+    g0 = online_store.generation(d)
+    assert online_store.reserve(cfg, "X2", NOW, generation=g0) is None
+    s1 = _cli(capsys, "disable", root)[1]["sequence"]
+    s2 = _cli(capsys, "enable", root)[1]["sequence"]
+    assert g0 < s1 < s2 == online_store.generation(d)
+    online_store.finish(cfg, "X2", b"stale", NOW, generation=g0)
+    s = _cli(capsys, "status", root)[1]
+    assert s["cachedCount"] == 0 and s["remainingDaily"] == 98
+
+
+def test_audit_descending_capped(tmp_path, capsys):
+    root, d, _ = _setup(tmp_path)
+    for i in range(55):
+        assert _cli(capsys, "disable", root)[0] == 0
+        assert _cli(capsys, "enable", root)[0] == 0
+    rc, o, _ = _cli(capsys, "audit", root)
+    recs = o["records"]
+    assert rc == 0 and len(recs) == 100
+    seqs = [r["seq"] for r in recs]
+    assert seqs == sorted(seqs, reverse=True)
+    assert seqs[0] == online_store.generation(d)
+    assert set(recs[0]) == {"seq", "enabled", "uid", "at", "action"}
+    assert recs[0]["action"] == "enable" and recs[1]["action"] == "disable"
+    assert recs[0]["enabled"] is True and recs[1]["enabled"] is False
+    assert recs[0]["uid"] == os.getuid()
+
+
+def test_audit_append_only_triggers(tmp_path, capsys):
+    root, d, _ = _setup(tmp_path)
+    _cli(capsys, "disable", root)
+    _cli(capsys, "enable", root)
+    n0 = len(_cli(capsys, "audit", root)[1]["records"])
+    hit = False
+    for f in [d / "online.sqlite3"]:
+        if f.suffix in (".json", ".pem") or not f.is_file():
+            continue
+        try:
+            con = sqlite3.connect(f)
+            tabs = [
+                r[0]
+                for r in con.execute(
+                    "select name from sqlite_master where type='table'"
+                )
+                if r[0] == "switch_log"
+            ]
+        except sqlite3.DatabaseError:
+            continue
+        for t in tabs:
+            hit = True
+            for sql in (f"update {t} set enabled=0", f"delete from {t}"):
+                with pytest.raises(sqlite3.DatabaseError):
+                    con.execute(sql)
+                    con.commit()
+        con.close()
+    assert hit
+    assert len(_cli(capsys, "audit", root)[1]["records"]) == n0 == 2
+
+
+def test_purge_while_off_cannot_enable(tmp_path, capsys):
+    root, d, _ = _setup(tmp_path)
+    s1 = _cli(capsys, "disable", root)[1]["sequence"]
+    online_store.purge(d)
+    with pytest.raises(online_store.OnlineError):
+        online_store.generation(d)
+    _refused(*_run(capsys, "status", root))
+    recs = online_store.audit(d)
+    assert recs[0]["action"] == "purge" and recs[0]["enabled"] is False
+    assert recs[0]["seq"] > s1

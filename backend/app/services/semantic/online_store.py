@@ -7,6 +7,7 @@ import hashlib
 import os
 import sqlite3
 import stat
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -24,6 +25,16 @@ _SCHEMA = (
     "CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, fp TEXT NOT NULL,"
     " expires INTEGER NOT NULL, stored INTEGER NOT NULL, digest TEXT NOT NULL,"
     " body BLOB NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS switch_log(seq INTEGER PRIMARY KEY AUTOINCREMENT,"
+    " at INTEGER NOT NULL CHECK(typeof(at)='integer' AND at>=0),"
+    " uid INTEGER NOT NULL CHECK(typeof(uid)='integer' AND uid>=0),"
+    " enabled INTEGER NOT NULL CHECK(typeof(enabled)='integer' AND enabled IN (0,1)),"
+    " action TEXT NOT NULL CHECK(action IN ('enable','disable','purge')),"
+    " CHECK(action='purge' OR enabled=(action='enable')))",
+    "CREATE TRIGGER IF NOT EXISTS switch_log_no_update BEFORE UPDATE ON switch_log"
+    " BEGIN SELECT RAISE(ABORT, 'append-only'); END",
+    "CREATE TRIGGER IF NOT EXISTS switch_log_no_delete BEFORE DELETE ON switch_log"
+    " BEGIN SELECT RAISE(ABORT, 'append-only'); END",
 )
 
 
@@ -181,11 +192,57 @@ def _valid_rights(cfg: Config, now: int) -> bool:
     )
 
 
-def reserve(cfg: Config, identifier: str, now: int) -> bytes | None:
+def _int(v: object, lo: int = 0) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= lo
+
+
+def _row(r: tuple | None) -> dict:
+    if (
+        r is None
+        or len(r) != 5
+        or not _int(r[0], 1)
+        or not _int(r[1])
+        or not _int(r[2])
+        or not _int(r[3])
+        or r[3] not in (0, 1)
+        or r[4] not in ("enable", "disable", "purge")
+    ):
+        raise OnlineError("unavailable")
+    return {
+        "seq": r[0],
+        "at": r[1],
+        "uid": r[2],
+        "enabled": r[3] == 1,
+        "action": r[4],
+    }
+
+
+def _state(conn: sqlite3.Connection) -> tuple[bool, int, int | None]:
+    r = conn.execute(
+        "SELECT seq, at, uid, enabled, action FROM switch_log ORDER BY seq DESC LIMIT 1"
+    ).fetchone()
+    if r is None:
+        return True, 0, None
+    e = _row(r)
+    return e["enabled"], e["seq"], e["at"]
+
+
+def _fence(conn: sqlite3.Connection, generation: int | None) -> bool:
+    if generation is not None and not _int(generation):
+        return False
+    enabled, gen, _ = _state(conn)
+    return enabled and (generation is None or generation == gen)
+
+
+def reserve(
+    cfg: Config, identifier: str, now: int, *, generation: int | None = None
+) -> bytes | None:
     """Return cached raw bytes, or spend one unit before an upstream call."""
     if not isinstance(identifier, str) or not _valid_rights(cfg, now):
         raise OnlineError("unavailable")
     with _tx(cfg.directory) as conn:
+        if not _fence(conn, generation):
+            raise OnlineError("disabled")
         conn.execute(
             "DELETE FROM cache WHERE expires<=? OR fp<>? OR stored>?",
             (now, cfg.fingerprint, now),
@@ -211,7 +268,14 @@ def reserve(cfg: Config, identifier: str, now: int) -> bytes | None:
     return None
 
 
-def finish(cfg: Config, identifier: str, raw: bytes, now: int) -> None:
+def finish(
+    cfg: Config,
+    identifier: str,
+    raw: bytes,
+    now: int,
+    *,
+    generation: int | None = None,
+) -> None:
     """Store a validated, authorised record; caller must validate first."""
     if (
         not isinstance(raw, (bytes, bytearray))
@@ -224,6 +288,8 @@ def finish(cfg: Config, identifier: str, raw: bytes, now: int) -> None:
     body = bytes(raw)
     expires = min(now + int(cfg.cache_seconds), int(cfg.rights_until))
     with _tx(cfg.directory) as conn:
+        if not _fence(conn, generation):
+            return
         conn.execute(
             "DELETE FROM cache WHERE expires<=? OR fp<>? OR stored>?",
             (now, cfg.fingerprint, now),
@@ -252,6 +318,8 @@ def status(cfg: Config, now: int) -> dict:
     if isinstance(now, bool) or not isinstance(now, int):
         raise OnlineError("unavailable")
     with _tx(cfg.directory) as conn:
+        if not _fence(conn, None):
+            raise OnlineError("disabled")
         cached = 0
         if cfg.cache_seconds > 0 and _valid_rights(cfg, now):
             cached = conn.execute(
@@ -267,6 +335,62 @@ def status(cfg: Config, now: int) -> dict:
 
 
 def purge(directory: Path) -> None:
-    """Clear cached records on explicit revocation; budget counters persist."""
+    """Clear cache and advance generation atomically; flag preserved."""
     with _tx(Path(directory)) as conn:
+        enabled, _, last = _state(conn)
+        now = int(time.time())
+        conn.execute(
+            "INSERT INTO switch_log (at, uid, enabled, action)"
+            " VALUES (?, ?, ?, 'purge')",
+            (now if last is None else max(last, now), os.getuid(), 1 if enabled else 0),
+        )
         conn.execute("DELETE FROM cache")
+
+
+def generation(directory: Path) -> int:
+    if not isinstance(directory, Path):
+        raise OnlineError("unavailable")
+    with _tx(directory) as conn:
+        enabled, seq, _ = _state(conn)
+        if not enabled:
+            raise OnlineError("disabled")
+        return seq
+
+
+def switch(directory: Path, enabled: bool, now: int) -> int:
+    if (
+        not isinstance(directory, Path)
+        or not isinstance(enabled, bool)
+        or not _int(now)
+    ):
+        raise OnlineError("unavailable")
+    with _tx(directory) as conn:
+        _, _, last = _state(conn)
+        if enabled:
+            if last is not None and now < last:
+                raise OnlineError("unavailable")
+            at = now
+        else:
+            # Disabling must always succeed, even if the clock stepped back.
+            at = now if last is None else max(last, now)
+        cur = conn.execute(
+            "INSERT INTO switch_log (at, uid, enabled, action) VALUES (?, ?, ?, ?)",
+            (at, os.getuid(), 1 if enabled else 0, "enable" if enabled else "disable"),
+        )
+        if not enabled:
+            conn.execute("DELETE FROM cache")
+        seq = cur.lastrowid
+        if not _int(seq, 1):
+            raise OnlineError("unavailable")
+        return seq
+
+
+def audit(directory: Path) -> list[dict]:
+    if not isinstance(directory, Path):
+        raise OnlineError("unavailable")
+    with _tx(directory) as conn:
+        rows = conn.execute(
+            "SELECT seq, at, uid, enabled, action FROM switch_log"
+            " ORDER BY seq DESC LIMIT 100"
+        ).fetchall()
+    return [_row(r) for r in rows]

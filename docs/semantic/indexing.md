@@ -462,3 +462,27 @@ Purge removes cached rows while preserving quota counters. Secure erasure and ba
 ### Legacy gateway deprecation
 
 The legacy `eclass_online` gateway is deprecated and limited to dev and demo use. It runs only with `env = development`, `semantic_demo_enabled`, `semantic_eclass_online_enabled` and OIDC disabled.
+
+## Per-organisation online stop control
+
+Run these commands on the managed host as the UID that owns the semantic root. Every command needs `--root`, `--org` and `--provider`.
+
+1. Disable lookups first. This also clears the cache.
+   `python backend/scripts/semantic_online.py disable --root /srv/semantic --org acme --provider eclass`
+2. Let in-flight requests drain. A pending request that observes the stop at its final check returns `unavailable`. A request already authorised to send may still reach the provider.
+3. Confirm the stop. `status` exits 2 with `error: unavailable` while lookups are disabled.
+   `python backend/scripts/semantic_online.py status --root /srv/semantic --org acme --provider eclass`
+4. Review the audit log. It returns the newest 100 switch and purge records with sequence, time, UID and action.
+   `python backend/scripts/semantic_online.py audit --root /srv/semantic --org acme --provider eclass`
+5. Purge the cache without changing the flag.
+   `python backend/scripts/semantic_online.py purge-cache --root /srv/semantic --org acme --provider eclass`
+6. Re-enable after review. This requires valid configuration and rights.
+   `python backend/scripts/semantic_online.py enable --root /srv/semantic --org acme --provider eclass`
+
+### Protections and limitations
+
+- POSIX only. The CLI rejects symlinked or non-canonical paths.
+- The audit records the local UID only.
+- Cache rows are deleted with SQLite `DELETE`. There is no secure erase.
+- Control applies to one host directory. There is no distributed guarantee.
+- Upstream calls already sent may still incur charges. Daily and minute budget counters persist through purge.
