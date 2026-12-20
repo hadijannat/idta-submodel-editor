@@ -213,6 +213,25 @@ class TestCatalogServiceSearch:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
+        "dataset",
+        [
+            {},
+            {"@id": ["wrong"]},
+            {"@id": "offer", "assetId": 22},
+            {"@id": "offer", "odrl:hasPolicy": ["invalid"]},
+            {"@id": "offer", "name": {"wrong": "type"}},
+        ],
+    )
+    async def test_invalid_offer_cannot_be_invented_or_silently_dropped(
+        self, catalog_service, management_api, dataset
+    ):
+        _, replies = management_api
+        replies.append(httpx.Response(200, json={"dataset": [{"@id": "good"}, dataset]}))
+        with pytest.raises(CatalogServiceError, match="offer"):
+            await catalog_service.search_catalog("id", "https://provider.test/dsp")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
         "payload, expected",
         [
             ({"@type": "dcat:Catalog"}, []),
@@ -229,7 +248,7 @@ class TestCatalogServiceSearch:
         assert [offer.offer_id for offer in offers] == expected
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("result", [["invalid"], {"@id": 123}])
+    @pytest.mark.parametrize("result", [["invalid"], {"@id": 123}, {"@id": ".."}, {"@id": "  "}])
     async def test_invalid_negotiation_is_not_saved(self, catalog_service, management_api, result):
         _, replies = management_api
         replies.append(httpx.Response(201, json=result))
@@ -265,6 +284,97 @@ class TestCatalogServiceSearch:
         assert all(r.url.host == "edc" and r.headers["X-Api-Key"] == "test-api-key" for r in sent)
         assert json.loads(sent[0].content)["counterPartyAddress"] == target
         assert target not in caplog.text
+
+    @pytest.fixture
+    def tracked_negotiation(self, store, connection):
+        store.update_connection(connection, edc_url="http://edc:8080")
+        return store.create_negotiation(
+            connection,
+            "asset",
+            "provider",
+            "buyer",
+            metadata={"edc_negotiation_id": "neg-1", "provider_address": "https://provider.test/dsp"},
+        )
+
+    @pytest.mark.asyncio
+    async def test_negotiation_identifier_is_one_path_segment(
+        self, catalog_settings, management_api, store, connection
+    ):
+        sent, replies = management_api
+        remote_id = "urn:order/a?b#c"
+        replies.append(httpx.Response(200, json={"@id": remote_id, "state": "AGREED"}))
+        store.update_connection(connection, edc_url="http://edc:8080")
+        saved = store.create_negotiation(
+            connection, "asset", "provider", "buyer",
+            metadata={"edc_negotiation_id": remote_id, "provider_address": "https://provider.test/dsp"},
+        )
+        service = CatalogService(connection_manager=store)
+        refreshed = await service.get_negotiation_status(saved.negotiation_id)
+        assert refreshed.state == ContractState.AGREED
+        assert sent[0].url.raw_path == b"/management/v3/contractnegotiations/urn%3Aorder%2Fa%3Fb%23c"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"state": "FINALIZED", "contractAgreementId": ["bad"]},
+            {"state": "AGREED", "contractAgreementId": 4},
+            {"state": "AGREED", "contractAgreementId": " "},
+            {"state": "UNKNOWN", "contractAgreementId": "other"},
+            {"contractAgreementId": "other"},
+            {"state": ["FINALIZED"]},
+            {"state": "FINALIZED", "@id": "different", "contractAgreementId": "other"},
+        ],
+    )
+    async def test_invalid_refresh_preserves_saved_negotiation(
+        self, catalog_settings, management_api, store, tracked_negotiation, payload
+    ):
+        sent, replies = management_api
+        replies.append(httpx.Response(200, json=payload))
+        saved = tracked_negotiation
+        saved.state = ContractState.AGREED
+        saved.agreement_id = "original-agreement"
+        assert store.refresh_negotiation(saved)
+        key = saved.negotiation_id
+        before = store.get_negotiation(key)
+        service = CatalogService(connection_manager=store)
+        assert await service.get_negotiation_status(key) == before
+        assert store.get_negotiation(key) == before
+        assert len(sent) == 1
+
+    @pytest.mark.asyncio
+    async def test_late_refresh_cannot_overwrite_a_newer_agreement(
+        self, catalog_settings, store, tracked_negotiation
+    ):
+        saved = tracked_negotiation
+        service = CatalogService(connection_manager=store)
+
+        async def late_response(remote_id):
+            assert remote_id == "neg-1"
+            saved.state = ContractState.FINALIZED
+            saved.agreement_id = "confirmed"
+            assert store.refresh_negotiation(saved)
+            return {"state": "AGREED", "contractAgreementId": "late"}
+
+        with patch(
+            "app.services.dataspace.catalog_service.TractusXClient.get_negotiation", side_effect=late_response
+        ) as request:
+            current = await service.get_negotiation_status(saved.negotiation_id)
+            request.assert_awaited_once()
+        assert current == store.get_negotiation(saved.negotiation_id) == saved
+
+    @pytest.mark.asyncio
+    async def test_unwritten_refresh_cannot_report_success(
+        self, catalog_settings, management_api, store, tracked_negotiation
+    ):
+        _, replies = management_api
+        replies.append(httpx.Response(200, json={"state": "FINALIZED", "contractAgreementId": "new"}))
+        saved = tracked_negotiation
+        service = CatalogService(connection_manager=store)
+        with patch.object(store, "refresh_negotiation", side_effect=OSError("Write refused")) as update:
+            assert await service.get_negotiation_status(saved.negotiation_id) == saved
+            update.assert_called_once()
+        assert store.get_negotiation(saved.negotiation_id) == saved
 
     def test_allowed_provider_urls_are_opt_in(self, monkeypatch):
         monkeypatch.delenv("EDC_ALLOWED_PROVIDER_URLS", raising=False)

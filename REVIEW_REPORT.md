@@ -54,6 +54,14 @@ empty. HTTP transport tests cover key scope, rotation, refused redirects,
 malformed response bodies, negotiation persistence and closure of client
 sessions. The client no longer logs full provider URLs for these operations.
 
+**P2 · Resolved.** A malformed or late EDC status reply could replace a
+valid agreement. The service validates the state, agreement ID and any
+returned negotiation ID before writing a separate copy. A revision check
+keeps newer records intact. Failed writes leave the previous result visible.
+Catalog readers validate the dataset list once and reject unusable offers
+instead of generating IDs or omitting records. The regression tests use
+a mock HTTP transport and read saved negotiations from a temporary store.
+
 **Evidence.** The workflow helper tests cover addresses and redaction.
 `.github/scripts/verify_kubernetes_component.py` checks the actual base and both
 overlays with the sandbox off and on. The Celery routing test covers both

@@ -452,7 +452,11 @@ permission change, recheck operator settings before retrying. If a
 negotiation can no longer be refreshed, its last saved state remains visible.
 A redirect never confirms a catalog request or negotiation. The API reports a
 request failure for unreadable catalog JSON and malformed dataset containers.
-A typed, empty DCAT catalog can omit the dataset property.
+A typed, empty DCAT catalog can omit the dataset property. Offers must
+provide an identifier. A malformed offer fails the search so that an
+incomplete page cannot look like the complete result. A negotiation
+refresh preserves the last saved record if the reply is malformed or
+another refresh has already written a newer result.
 
 ---
 

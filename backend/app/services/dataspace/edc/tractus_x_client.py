@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -117,6 +118,18 @@ def catalog_datasets(catalog: dict[str, Any]) -> list[dict[str, Any]]:
     if isinstance(types, list) and any(t in ("dcat:Catalog", EDC_CONTEXT["dcat"] + "Catalog") for t in types):
         return []
     raise EDCClientError("Missing catalog datasets")
+
+
+def _negotiation_segment(identifier: object) -> str:
+    """Treat the remote ID as data, including any path and query delimiters."""
+    if (
+        not isinstance(identifier, str)
+        or not identifier.isprintable()
+        or not identifier.strip()
+        or identifier in {".", ".."}
+    ):
+        raise EDCNegotiationError("Invalid EDC negotiation identifier")
+    return quote(identifier, safe="")
 
 
 class TractusXClient:
@@ -879,12 +892,9 @@ class TractusXClient:
                 response, "Initiate negotiation", resource_type="negotiation"
             )
 
-            negotiation_id = (result.get("@id") or result.get("id")) if isinstance(result, dict) else None
-            if not isinstance(negotiation_id, str) or not negotiation_id.strip():
-                raise EDCNegotiationError(
-                    "Negotiation initiation returned no valid ID",
-                    status_code=response.status_code,
-                )
+            if not isinstance(result, dict):
+                raise EDCNegotiationError("Invalid negotiation response", status_code=response.status_code)
+            _negotiation_segment(result.get("@id") or result.get("id"))
 
             logger.info("Successfully initiated EDC negotiation")
             return result
@@ -910,12 +920,12 @@ class TractusXClient:
             - counterPartyAddress: Provider address
             - contractAgreementId: Agreement ID if finalized
         """
-        logger.debug("Getting EDC negotiation state: %s", negotiation_id)
+        segment = _negotiation_segment(negotiation_id)
 
         client = await self._get_client()
         try:
             response = await client.get(
-                f"/management/v3/contractnegotiations/{negotiation_id}"
+                f"/management/v3/contractnegotiations/{segment}"
             )
             return await self._handle_response(
                 response, "Get negotiation", resource_type="negotiation"
@@ -973,7 +983,7 @@ class TractusXClient:
 
         try:
             response = await client.post(
-                f"/management/v3/contractnegotiations/{negotiation_id}/terminate",
+                f"/management/v3/contractnegotiations/{_negotiation_segment(negotiation_id)}/terminate",
                 json=termination_request,
             )
             await self._handle_response(
@@ -1178,8 +1188,8 @@ class TractusXClient:
 
             if not isinstance(result, dict):
                 raise EDCClientError("Invalid catalog response", status_code=response.status_code)
-            datasets = catalog_datasets(result)
-            logger.info("Received EDC catalog with %d datasets", len(datasets))
+            # Keep the original envelope. Each consumer calls catalog_datasets
+            # once when reading its compact or expanded dataset property.
             return result
         except httpx.HTTPError as e:
             logger.error("Failed to request EDC catalog: %s", str(e))

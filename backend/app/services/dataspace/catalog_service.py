@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import uuid
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any
 
@@ -91,12 +91,7 @@ class CatalogOffer:
             CatalogOffer instance
         """
         # Extract offer/dataset ID
-        offer_id = (
-            dataset.get("@id")
-            or dataset.get("dcat:dataset/@id")
-            or dataset.get("id")
-            or str(uuid.uuid4())
-        )
+        offer_id = dataset.get("@id") or dataset.get("dcat:dataset/@id") or dataset.get("id")
 
         # Extract asset ID from properties or dataset
         asset_id = (
@@ -146,6 +141,15 @@ class CatalogOffer:
             or dataset.get("contentType")
             or dataset.get("https://w3id.org/edc/v0.0.1/ns/contenttype")
         )
+
+        # Check the API fields before reporting an offer or counting a page.
+        # Never invent an ID that the provider cannot resolve.
+        if (
+            not all(isinstance(s, str) and s.strip() for s in (offer_id, asset_id, extracted_bpn))
+            or not isinstance(policy, dict)
+            or not all(s is None or isinstance(s, str) for s in (name, description, content_type))
+        ):
+            raise CatalogServiceError("Invalid EDC catalog offer")
 
         return cls(
             offer_id=offer_id,
@@ -318,16 +322,7 @@ class CatalogService:
         except EDCClientError as exc:
             raise CatalogServiceError("EDC catalog request failed") from exc
 
-        # Transform to domain models
-        offers = []
-        for dataset in datasets:
-            try:
-                offer = CatalogOffer.from_dcat_dataset(dataset, provider_bpn)
-                offers.append(offer)
-            except Exception as e:
-                logger.warning("Failed to parse catalog dataset: %s", e)
-                continue
-
+        offers = [CatalogOffer.from_dcat_dataset(dataset, provider_bpn) for dataset in datasets]
         total = len(offers)
 
         # Apply pagination
@@ -524,7 +519,7 @@ class CatalogService:
         Returns:
             Updated negotiation state or None if not found
         """
-        negotiation = self.conn_manager.get_negotiation(negotiation_id)
+        negotiation = await asyncio.to_thread(self.conn_manager.get_negotiation, negotiation_id)
         if negotiation is None:
             return None
 
@@ -540,41 +535,42 @@ class CatalogService:
             async with client:
                 edc_state = await client.get_negotiation(edc_negotiation_id)
 
-            if edc_state:
-                # Map EDC state to our state
-                state_str = edc_state.get("state", "").upper()
-                state_map = {
-                    "INITIAL": ContractState.INITIAL,
-                    "REQUESTING": ContractState.REQUESTING,
-                    "OFFERED": ContractState.OFFERED,
-                    "AGREEING": ContractState.AGREEING,
-                    "AGREED": ContractState.AGREED,
-                    "VERIFYING": ContractState.VERIFYING,
-                    "VERIFIED": ContractState.VERIFIED,
-                    "FINALIZED": ContractState.FINALIZED,
-                    "TERMINATED": ContractState.TERMINATED,
-                    "ERROR": ContractState.ERROR,
-                }
-                new_state = state_map.get(state_str, negotiation.state)
+            if not isinstance(edc_state, dict):
+                return negotiation
 
-                # Get agreement ID if finalized
-                agreement_id = edc_state.get("contractAgreementId")
+            # Never change a saved agreement or timestamp on a partial, malformed
+            # or unrelated status response. The last confirmed state is still useful.
+            state = edc_state.get("state")
+            agreement_id = edc_state.get("contractAgreementId")
+            if not isinstance(state, str):
+                return negotiation
+            if any(edc_state.get(k, edc_negotiation_id) != edc_negotiation_id for k in ("@id", "id")):
+                return negotiation
+            if agreement_id is not None and (
+                not isinstance(agreement_id, str) or not agreement_id.strip()
+            ):
+                return negotiation
+            try:
+                new_state = ContractState(state.lower())
+            except ValueError:
+                return negotiation
 
-                # Update our record
-                negotiation.state = new_state
-                if agreement_id:
-                    negotiation.agreement_id = agreement_id
-                negotiation.updated_at = datetime.now(timezone.utc)
+            updated = replace(
+                negotiation,
+                state=new_state,
+                agreement_id=agreement_id or negotiation.agreement_id,
+            )
+            if not await asyncio.to_thread(
+                self.conn_manager.refresh_negotiation,
+                updated,
+                expected_updated_at=negotiation.updated_at,
+            ):
+                return await asyncio.to_thread(self.conn_manager.get_negotiation, negotiation_id)
+            return updated
 
-                if not await asyncio.to_thread(
-                    self.conn_manager.refresh_negotiation, negotiation
-                ):
-                    return None
-
-        except Exception as e:
-            logger.warning("Failed to fetch EDC negotiation state: %s", e)
-
-        return negotiation
+        except Exception:
+            logger.warning("Failed to refresh EDC negotiation. Keeping the last saved state.")
+            return negotiation
 
     async def list_negotiations(
         self,
