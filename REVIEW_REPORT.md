@@ -377,6 +377,82 @@ was not compared with the code. `docker compose config` lists the worker
 for the `dataspace` and `magic-import` profiles and not without a profile,
 and gives the worker and the backend the same four values.
 
+### Benchmarks and interoperability checks · 2026-12-20
+
+**P3 · Supplier Studio evidence.** Earlier measurements were manual. A
+receiver returning HTTP 200 on upload could still lose a reference or a
+file. `backend/scripts/studio_benchmark.py` and
+`frontend/tests/studio-benchmark.test.ts` now time fictional workflows,
+check each result outside the timed interval and compare equivalent runs.
+`backend/scripts/studio_interop.py` compares the retrieved model,
+identifiers, references, semantics and attachment digests with the reviewed
+product. Receiver writes require an explicitly authorized disposable target.
+A pre-existing record or uncertain response stops the upload.
+
+During review a mixed set of traced and untraced rounds still produced a
+comparison. The comparator now rejects that pairing. The receiver probe
+also limits decoded JSON and the size and depth of model paths before
+building comparison tables. Regression tests exercise both limits, separate
+checkouts and the authorization boundary before service construction.
+
+**P1 · Receiver identifiers.** The developer probe could expand malformed
+`specificAssetIds` text into one position per character. It now rejects
+non-array values other than null before iterating either shell or Entity
+identifiers. The comparison also reuses decoded references, identifiers
+and semantic fields. It no longer retains one copy of a nested value per
+ancestor. Tests cover a changed leaf, unequal JSON types and redaction.
+
+**P2 · Benchmark interpretation.** The review workloads all invoke BaSyx.
+The results identify when a buyer requires it to pass and how many files
+the product contains. The optional reader's status is part of the checked
+result, so a warning and a successful read of the same bytes differ.
+The timer refuses an active allocation profiler, and the comparator
+rejects empty result objects even when both reports contain them.
+It also rejects duplicate measurements in either pool. The delivery
+check now rejects repeated ZIP members, including an incorrect first
+copy hidden by a correct last copy. The receiver probe refuses malformed
+authorization variable names before contact and counts bytes discarded
+when a response exceeds its limit.
+
+**P2 · Repeat attempts.** Two copies of the same observations could enter
+a comparison if someone changed a derived median. The command now checks
+the workload names and ordered raw samples. If a receiver check fails,
+including an uncertain upload, the probe reports later requested formats
+as unattempted. Tests verify that it makes no further requests even when
+the receiver would continue to report missing records.
+
+**P3 · Type-sensitive checks and report output.** A reopened buyer could
+return a boolean in place of schema version 1. The check now compares
+canonical JSON for buyer terms, the model and batch records, and requires
+boolean results for field rules and reader checks. A failed report write
+now preserves the comparison summary and warns receiver operators before
+they retry. Tests use altered replies and a missing output directory after
+one upload to a loopback stand-in.
+
+**P3 · Environment coverage.** Five hardware and runtime inputs in a
+test could fail schema validation before exercising the comparison. Each
+valid alternative is now accepted on its own before testing that changing
+one field prevents a comparison or combining two rounds. Invalid reports
+are checked separately.
+
+**P2 · Receiver test redirects and JSON.** CodeQL identified a request
+path copied into a redirect header in `backend/tests/test_studio_interop.py`.
+The loopback stand-in now uses one fixed local destination. Two different
+read paths must yield that same destination. The existing test also checks
+that the client never follows the redirect. In `backend/scripts/studio_interop.py`,
+the receiver reader now rejects nonstandard JSON constants in every page.
+All three constants previously let an invalid page pass with matching IDs.
+The new tests exercise the full probe with otherwise identical records.
+
+The [measurement record](docs/reference/benchmarks-interoperability.md)
+includes the raw samples. All 17 service and 12 browser-code workloads
+returned the same checked results on both revisions. The application code
+was unchanged. The ordinary suites check small examples without performance
+thresholds. Local read-back preserved both AASX encodings. BaSyx Python
+omitted an explicit default on one record in each format, which the
+strict comparison detected. Probe tests use a loopback stand-in. This cycle
+did not measure a stock, patched or live receiving system.
+
 ### Catalogue field support · 2026-12-19
 
 **P3 · Supplier Studio catalogue.** The IDTA catalogue said whether a release
