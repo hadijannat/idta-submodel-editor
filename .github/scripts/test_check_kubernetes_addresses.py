@@ -448,6 +448,15 @@ class ServiceResolutionTests(unittest.TestCase):
         for host in ("queue", "queue.other.svc", "qeue.shop", "queue.shop.svc.bogus"):
             self.assertTrue(self.errors(svc, config_map("cfg", {"URL": f"redis://{host}:6379/0"})))
 
+    def test_absolute_service_names_do_not_use_the_pod_search_list(self) -> None:
+        queue = service("queue", 6379)
+        for host in ("queue.", "queue.default.", "queue.default.svc.", "queue.default.svc.cluster.local.."):
+            with self.subTest(host=host):
+                self.assertTrue(self.errors(queue, config_map("cfg", {"URL": f"redis://{host}:6379/0"})))
+        fqdn = "queue.default.svc.cluster.local."
+        self.assertFalse(self.errors(queue, config_map("cfg", {"URL": f"redis://{fqdn}:6379/0"})))
+        self.assertTrue(self.errors(queue, config_map("cfg", {"URL": f"redis://{fqdn}:6380/0"})))
+
     def test_host_port_pair_uses_effective_values_in_either_order(self) -> None:
         db = service("db", 5432)
         for key in ("HOST", "DB_HOST", "DB_HOSTNAME"):

@@ -78,6 +78,7 @@ class RenderedComponentTests(unittest.TestCase):
                 for rendered in (before, docs):
                     errors, _, count = addresses.check(list(rendered.values()), set())
                     self.assertEqual(errors, [])
+                    # Keep the original minimum so a partially empty scan cannot pass.
                     self.assertGreater(count, 20 if rendered is docs else 0)
 
     def test_expanded_registry_port_must_be_exposed_by_the_rendered_service(self):
@@ -190,9 +191,11 @@ class RenderedComponentTests(unittest.TestCase):
                     environment(api)["FEATURE_FLAGS_DIR"]["value"], "/app/cache/dataspace/runtime"
                 )
                 self.assertEqual(environment(api)["DATASPACE_CACHE_DIR"]["value"], "/app/cache/dataspace")
+                claims = []
                 for d in (api, worker):
                     volume = next(v for v in pod(d)["volumes"] if v["name"] == "template-cache")
                     claim = volume["persistentVolumeClaim"]["claimName"]
+                    claims.append(claim)
                     self.assertIn(
                         "ReadWriteMany", before["PersistentVolumeClaim", claim]["spec"]["accessModes"]
                     )
@@ -203,6 +206,7 @@ class RenderedComponentTests(unittest.TestCase):
                     else:
                         self.assertEqual(mounts[0]["mountPath"], "/app/cache/dataspace")
                         self.assertEqual(mounts[0]["subPath"], "dataspace")
+                self.assertEqual(claims[0], claims[1], "the API and worker must share the same claim")
                 self.assertTrue(
                     {"GITHUB_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"}.isdisjoint(environment(worker))
                 )
@@ -225,13 +229,21 @@ class RenderedComponentTests(unittest.TestCase):
                     environment(dtr)["REGISTRY_IDM_OWNINGTENANTID"]["valueFrom"]["secretKeyRef"]["key"],
                     "EDC_PARTICIPANT_ID",
                 )
+                postgres = 'pg_isready -h "$(POSTGRES_HOST)" -p 5432'
+                vault = "http://$(VAULT_HOST):8200/v1/sys/health"
+                control = "http://$(EDC_CONTROL_PLANE_HOST):19191/api/check/readiness"
                 for component, port, waits in (
-                    ("edc-control-plane", 19191, ["wait-for-postgres", "wait-for-vault"]),
-                    ("edc-data-plane", 19290, ["wait-for-control-plane"]),
-                    ("dtr", 4003, ["wait-for-postgres"]),
+                    ("edc-control-plane", 19191, [postgres, vault]),
+                    ("edc-data-plane", 19290, [control]),
+                    ("dtr", 4003, [postgres]),
                 ):
                     dep = components[component]
-                    self.assertEqual([c["name"] for c in pod(dep)["initContainers"]], waits)
+                    init = pod(dep)["initContainers"]
+                    self.assertEqual(len(init), len(waits))
+                    for dependency, check in zip(init, waits, strict=True):
+                        script = dependency["command"][-1]
+                        self.assertIn(check, script)
+                        self.assertIn("until ", script)
                     for stage in ("startup", "readiness", "liveness"):
                         probe = container(dep)[stage + "Probe"]["httpGet"]
                         self.assertEqual(probe["port"], port)

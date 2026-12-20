@@ -123,6 +123,12 @@ def namespace(document: Document) -> str:
 
 
 def service_key(host: str, current: str) -> tuple[str, str] | None:
+    # A final dot makes the name absolute. DNS will not append the
+    # namespace or cluster search suffixes to an abbreviated name.
+    if host.endswith("."):
+        if not host.endswith(".svc.cluster.local."):
+            return None
+        host = host[:-1]
     labels = host.split(".")
     if len(labels) == 1:
         return current, host
@@ -176,7 +182,7 @@ def check(
         nonlocal seen
         for host, port in addresses(value, key, siblings):
             seen += 1
-            host = host.lower().removesuffix(".")
+            host = host.lower()
             target = service_key(host, current)
             if not host or (port is not None and not 0 < port <= 65535):
                 problem = "invalid host or port"
