@@ -70,3 +70,17 @@ The extended run covered 72 guide packages, both P-402 variants and the original
 In this local derivative only, stock NuGet restore flagged [GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q) for SQLitePCLRaw.lib.e_sqlite3 2.1.10. We replaced both Linux arm64 and x64 native libraries with those from [SourceGear.sqlite3 3.55.0](https://www.nuget.org/packages/SourceGear.sqlite3/3.55.0). The builder checks both SHA-256 digests. The process reported 3.55.0 on all three launches. The stock deps manifest and inactive runtime files remain in the base. This change makes no wider security claims.
 
 Docker labels the stock image `linux/arm64`. Its .NET process reported `linux-x64` and mapped the x64 library under emulation. The original process selected system SQLite 3.45.1. The derivative explicitly selects the embedded provider. Only x64 has runtime evidence, and this lab requires x64 emulation on ARM hosts.
+
+### Fresh SQLite Receiver Lab
+
+The lab uses a fresh SQLite receiver database. Omitted administration and an explicitly present empty `{}` remain distinct. The value `[]` serves as an internal reserved marker in `AEmbeddedDataSpecifications` only for present empty administration, since embedded data specification lists require at least one entry. When all administration fields are SQL `NULL`, administration is absent and other fields stay untouched. Creator-only administration is preserved on submodel import. Validation covered 37 records in the dedicated control, including `{}` and creator-only cases. The old database is not reusable. Measurements for P-402 standard and extended and for Loopline cover both formats.
+
+## AASX Server qualification
+
+Run this from the repository root after installing the backend test dependencies.
+
+```sh
+PYTHONPATH=$PWD/backend STUDIO_AASX_TEST_IMAGE="$(cat ./image.id)" python -m pytest -q interop/aasx-server/qualify.py
+```
+
+The test uses synthetic inputs only. It verifies the image revision against the local Docker context and then starts a temporary server bound to 127.0.0.1. The server runs with SQLite, `--start-index 0`, dropped capabilities and version pin 3.55.0. After startup the test removes `reviewed.aasx` and retrieves each expected record by ID through the API. Nothing is deployed. The administration control covers 37 records.

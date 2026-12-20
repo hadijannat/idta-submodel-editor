@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -75,6 +76,53 @@ def patch_save(b: bytes) -> bytes:
     return b
 
 
+DB_SHA256 = {
+    "VisitorAASX.cs": "0121b1a90ada53c529c091ef60e51ded464077edb2824b63f4bd32d9ee7c9f8e",
+    "CrudOperator.cs": "bac60035e7468d8ad493c83a3b129e13af425e67c84d538897f8f4269edfbec8",
+    "Serializer.cs": "80bc3f1db269fdc64f90f348ecd8ba55849d1b0e65d1207b18acab1aa039a7da",
+}
+MARKER = "Local-Patch: AasxServerDB"
+P = r"src/AasxServerDB/[\w.-]+(?:/[\w.-]+)*"
+HDR = re.compile(rf"^(?:diff --git a/({P}) b/\1|--- a/{P}|\+\+\+ b/{P})$")
+
+
+def patch_database(root: Path) -> None:
+    root = root.resolve()
+    db = root / "src" / "AasxServerDB"
+    for name, want in DB_SHA256.items():
+        got = hashlib.sha256((db / name).read_bytes()).hexdigest()
+        if got != want:
+            raise RuntimeError(f"{name}: sha256 {got} != {want}")
+    patches = sorted((Path(__file__).resolve().parent / "patches").glob("*.patch"))
+    if not patches:
+        raise RuntimeError("no patches found")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
+    if (
+        subprocess.run(
+            ["git", "rev-parse", "--git-dir"], cwd=root, env=env, capture_output=True
+        ).returncode
+        == 0
+    ):
+        raise RuntimeError(f"{root} is inside a git repository")
+    for p in patches:
+        lines = p.read_text(encoding="utf-8").splitlines()
+        if MARKER not in lines[:20]:
+            raise RuntimeError(f"{p.name}: missing local marker")
+        hdr = [
+            line for line in lines if line.startswith(("diff --git", "--- ", "+++ "))
+        ]
+        if not hdr or any(".." in line or not HDR.match(line) for line in hdr):
+            raise RuntimeError(f"{p.name}: path outside a/src/AasxServerDB/")
+        for extra in (["--check"], []):
+            subprocess.run(
+                ["git", "apply", "--whitespace=error-all", *extra, str(p)],
+                cwd=root,
+                env=env,
+                check=True,
+            )
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Build image locally from upstream checkout"
@@ -141,6 +189,7 @@ def main():
             Path(__file__).resolve().parent / "Dockerfile", root / "Dockerfile"
         )
         patch(root)
+        patch_database(root)
 
         iid = tmp / "image.id"
         subprocess.run(

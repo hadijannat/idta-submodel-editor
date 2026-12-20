@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
+import hashlib
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -93,6 +95,7 @@ class BuildTests(unittest.TestCase):
         with (
             clean_env(),
             mock.patch("build.patch", side_effect=stub),
+            mock.patch("build.patch_database"),
             mock.patch("build.shutil.copyfile"),
         ):
             self.run_main(run)
@@ -106,6 +109,59 @@ class BuildTests(unittest.TestCase):
         )
         self.assertEqual(seen, [data])
         self.assertEqual(self.out.read_text(), digest + "\n")
+
+    GOOD = (
+        "Local-Patch: AasxServerDB\n"
+        "diff --git a/src/AasxServerDB/A.cs b/src/AasxServerDB/A.cs\n"
+        "--- a/src/AasxServerDB/A.cs\n"
+        "+++ b/src/AasxServerDB/A.cs\n"
+        "@@ -1 +1 @@\n-old\n+new\n"
+    )
+
+    def db(self, patch=None, digest=None):
+        root = self.tmp / "co"
+        f = root / "src/AasxServerDB/A.cs"
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"old\n")
+        if patch is not None:
+            (self.tmp / "patches").mkdir()
+            (self.tmp / "patches/0001.patch").write_bytes(patch.encode())
+        fake = {"A.cs": digest or hashlib.sha256(b"old\n").hexdigest()}
+        for p in (
+            mock.patch.object(build, "__file__", str(self.tmp / "build.py")),
+            mock.patch.object(build, "DB_SHA256", fake),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        return root, f
+
+    def test_patch_db_hash_drift(self):
+        root, _ = self.db(self.GOOD, "0" * 64)
+        with self.assertRaisesRegex(RuntimeError, "sha256"):
+            build.patch_database(root)
+
+    def test_patch_db_no_patches(self):
+        root, _ = self.db()
+        with self.assertRaisesRegex(RuntimeError, "no patches"):
+            build.patch_database(root)
+
+    def test_patch_db_unmarked(self):
+        root, _ = self.db(self.GOOD.replace(build.MARKER, "x"))
+        with self.assertRaisesRegex(RuntimeError, "marker"):
+            build.patch_database(root)
+
+    def test_patch_db_forbidden_path(self):
+        bad = self.GOOD.replace("AasxServerDB/A.cs", "AasxServerDB/../../x")
+        root, f = self.db(bad)
+        with self.assertRaisesRegex(RuntimeError, "outside"):
+            build.patch_database(root)
+        self.assertEqual(f.read_bytes(), b"old\n")
+
+    @unittest.skipUnless(shutil.which("git"), "git required")
+    def test_patch_db_applies(self):
+        root, f = self.db(self.GOOD)
+        build.patch_database(root)
+        self.assertEqual(f.read_bytes(), b"new\n")
 
     def test_existing_output_preserved(self):
         self.out.write_text("keep\n")
