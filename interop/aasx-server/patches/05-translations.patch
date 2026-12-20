@@ -1,0 +1,59 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 0694f26..ff0af0b 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -1732,2 +1732,12 @@ namespace AasxServerDB
+
++            if (SMEType == "MLP")
++            {
++                if (TValue == null)
++                    return [];
++                return valueList
++                    .Where(v => v.SMEId == Id)
++                    .OrderBy(v => v.Id)
++                    .Select(v => new[] { v.SValue ?? string.Empty, v.Annotation ?? string.Empty })
++                    .ToList();
++            }
+             if (TValue == null)
+@@ -1916,3 +1926,5 @@ namespace AasxServerDB
+                     sme = new MultiLanguageProperty(
+-                        value: value.ConvertAll<ILangStringTextType>(val => new LangStringTextType(val[1], val[0])),
++                        value: value == null || value.Count == 0
++                            ? null
++                            : value.ConvertAll<ILangStringTextType>(val => new LangStringTextType(val[1], val[0])),
+                         valueId: Serializer.DeserializeElement<IReference>(oValue.ContainsKey("ValueId") ? oValue["ValueId"] : null));
+diff --git a/src/AasxServerDB/Entities/SMESet.cs b/src/AasxServerDB/Entities/SMESet.cs
+index cd1cc30..a9537d9 100644
+--- a/src/AasxServerDB/Entities/SMESet.cs
++++ b/src/AasxServerDB/Entities/SMESet.cs
+@@ -73,3 +73,3 @@ namespace AasxServerDB.Entities
+             if (TValue == null)
+-                return [[string.Empty, string.Empty]];
++                return SMEType == "MLP" ? [] : [[string.Empty, string.Empty]];
+
+@@ -78,3 +78,3 @@ namespace AasxServerDB.Entities
+                 // Modified for the Supplier Studio receiver lab. Keep lexical bounds.
+-                if (SMEType is "Range" or "Prop")
++                if (SMEType is "Range" or "Prop" or "MLP")
+                     return CrudOperator.GetValue(this, db.ValueSets.Where(s => s.SMEId == Id).ToList())
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index 94843d9..3658f94 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -774,8 +774,7 @@ namespace AasxServerDB
+                 foreach (var sValueMLP in mlp.Value)
+-                    if (!sValueMLP.Text.IsNullOrEmpty())
++                    smeDB.ValueSets.Add(new ValueSet
+                     {
+-                        smeDB.ValueSets.Add(new ValueSet() { Annotation = sValueMLP.Language, SValue = sValueMLP.Text });
+-                        //smeDB?.SMSet?.ValueSets.Add(new ValueSet() { Annotation = sValueMLP.Language, SValue = sValueMLP.Text });
+-
+-                    }
++                        Annotation = sValueMLP.Language,
++                        SValue = sValueMLP.Text ?? string.Empty
++                    });
+             }

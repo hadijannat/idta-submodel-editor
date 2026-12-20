@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SQLite translations · 2026-12-20
+
+**P1** In a local isolated AASX Server derivative with fresh SQLite startup and read-only GET, 26 of 68 MultiLanguageProperty values differed across six pump and battery JSON and XML packages. A missing value produced an invented empty-language entry, and empty translations were dropped. 05-translations now stores every real translation and reads them in insertion ID order. All 68 values and valueIds now match. The 5 extra cases cover whitespace, ordered Arabic, Chinese, accents and missing versus empty text. Ordering is only proven empirically on the pinned profile.
+
 ### SQLite property precision · 2026-12-20
 
 **P1** Evidence comes only from a local demo AASX Receiver with SQLite startup. The prior 16-case input failed at import. After the patch, all 16 cases passed, and 388 properties across six JSON/XML package imports matched value, valueType and valueId exactly. These imports included expanded P402 and Loopline. A separate SQLite snapshot confirmed distinct empty and missing values and exact number and date strings alongside the typed query columns. Earlier databases require a fresh import.

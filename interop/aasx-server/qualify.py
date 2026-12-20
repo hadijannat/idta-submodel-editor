@@ -417,3 +417,87 @@ def test_properties(image):
     assert "value" not in have["AbsentNumProp"]
     assert have["OneProp"]["value"] == "1"
     assert have["ValueIdProp"]["valueId"] == ext
+
+
+def test_translations(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    sm = next(s for s in env["submodels"] if s.get("submodelElements"))
+    ext = {
+        "type": "ExternalReference",
+        "keys": [{"type": "GlobalReference", "value": "urn:example:term:color"}],
+    }
+
+    def translations(*p):
+        return [{"language": a, "text": t} for a, t in p]
+
+    cases = {
+        "NoValueMlp": (None, None),
+        "NoValueIdMlp": (None, ext),
+        "EmptyMlp": (translations(("en", "")), None),
+        "OrderedMlp": (
+            translations(
+                ("fr", "Température"),
+                ("zh", "温度"),
+                ("ar", "درجة الحرارة"),
+                ("de", "  Maß\tGröße  "),
+                ("en", ""),
+            ),
+            None,
+        ),
+        "AccentMlp": (
+            translations(
+                ("el", "Θερμοκρασία ά"),
+                ("vi", "Nhiệt độ"),
+                ("ru", "Ёмкость"),
+                ("es", "e\u0301ñ"),
+            ),
+            None,
+        ),
+    }
+    assert not {x.get("idShort") for x in sm["submodelElements"]} & cases.keys()
+    built = {}
+    for name, (val, vid) in cases.items():
+        p = {"modelType": "MultiLanguageProperty", "idShort": name}
+        if val is not None:
+            p["value"] = val
+        if vid is not None:
+            p["valueId"] = vid
+        built[name] = p
+        sm["submodelElements"].append(json.loads(json.dumps(p)))
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def mlps(e):
+        s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
+        return {
+            x["idShort"]: x
+            for x in s.get("submodelElements") or []
+            if x.get("idShort") in cases
+        }
+
+    want, have = mlps(expected), mlps(got)
+    assert want.keys() == have.keys() == cases.keys()
+    for name in cases:
+        assert want[name] == have[name], name
+        assert have[name] == built[name], name
+    assert "value" not in have["NoValueMlp"]
+    assert "value" not in have["NoValueIdMlp"]
+    assert have["NoValueIdMlp"]["valueId"] == ext
+    assert have["EmptyMlp"]["value"] == [{"language": "en", "text": ""}]
+    assert [x["language"] for x in have["OrderedMlp"]["value"]] == [
+        "fr",
+        "zh",
+        "ar",
+        "de",
+        "en",
+    ]
+    assert have["OrderedMlp"]["value"][3]["text"] == "  Maß\tGröße  "
+    assert have["OrderedMlp"]["value"][4]["text"] == ""
+    assert have["AccentMlp"]["value"][3]["text"] == "e\u0301ñ"
