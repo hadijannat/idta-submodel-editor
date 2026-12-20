@@ -182,7 +182,12 @@ def _file_nodes(env: dict) -> dict[tuple[str, str], dict]:
 
 
 def recover_files(
-    receiver, expected: dict, retrieved: dict, parts: list[Part]
+    receiver,
+    expected: dict,
+    retrieved: dict,
+    parts: list[Part],
+    *,
+    mongodb_files: bool = False,
 ) -> tuple[dict, list[Part], int]:
     def fail() -> NoReturn:
         raise ReadbackError("Recovered files did not match the original package.")
@@ -202,6 +207,12 @@ def recover_files(
         r"/tmp/basyx-temp[0-9]{1,20}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}"
         r"-[0-9a-f]{4}-[0-9a-f]{12}\.([A-Za-z0-9]{1,16})"
     )
+    if not isinstance(mongodb_files, bool):
+        fail()
+    bare = re.compile(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}"
+        r"-[0-9a-f]{12}\.([A-Za-z0-9]{1,16})"
+    )
     aliases: dict[str, str]
     rebuilt, aliases, seen, moved = {}, {}, set(), 0
 
@@ -216,6 +227,8 @@ def recover_files(
             fail()
         if rv != ev:
             m = pat.fullmatch(rv)
+            if m is None and mongodb_files:
+                m = bare.fullmatch(rv)
             last = ev.rsplit("/", 1)[-1]
             ext = last.rsplit(".", 1)[1] if "." in last else None
             if not m or m.group(1) != ext:
@@ -376,7 +389,23 @@ def wire_order(expected, actual):
     return actual
 
 
-def read_back(receiver, reference: bytes, order: bytes) -> tuple[dict, bytes | None]:
+def _bare_count(expected: dict, retrieved: dict) -> int:
+    # recover_files already proved each changed name is a temporary path
+    # or a bare UUIDv4 and verified each attachment's content and media.
+    original = _file_nodes(expected)
+    return sum(
+        1
+        for key, node in _file_nodes(retrieved).items()
+        if node.get("value") != original[key].get("value") and "/" not in node["value"]
+    )
+
+
+def read_back(
+    receiver, reference: bytes, order: bytes, *, mongodb_files: bool = False
+) -> tuple[dict, bytes | None]:
+    if not isinstance(mongodb_files, bool):
+        raise ReadbackError("mongodb_files must be a bool.")
+
     def verified(data):
         receipt = inspect_receipt(data, "aasx", order)
         reader = receipt.get("reader") if isinstance(receipt, dict) else None
@@ -389,8 +418,11 @@ def read_back(receiver, reference: bytes, order: bytes) -> tuple[dict, bytes | N
     product = read_product(reference, "aasx", receipt["target"])
     expected = product.environment
     retrieved = retrieve(receiver, expected)
-    restored, parts, moved = recover_files(receiver, expected, retrieved, product.parts)
+    restored, parts, moved = recover_files(
+        receiver, expected, retrieved, product.parts, mongodb_files=mongodb_files
+    )
 
+    bare_files = _bare_count(expected, retrieved) if mongodb_files else 0
     raw_count, records, raw_exact = exact_counts(expected, retrieved)
     aligned = (
         align_named_children(expected, restored) if product.format == "aasx-xml" else 0
@@ -407,6 +439,8 @@ def read_back(receiver, reference: bytes, order: bytes) -> tuple[dict, bytes | N
         "restoredExact": restored_exact,
         "records": records,
         "movedFiles": int(moved),
+        "bareUuidFiles": int(bare_files),
+        "mongodbFiles": mongodb_files,
         "alignedNamedArrays": aligned,
         "verifiedFiles": len(parts),
         "passed": False,

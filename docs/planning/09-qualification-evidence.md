@@ -28,7 +28,8 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX5j · Entity identifiers | Verified locally | 24 fresh receiver imports pass, 744/744 records match across six pump and battery imports | Check omitted submodel kind and repeat full run. |
 | RX5k · Submodel kind | Verified locally | 220/220 header fields exact across 28 submodels, one NULL and both enum values exact in SQLite snapshot, HTTP regression on 3.11 and 3.14 | Repeat both full guide runs and buyer checks. |
 | DS0 · Local operator and trust boundary | Passed for this isolated lab | `interop/dataspace/qualify.py` · 3 real Eclipse EDC 0.18.2 runtimes · DSP 2025-1 · authenticated empty catalogues from two identities · missing and foreign management keys refused · no published ports | No DCP, industrial operator, partner tenancy or certification. P-402 offer and enforced denial require DS1 |
-| DS1 · Two-connector representative lab | Pending | None | Starts after DS0 |
+| DS1 · Two-connector representative lab | In progress | Storage and discovery passed DS1a | Offer, agreement, HTTP pull and signed receipt remain separate gates |
+| DS1a · Storage and discovery | Verified locally | Postgres, DTR, BaSyx and Mongo by digest · Identical evidence on runs 3 and 4, raw 36 vs restored 37 of 37, 2 bare UUID matches, 3 volumes removed | Test BPN header only. No partner identity or production recovery |
 | DS2 · Studio approval and policy flow | Pending | None | Starts after DS1 |
 | DS3 · Independent partner interoperability | Pending | None | Starts after DS2 |
 | DS4 · Platform and security integration | Pending | None | Starts after DS1 |

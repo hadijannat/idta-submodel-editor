@@ -1,6 +1,6 @@
-# DS0 dataspace lab
+# Isolated dataspace lab
 
-**Decision.** Keep the Policy Builder, the isolated sandbox and the two-site onboarding plan. Use this lab as DS0 operator engineering evidence only. It makes no partner, TRL, onboarding or ecosystem certification claim. It grants no access, rollout or publication authority.
+**Decision.** Keep the Policy Builder, the isolated sandbox and the two-site onboarding plan. Use this lab for local operator engineering evidence. It makes no partner, TRL, onboarding or ecosystem certification claim. It grants no access, rollout or publication authority.
 
 See the [sandbox guide](../../docs/features/dataspace-publishing.md) and the [offline verifier](../../docs/reference/offline-inspection.md) for product boundaries.
 
@@ -50,7 +50,7 @@ A narrow direct adapter is the DS0 candidate. Tractus-X Industry Core Hub remain
 | Protocol | DSP 2025-1 | Tested locally |
 | Management API | v3 | Tested locally |
 | JRE and helper images | Digests in [runtime.py](runtime.py) | Tested |
-| BaSyx repository and DTR | Real services | Pending DS1 |
+| BaSyx, MongoDB, Tractus-X DTR and PostgreSQL | Digests in [storage.py](storage.py) | DS1a storage and discovery passed locally |
 | Industry Core Hub | Not selected | Untested |
 
 Record a new row for any changed build, identity policy or mapping. Mark each row untested, failed, inconclusive or passed.
@@ -67,6 +67,25 @@ python interop/dataspace/qualify.py --output /absolute/physical/path/new.json
 ```
 
 The output path must be absolute, contain no symlinks and not yet exist. The evidence file contains no key material. A failed check exits non-zero and removes the lab.
+
+## DS1a local storage and discovery
+
+`qualify_storage.py` checks P-402 storage and discovery against local PostgreSQL, Tractus-X DTR, BaSyx AAS Environment and MongoDB. Images are identified only by the exact digests in the evidence `images` field. Each run uses its own `--internal` network with no published ports.
+
+Run `python interop/dataspace/qualify_storage.py` after preloading the four pinned service images and the Python helper. The script writes JSON evidence to standard output.
+
+- After a simulated lost acknowledgement, two reconcile runs and a post-restart run all reported `newlyStored` false and read back exact product bytes.
+- Out of 37 records and 2 files, there were 36 raw exact records and 37 restored exact records. The nameplate submodel contains both changed file paths.
+- Both moved files matched as bare UUIDv4 names with the original extension, verified media and identical bytes. That recovery rule is opt-in.
+- BUYER discovered one shell, DENIED was refused, conflicts were refused, and withdrawal returned true and then false.
+- All 3 anonymous volumes were removed after teardown.
+- 139 tests passed on Python 3.11 and on Python 3.14. 14 fresh BaSyx tests passed on the old default backend.
+
+### Limits
+
+- The initial strict read-back failed. It passed only after the discovery projection deliberately excluded missing administration and labels and descriptions. The complete package retains these fields.
+- The BUYER `Edc-Bpn` header is a lab test header. A real participant must authenticate separately.
+- This gate covers storage and discovery only. The DTR role owns its own PostgreSQL database without superuser rights. MongoDB has no authentication in this disposable private network.
 
 ## Named gates
 
@@ -85,7 +104,7 @@ The sandbox remains available at every gate. External publication and withdrawal
 
 - Interoperability with any partner connector.
 - Production DCP or credential revocation.
-- Persistent storage or registry behaviour.
+- Site recovery from a lost storage volume.
 - Readiness for real orders.
 
 Participant onboarding and certification are separate processes owned by the responsible organisations.

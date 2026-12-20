@@ -34,10 +34,14 @@ def main():
     if method not in METHODS:
         fail()
     hdrs = {}
+    seen = set()
     for k, v in (req.get("headers") or {}).items():
         k, v = str(k), str(v)
         if any(c in k + v for c in "\r\n\0") or k.lower() in DROP:
             fail()
+        if k.lower() in seen:
+            fail()
+        seen.add(k.lower())
         hdrs[k] = v
     body = req.get("body")
     body = base64.b64decode(body, validate=True) if body else None
@@ -48,6 +52,14 @@ def main():
     try:
         conn.request(method, path, body=body, headers=hdrs)
         r = conn.getresponse()
+        rh = [k.lower() for k, _ in r.getheaders()]
+        if (
+            rh.count("content-type") > 1
+            or rh.count("content-length") > 1
+            or rh.count("transfer-encoding") > 1
+            or ("content-length" in rh and "transfer-encoding" in rh)
+        ):
+            fail()
         data = r.read(MAX + 1)
         if len(data) > MAX:
             fail()

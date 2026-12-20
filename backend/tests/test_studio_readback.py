@@ -133,6 +133,7 @@ def test_success_exact_once_no_temp(server, reviewed, tmp_path, capsys):
     rep = doc["report"]
     assert code == 0 and doc["status"] == "passed" and rep["passed"]
     assert rep["restoredExact"] and not rep["rawExact"]
+    assert rep["bareUuidFiles"] == 0
     assert rep["movedFiles"] == rep["verifiedFiles"] == 1
     assert (tmp_path / "out.aasx").read_bytes() == reviewed["package"]
     assert sorted(server.seen) == sorted(server.routes)
@@ -362,3 +363,90 @@ def test_read_back_internal_error_fixed_code(server, capsys, monkeypatch, exc):
     code, _, text = _run(server, capsys)
     assert code == 2 and "SECRET" not in text and "token" not in text
     assert not server.out.exists() and _leftovers(server) == []
+
+
+BARE = TEMP_LOGO.rsplit("/", 1)[1]
+UUID = BARE.rsplit(".", 1)[0]
+
+
+@pytest.fixture
+def direct(server, monkeypatch, capsys):
+    got, real = {}, rb.read_back
+
+    def spy(receiver, reference, order, **kw):
+        got["args"] = (receiver, reference, order)
+        return real(receiver, reference, order, **kw)
+
+    monkeypatch.setattr(rb, "read_back", spy)
+    assert _run(server, capsys)[0] == 0
+    monkeypatch.setattr(rb, "read_back", real)
+    server.seen.clear()
+    return lambda **kw: real(*got["args"], **kw)
+
+
+def _bare(server, value):
+    def change(r):
+        for e in _files(r):
+            if e.get("modelType") == "File" and e.get("value") == TEMP_LOGO:
+                e["value"] = value
+                return True
+
+    _patch(server, change)
+
+
+def test_mongo_bare_opt_in(server, reviewed, direct):
+    _bare(server, BARE)
+    rep, rebuilt = direct(mongodb_files=True)
+    assert rep["passed"] and rep["restoredExact"] and not rep["rawExact"]
+    assert rep["bareUuidFiles"] == rep["movedFiles"] == rep["verifiedFiles"] == 1
+    assert rebuilt == reviewed["package"]
+    assert server.attachment in server.seen
+    assert BARE not in json.dumps(rep)
+
+
+def test_mongo_bare_default_rejected(server, direct):
+    _bare(server, BARE)
+    with pytest.raises(rb.ReadbackError):
+        direct()
+    with pytest.raises(rb.ReadbackError):
+        direct(mongodb_files=False)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"/tmp/x/{BARE}",
+        f"mongo/{BARE}",
+        f"./{BARE}",
+        f".{BARE}",
+        f"{UUID}.png",
+        f"{UUID}.SVG",
+        f"{UUID}.svg.svg",
+        UUID,
+        f"{UUID.upper()}.svg",
+        f"{UUID[:19]}c{UUID[20:]}.svg",
+        f"{UUID[:14]}1{UUID[15:]}.svg",
+        f"{UUID}x.svg",
+    ],
+)
+def test_mongo_bare_refused(server, direct, value):
+    _bare(server, value)
+    with pytest.raises(rb.ReadbackError):
+        direct(mongodb_files=True)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda m, b: (200, [m], b + b"x"),
+        lambda m, b: (200, [m], b[:-1]),
+        lambda m, b: (200, ["text/plain"], b),
+        lambda m, b: (200, ["image/png"], b),
+    ],
+)
+def test_mongo_bare_attachment_refused(server, direct, mutate):
+    _bare(server, BARE)
+    _, (media,), body = server.routes[server.attachment]
+    server.routes[server.attachment] = mutate(media, body)
+    with pytest.raises(rb.ReadbackError):
+        direct(mongodb_files=True)

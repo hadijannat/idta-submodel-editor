@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### DS1a storage and discovery
+
+DS1a passed in strict rerun `ds1a-storage-3` (product and revision `2ff98749…0f4`, order `4d827d55…04da`). Images are identified by exact digest only. After a lost acknowledgement, no later store uploaded again and every read-back was byte-exact. Raw exact records were 36 against 37 restored exact records, with both changed file paths on the nameplate. Both moved files matched as bare UUIDs, and all 3 anonymous volumes were removed. Strict read-back first failed and passed only after the discovery projection deliberately excluded missing administration and labels and descriptions. The BUYER header is a lab test value. It provides no independent evidence of participant authentication. 139 tests passed on each of Python 3.11 and 3.14, and 14 fresh BaSyx tests passed on the old default.
+
 ### Project dictionary lookup · 2026-12-20
 
 **P1 · Resolved** The semantic router imported Studio directly. The application now supplies a file reader through the existing Studio router. All 417 semantic and dependency checks passed on Python 3.14. The Python 3.11 backend suite passed 5,352 checks with 23 skips. The project index is local and per request with exact-ID matching only. Its provenance is marked unverified. The 109 semantic tests pass on Python 3.11 and on Python 3.14. The P-402 fixture yields 130 concepts (54 ECLASS, 32 IEC CDD, 44 other) with matching digests across the JSON and XML variants. The two cited IDs are distinct and exact. This evidence makes no production or readiness claim.
