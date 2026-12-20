@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Local BaSyx receiver qualification · 2026-12-20
+
+**Priority P1**
+
+The isolated command-line run recovered 151 synthetic order and package combinations from a local BaSyx Java receiver and checked each against its original buyer terms. Every rebuilt file matched the reviewed bytes. Raw and restored counts are reported separately. The [opt-in suite](backend/tests/qualify_basyx.py) passed a separate 22-case selection including both negative controls. The buyer wheel verified all 151 cases on macOS and disconnected Linux.
+
+**Caveat** These results cover synthetic fixtures on a local receiver only. They do not measure external servers, do not show identical raw output and do not establish general interoperability.
+
 ### P-402 qualifier recovery · 2026-12-20
 
 **P1** · [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py)

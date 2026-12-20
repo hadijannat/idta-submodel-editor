@@ -228,6 +228,32 @@ Readback treats an omitted qualifier `kind` as the AAS default `ConceptQualifier
 
 XML recovery runs only in `scripts.studio_readback` and only in local mode. The script aligns direct named children of a submodel, collection or entity statement group when both sides hold the same valid, unique `idShort` set with matching types. List items stay positional even when `orderRelevant` is false. Reference keys and operation variables retain their positions. The report counts records that matched without alignment in `rawExactRecords` and realigned groups in `alignedNamedArrays`. See [IDTA 01001 v3.1.2 collection attributes](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html) for the official source.
 
+#### Repeat the local BaSyx check
+
+This optional suite checks Studio packages against a local Eclipse BaSyx server. It needs a local Docker engine and refuses `DOCKER_HOST` or any non-local context. It never pulls images, so cache the pinned image first.
+
+```sh
+docker pull eclipsebasyx/aas-environment@sha256:8b4dcb8a5d1652185fb230a052a5cacd4eea58e4c79ab145e21352afe89f00b3
+```
+
+From the repository root with dependencies installed, run the rapid set of 8 cases.
+
+```sh
+STUDIO_TEST_LOCAL_BASYX=1 PYTHONPATH=backend python -m pytest backend/tests/qualify_basyx.py
+```
+
+For the full run, add the guide matrix.
+
+```sh
+STUDIO_TEST_LOCAL_BASYX=1 STUDIO_TEST_ALL_GUIDES=1 PYTHONPATH=backend python -m pytest backend/tests/qualify_basyx.py
+```
+
+All inputs are synthetic. Each case starts a fresh container bound only to 127.0.0.1 and removes it afterwards.
+
+The rapid set includes two negative controls. They deliver packages without the BaSyx writer profile and pass only when exact recovery fails as expected. A pass there confirms the mismatch is detected.
+
+The full run adds 144 cases across 72 guides, including 16 cases for eight guides with omitted definitions in JSON and XML AASX. Some guides omit definitions, and the default requirement rejects missing definitions. Those guides are tested with a reader-only requirement instead. These cases check acceptance and exact restoration only. They do not assert a raw mismatch and do not claim every guide is complete.
+
 #### Limitations
 
 - File recovery is checked file by file. The `movedFiles` and `verifiedFiles` counts in the report show the results.

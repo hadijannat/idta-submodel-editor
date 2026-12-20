@@ -10,7 +10,7 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX3a · XML entity statements | Verified | Commit `ef2b59e` · 6/6 packages, 337 focused tests on 3.11, 373 on 3.14 | Unnamed statements and duplicate idShort values remain unsupported |
 | RX3b · Large guide budgets | Verified | Commit `c52b441` · 14 tests, 6 live passes | The single-record limit still applies |
 | RX3c · Valid internal hyphens | Verified | Commit `545cf7c` · JSON and XML pass 02062@1.0 | BaSyx Java only. Trailing hyphens still rejected |
-| RX3d · P-402 qualifier defaults | Verified | 136/136 expanded and 37/37 standard in JSON and XML | `restoredQualifierDefaults` reported with raw preserved |
+| RX3d · P-402 qualifier defaults | Verified | Commit `485e23b` · 136/136 expanded and 37/37 standard in JSON and XML | `restoredQualifierDefaults` reported with raw preserved |
 | RX4 · AASX Server JSON import | Pending | None | Not started |
 | RX5 · XML values and semantics | Pending | None | Not started |
 | DS0 · Operators, rights and trust boundaries | Pending | None | Not started |
@@ -22,6 +22,8 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | DS6 · Signed release qualification | Pending | None | Starts after DS5 |
 
 The initial extended BaSyx run recovered 133 of 144 guide packages after the test harness learned to handle absent concept descriptions. The 11 remaining cases are tracked under RX3a through RX3c. The single-guide P-402 pump recovered all 37 records in both encodings. RX3d tracks the separate five-guide pump.
+
+The local BaSyx recovery check passed on 20 December 2026. We inspected all 151 synthetic order and package combinations offline on macOS and Linux against their original buyer terms, and every rebuilt file matched the reviewed bytes. [The results](../reference/studio-basyx-recovery-2026-12-20.csv) keep raw and restored counts separate. The pass covers local recovery only and is not evidence of general interoperability. The separate shared-logo check recovered four references and three files in each encoding.
 
 ## Boundaries
 

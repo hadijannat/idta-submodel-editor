@@ -371,6 +371,18 @@ Through the API, add `"writerProfile": "basyx-java-explicit-order"` to a product
 
 [IDTA 01001 v3.1.2](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html) gives `orderRelevant` a default of True, so writing `true` keeps each list's meaning. The profile covers list order flags alone. Other receiver differences remain, so confirm receipt in each system independently. A raw upload of the unticked file can still import differently in BaSyx Java.
 
+### Verified local BaSyx recovery
+
+When a reviewed package has to come back from a local BaSyx Java receiver, run `studio_readback`. It reads the package back from the receiver, rebuilds the AASX and checks it against the buyer terms the package was originally reviewed under. For the steps, see [Recover a reviewed AASX from local BaSyx Java](../reference/benchmarks-interoperability.md#recover-a-reviewed-aasx-from-local-basyx-java).
+
+On 20 December 2026 we recovered 151 synthetic order and package combinations.
+
+- 144 guide products, covering 72 guides in both JSON and XML
+- The pump `P402` with one quick start and with five, each in JSON and XML
+- Three Loopline orders
+
+Strict completeness still refuses eight guides in both serializations, so we reviewed those 16 packages separately with reader-only terms. We inspected every package against its original buyer terms, and every rebuilt file was byte-identical to the reviewed package. [The results](../reference/studio-basyx-recovery-2026-12-20.csv) report raw and restored counts separately. The receiver returned all records exactly in 89 cases. Recovery accounted for representation changes in 62. These numbers apply to this pinned receiver only. This run is separate from the 15 December results below.
+
 ### What two receiving systems returned
 
 On 15 December 2026 we tested 73 synthetic products against two receiving systems on Linux ARM64. The pump (`P402`) combined the quick starts for 02006 v4.0, 02003 v2.0.4, 02004 v2.0.3, 02034 v1.0.1 and 02066 v1.0.1. Each other product used one of the 72 on-demand guides. We exported each as AASX with JSON and with XML, checked all 146 file digests, reopened their buyer ZIPs and verified both serializations with `aas-core3.1`. The separate BaSyx Python 2.1.0 reader matched 124 packages and reported a difference in 22.
