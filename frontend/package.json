@@ -28,6 +28,7 @@
     "type-check": "tsc --noEmit",
     "test": "npm run test:unit",
     "test:unit": "vitest run",
+    "bench:studio": "STUDIO_BENCH=standard vitest run tests/studio-benchmark.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test suites/suite-00-smoke",
     "test:e2e:core": "playwright test suites/suite-01-core-editing suites/suite-02-validation",

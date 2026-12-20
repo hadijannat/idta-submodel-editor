@@ -382,7 +382,7 @@ For example, the XML module type package and the XML process equipment assembly 
 
 On the demo, one 02021 concept ID also belonged to the preloaded sample. We repeated the import in an empty directory to distinguish the two. For **02060 v1.0.2**, both the list and individual submodel requests returned HTTP 400. A diagnostic copy without the optional `AIDataset.TimeStamp` date-time range was readable. Either bound alone reproduced the error. The original XML package retained the range. Keep the original data and check the receiver before handoff.
 
-These observations apply to the following image digests. To test your own environment, import a copy into an isolated instance, collect every result page, compare against the reviewed package and retrieve each attachment separately.
+These observations apply to the following image digests. To test your own environment, import a copy into an isolated instance, collect every result page, compare against the reviewed package and retrieve each attachment separately. [A script for this comparison](../reference/benchmarks-interoperability.md#a-receiver-you-name) sends a fictional product to a disposable receiver that you name. It was not used for the results above.
 
 - `eclipsebasyx/aas-environment@sha256:8b4dcb8a5d1652185fb230a052a5cacd4eea58e4c79ab145e21352afe89f00b3`
 - `adminshellio/aasx-server-blazor-for-demo@sha256:220a9599b359c20a096cf54b506ac5f246898e9f01e35fbd938fe1d33e25a4fe`

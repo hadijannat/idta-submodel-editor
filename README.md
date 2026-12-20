@@ -153,6 +153,8 @@ The React and TypeScript frontend talks to a FastAPI backend. The [macOS app](de
 
 [Trace a product through the code](docs/reference/product-workflow.md) to find where an edit is saved, a release is matched and a buyer ZIP is checked. The guide includes commands for testing the main steps.
 
+[Measure Studio and compare a package after read-back](docs/reference/benchmarks-interoperability.md) with fictional products. The page states which kind of evidence each command produces and what was not measured.
+
 For local development, use Python 3.11–3.15 and Node.js 20.19+ on the 20.x line, 22.13+ on the 22.x line, or 24+.
 Node.js 23 falls outside the supported range of the frontend tools.
 
