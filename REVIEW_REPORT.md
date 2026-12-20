@@ -9,6 +9,13 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### DS1f.1 · 2026-12-20
+
+- 91 tests pass, including 2 SIGKILL process deaths before and after commit. A kill before commit leaves zero rows. A kill after commit leaves one complete row set. Integrity and foreign key checks stay clean and staged blobs remain readable.
+- An earlier flaky concurrency failure on Mac with Python 3.14 came from the sidecar check refusing a safe file as unsafe. The fix adds a separate lock file with exclusive init and a shared lock held across the whole transaction.
+- 15 full repeats each on Python 3.11 and 3.14 passed, including 4 concurrent processes and 4 threads.
+- These checks cover the database and file store. Domain outbox handling, worker process with real remote crash, PostgreSQL and full restore remain separate gates.
+
 ### SEM6b · 2026-12-20
 
 #### Scope

@@ -185,6 +185,28 @@ The buyer probe runs in the digest-pinned Python image with `--network=none`, a 
 - The ledger survives a lost ack, adoption after reopen and replay. A wrong binding, altered bytes and a forbidden signer are denied.
 - Exactly one row per ledger is preserved after withdrawal.
 
+## DS1f.1 durable local records
+
+### Behaviour
+
+- `Store` keeps revisions, operations, outbox and events in an owner-only SQLite database with WAL, synchronous FULL, foreign keys and append-only triggers on revisions and events.
+- A separate `exchange.lock` file coordinates setup. Initialization takes an exclusive lock, checks file safety, runs quick_check, migrates schema version 1 and then writes an init marker.
+- Each `tx()` holds a shared lock across the whole transaction and connection close.
+- `Blobs` stores org-isolated, content-addressed, immutable material. Every read verifies SHA-256 and an existing digest is never overwritten.
+- Canonical JSON rejects floats, duplicate keys and non-canonical text.
+
+### Boundaries
+
+- This test covers local transactions and file persistence.
+- Domain outbox handling, worker process with real remote crash, PostgreSQL and full restore are separate gates.
+
+Run from the root of the checkout with the backend dependencies installed.
+
+    python3.11 -m pytest -q backend/tests/exchange
+    python3.14 -m pytest -q backend/tests/exchange
+    for i in $(seq 15); do python3.11 -m pytest -q backend/tests/exchange || break; done
+    for i in $(seq 15); do python3.14 -m pytest -q backend/tests/exchange || break; done
+
 ## Named gates
 
 | Gate | Exit evidence | Stop condition |
