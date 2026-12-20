@@ -1,5 +1,7 @@
 # AASX Fixtures
 
+For the eight-guide buyer and supplier round trip, see the [Loopline L48 example](battery/README.md).
+
 These fixtures are used for CI conformance checks with `aas_test_engines`.
 
 - `minimal-example.aasx` is a handcrafted, minimal AASX used to validate the

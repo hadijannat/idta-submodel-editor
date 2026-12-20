@@ -417,6 +417,36 @@ Two definitions in part 4 differ from those in parts 1 and 2. Inspect the manufa
 
 A buyer requiring all unchanged definitions blocks delivery in these cases. Request a compatible source or agree on the definitions before exchanging the package. Review of the model and archive does not establish compliance with battery legislation or validate a reported footprint.
 
+### Try the eight-guide example
+
+The fictional Loopline L48 order includes the seven battery guides and
+`02099-1` for passport metadata. It has 18 requirements, including a bilingual
+manufacturer name, four file types, a serial number, a carbon footprint
+range and the passport ID. The handover PDF, serial label, logo and product
+drawing are example files. The reported values are invented for this test.
+
+With the backend test dependencies installed, run the following from the
+repository root. Choose a new or empty output directory.
+
+```sh
+PYTHONPATH=backend python -m tests.studio_battery /tmp/loopline-example
+```
+
+Open **Supplier Studio → Inspect delivery**. Choose
+`backend/tests/fixtures/battery/buyer.request.json` as the original order
+and `/tmp/loopline-example/aas-3.1-json.buyer.zip` as the received file.
+Choose **Inspect files**. Expect **Passed with advice**, eight matching
+guides and four files. The two warnings identify exclusions in Parts 5
+and 6. The example uses the Part 1 manufacturer identifier definition
+and the Part 2 document identifier definition when Part 4 differs. It
+keeps the original order separate from the copy in the ZIP.
+
+For a negative control, change the passport identifier rule in a **copy**
+of the original order, keeping the ZIP unchanged. Inspection should return
+**Delivery blocked**. If the order requires every original definition,
+the conflicting definitions already prevent issuance. A successful check
+covers only this order and the readers used.
+
 ## Reproduce the catalogue
 
 Deploy the updated backend before or alongside the web build. The current client requests five quick starts and a lightweight release index with `GET /api/studio/templates?guides=v6`. It loads one plan with `GET /api/studio/guides/{number}@{version}` and verifies the SHA-256 against its bundled pins before editing. When reopening a product, Studio fetches up to four missing plans at once and checks each digest before allowing edits. The companion 02001 template uses `02001@1.0.3~pea`. The `guides=v5` endpoint returns 58 guides, `guides=v4` returns 35 guides, `guides=v3` returns 17 guides and `guides=v2` returns the five quick starts. Earlier clients calling `GET /api/studio/templates` still receive their original three guides, as does an explicit `guides=v1` request. These versions identify Studio's guide sets, independent of the IDTA release numbers. If the set is missing a guide or contains unexpected ones, the current client offers **Retry** before opening a draft.

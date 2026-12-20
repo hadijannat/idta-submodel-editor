@@ -9,6 +9,34 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Eight-guide battery delivery · 2026-12-20
+
+**P1 · Covered for the fictional example.** The seven battery guides
+and passport metadata now travel together under a separately retained
+[order with 18 field rules](backend/tests/fixtures/battery/buyer.request.json).
+The fixture selects two conflicting definitions by guide and hash. It
+keeps the warnings for the two excluded definitions. An order requiring
+all originals still fails. The [example instructions](backend/tests/fixtures/battery/README.md)
+describe the limits and the four local attachments.
+
+**Verification.** All 36 battery tests passed. They read the physical XML
+or JSON, compare hashes for the four files and reopen the ZIP, then check
+the original terms independently. Controls cover every missing guide and
+attachment, invalid pins, incompatible originals, a stale review, a changed
+serial and a changed order. Buyer inspection also detected missing or
+invalid media and a changed serial after the sender recalculated the product
+and attachment records. Reversing guide order with the same definition
+choices retained all 190 descriptions and all 18 passing rules. This checks
+the specified terms and file integrity. The test makes no claim about
+signatures or business acceptance.
+
+**Reader scope.** BaSyx 2.1 read AAS 3.1 JSON and XML and 3.0 JSON.
+The required 3.0 XML read remained blocked. CI regenerates the examples
+and runs `aas-test-engines` against the 3.0 JSON package. In a separate
+diagnostic run version 1.0.3 accepted the JSON with warnings and rejected
+the 3.1 XML namespace. The browser downloaded both successful and blocked
+reports using the same ZIP.
+
 ### Guide identity and buyer issuance · 2026-12-20
 
 **P1 · Resolved for the pinned guides.** The same semantic reference is used

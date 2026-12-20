@@ -1,0 +1,10 @@
+{
+  "urn:samm:io.admin-shell.idta.batterypass.technical_data:1.0.0#manufacturerIdentifier": {
+    "guide": "02035-1@1.0.1",
+    "sha256": "1b5398fcffe5002f590c77142332acebeebd20aff2bb14a2fa6b4c4b5dbb92a1"
+  },
+  "0173-1#02-AAO099#004": {
+    "guide": "02035-2@1.0.2",
+    "sha256": "a97d8ecc6a5272e6a46501dcf20e86887bd0791ca74ab209d932104221e766bd"
+  }
+}

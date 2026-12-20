@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 2,
+  "name": "Loopline L48 handover · fictional buyer",
+  "version": "1.0",
+  "target": "3.1",
+  "format": "aasx-json",
+  "template": "any",
+  "languages": [],
+  "require": [
+    "reader",
+    "embedded"
+  ],
+  "guides": [
+    {
+      "guide": "02035-1@1.0.1",
+      "version": "1.0.1",
+      "releaseHash": "fe59c0f7552aee6aaf87feae5f30a0f249f03a681766d0abf9314e85b2a25545",
+      "rules": [
+        {
+          "field": "ManufacturerName",
+          "operator": "languages",
+          "values": [
+            "en",
+            "de"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "SerialNumber",
+          "operator": "equals",
+          "values": [
+            "LL48-0007"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "Markings[].MarkingFile",
+          "operator": "mediaTypes",
+          "values": [
+            "image/svg+xml"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    },
+    {
+      "guide": "02035-2@1.0.2",
+      "version": "1.0.2",
+      "releaseHash": "2fe5f1e44bffff2d1d0246a7db42cdb746134c3c729c2f34c9e5c3005f9ca625",
+      "rules": [
+        {
+          "field": "Documents[].DocumentIds[].DocumentIdentifier",
+          "operator": "equals",
+          "values": [
+            "LL48-HO-07"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "Documents[].DocumentVersions[].DigitalFiles[]",
+          "operator": "mediaTypes",
+          "values": [
+            "application/pdf"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    },
+    {
+      "guide": "02035-3@1.0.2",
+      "version": "1.0.2",
+      "releaseHash": "7f5858e6276ee8a1dcd644e53ef29b30c94c55c84a5530b52b4d98ef5fedde61",
+      "rules": [
+        {
+          "field": "ProductCarbonFootprints[].PcfCO2eq",
+          "operator": "between",
+          "values": [
+            "60",
+            "70"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "ProductCarbonFootprints[].ReferenceImpactUnitForCalculation",
+          "operator": "equals",
+          "values": [
+            "piece"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    },
+    {
+      "guide": "02035-4@1.0.2",
+      "version": "1.0.2",
+      "releaseHash": "c8300d1d2d841626c1a7ad58ffee4a03665a4c202ce786ac5238b3a91185e6d9",
+      "rules": [
+        {
+          "field": "GeneralInformation.BatteryMass",
+          "operator": "between",
+          "values": [
+            "7.0",
+            "8.0"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "TechnicalPropertyAreas.CapacityEnergyVoltage.NominalVoltage",
+          "operator": "equals",
+          "values": [
+            "48.0"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "GeneralInformation.CompanyLogo",
+          "operator": "mediaTypes",
+          "values": [
+            "image/svg+xml"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "GeneralInformation.ProductImages[]",
+          "operator": "mediaTypes",
+          "values": [
+            "image/svg+xml"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    },
+    {
+      "guide": "02035-5@1.0.2",
+      "version": "1.0.2",
+      "releaseHash": "d152f4306ce011acf20190113e1c0fcca41aedb54f08c29772363fca2fd5deab",
+      "rules": [
+        {
+          "field": "EnergyThroughput.EnergyThroughputValue",
+          "operator": "between",
+          "values": [
+            "40.0",
+            "55.0"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "NumberOfFullCycles.NumberOfFullCyclesValue",
+          "operator": "equals",
+          "values": [
+            "50"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    },
+    {
+      "guide": "02035-6@1.0.2",
+      "version": "1.0.2",
+      "releaseHash": "6d1d2873a27b6fe6063da196023289d57e3540243ddc2ad6a64e5ae93f94033d",
+      "rules": [
+        {
+          "field": "BatteryChemistry.ShortName",
+          "operator": "equals",
+          "values": [
+            "NMC"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    },
+    {
+      "guide": "02035-7@1.0.2",
+      "version": "1.0.2",
+      "releaseHash": "ed7e162bf014a591f6362787f6a90e4a536d96b0b94343a095ad18961b0f41ae",
+      "rules": [
+        {
+          "field": "RenewableContent",
+          "operator": "between",
+          "values": [
+            "10.0",
+            "100.0"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    },
+    {
+      "guide": "02099-1@1.0.2",
+      "version": "1.0.2",
+      "releaseHash": "ce44ccf5e5ef61535757f9cca485b9d605d8d8227c097d77053f55d5780c6e80",
+      "rules": [
+        {
+          "field": "digitalProductPassportId",
+          "operator": "equals",
+          "values": [
+            "urn:example:dpp:ll48-0007"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "uniqueProductIdentifier",
+          "operator": "equals",
+          "values": [
+            "urn:example:asset:ll48-0007"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "granularity",
+          "operator": "equals",
+          "values": [
+            "Item"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    }
+  ]
+}

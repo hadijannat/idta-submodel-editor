@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="120" viewBox="0 0 360 120">
+<title>Loopline Test Works logo (fictional)</title>
+<desc>Original geometric LL demo mark for test fixtures only.</desc>
+<rect width="360" height="120" fill="#ffffff"/>
+<rect x="12" y="12" width="96" height="96" rx="20" fill="#f2fafa" stroke="#1b2a4a" stroke-width="4"/>
+<circle cx="60" cy="60" r="34" fill="none" stroke="#139a94" stroke-width="4"/>
+<path d="M40 36 V80 H58" fill="none" stroke="#1b2a4a" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M62 36 V80 H80" fill="none" stroke="#139a94" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<g font-family="sans-serif">
+<text x="124" y="56" font-size="28" font-weight="bold" fill="#1b2a4a">Loopline</text>
+<text x="124" y="80" font-size="16" fill="#139a94">Test Works</text>
+<text x="124" y="102" font-size="10" fill="#1b2a4a">FICTIONAL DEMO MARK</text>
+</g>
+</svg>
