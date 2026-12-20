@@ -12,6 +12,18 @@ ALLOW = {(h, p) for h in ("supplier", "buyer", "denied") for p in EDC}
 ALLOW |= {("dtr", 8080), ("basyx", 8081)}
 METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
 DROP = {"host", "content-length", "transfer-encoding", "connection"}
+SINGLE = {
+    "content-length",
+    "transfer-encoding",
+    "content-type",
+    "content-encoding",
+    "content-range",
+    "cache-control",
+    "x-content-type-options",
+    "location",
+    "access-control-allow-origin",
+    "access-control-allow-credentials",
+}
 
 
 def fail():
@@ -44,7 +56,10 @@ def main():
         seen.add(k.lower())
         hdrs[k] = v
     body = req.get("body")
-    body = base64.b64decode(body, validate=True) if body else None
+    try:
+        body = base64.b64decode(body, validate=True) if body else None
+    except (ValueError, TypeError):
+        fail()
     if body is not None and len(body) > MAX:
         fail()
     path = (u.path or "/") + (f"?{u.query}" if u.query else "")
@@ -53,19 +68,24 @@ def main():
         conn.request(method, path, body=body, headers=hdrs)
         r = conn.getresponse()
         rh = [k.lower() for k, _ in r.getheaders()]
-        if (
-            rh.count("content-type") > 1
-            or rh.count("content-length") > 1
-            or rh.count("transfer-encoding") > 1
-            or ("content-length" in rh and "transfer-encoding" in rh)
-        ):
+        dup = {k for k in rh if rh.count(k) > 1}
+        if dup & SINGLE or ("content-length" in rh and "transfer-encoding" in rh):
             fail()
         data = r.read(MAX + 1)
         if len(data) > MAX:
             fail()
+        cl = r.getheader("content-length")
+        merged = {}
+        for k, v in r.getheaders():
+            m = next((x for x in merged if x.lower() == k.lower()), k)
+            merged[m] = f"{merged[m]}, {v}" if m in merged else v
+        if cl is not None and (
+            not (cl.isascii() and cl.isdigit()) or int(cl) != len(data)
+        ):
+            fail()
         out = {
             "status": r.status,
-            "headers": {k: v for k, v in r.getheaders()},
+            "headers": merged,
             "body": base64.b64encode(data).decode("ascii"),
         }
     finally:

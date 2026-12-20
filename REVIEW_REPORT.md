@@ -9,6 +9,20 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### DS1d · 2026-12-20
+
+**Scope.** Buyer transfer and withdrawal over EDC HTTP pull on the four synthetic P-402 fixtures. Product sizes were 7982, 9484, 20476 and 22585 bytes. The final inspected aggregate is 4/4 matching original orders on macOS ARM64 and offline Linux amd64 with idta-smt 1.0.0.
+
+**P1 findings.** The 7,982-byte package passed while the larger packages lacked a declared length and failed verification. The original error response also failed the no-store check.
+
+**Fix.** The supplier explicitly declares the byte length. The receiver rejects conflicting framing, transformations or a length mismatch. Every denial is now checked against a 4096-byte response threshold. The body must equal `denied\n` as `text/plain` with `no-store` and `nosniff`. The token, proof, alternate token, ZIP header and leading product bytes must be absent.
+
+**Withdrawal model.** Retirement publishes a tombstone under lock and then removes the delivery marker. The offer is withdrawn. The supplier transfer is terminated with one terminate POST. A repeated stop reports `TERMINATED` with `terminatedNow` false and no EDR present. Fresh proofs stay refused after termination and the DTR entry disappears. This evidence makes no claim of standalone token revocation or recall of bytes already delivered.
+
+**Checks.** 413 pytest checks passed on each of Python 3.11 and 3.14. 18 Java checks passed.
+
+**Status.** Passed locally. A signed receipt follows separately.
+
 ### SEM5b2 · 2026-12-20
 
 Added the `iec_cdd` adapter for operator `.cdd.zip` archives with strict ZIP checks, a BIFF8 preflight and class and property projection with a loss report. The dialect is narrow and covers only layout notes from the pinned AASX Package Explorer parser and the xlrd cached formula limitation. This work has no IEC endorsement.

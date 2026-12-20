@@ -124,6 +124,43 @@ The policy `@id` is a UUIDv4 that changes with each serialization. The result om
 
 This check covers lab qualification only. It carries no external certification and no production approval.
 
+## DS1d verified HTTP pull
+
+DS1d is local operator engineering evidence. It uses only the synthetic P-402 fixtures in `backend/tests/fixtures/p402`. Do not run it with real supplier, buyer, product or order data.
+
+Run each fixture from the repository root. The output directory must not exist yet.
+
+~~~sh
+set -e
+out=$(mktemp -d)
+for f in one-json one-xml five-json five-xml; do
+  python3 interop/dataspace/qualify_pull.py --fixture "$f" --output-dir "$out/$f" > "$out/ds1d-final-$f.json"
+done
+~~~
+
+| Fixture | Product bytes |
+|---|---|
+| `one-json` | 7982 |
+| `one-xml` | 9484 |
+| `five-json` | 20476 |
+| `five-xml` | 22585 |
+
+Each passing run prints one JSON line with `"ok":true`. A run proves the following in the lab.
+
+- Storage readback, DTR registration and DTR denial pass before exchange.
+- Preflight passes. The denied participant ends `TERMINATED` with zero agreements.
+- A simulated lost transfer ACK surfaces as `OfferError`. Reconciliation finds the accepted transfer with exactly one POST.
+- Buyer and supplier each hold exactly one agreement and one transfer process of type `HttpData-PULL`.
+- Missing auth returns 401. Token-only, denied key, wrong digest, other revision, other token, future issue, expired proof, unmarked staging, replay and tombstone with marker each return 403.
+- A strict receive and a fresh proof return 200 with the exact product bytes.
+- After withdrawal, fresh proofs and token-only requests return 403. A new negotiation ends `TERMINATED`.
+- Termination survives a lost reply with one terminate POST. The EDR is absent afterwards.
+- Registry withdrawal and agreement counts hold.
+
+Final inspected aggregate is 4/4 matching original orders on macOS ARM64 and offline Linux amd64 with idta-smt 1.0.0.
+
+A signed receipt follows separately.
+
 ## Named gates
 
 | Gate | Exit evidence | Stop condition |

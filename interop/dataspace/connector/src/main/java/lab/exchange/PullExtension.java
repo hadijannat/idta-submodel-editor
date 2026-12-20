@@ -62,7 +62,7 @@ public class PullExtension implements ServiceExtension {
         public Response get(@Context ContainerRequestContext req) {
             var token = req.getHeaderString(HttpHeaders.AUTHORIZATION);
             if (token == null || token.isBlank()) {
-                return Response.status(401).build();
+                return reject(401);
             }
             try {
                 var res = auth.authorize(token, emptyMap());
@@ -81,9 +81,8 @@ public class PullExtension implements ServiceExtension {
                     return deny();
                 }
                 var dir = ROOT.resolve(rev);
-                var marker = dir.resolve("enabled");
                 var file = dir.resolve(prod + ".aasx");
-                if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) || !regular(marker)) {
+                if (!live(dir, prod)) {
                     return deny();
                 }
                 var attrs = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
@@ -94,14 +93,15 @@ public class PullExtension implements ServiceExtension {
                 try (var in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
                     data = in.readNBytes(MAX + 1);
                 }
-                if (data.length > MAX || !Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS) || !regular(marker)) {
+                if (data.length > MAX || !live(dir, prod)) {
                     return deny();
                 }
                 var hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
-                if (!MessageDigest.isEqual(hash.getBytes(), prod.getBytes())) {
+                if (!MessageDigest.isEqual(hash.getBytes(), prod.getBytes()) || !live(dir, prod)) {
                     return deny();
                 }
                 return Response.ok(data)
+                        .header(HttpHeaders.CONTENT_LENGTH, Integer.toString(data.length))
                         .type("application/octet-stream")
                         .header("Cache-Control", "no-store")
                         .header("X-Content-Type-Options", "nosniff")
@@ -111,12 +111,50 @@ public class PullExtension implements ServiceExtension {
             }
         }
 
-        private static boolean regular(java.nio.file.Path p) {
-            return Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS);
+        private static boolean live(java.nio.file.Path dir, String prod) {
+            try {
+                if (!Files.readAttributes(dir, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory()
+                        || !gone(dir.resolve("withdrawn"))) {
+                    return false;
+                }
+                var mk = dir.resolve("enabled");
+                var a = Files.readAttributes(mk, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (!a.isRegularFile() || a.size() != 64) {
+                    return false;
+                }
+                byte[] v;
+                try (var in = Files.newInputStream(mk, LinkOption.NOFOLLOW_LINKS)) {
+                    v = in.readNBytes(65);
+                }
+                return MessageDigest.isEqual(v, prod.getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                        && gone(dir.resolve("withdrawn"));
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        // true only if definitely absent; any entry or error = withdrawn/ambiguous
+        private static boolean gone(java.nio.file.Path p) throws java.io.IOException {
+            try {
+                Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                return false;
+            } catch (java.nio.file.NoSuchFileException e) {
+                return true;
+            }
         }
 
         private static Response deny() {
-            return Response.status(403).header("Cache-Control", "no-store").build();
+            return reject(403);
+        }
+
+        private static Response reject(int status) {
+            return Response.status(status)
+                    .entity("denied\n")
+                    .type("text/plain; charset=UTF-8")
+                    .header("Cache-Control", "no-store")
+                    .header("Pragma", "no-cache")
+                    .header("X-Content-Type-Options", "nosniff")
+                    .build();
         }
     }
 }
