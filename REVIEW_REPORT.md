@@ -9,6 +9,16 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM6a · 2026-12-20
+
+**P1 · Init lock loss.** First-run database creation opened and closed `online.sqlite3` directly. Closing any descriptor on that file drops every POSIX record lock the process holds. A concurrent thread could then lose its sqlite lock and overspend the budget.
+
+**Fix.** `_check` now creates a private temp file and hard-links it into place. It never opens the live database. All transactions also run under an exclusive `flock` on `.online.lock`. Sidecar files are re-verified after commit.
+
+**Tests.** There are 48 new tests. 332 semantic tests passed within 640 selected on Python 3.11 and 3.14. Each version ran 5 additional paired subprocess and thread repeats with 20 threads and 10 processes against a cap of 5 each. No run exceeded the cap.
+
+The full backend run passed 5,575 tests with 23 skips.
+
 ### DS1d · 2026-12-20
 
 **Scope.** Buyer transfer and withdrawal over EDC HTTP pull on the four synthetic P-402 fixtures. Product sizes were 7982, 9484, 20476 and 22585 bytes. The final inspected aggregate is 4/4 matching original orders on macOS ARM64 and offline Linux amd64 with idta-smt 1.0.0.

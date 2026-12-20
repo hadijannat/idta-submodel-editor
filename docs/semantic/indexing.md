@@ -339,3 +339,39 @@ Run from the repo root with Python 3 on macOS or Linux. The store root is a fres
       --org demo-org --provider iec_cdd
 
 The synthetic fixture yields two classes and two properties. A later archive containing a formula failed to publish, and the previous active release stayed in service.
+
+## Optional online source controls
+
+SEM6a adds configuration and budget state only. It makes no HTTP requests. It is separate from the legacy process-wide ECLASS provider.
+
+Example `online.json` for ECLASS. The org and licence are fictional and illustrative.
+
+    {
+      "provider": "eclass",
+      "org": "northwind",
+      "enabled": true,
+      "release": "0173-1#11-ECLASS15.0#001",
+      "host": "www.eclass-cdp.com",
+      "licence": "NW-ECL-2026-0042",
+      "rights": "internal-use",
+      "rights_until": 1893456000,
+      "daily_limit": 200,
+      "minute_limit": 10,
+      "cache_seconds": 3600,
+      "allow_cache": true,
+      "timeout_seconds": 10
+    }
+
+Parsing is strict. Unknown keys, duplicate keys and type coercion are rejected. ECLASS requires host `www.eclass-cdp.com` and an explicit release IRDI. For IEC CDD the operator manages the hostname. Supply an authorised fully qualified domain name. IP literals, `localhost` labels and reserved TLDs are rejected. IEC releases must be explicit tokens. Any release containing `LATEST` is refused for both providers. `allow_cache` must equal `cache_seconds > 0`.
+
+On-disk layout is `<root>/<org>/<provider>/` with `online.json`, `client.pem`, `client-key.pem`, optional `ca.pem` (IEC only), `online.sqlite3` and `.online.lock`. The root must be absolute and canonical. Directories are mode 0700 and owned by the current user. Configuration and certificate files must be regular, owner-only, single-link and size-capped. POSIX is required.
+
+Cache expiry is the earlier of `now + cache_seconds` and `rights_until`. Records from a different config fingerprint, expired records and future-dated records are deleted on the next lookup reservation. Each body is checked against its SHA-256 digest on read. The cache holds at most 512 entries of 256 KiB each. An operator must run the store’s purge function when revoking rights. It removes cached records. Budget counters persist after a purge.
+
+Concurrency uses an exclusive `flock` plus `BEGIN IMMEDIATE`. Threads and processes on one host share a single budget.
+
+Budgets count per org and provider in UTC day and UTC minute buckets. Reservations fail if the clock moves to an earlier budget period. Scope is a single host. Separate machines keep separate counters.
+
+The fingerprint covers `sem6a-online-v1`, the config bytes, the client certificate and the CA. Any change invalidates the cache. Limits are local safety caps and do not reflect provider billing. Operators remain responsible for costs.
+
+Rights are `internal-use` only until `rights_until`. Expired rights block lookups and caching. Status reports counts only and never identifiers.
