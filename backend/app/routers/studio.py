@@ -22,6 +22,7 @@ from app.services.studio.handoff import deliver, open_delivery
 from app.services.studio.inspection import inspect_receipt
 from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
+from app.services.studio.product_checks import read_product
 from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV2
 from app.services.studio.requirements import validate_for_issue, validate_requirements
 from app.services.studio.safety import (
@@ -38,6 +39,14 @@ from app.services.studio.sources import source
 router = APIRouter(prefix="/api/studio", tags=["supplier-studio"])
 # Leave workers available for interactive checks even while bulk reviews run.
 _batch_slots = BoundedSemaphore(2)
+
+
+def read_model_file(data: bytes, fmt: str, target: str):
+    """Read an AASX/XML/JSON model for other routers; Studio errors become ValueError."""
+    try:
+        return read_product(data, fmt, target)
+    except StudioError:
+        raise ValueError("The file could not be read as a supported model.") from None
 
 
 @router.get("/templates")

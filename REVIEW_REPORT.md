@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Project dictionary lookup · 2026-12-20
+
+**P1 · Resolved** The semantic router imported Studio directly. The application now supplies a file reader through the existing Studio router. All 417 semantic and dependency checks passed on Python 3.14. The Python 3.11 backend suite passed 5,352 checks with 23 skips. The project index is local and per request with exact-ID matching only. Its provenance is marked unverified. The 109 semantic tests pass on Python 3.11 and on Python 3.14. The P-402 fixture yields 130 concepts (54 ECLASS, 32 IEC CDD, 44 other) with matching digests across the JSON and XML variants. The two cited IDs are distinct and exact. This evidence makes no production or readiness claim.
+
 ### Local connector qualification · 2026-12-20
 
 **P1 · interop/dataspace.** The DS0 local gate passed. Buyer and denied each authenticated and received the supplier’s empty catalogue. Unauthenticated and foreign-key requests to private APIs were refused. 238 jars matched SHA-256 pins and 18 Java checks passed. This is local operator engineering evidence only. It shows no partner interoperability, production DCP behaviour or certification. It grants no access, rollout or publication authority. Do not cite it as TRL, onboarding or ecosystem readiness.

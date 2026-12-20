@@ -4,7 +4,7 @@ Semantic dictionary schemas.
 Defines API payloads for semantic dictionary lookup, resolution, and apply preview.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -37,6 +37,13 @@ class SemanticEntry(BaseModel):
     definitions: dict[str, str] | None = None
     synonyms: list[str] | None = None
     score: float | None = None
+    unitId: dict[str, Any] | None = None
+    allowedValues: list[dict[str, Any]] | None = None
+    isCaseOf: list[dict[str, Any] | None] | None = None
+    sourceKind: Literal["embedded"] | None = None
+    dictionary: Literal["ECLASS", "IEC CDD", "other"] | None = None
+    conceptDigest: str | None = None
+    warnings: list[str] | None = None
 
 
 class SemanticSearchResponse(BaseModel):

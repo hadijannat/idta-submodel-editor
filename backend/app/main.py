@@ -158,6 +158,7 @@ def create_application() -> FastAPI:
     # Include routers
     app.include_router(templates.router)
     app.include_router(studio.router)
+    app.state.read_model_file = studio.read_model_file
     app.include_router(editor.router)
     app.include_router(conformance.router)
     app.include_router(tools.router)
