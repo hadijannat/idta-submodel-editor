@@ -30,12 +30,14 @@ checkouts and the authorization boundary before service construction.
 **P1 · Receiver identifiers.** The developer probe could expand malformed
 `specificAssetIds` text into one position per character. It now rejects
 non-array values other than null before iterating either shell or Entity
-identifiers. The probe tests verify that private response text stays out
-of the report.
+identifiers. The comparison also reuses decoded references, identifiers
+and semantic fields. It no longer retains one copy of a nested value per
+ancestor. Tests cover a changed leaf, unequal JSON types and redaction.
 
 **P2 · Benchmark interpretation.** The review workloads all invoke BaSyx.
 The results identify when a buyer requires it to pass and how many files
-the product contains. Tests distinguish warnings from blocking errors.
+the product contains. The optional reader's status is part of the checked
+result, so a warning and a successful read of the same bytes differ.
 The timer refuses an active allocation profiler, and the comparator
 rejects empty result objects even when both reports contain them.
 

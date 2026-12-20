@@ -242,6 +242,56 @@ def _small() -> dict:
     }
 
 
+def test_nested_projections_share_the_payload_and_detect_the_changed_leaf():
+    def nested(value):
+        model = _small()
+        model["conceptDescriptions"] = []
+        asset = model["assetAdministrationShells"][0]["assetInformation"]
+        specific = asset["specificAssetIds"][0]
+        ref = _reference(value)
+        for _ in range(40):
+            ref = _reference("urn:example:parent") | {"referredSemanticId": ref}
+        specific["semanticId"] = ref
+        return model, specific, ref
+
+    text = "ö" * 4096
+    expected, specific, ref = nested(text)
+    interop._bound_model(expected)
+    # Keep one decoded tree. Serializing each ancestor would copy the text 41 times.
+    prefix = "assetAdministrationShells:urn:example:interop:shell."
+    path = prefix + "assetInformation.specificAssetIds[0]"
+    assert interop.identifiers(expected)[prefix + "specificAssetIds[0]"] is specific
+    assert interop.semantics(expected)[path]["semanticId"] is ref
+    refs = interop.references(expected)
+    key = path + ".semanticId"
+    while True:
+        assert refs[key] is ref
+        if "referredSemanticId" not in ref:
+            break
+        ref = ref["referredSemanticId"]
+        key += ".referredSemanticId"
+    assert interop.compare(expected, {}, copy.deepcopy(expected), {})["matches"]
+    retrieved, _, _ = nested(text + "x")
+    result = interop.compare(expected, {}, retrieved, {})
+    assert different(result) == {"model", "references", "semantics", "identifiers"}
+    assert result["references"]["counts"]["different"] == 41
+
+
+@pytest.mark.parametrize("other", [True, 1.0, "1"])
+def test_projections_distinguish_the_types_of_nested_values(other):
+    def with_type(value):
+        model = _small()
+        specific = model["assetAdministrationShells"][0]["assetInformation"][
+            "specificAssetIds"
+        ][0]
+        specific["semanticId"] = _reference("urn:example:ref")
+        specific["semanticId"]["keys"][0]["value"] = value
+        return model
+
+    result = interop.compare(with_type(1), {}, with_type(other), {})
+    assert different(result) == {"model", "references", "semantics", "identifiers"}
+
+
 def test_a_changed_specific_asset_id_is_an_identifier_difference():
     expected, retrieved = _small(), _small()
     asset = retrieved["assetAdministrationShells"][0]["assetInformation"]
@@ -531,7 +581,8 @@ def test_the_fictional_product_is_the_same_for_the_same_seed(service, reviewed):
     assert again["environment"] == reviewed["environment"]
     assert other["sha256"] != reviewed["sha256"]
     for record in interop.identifiers(reviewed["environment"]).values():
-        assert not record.startswith("urn:") or record.startswith("urn:example:")
+        if isinstance(record, str) and record.startswith("urn:"):
+            assert record.startswith("urn:example:")
 
 
 # --------------------------------------------------------------------------

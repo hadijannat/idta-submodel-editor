@@ -142,6 +142,7 @@ def test_the_results_are_what_the_service_returned(report):
     assert results["requirements-evaluate-4"]["rules"] == 4
     assert results["requirement-fields"]["fields"] > 20
     assert results["catalogue"]["entries"] > 70
+    assert results["review-product"]["reader_status"] == "passed"
     assert results["review-product-reader"]["identifiables"] > 30
 
 
@@ -198,7 +199,25 @@ def test_review_sizes_describe_the_buyer_policy_not_reader_invocation(
             operation.check(report)
     else:
         assert report["ready"] and report["issues"][0]["severity"] == "warning"
-        assert operation.check(report)["sha256"] == report["sha256"]
+        warned = operation.check(report)
+        assert warned["sha256"] == report["sha256"]
+        assert warned["reader_status"] == "different"
+        passed = operation.check(report | {"reader": {"status": "passed"}})
+        assert passed["sha256"] == warned["sha256"] and passed != warned
+        assert passed["reader_status"] == "passed"
+        baseline = saved({name: [1.0]})
+        candidate = copy.deepcopy(baseline)
+        for side, facts in ((baseline, passed), (candidate, warned)):
+            side["workloads"][name].update(result=facts, results=[facts], sizes=sizes)
+        comparison = bench.compare(baseline, candidate)
+        assert comparison["matched_settings"]
+        assert comparison["rows"][0]["same_result"] is False
+        assert not bench.conclusive(comparison)
+        unreadable = operation.check(report | {"reader": {"status": "unreadable"}})
+        assert unreadable["reader_status"] == "unreadable"
+        for invalid in ({}, {"status": "not-tested"}, {"status": "private text"}):
+            with pytest.raises(bench.CheckFailed, match="reader outcome"):
+                operation.check(report | {"reader": invalid})
     assert sizes == {"format": fmt, "reader_required": required, "files": attachments}
 
 
@@ -1246,8 +1265,8 @@ def test_results_ignore_the_handover_clock(monkeypatch):
     [
         ("review-batch-3", "manifest.json", "manifest"),
         ("review-batch-3", "label", "manifest"),
-        ("review-batch-3", "package", "batch"),
-        ("review-batch-3", "duplicate", "batch"),
+        ("review-batch-3", "package", "a batch package differs"),
+        ("review-batch-3", "duplicate", "the batch archive is incomplete"),
         ("deliver", "product.aasx", "product differs"),
         ("deliver", "buyer.request.json", "request differs"),
     ],
@@ -1259,6 +1278,9 @@ def test_zip_checks_look_inside_even_when_the_digest_matches(
 
     def tamper(path, sent, answer):
         buf = io.BytesIO()
+        if change == "duplicate":
+            # Keep both product lists in agreement so the archive check runs.
+            answer["products"][1]["file"] = answer["products"][0]["file"]
         with (
             zipfile.ZipFile(io.BytesIO(base64.b64decode(answer["data"]))) as old,
             zipfile.ZipFile(buf, "w") as new,
@@ -1268,6 +1290,10 @@ def test_zip_checks_look_inside_even_when_the_digest_matches(
                 body = old.read(entry)
                 if entry == change == "manifest.json":
                     entry = "other.json"
+                elif entry == "manifest.json" and change == "duplicate":
+                    body = json.dumps(
+                        json.loads(body) | {"products": answer["products"]}
+                    ).encode()
                 elif entry == "manifest.json" and change == "label":
                     contents = json.loads(body)
                     contents["products"][0]["label"] = "Changed batch item"
@@ -1279,8 +1305,6 @@ def test_zip_checks_look_inside_even_when_the_digest_matches(
                 ):
                     body = b"wrong"
                 new.writestr(entry, body)
-        if change == "duplicate":
-            answer["products"][1]["file"] = answer["products"][0]["file"]
         return answer | {
             "data": base64.b64encode(buf.getvalue()).decode(),
             "sha256": bench.sha256(buf.getvalue()),

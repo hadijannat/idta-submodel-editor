@@ -74,7 +74,7 @@ The service uses a single in-process HTTP client and event loop. Times include r
 | `open-aasx`, `open-delivery` | Open a package and a hand-over again | The model and the embedded file equal what was reviewed |
 | `inspect` | Incoming inspection against the buyer's own copy of the request | Passed and matched. The same hand-over against other terms is refused before timing starts |
 
-Studio invokes BaSyx on all three single-product AASX reviews after its own round trip succeeds. In the workload sizes, `reader_required` records whether a reader failure blocks delivery and `files` counts embedded files. The two JSON workloads differ in product, attachment count and buyer policy. Subtracting their timings cannot isolate the cost of the independent reader.
+Studio invokes BaSyx on all three single-product AASX reviews after its own round trip succeeds. In the workload sizes, `reader_required` records whether a reader failure blocks delivery and `files` counts embedded files. When the reader is optional, the checked result includes its `reader_status`. A warning is allowed. A change from `passed` to `different` or `unreadable` makes the comparison inconclusive even if the package bytes are identical. The two JSON workloads differ in product, attachment count and buyer policy. Subtracting their timings cannot isolate the cost of the independent reader.
 
 Service products start from the checked-in 02006 quick start. Each generated shell, asset and submodel ID starts with `urn:example:benchmark:`. The original semantic IDs and concept descriptions are retained. The generated logo is an SVG. The same seed gives the same product and buyer terms. A hand-over receipt can have a different timestamp or compressed size. The delivery check verifies the ZIP digest on every call and compares the embedded package and request across repetitions.
 
@@ -175,7 +175,7 @@ By default, `local` reviews one fictional Digital Nameplate v4.0 product with an
 | Semantics | Semantic IDs, supplemental semantic IDs and `valueId` by position, plus `isCaseOf` and embedded data specifications of concept descriptions |
 | Attachments | SHA-256 of embedded files and inline blobs at the product's element paths. Compare media types where both readers report them |
 
-The JSON preserves exact and equivalent results separately. The terminal table gives a verdict for each part.
+The comparison uses the decoded values directly. A nested reference contributes one position per occurrence without making a full text copy of its descendants at each level. The JSON preserves exact and equivalent results separately. The terminal table gives a verdict for each part.
 
 | Result | Meaning |
 | --- | --- |

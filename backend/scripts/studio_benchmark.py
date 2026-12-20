@@ -371,6 +371,13 @@ def _review(service: Service, product: dict, request: dict) -> Operation:
             facts["identifiables"] = second.get("identifiables")
         else:
             expect(report.get("roundtrip"), "the package was not reopened")
+            # Warnings are allowed, but do not compare a warning with a clean read.
+            status = report.get("reader", {}).get("status")
+            expect(
+                status in ("passed", "different", "unreadable"),
+                "missing or unknown reader outcome",
+            )
+            facts["reader_status"] = status
         return facts
 
     return Operation(lambda: service.post("/review", payload), check)

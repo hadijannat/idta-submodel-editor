@@ -155,13 +155,13 @@ def _locate(value: Any, path: str) -> Iterator[tuple[str, Any]]:
             yield from _locate(item, f"{path}[{index}]")
 
 
-def identifiers(environment: dict) -> dict[str, str]:
+def identifiers(environment: dict) -> dict[str, Any]:
     """Record IDs and asset IDs: where each stands and what it is."""
-    found: dict[str, str] = {}
+    found: dict[str, Any] = {}
 
     def record_asset(name: str, asset: dict) -> None:
         if "globalAssetId" in asset:
-            found[f"{name}.globalAssetId"] = canonical(asset["globalAssetId"]).decode()
+            found[f"{name}.globalAssetId"] = asset["globalAssetId"]
         specific_ids = asset.get("specificAssetIds")
         if specific_ids is None:
             return
@@ -169,7 +169,7 @@ def identifiers(environment: dict) -> dict[str, str]:
         if not isinstance(specific_ids, list):
             raise ValueError("Invalid specificAssetIds")
         for index, specific in enumerate(specific_ids):
-            found[f"{name}.specificAssetIds[{index}]"] = canonical(specific).decode()
+            found[f"{name}.specificAssetIds[{index}]"] = specific
 
     for name, record in _records(environment).items():
         found[name] = str(record.get("id"))
@@ -182,39 +182,35 @@ def identifiers(environment: dict) -> dict[str, str]:
     return found
 
 
-def references(environment: dict) -> dict[str, str]:
+def references(environment: dict) -> dict[str, dict]:
     """Every reference in the model, semantic IDs included, by its position."""
     return {
-        path: canonical(value).decode()
+        path: value
         for name, record in _records(environment).items()
         for path, value in _locate(record, name)
         if _is_reference(value)
     }
 
 
-def semantics(environment: dict) -> dict[str, str]:
+def semantics(environment: dict) -> dict[str, dict]:
     """What gives each element its meaning: semantic IDs and definitions."""
-    found: dict[str, str] = {}
+    found: dict[str, dict] = {}
     for name, record in _records(environment).items():
         if name.startswith("conceptDescriptions:"):
-            found[name] = canonical(
-                {
-                    key: record.get(key)
-                    for key in ("isCaseOf", "embeddedDataSpecifications")
-                }
-            ).decode()
+            found[name] = {
+                key: record.get(key)
+                for key in ("isCaseOf", "embeddedDataSpecifications")
+            }
         for path, value in _locate(record, name):
             if isinstance(value, dict) and (
                 "semanticId" in value
                 or "supplementalSemanticIds" in value
                 or "valueId" in value
             ):
-                found[path] = canonical(
-                    {
-                        key: value.get(key)
-                        for key in ("semanticId", "supplementalSemanticIds", "valueId")
-                    }
-                ).decode()
+                found[path] = {
+                    key: value.get(key)
+                    for key in ("semanticId", "supplementalSemanticIds", "valueId")
+                }
     return found
 
 
@@ -265,9 +261,13 @@ def _differences(left: Any, right: Any, path: str) -> Iterator[str]:
 
 
 def _part(expected: dict[str, Any], retrieved: dict[str, Any]) -> dict[str, Any]:
+    # Projections point into the two decoded trees. Comparing recursively avoids
+    # retaining a serialized copy of every descendant at each nested reference.
     missing = sorted(expected.keys() - retrieved.keys())
     different = sorted(
-        k for k in expected.keys() & retrieved.keys() if expected[k] != retrieved[k]
+        k
+        for k in expected.keys() & retrieved.keys()
+        if next(_differences(expected[k], retrieved[k], k), None) is not None
     )
     unexpected = sorted(retrieved.keys() - expected.keys())
     return {

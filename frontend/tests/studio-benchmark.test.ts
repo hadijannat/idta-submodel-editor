@@ -332,12 +332,12 @@ describe('measurement', () => {
     expect(() => run('fast', SEED)).toThrow(CheckFailed);
   });
 
-  it('names no machine, user or folder', () => {
-    const text = JSON.stringify(environmentFacts());
-
-    expect(text).not.toContain(os.homedir() === '/' ? '\u0000' : os.homedir());
-    expect(text).not.toContain(process.cwd());
-    expect(Object.keys(environmentFacts())).not.toContain('hostname');
+  it('ignores a parent checkout when running from a source copy', () => {
+    const facts = environmentFacts((...command: string[]) =>
+      command[1] === '--show-toplevel' ? path.resolve('../..') : 'private-parent-data'
+    );
+    expect([facts.commit, facts.uncommitted_changes]).toEqual([null, null]);
+    expect(JSON.stringify(facts)).not.toContain('private-parent-data');
   });
 
   it('records the actual runtime and machine on the measured report without private fields', () => {
@@ -354,6 +354,7 @@ describe('measurement', () => {
       }
     })();
     const facts = environmentFacts();
+    expect(facts).not.toHaveProperty('hostname');
     expect(report.environment).toEqual({
       commit: facts.commit,
       uncommitted_changes: facts.uncommitted_changes,
@@ -373,7 +374,10 @@ describe('measurement', () => {
       process.cwd(),
       os.homedir(),
     ]) {
-      if (privateValue !== '/') expect(text).not.toContain(privateValue);
+      if (privateValue !== '/') {
+        expect(text).not.toContain(privateValue);
+        expect(JSON.stringify(facts)).not.toContain(privateValue);
+      }
     }
   });
 
