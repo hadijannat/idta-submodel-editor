@@ -27,7 +27,7 @@ docker compose up -d
 DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose up -d backend
 
 # Start Vault, the DTR, the EDC and the Celery worker (dataspace profile), with the same settings
-DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d vault dtr edc-control-plane edc-data-plane celery-worker
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d vault dtr edc-control-plane edc-data-plane dataspace-worker
 ```
 
 The DTR and the EDC need the `postgres-dataspace` service. Compose starts it with them.
@@ -40,7 +40,7 @@ The DTR and the EDC need the `postgres-dataspace` service. Compose starts it wit
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 
-A stored switch takes effect in every running backend process and worker without a restart. The processes must share one settings folder (`SETTINGS_STORAGE_DIR`, by default `./cache/settings`), as the backend replicas in the Kubernetes deployment and the backend and worker in the Compose file do. A process with a settings folder of its own does not see a switch that another process stored.
+A stored switch takes effect in every running backend process and worker without a restart. The API and worker must share the switch directory (`FEATURE_FLAGS_DIR`, defaulting to `SETTINGS_STORAGE_DIR`). Compose puts the switch in `/app/cache/dataspace/runtime` so the dataspace worker need not read stored AI credentials. A process with a settings folder of its own does not see a switch that another process stored.
 
 - Every dataspace request checks the stored switch. While dataspace is off, the dataspace API answers `503` with the code `FEATURE_DISABLED`, also in a process that started with dataspace on. Once it is on, the API answers, also in a process that started with dataspace off.
 - The list of tools follows the stored switch. The card and the wizard step change at once in the browser that stored the switch, and in other browsers when they next load the editor.
@@ -281,17 +281,33 @@ For the whole connection send `DELETE /api/dataspace/connections/{id}` with `{"u
 
 ### Background worker and upgrades
 
-Compose starts `celery-worker` with the `dataspace` or `magic-import` profile. Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. For both connection creation and reconnect, check `queued` before polling. A refused creation saves the connection as `failed`. A degraded result means the health checks did not pass. Use **Retry** in the wizard or **Retry connection** after reopening the panel to reuse the saved ID. Reopening while the worker is still running resumes status reads without resubmitting the job. A successful submission remains in progress until the worker finishes probing the configured services. A disabled worker records a retryable failure for the current attempt. Stale submissions cannot complete a newer attempt.
+The `dataspace` profile starts `dataspace-worker` on the `dataspace` queue.
+The `magic-import` profile starts `celery-worker` on the `magic-import` queue.
+Select both profiles to run both workers. Without the appropriate consumer,
+the broker can accept a job that remains pending. Outside Compose, pass
+`--queues=dataspace` to a dedicated dataspace worker. An unqualified local
+worker subscribes to both queues and the legacy default queue.
+
+Compose needs support for named volume subpaths. The backend creates
+`dataspace/runtime` in the existing cache before the worker starts. On an
+upgrade it links the earlier `settings/feature_flags.json` into that directory
+if the new switch is absent. Both paths must be on the same filesystem with
+hard-link support. Later settings changes replace only the new switch. Back up
+the state first and restore it together with the old version on rollback.
+The worker mounts only the dataspace subdirectory of the cache. It receives
+neither the PDF volume nor the Magic Import API keys.
+
+Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. For both connection creation and reconnect, check `queued` before polling. A refused creation saves the connection as `failed`. A degraded result means the health checks did not pass. Use **Retry** in the wizard or **Retry connection** after reopening the panel to reuse the saved ID. Reopening while the worker is still running resumes status reads without resubmitting the job. A successful submission remains in progress until the worker finishes probing the configured services. A disabled worker records a retryable failure for the current attempt. Stale submissions cannot complete a newer attempt.
 
 While a disconnect is waiting for withdrawals, the API refuses new negotiations. An in-flight negotiation and a disconnect for the same connection run in sequence. A delayed status check cannot recreate a deleted negotiation.
 
 A new publication becomes `failed` if dispatch is refused. Reconnect or retry the publication with PUT after restoring Redis. A refused update or reconnect preserves the previous state unless a newer operation advanced it. On PUT, check `queued` before using the stored publication status. A refusal returns `queued: false` and retry guidance even if the earlier revision is still published.
 
-A refused transfer start or termination returns HTTP 503 and a failed audit event. Retry after restoring the broker. The start record is marked failed. A refused termination leaves the earlier transfer state in place.
+A refused transfer start or termination returns HTTP 503 and a failed audit event. Retry after restoring the broker. The start record is marked failed. A refused termination leaves the earlier transfer state in place. If the start failed while the stop was being submitted, the stop returns HTTP 409 and the log retains the failed result.
 
-All API and worker processes must see the same settings and dataspace files. The records and lock files live in the `dataspace` directory beside `CACHE_DIR`, by default `./cache/dataspace`. Use a filesystem that supports atomic replacement and advisory file locks across all participating processes. Test locking across nodes before using shared volumes. A writable mount alone cannot guarantee this. Do not remove lock files while any process is running.
+All dataspace API and worker processes must see the same switch and dataspace files. The records and lock files live in the `dataspace` directory beside `CACHE_DIR`, by default `./cache/dataspace`. Use a filesystem that supports atomic replacement and advisory file locks across all participating processes. Test locking across nodes before using shared volumes. A writable mount alone cannot guarantee this. Do not remove lock files while any process is running.
 
-Use the same filesystem user ID for the API and worker. New or replaced state records are private to that user on Unix. Before upgrading, stop admitting requests, drain the previous workers and back up the shared state. Start matching worker and API versions together. Old workers do not understand new operation IDs. A legacy job without one can only process a matching legacy record. Check pending records after a restart. To roll back, quiesce the service, drain outstanding jobs and restore the matching code and snapshot together. Never run old and new workers against the same queue during the transition.
+Use the same filesystem user ID for the API and worker. New or replaced state records are private to that user on Unix. Before upgrading, stop admitting requests, drain the previous workers and back up the shared state. Check the previous `celery` queue for pending jobs before switching profiles. The two dedicated workers leave that queue untouched. If it holds old work, reconcile it with the matching previous version and authorized providers before continuing. Start matching worker and API versions together. Old workers do not understand new operation IDs. A legacy job without one can only process a matching legacy record. Check pending records after a restart. To roll back, quiesce the service, drain outstanding jobs and restore the matching code and snapshot together. Never run old and new workers against the same queue during the transition.
 
 ### Health Checks
 

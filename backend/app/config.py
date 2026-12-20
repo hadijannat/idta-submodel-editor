@@ -132,6 +132,8 @@ class Settings(BaseSettings):
     # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     settings_encryption_key: str | None = None
     settings_storage_dir: Path = Path("./cache/settings")
+    # Optional shared switch directory for workers without access to LLM keys.
+    feature_flags_dir: Path | None = None
 
     # Magic Import - OCR (Tesseract)
     magic_import_ocr_enabled: bool = True

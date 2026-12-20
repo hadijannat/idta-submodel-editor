@@ -114,6 +114,16 @@ were reproduced and covered with regression tests.
   result. Start and stop now share a record lock, preserve the first result
   and avoid duplicate terminal audit events.
 
+- **P1 · Resolved.** A dataspace startup could consume stored Magic Import
+  work from the default Celery queue. The API and Beat now route each family
+  to a dedicated queue. Each Compose worker subscribes to its queue only.
+  The dataspace worker mounts the dataspace cache subdirectory without
+  stored AI credentials or PDF files. A disabled Magic Import job cannot
+  open a PDF, resolve provider credentials or remove expired imports.
+- **P2 · Resolved.** If the initial transfer dispatch failed while a stop
+  was in flight, the API could still record a successful stop. A regression
+  test overlaps the submissions and verifies the failure is the only event.
+
 The following entry records the earlier review. This entry supersedes its
 open findings on withdrawal order, competing writes, disabled publication
 jobs, rejected transfer dispatch and placeholder success. The separate Kubernetes integration remains

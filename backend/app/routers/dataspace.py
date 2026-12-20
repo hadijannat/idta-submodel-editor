@@ -2442,6 +2442,13 @@ async def terminate_transfer(
 
             if transfer is None:
                 raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Transfer not found")
+            if transfer.state != InternalTransferState.TERMINATED:
+                # The start dispatch may have failed while this stop was in flight.
+                raise APIError(
+                    code=ErrorCode.RESOURCE_CONFLICT,
+                    message="The transfer already ended before termination was accepted.",
+                    detail={"current_state": transfer.state.value},
+                )
             response = _transfer_to_response(transfer)
 
             audit_service.log_event(

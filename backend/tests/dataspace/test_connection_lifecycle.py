@@ -471,3 +471,42 @@ def test_sandbox_transfer_preserves_first_terminal_result(
         if stop_first
         else AuditEventType.TRANSFER_COMPLETED
     ]
+
+
+def test_rejected_start_cannot_emit_a_successful_stop(
+    client, store, connection, sent_tasks
+):
+    from concurrent.futures import ThreadPoolExecutor
+
+    first, stopping, release = threading.Event(), threading.Event(), threading.Event()
+
+    def broker(task, *args, **kwargs):
+        if task == "dataspace.initiate_transfer":
+            first.set()
+            assert stopping.wait(5)
+            raise OperationalError("refused")
+        assert task == "dataspace.terminate_transfer"
+        stopping.set()
+        assert release.wait(5)
+
+    sent_tasks.side_effect = broker
+    url = "/api/dataspace/transfers"
+    body = {
+        "connection_id": connection,
+        "agreement_id": "agreement",
+        "asset_id": "urn:asset:1",
+        "provider_address": "https://example.test",
+    }
+    with ThreadPoolExecutor(2) as pool:
+        start = pool.submit(client.post, url, json=body)
+        try:
+            assert first.wait(5)
+            [item] = store.list_transfers()
+            stop = pool.submit(client.post, f"{url}/{item.transfer_id}/terminate")
+            assert start.result().status_code == 503
+        finally:
+            release.set()
+        assert stop.result().status_code == 409
+    assert tasks.terminate_transfer_task.run(item.transfer_id)["status"] == "error"
+    entries, _ = AuditService().list_entries(connection_id=connection)
+    assert [e.event_type for e in entries] == [AuditEventType.TRANSFER_FAILED]

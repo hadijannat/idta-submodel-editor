@@ -93,6 +93,7 @@ Notes:
 | `OPENAI_BASE_URL` | Custom OpenAI-compatible base URL | unset |
 | `OLLAMA_BASE_URL` | Local Ollama URL | `http://localhost:11434` |
 | `SETTINGS_STORAGE_DIR` | Encrypted settings store path | `./cache/settings` |
+| `FEATURE_FLAGS_DIR` | Optional shared runtime switch directory on the same filesystem | `SETTINGS_STORAGE_DIR`, or `/app/cache/dataspace/runtime` in Compose |
 | `SETTINGS_ENCRYPTION_KEY` | Fernet key for encrypting stored provider secrets | unset (auto-generated at runtime if missing) |
 | `MAGIC_IMPORT_CONFIDENCE_THRESHOLD` | Confidence threshold | `0.80` |
 | `MAGIC_IMPORT_OCR_ENABLED` | Enable OCR fallback | `true` |
@@ -169,8 +170,8 @@ In the Kubernetes manifests, Mnestix reads the last two from the keys of the sam
 ## Compose Profile Notes
 
 - `docker compose up` starts backend, frontend, and Redis.
-- `--profile magic-import` adds a Celery worker.
-- `--profile dataspace` adds dataspace infrastructure and the same Celery worker.
+- `--profile magic-import` adds `celery-worker` for the `magic-import` queue. Disabling Magic Import also stops queued PDF processing and scheduled cleanup at execution time.
+- `--profile dataspace` adds dataspace infrastructure and `dataspace-worker` for the `dataspace` queue. Enable both profiles to consume both. See [worker and cache migration](../features/dataspace-publishing.md#background-worker-and-upgrades) before upgrading an existing deployment.
 - The dataspace profile starts the DTR without sign-in, published on `127.0.0.1:4003` (`DTR_HOST_BIND` sets another address), and the EDC with placeholder identity settings: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. Set them for a real dataspace.
 - `--profile dataspace --profile mnestix` additionally starts Mnestix on `127.0.0.1:3001`; set `MNESTIX_ENABLED=true` to expose the AAS Browser in the app UI. Mnestix starts with placeholders for its encryption key and its session secret; set `MNESTIX_SECRET_ENC_KEY` (a base64-encoded 32-byte key) and `MNESTIX_NEXTAUTH_SECRET` for anything but a local run. `--profile mnestix` alone starts Mnestix with the two BaSyx services.
 - `--profile plc` adds PLC4X bridge plus required BaSyx services.

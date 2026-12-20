@@ -48,8 +48,11 @@ services:
       - MAGIC_IMPORT_CONFIDENCE_THRESHOLD=0.80
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      # Share the switch without giving the dataspace worker the LLM settings.
+      - FEATURE_FLAGS_DIR=/app/cache/dataspace/runtime
       # Dataspace
       - DATASPACE_ENABLED=${DATASPACE_ENABLED:-false}
+      - DATASPACE_DEFAULT_ENVIRONMENT=${DATASPACE_DEFAULT_ENVIRONMENT:-sandbox}
       - VAULT_URL=${VAULT_URL:-http://vault:8200}
       - VAULT_TOKEN=${VAULT_TOKEN:-}
       # The key the EDC control plane below expects
@@ -95,23 +98,17 @@ services:
     networks:
       - idta-network
 
-  # Celery worker for background jobs (Magic Import, Dataspace)
+  # Separate workers prevent a profile from draining jobs for another one.
   celery-worker:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    command: celery -A celery_app worker --loglevel=info --concurrency=2
+    command: celery -A celery_app worker --loglevel=info --concurrency=2 --queues=magic-import
     environment:
       - ENV=development
       - SECRET_KEY=${SECRET_KEY:-development-secret-key-change-in-production}
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      # Dataspace (same values as the backend)
-      - DATASPACE_ENABLED=${DATASPACE_ENABLED:-false}
-      - VAULT_URL=${VAULT_URL:-http://vault:8200}
-      - VAULT_TOKEN=${VAULT_TOKEN:-}
-      # The key the EDC control plane below expects
-      - EDC_API_KEY=${EDC_API_KEY:-edc-api-key}
       - MAGIC_IMPORT_ENABLED=${MAGIC_IMPORT_ENABLED:-true}
       - MAGIC_IMPORT_LLM_PROVIDER=${MAGIC_IMPORT_LLM_PROVIDER:-openai}
       - MAGIC_IMPORT_LLM_MODEL=${MAGIC_IMPORT_LLM_MODEL:-gpt-5.5}
@@ -139,9 +136,52 @@ services:
       - redis
     networks:
       - idta-network
-    profiles:  # Only start with: docker compose --profile magic-import up, or --profile dataspace up
-      - magic-import
-      - dataspace
+    profiles: [magic-import]
+
+  dataspace-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: celery -A celery_app worker --loglevel=info --concurrency=2 --queues=dataspace
+    environment:
+      - ENV=development
+      - SECRET_KEY=${SECRET_KEY:-development-secret-key-change-in-production}
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      # Dataspace (same values as the backend)
+      - DATASPACE_ENABLED=${DATASPACE_ENABLED:-false}
+      - DATASPACE_DEFAULT_ENVIRONMENT=${DATASPACE_DEFAULT_ENVIRONMENT:-sandbox}
+      - VAULT_URL=${VAULT_URL:-http://vault:8200}
+      - VAULT_TOKEN=${VAULT_TOKEN:-}
+      # The key the EDC control plane below expects
+      - EDC_API_KEY=${EDC_API_KEY:-edc-api-key}
+      - MAGIC_IMPORT_ENABLED=false
+      - FEATURE_FLAGS_DIR=/app/cache/dataspace/runtime
+    volumes:
+      - ./backend/app:/app/app
+      - type: volume
+        source: template_cache
+        target: /app/cache/dataspace
+        volume:
+          subpath: dataspace
+          nocopy: true
+    healthcheck:
+      # The image checks the HTTP port of the backend, which a worker does
+      # not open. Ask the worker itself.
+      test: ["CMD-SHELL", "celery -A celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+    # The backend creates the volume subdirectory and carries the old switch forward.
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - idta-network
+    profiles: [dataspace]
 
   # Redis for caching (optional)
   redis:

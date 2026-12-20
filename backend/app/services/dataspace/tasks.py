@@ -19,14 +19,13 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from celery import shared_task
-
 from app.config import get_settings
 from app.services.dataspace.models import RegistrationStatus, DataspaceType, AuditEventType
 from app.metrics import (
     dataspace_publication_duration_seconds,
     record_dataspace_publication,
 )
+from celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +98,7 @@ def get_provider_for_connection(connection):
         return SandboxProvider()
 
 
-@shared_task(bind=True, name="dataspace.onboard")
+@celery_app.task(bind=True, name="dataspace.onboard")
 def onboard_to_dataspace(self, connection_id: str, *, operation_id: str | None = None) -> dict:
     """A redelivered or superseded request cannot replace a newer outcome."""
     from app.services.dataspace.connection_manager import ConnectionManager
@@ -249,7 +248,7 @@ def _onboard(manager, connection, operation_id) -> dict:
         return {"error": "Onboarding failed", "connection_id": connection_id}
 
 
-@shared_task(bind=True, name="dataspace.publish_submodel")
+@celery_app.task(bind=True, name="dataspace.publish_submodel")
 def publish_submodel(
     self,
     connection_id: str,
@@ -533,7 +532,7 @@ def _publication_job(
         }
 
 
-@shared_task(bind=True, name="dataspace.unpublish_publication")
+@celery_app.task(bind=True, name="dataspace.unpublish_publication")
 def unpublish_publication_task(
     self,
     registration_id: str,
@@ -549,7 +548,7 @@ def unpublish_publication_task(
     )
 
 
-@shared_task(name="dataspace.health_check_all")
+@celery_app.task(name="dataspace.health_check_all")
 def health_check_all() -> dict:
     """
     Periodic health check for all active dataspace connections.
@@ -670,7 +669,7 @@ def health_check_all() -> dict:
     }
 
 
-@shared_task(bind=True, name="dataspace.connect")
+@celery_app.task(bind=True, name="dataspace.connect")
 def connect_dataspace_task(self, connection_id: str) -> dict:
     """
     Establish a dataspace connection (simplified version of onboard).
@@ -745,7 +744,7 @@ def connect_dataspace_task(self, connection_id: str) -> dict:
         return {"error": str(e), "connection_id": connection_id}
 
 
-@shared_task(bind=True, name="dataspace.register_asset")
+@celery_app.task(bind=True, name="dataspace.register_asset")
 def register_asset_task(self, registration_id: str, operation_id: str | None = None) -> dict:
     """Register a pending publication unless it has been superseded."""
     return _publication_job(
@@ -753,7 +752,7 @@ def register_asset_task(self, registration_id: str, operation_id: str | None = N
     )
 
 
-@shared_task(bind=True, name="dataspace.negotiate_contract")
+@celery_app.task(bind=True, name="dataspace.negotiate_contract")
 def negotiate_contract_task(self, negotiation_id: str) -> dict:
     """
     Negotiate a data contract via the EDC Connector.
@@ -836,7 +835,7 @@ def negotiate_contract_task(self, negotiation_id: str) -> dict:
         return {"error": str(e), "negotiation_id": negotiation_id}
 
 
-@shared_task(name="dataspace.health_check")
+@celery_app.task(name="dataspace.health_check")
 def health_check_task(connection_id: str | None = None) -> dict:
     """
     Health check for specific or all dataspace connections.
@@ -920,7 +919,7 @@ def health_check_task(connection_id: str | None = None) -> dict:
         }
 
 
-@shared_task(name="dataspace.sync_registrations")
+@celery_app.task(name="dataspace.sync_registrations")
 def sync_registrations_task(connection_id: str) -> dict:
     """
     Sync registration state with the Digital Twin Registry.
@@ -985,7 +984,7 @@ def sync_registrations_task(connection_id: str) -> dict:
     }
 
 
-@shared_task(name="dataspace.disconnect")
+@celery_app.task(name="dataspace.disconnect")
 def disconnect_dataspace_task(connection_id: str) -> dict:
     """
     Disconnect from a dataspace.
@@ -1035,7 +1034,7 @@ def disconnect_dataspace_task(connection_id: str) -> dict:
         }
 
 
-@shared_task(bind=True, name="dataspace.initiate_transfer")
+@celery_app.task(bind=True, name="dataspace.initiate_transfer")
 def initiate_transfer_task(self, transfer_id: str, provider_address: str | None = None) -> dict:
     """
     Initiate a data transfer (stub implementation).
@@ -1135,7 +1134,7 @@ def initiate_transfer_task(self, transfer_id: str, provider_address: str | None 
         }
 
 
-@shared_task(bind=True, name="dataspace.terminate_transfer")
+@celery_app.task(bind=True, name="dataspace.terminate_transfer")
 def terminate_transfer_task(self, transfer_id: str) -> dict:
     """
     Terminate a transfer (stub implementation).
@@ -1179,7 +1178,7 @@ def terminate_transfer_task(self, transfer_id: str) -> dict:
         return {"transfer_id": transfer_id, "status": "terminated"}
 
 
-@shared_task(bind=True, name="dataspace.update_publication")
+@celery_app.task(bind=True, name="dataspace.update_publication")
 def update_publication_task(self, registration_id: str, operation_id: str | None = None) -> dict:
     """Submit the saved registration again using the provider's registration operation."""
     return _publication_job(
