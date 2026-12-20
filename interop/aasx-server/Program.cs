@@ -17,6 +17,27 @@ Console.WriteLine($"SQLite version: {ver}");
 if (ver != "3.55.0")
     throw new InvalidOperationException($"Expected SQLite 3.55.0, got '{ver}'");
 
+foreach (var t in new[] { "File", "Blob" })
+{
+    foreach (var (sv, ann) in new (string?, string?)[] { (null, "text/plain"), ("x", ""), ("x", null) })
+    {
+        var bad = new System.Collections.Generic.List<AasxServerDB.Entities.ValueSet>
+            { new() { SMEId = 1, SValue = sv!, Annotation = ann! } };
+        try
+        {
+            AasxServerDB.CrudOperator.GetValue(new AasxServerDB.Entities.SMESet { Id = 1, SMEType = t, TValue = "S" }, bad);
+            throw new System.Exception($"{t} accepted malformed row ({sv ?? "null"}, {ann ?? "null"})");
+        }
+        catch (System.InvalidOperationException e) when (e.Message.StartsWith("Malformed")) { }
+    }
+    var ok = new System.Collections.Generic.List<AasxServerDB.Entities.ValueSet>
+        { new() { SMEId = 1, SValue = "", Annotation = "@present" } };
+    System.Collections.Generic.List<string[]>? r =
+        AasxServerDB.CrudOperator.GetValue(new AasxServerDB.Entities.SMESet { Id = 1, SMEType = t, TValue = "S" }, ok);
+    if (r is not [["", "@present"]]) throw new System.InvalidOperationException($"{t} rejected or misreported genuine empty @present row");
+}
+Console.WriteLine("File/Blob guard checks passed");
+
 const string Json = "/cases/one-json.aasx", Xml = "/cases/one-xml.aasx";
 const string Logo = "/aasx/files/company-logo.svg", Mark = "/aasx/files/test-marking.svg";
 const string ThumbRel = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail";

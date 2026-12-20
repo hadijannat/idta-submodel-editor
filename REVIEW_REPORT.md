@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Optional File and Blob fields · 2026-12-20
+
+**P1** The previous expanded P402 GET fabricated empty fields twice per encoding, and Blob lost bytes through ASCII. The fix stores the actual optional media and Base64 payload in separate fields, so omitted File and Blob value and contentType stay independent. Verification ran on a local isolated AASX Server derivative with fresh SQLite startup and read only GET. This is model field evidence only.
+
 ### SQLite translations · 2026-12-20
 
 **P1** In a local isolated AASX Server derivative with fresh SQLite startup and read-only GET, 26 of 68 MultiLanguageProperty values differed across six pump and battery JSON and XML packages. A missing value produced an invented empty-language entry, and empty translations were dropped. 05-translations now stores every real translation and reads them in insertion ID order. All 68 values and valueIds now match. The 5 extra cases cover whitespace, ordered Arabic, Chinese, accents and missing versus empty text. Ordering is only proven empirically on the pinned profile.

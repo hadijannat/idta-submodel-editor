@@ -501,3 +501,91 @@ def test_translations(image):
     assert have["OrderedMlp"]["value"][3]["text"] == "  Maß\tGröße  "
     assert have["OrderedMlp"]["value"][4]["text"] == ""
     assert have["AccentMlp"]["value"][3]["text"] == "e\u0301ñ"
+
+
+def test_media(image):
+    import base64
+    import socket
+    from unittest import mock
+
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    sm = next(s for s in env["submodels"] if s.get("submodelElements"))
+    url = "https://example.invalid/manual.pdf"
+    raw = bytes(range(256)) + b"\x00a\x00\x00b\x00"
+    b64 = base64.b64encode(raw).decode("ascii")
+    cases = {
+        "EmptyUntypedFile": ("File", "", None),
+        "EmptyUntypedBlob": ("Blob", "", None),
+        "BareFile": ("File", None, None),
+        "BareBlob": ("Blob", None, None),
+        "UntypedFile": ("File", "docs/manual.pdf", None),
+        "UntypedBlob": ("Blob", b64, None),
+        "NoValueFile": ("File", None, "application/vnd.example.none"),
+        "EmptyFile": ("File", "", "text/plain; charset=utf-8"),
+        "UrlFile": ("File", url, "application/pdf"),
+        "NoValueBlob": ("Blob", None, "application/octet-stream"),
+        "EmptyBlob": ("Blob", "", "image/png"),
+        "BytesBlob": ("Blob", b64, "application/x-raw; v=1"),
+    }
+    assert not {x.get("idShort") for x in sm["submodelElements"]} & cases.keys()
+    built = {}
+    for name, (kind, val, ctype) in cases.items():
+        p = {"modelType": kind, "idShort": name}
+        if ctype is not None:
+            p["contentType"] = ctype
+        if val is not None:
+            p["value"] = val
+        built[name] = p
+        sm["submodelElements"].append(json.loads(json.dumps(p)))
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+
+    lookups = []
+    real = socket.getaddrinfo
+
+    def spy(host, *a, **k):
+        lookups.append(str(host))
+        return real(host, *a, **k)
+
+    with mock.patch("socket.getaddrinfo", spy):
+        expected = rb.read_product(package, "aasx", "3.1").environment
+        with receiver(image, package) as target:
+            got = rb.retrieve(
+                rb.Repository(target, authorization=None, timeout=90), expected
+            )
+    assert not [h for h in lookups if "example.invalid" in h], lookups
+
+    def media(e):
+        s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
+        return {
+            x["idShort"]: x
+            for x in s.get("submodelElements") or []
+            if x.get("idShort") in cases
+        }
+
+    want, have = media(expected), media(got)
+    assert want.keys() == have.keys() == cases.keys()
+    for name, (kind, _, ctype) in cases.items():
+        assert want[name] == have[name], name
+        assert have[name] == built[name], name
+        assert have[name]["modelType"] == kind, name
+        assert have[name].get("contentType") == ctype, name
+    assert "value" not in have["NoValueFile"]
+    assert "value" not in have["NoValueBlob"]
+    assert have["EmptyFile"]["value"] == ""
+    assert have["EmptyBlob"]["value"] == ""
+    assert base64.b64decode(have["EmptyBlob"]["value"], validate=True) == b""
+    assert have["UrlFile"]["value"] == url
+    data = base64.b64decode(have["BytesBlob"]["value"], validate=True)
+    assert data == raw
+    assert data[:256] == bytes(range(256))
+    assert data.count(b"\x00") == 5
+    for name in ("BareFile", "BareBlob", "UntypedFile", "UntypedBlob"):
+        assert "contentType" not in want[name], name
+        assert "contentType" not in have[name], name
+    assert "value" not in have["BareFile"]
+    assert "value" not in have["BareBlob"]
+    assert have["UntypedFile"]["value"] == "docs/manual.pdf"
+    assert base64.b64decode(have["UntypedBlob"]["value"], validate=True) == raw

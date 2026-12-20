@@ -20,6 +20,7 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX5c · Range bounds | Verified locally | Original 02060@1.0.2 returned 400 for the submodel in both encodings. Both repaired imports returned 42/42 IDs. All 492 ranges in 34 packages matched. Eleven direct cases including open, empty and high-precision bounds passed on 3.11 and 3.14. | Whole-model output still differs from the source. |
 | RX5d · Property values | Verified locally | 16 new cases pass on Python 3.11 and 3.14 and 388 properties match exactly across six JSON/XML imports | Fresh database only. Other submodel differences remain. |
 | RX5e · Translations | Verified locally | 68 of 68 MultiLanguageProperty values and valueIds exact, 5 extra cases passed on Python 3.11 and 3.14 | Full model comparison remains open. |
+| RX5f · File and Blob values | Verified locally | 22/22 File nodes in 6 packages exact, 12 direct combinations including binary bytes 0–255 and embedded nulls on Python 3.11 and 3.14, six malformed rows rejected by .NET harness | Separate attachment transfer and full model checks follow. |
 | DS0 · Operators, rights and trust boundaries | Pending | None | Not started |
 | DS1 · Two-connector representative lab | Pending | None | Starts after DS0 |
 | DS2 · Studio approval and policy flow | Pending | None | Starts after DS1 |
