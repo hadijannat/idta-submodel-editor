@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### BaSyx Java XML entity statements · 2026-12-20
+
+**P1** [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py) restores XML entity statements during readback. Entity identities are preserved. Each statement needs a unique idShort, and only named statements are restored. Changed values still fail.
+
+Focused tests passed 337 on Python 3.11 and 373 on 3.14. Real packages passed 6/6 for 02011@1.0.3, 02021@1.0.3 and 02037-1@1.0. Each XML response differed in one record. All recovered packages matched the original bytes and passed offline buyer inspection.
+
 ### BaSyx Java XML read-back · 2026-12-20
 
 **P1** · [`backend/scripts/studio_readback.py`](backend/scripts/studio_readback.py)

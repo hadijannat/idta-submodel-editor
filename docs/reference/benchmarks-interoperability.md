@@ -222,7 +222,7 @@ Exit codes · `0` success · `1` mismatch · `2` invalid input, I/O error or ref
 
 #### XML read-back recovery
 
-XML recovery runs only in `scripts.studio_readback` and only in local mode. The script aligns direct named children of a submodel or collection when both sides hold the same valid, unique `idShort` set with matching types. List items stay positional even when `orderRelevant` is false. Reference keys and operation variables retain their positions. The report counts records that matched without alignment in `rawExactRecords` and realigned groups in `alignedNamedArrays`. See [IDTA 01001 v3.1.2 collection attributes](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html) for the official source.
+XML recovery runs only in `scripts.studio_readback` and only in local mode. The script aligns direct named children of a submodel, collection or entity statement group when both sides hold the same valid, unique `idShort` set with matching types. List items stay positional even when `orderRelevant` is false. Reference keys and operation variables retain their positions. The report counts records that matched without alignment in `rawExactRecords` and realigned groups in `alignedNamedArrays`. See [IDTA 01001 v3.1.2 collection attributes](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html) for the official source.
 
 #### Limitations
 

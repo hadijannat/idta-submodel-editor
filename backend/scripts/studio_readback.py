@@ -230,6 +230,7 @@ def recover_files(
 
 
 def align_named_children(expected: dict, restored: dict) -> int:
+    """Restore uniquely named children within their parent and count changed groups."""
     name = re.compile(r"[A-Za-z][A-Za-z0-9_]*", re.ASCII)
     count = 0
 
@@ -272,6 +273,8 @@ def align_named_children(expected: dict, restored: dict) -> int:
             return
         if kind == "SubmodelElementCollection":
             named(e.get("value"), r.get("value"))
+        elif kind == "Entity":
+            named(e.get("statements"), r.get("statements"))
         elif kind == "SubmodelElementList":
             ev, rv = e.get("value"), r.get("value")
             if isinstance(ev, list) and isinstance(rv, list) and len(ev) == len(rv):

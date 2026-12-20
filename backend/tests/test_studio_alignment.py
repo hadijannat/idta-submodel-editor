@@ -172,3 +172,118 @@ def test_read_back_aligns_collection_inside_list(monkeypatch):
     assert report["passed"] is True
     assert rebuilt == data
     assert rb.read_product(rebuilt, "aasx", "3.1").environment == truth
+
+
+def ent(name, stmts):
+    return {
+        "idShort": name,
+        "modelType": "Entity",
+        "entityType": "SelfManagedEntity",
+        "globalAssetId": f"urn:asset:{name}",
+        "statements": stmts,
+    }
+
+
+def wrap(*els):
+    return {
+        "submodels": [
+            {"id": "urn:sm", "modelType": "Submodel", "submodelElements": list(els)}
+        ]
+    }
+
+
+def names(items):
+    return [i.get("idShort") for i in items]
+
+
+def test_entity_statements_direct():
+    exp = wrap(ent("E", [prop("a"), prop("b")]))
+    got = copy.deepcopy(exp)
+    elems(got)[0]["statements"].reverse()
+    assert align_named_children(exp, got) == 1
+    assert got == exp
+    assert align_named_children(exp, got) == 0
+
+
+def test_entity_statements_nested():
+    exp = wrap(ent("E", [ent("N", [prop("x"), prop("y")]), prop("a")]))
+    got = copy.deepcopy(exp)
+    outer = elems(got)[0]["statements"]
+    outer[0]["statements"].reverse()
+    outer.reverse()
+    assert align_named_children(exp, got) == 2
+    assert got == exp
+
+
+def test_list_entities_aligned_but_never_reordered():
+    lst = {
+        "idShort": "L",
+        "modelType": "SubmodelElementList",
+        "typeValueListElement": "Entity",
+        "value": [ent("E1", [prop("a"), prop("b")]), ent("E2", [prop("c"), prop("d")])],
+    }
+    exp = wrap(lst)
+    got = copy.deepcopy(exp)
+    for e in elems(got)[0]["value"]:
+        e["statements"].reverse()
+    assert align_named_children(exp, got) == 2
+    assert got == exp
+    elems(got)[0]["value"].reverse()
+    assert align_named_children(exp, got) == 0
+    assert names(elems(got)[0]["value"]) == ["E2", "E1"]
+
+
+@pytest.mark.parametrize(
+    "damage", [lambda s: s.append(prop("a")), lambda s: s[0].pop("idShort")]
+)
+def test_entity_duplicate_or_missing_idshort_untouched(damage):
+    exp = wrap(ent("E", [prop("a"), prop("b")]))
+    damage(elems(exp)[0]["statements"])
+    got = copy.deepcopy(exp)
+    elems(got)[0]["statements"].reverse()
+    snap = copy.deepcopy(got)
+    assert align_named_children(exp, got) == 0
+    assert got == snap
+
+
+def test_cross_parent_move_detectable():
+    exp = wrap(ent("E1", [prop("a"), prop("b")]), ent("E2", [prop("c"), prop("d")]))
+    got = copy.deepcopy(exp)
+    e1, e2 = elems(got)
+    e2["statements"] = [prop("d"), prop("c"), e1["statements"].pop()]
+    snap = copy.deepcopy(got)
+    assert align_named_children(exp, got) == 0
+    assert got == snap and got != exp
+
+
+def test_value_and_identity_changes_survive():
+    exp = wrap(ent("E", [prop("a"), prop("b")]))
+    got = copy.deepcopy(exp)
+    e = elems(got)[0]
+    e["statements"].reverse()
+    e["statements"][0]["value"] = "changed"
+    e["globalAssetId"], e["entityType"] = "urn:asset:other", "CoManagedEntity"
+    assert align_named_children(exp, got) == 1
+    assert names(e["statements"]) == ["a", "b"]
+    assert e["statements"][1]["value"] == "changed"
+    assert (
+        e["globalAssetId"] == "urn:asset:other" and e["entityType"] == "CoManagedEntity"
+    )
+    assert got != exp
+
+
+def test_unrelated_entity_keys_untouched():
+    e = ent("E", [prop("a"), prop("b")])
+    e["specificAssetIds"] = [
+        {"name": "serial", "value": "1"},
+        {"name": "lot", "value": "2"},
+    ]
+    e["value"] = [prop("x"), prop("y")]
+    exp = wrap(e)
+    got = copy.deepcopy(exp)
+    g = elems(got)[0]
+    g["specificAssetIds"].reverse()
+    g["value"].reverse()
+    snap = copy.deepcopy(got)
+    assert align_named_children(exp, got) == 0
+    assert got == snap
