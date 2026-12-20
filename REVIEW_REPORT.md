@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Missing submodel kind · 2026-12-20
+
+**P1** Prior code filled a missing kind with Template, the first enum member. A new checked parser preserves absence, explicit Template and Instance. On a local isolated AASX Server derivative with fresh SQLite startup and read only GET, HTTP regression on 3.11 and 3.14 confirmed the fix. A separate SQLite snapshot integrity check confirmed one NULL and both exact unquoted enum values. All 220/220 header fields across 28 pump and battery submodels were exact.
+
 ### Entity identifiers · 2026-12-20
 
 **P1** The SQLite receiver turned an omitted globalAssetId into an empty string in 56 entities over 12 of 144 guide packages from the explicit BaSyx writer, with 8 more failures among 50 distinct default exports. EntityType is now stored separately from the optional ID. In a local isolated AASX Server derivative with fresh SQLite startup and read-only GET, all six affected guides pass in JSON and XML with both writer profiles. Real checks cover a specific ID without global ID and nested entities on 3.11 and 3.14.

@@ -1048,3 +1048,47 @@ def test_entity_ids(image):
     assert [w[2] for w in want if len(w[0]) > 1] == ["Cp", "Pp", "Child", "Kp"]
     assert seq(expected) == want
     assert seq(got) == want
+
+
+def test_submodel_kind(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    shell = env["assetAdministrationShells"][0]
+    sm = env["submodels"][0]
+    sm["kind"] = "Instance"
+    cases = {sm["id"]: "Instance"}
+    ids = [f"urn:example:aasx-sm-test:kind:{i}" for i in range(2)]
+    for i, kind in enumerate((None, "Template")):
+        sid = ids[i]
+        assert sid not in cases
+        s = {"modelType": "Submodel", "id": sid, "idShort": f"Kind{i}"}
+        if kind is not None:
+            s["kind"] = kind
+        env["submodels"].append(s)
+        shell.setdefault("submodels", []).append(
+            {"type": "ModelReference", "keys": [{"type": "Submodel", "value": sid}]}
+        )
+        cases[sid] = kind
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def subs(e):
+        return {s["id"]: s for s in e.get("submodels") or [] if s["id"] in cases}
+
+    want, have = subs(expected), subs(got)
+    assert want.keys() == have.keys() == cases.keys()
+    for sid, kind in cases.items():
+        for side in (want, have):
+            s = side[sid]
+            if kind is None:
+                assert "kind" not in s, (sid, s.get("kind"))
+            else:
+                assert "kind" in s, sid
+                assert isinstance(s["kind"], str)
+                assert s["kind"] == kind, (sid, s["kind"])
