@@ -953,3 +953,98 @@ def test_p402_read_back_exact(image, monkeypatch, name, fmt, records, files):
     assert report["referenceSha256"] == rb.digest(reference)
     assert report["orderSha256"] == rb.digest(order)
     assert report["rebuiltSha256"] == report["referenceSha256"]
+
+
+def test_entity_ids(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    sm = env["submodels"][0]
+    U, C = "urn:example:qualify:entity", "urn:example:qualify:child"
+
+    def prop(v, name):
+        return {
+            "modelType": "Property",
+            "idShort": name,
+            "valueType": "xs:string",
+            "value": v,
+        }
+
+    def ent(name, kind, stmts=(), gid=None, spec=()):
+        e = {"modelType": "Entity", "idShort": name, "entityType": kind}
+        if gid:
+            e["globalAssetId"] = gid
+        if spec:
+            e["specificAssetIds"] = [{"name": n, "value": v} for n, v in spec]
+        if stmts:
+            e["statements"] = list(stmts)
+        return e
+
+    sm["submodelElements"] = [
+        ent("CoMan", "CoManagedEntity", [prop("c", "Cp")]),
+        ent("UrnEnt", "SelfManagedEntity", gid=U),
+        ent("SpecEnt", "SelfManagedEntity", spec=[("serialNumber", "SN-42")]),
+        ent(
+            "Parent",
+            "CoManagedEntity",
+            [
+                prop("p", "Pp"),
+                ent("Child", "SelfManagedEntity", [prop("k", "Kp")], gid=C),
+            ],
+        ),
+    ]
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def walk(xs, path=()):
+        out = []
+        for i, x in enumerate(xs or []):
+            p, t = path + (i,), x.get("modelType")
+            if t == "Entity":
+                out.append(
+                    (
+                        p,
+                        t,
+                        x.get("idShort"),
+                        x.get("entityType"),
+                        x.get("globalAssetId", "<absent>"),
+                        [
+                            (s.get("name"), s.get("value"))
+                            for s in x.get("specificAssetIds") or []
+                        ],
+                    )
+                )
+                out += walk(x.get("statements"), p)
+            else:
+                out.append(
+                    (
+                        p,
+                        t,
+                        x.get("idShort"),
+                        x.get("valueType"),
+                        x.get("value", "<absent>"),
+                    )
+                )
+        return out
+
+    def seq(e):
+        s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
+        return walk(s.get("submodelElements"))
+
+    want = walk(sm["submodelElements"])
+    assert [w[4] for w in want if w[1] == "Entity"] == [
+        "<absent>",
+        U,
+        "<absent>",
+        "<absent>",
+        C,
+    ]
+    assert [w[5] for w in want if w[2] == "SpecEnt"] == [[("serialNumber", "SN-42")]]
+    assert [w[2] for w in want if len(w[0]) > 1] == ["Cp", "Pp", "Child", "Kp"]
+    assert seq(expected) == want
+    assert seq(got) == want

@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Entity identifiers · 2026-12-20
+
+**P1** The SQLite receiver turned an omitted globalAssetId into an empty string in 56 entities over 12 of 144 guide packages from the explicit BaSyx writer, with 8 more failures among 50 distinct default exports. EntityType is now stored separately from the optional ID. In a local isolated AASX Server derivative with fresh SQLite startup and read-only GET, all six affected guides pass in JSON and XML with both writer profiles. Real checks cover a specific ID without global ID and nested entities on 3.11 and 3.14.
+
 ### Optional child arrays on read-back · 2026-12-20
 
 **P1** In a local isolated AASX Server derivative with fresh SQLite startup and read-only GET, 4 packages gained synthetic empty arrays. After the fix, absent optional arrays remain omitted after tree building. The real regression covers submodel, collection, list, entity, annotation and operation. JSON and XML across both pump variants and Loopline returned 744 of 744 records unchanged with 18 attachment checks. All six packages rebuilt byte-for-byte without receiver-specific adjustments. The offline buyer passed on macOS and disconnected Linux for all seven orders, including Loopline’s separate 3.0 request. The wider guide checks still identified entities with extra empty global asset identifiers.
