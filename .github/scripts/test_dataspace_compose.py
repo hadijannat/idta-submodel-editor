@@ -64,13 +64,17 @@ class LocalEndpoints(unittest.TestCase):
         )
 
     def test_profile_workers_consume_only_their_own_jobs(self):
-        for profiles in (
-            ("dataspace",),
-            ("magic-import",),
-            ("dataspace", "magic-import"),
+        for profiles, enabled in (
+            (("dataspace",), "true"),
+            (("magic-import",), "true"),
+            (("dataspace", "magic-import"), "true"),
+            (("dataspace", "magic-import"), "false"),
         ):
-            with self.subTest(profiles=profiles):
-                services = self.services(*profiles, MAGIC_IMPORT_ENABLED="false")
+            with self.subTest(profiles=profiles, enabled=enabled):
+                services = self.services(*profiles, MAGIC_IMPORT_ENABLED=enabled)
+                self.assertEqual(
+                    services["backend"]["environment"]["MAGIC_IMPORT_ENABLED"], enabled
+                )
                 expected = {
                     "dataspace": "dataspace-worker",
                     "magic-import": "celery-worker",
@@ -83,7 +87,10 @@ class LocalEndpoints(unittest.TestCase):
                     worker = services[expected[profile]]
                     self.assertIn(f"--queues={profile}", worker["command"])
                     env = worker["environment"]
-                    self.assertEqual(env["MAGIC_IMPORT_ENABLED"], "false")
+                    self.assertEqual(
+                        env["MAGIC_IMPORT_ENABLED"],
+                        "false" if profile == "dataspace" else enabled,
+                    )
                     volumes = {mount.get("source") for mount in worker["volumes"]}
                     if profile == "dataspace":
                         self.assertFalse(

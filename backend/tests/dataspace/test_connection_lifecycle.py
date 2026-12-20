@@ -510,3 +510,58 @@ def test_rejected_start_cannot_emit_a_successful_stop(
     assert tasks.terminate_transfer_task.run(item.transfer_id)["status"] == "error"
     entries, _ = AuditService().list_entries(connection_id=connection)
     assert [e.event_type for e in entries] == [AuditEventType.TRANSFER_FAILED]
+
+
+def test_alternate_parent_spelling_cannot_create_untracked_children(
+    client, store, connection, sent_tasks
+):
+    """A child must be counted under the exact ID locked by disconnect."""
+    response = client.post(
+        "/api/dataspace/publications",
+        json={
+            "connection_id": f"./{connection}",
+            "template_name": "Nameplate",
+            "form_data": {},
+        },
+    )
+    assert response.status_code == 404
+    assert not store.list_registrations()
+    sent_tasks.assert_not_called()
+    assert disconnect(client, connection).json()["status"] == "disconnected"
+
+
+def test_legacy_job_cannot_repeat_a_finished_onboarding(store, connection):
+    with patch.object(tasks, "_onboard") as handler:
+        result = tasks.onboard_to_dataspace.run(connection)
+        handler.assert_not_called()
+        assert result["skipped"] and result["reason"] == "superseded"
+        store.update_connection(connection, status=ConnectionStatus.CONNECTING)
+        tasks.onboard_to_dataspace.run(connection)
+        handler.assert_called_once()
+
+
+def test_contending_transfer_workers_keep_one_terminal_event(store, connection):
+    from concurrent.futures import ThreadPoolExecutor
+
+    key = store.create_transfer(
+        connection, "agreement", "asset", "provider"
+    ).transfer_id
+    ready = threading.Barrier(2)
+
+    def perform(task):
+        ready.wait(timeout=5)
+        return task.run(key)["status"]
+
+    with ThreadPoolExecutor(2) as pool:
+        start = pool.submit(perform, tasks.initiate_transfer_task)
+        stop = pool.submit(perform, tasks.terminate_transfer_task)
+        assert start.result() == stop.result() == store.get_transfer(key).state.value
+    events, _ = AuditService().list_entries(connection_id=connection)
+    assert (
+        sum(
+            e.event_type
+            in (AuditEventType.TRANSFER_TERMINATED, AuditEventType.TRANSFER_COMPLETED)
+            for e in events
+        )
+        == 1
+    )

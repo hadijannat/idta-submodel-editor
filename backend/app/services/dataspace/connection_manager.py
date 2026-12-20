@@ -50,6 +50,11 @@ def _next_revision(previous: datetime) -> datetime:
     return max(datetime.now(timezone.utc), _utc(previous) + timedelta(microseconds=1))
 
 
+def _record_key(key: str) -> bool:
+    """One exact ID must identify a record, its parent and its lock slot."""
+    return bool(key) and key not in (".", "..") and not any(c in key for c in "/\\\0")
+
+
 def _write_json(path: Path, data: dict) -> None:
     """
     Write a record so that a reader never finds half of it.
@@ -198,12 +203,18 @@ class ConnectionManager:
 
     def get_connection(self, connection_id: str) -> ConnectionState | None:
         """Reads use the atomically replaced file. Only a legacy scrub is a write."""
+        if not _record_key(connection_id):
+            return None
         path = self.connections_dir / f"{connection_id}.json"
         try:
             connection = ConnectionState.from_dict(json.loads(path.read_text()))
+            if connection.connection_id != connection_id:
+                return None
             if "credentials" in (connection.metadata or {}):
                 with self.state_lock():
                     connection = ConnectionState.from_dict(json.loads(path.read_text()))
+                    if connection.connection_id != connection_id:
+                        return None
                     connection.metadata.pop("credentials", None)
                     self._save_connection(connection)
             return connection
@@ -280,9 +291,9 @@ class ConnectionManager:
         Returns:
             True if connection was deleted
         """
-        parent = self.connections_dir / f"{connection_id}.json"
-        if not parent.exists():
+        if self.get_connection(connection_id) is None:
             return False
+        parent = self.connections_dir / f"{connection_id}.json"
         # Keep the parent until all owned children are gone. A partial filesystem
         # failure leaves a discoverable connection that the caller can retry.
         try:
@@ -401,10 +412,14 @@ class ConnectionManager:
 
     def get_registration(self, registration_id: str) -> AssetRegistration | None:
         """Get a registration by ID."""
+        if not _record_key(registration_id):
+            return None
         reg_path = self.registrations_dir / f"{registration_id}.json"
         try:
             data = json.loads(reg_path.read_text())
         except FileNotFoundError:
+            return None
+        if data.get("registration_id") != registration_id:
             return None
         return AssetRegistration.from_dict(data)
 
@@ -557,10 +572,14 @@ class ConnectionManager:
 
     def get_negotiation(self, negotiation_id: str) -> ContractNegotiation | None:
         """Get a negotiation by ID."""
+        if not _record_key(negotiation_id):
+            return None
         neg_path = self.negotiations_dir / f"{negotiation_id}.json"
         try:
             data = json.loads(neg_path.read_text())
         except FileNotFoundError:
+            return None
+        if data.get("negotiation_id") != negotiation_id:
             return None
         return ContractNegotiation.from_dict(data)
 
@@ -640,10 +659,14 @@ class ConnectionManager:
 
     def get_transfer(self, transfer_id: str) -> TransferProcess | None:
         """Get a transfer by ID."""
+        if not _record_key(transfer_id):
+            return None
         transfer_path = self.transfers_dir / f"{transfer_id}.json"
         try:
             data = json.loads(transfer_path.read_text())
         except FileNotFoundError:
+            return None
+        if data.get("transfer_id") != transfer_id:
             return None
         return TransferProcess.from_dict(data)
 
@@ -762,6 +785,8 @@ class ConnectionManager:
         Returns:
             True if transfer was deleted
         """
+        if self.get_transfer(transfer_id) is None:
+            return False
         transfer_path = self.transfers_dir / f"{transfer_id}.json"
         if transfer_path.exists():
             transfer_path.unlink()

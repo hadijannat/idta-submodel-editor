@@ -124,6 +124,14 @@ were reproduced and covered with regression tests.
   was in flight, the API could still record a successful stop. A regression
   test overlaps the submissions and verifies the failure is the only event.
 
+- **P1 · Resolved.** A first-run PDF volume was owned by root. The image
+  seeds the directory for the application user. The Docker job checks a
+  write into a fresh nested volume without elevated privileges.
+- **P2 · Resolved.** A stored connection could accept a second spelling
+  of its ID, so a child would escape a disconnect scan. The store now
+  requires the exact persisted ID. Old onboarding jobs without a revision
+  can resume only a connection still in the connecting state.
+
 The following entry records the earlier review. This entry supersedes its
 open findings on withdrawal order, competing writes, disabled publication
 jobs, rejected transfer dispatch and placeholder success. The separate Kubernetes integration remains

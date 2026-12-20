@@ -284,6 +284,7 @@ class TestOnboardToDataspace:
         self, sample_connection, sample_health_results, mock_sandbox_provider
     ):
         """Test successful onboarding."""
+        sample_connection.status = ConnectionStatus.CONNECTING
         with (
             patch(
                 "app.services.dataspace.connection_manager.ConnectionManager"
@@ -328,6 +329,7 @@ class TestOnboardToDataspace:
         self, sample_connection, sample_unhealthy_health_results, mock_sandbox_provider
     ):
         """Test onboarding when health check fails."""
+        sample_connection.status = ConnectionStatus.CONNECTING
         with (
             patch(
                 "app.services.dataspace.connection_manager.ConnectionManager"

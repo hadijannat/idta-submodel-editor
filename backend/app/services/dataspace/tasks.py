@@ -114,7 +114,10 @@ def onboard_to_dataspace(self, connection_id: str, *, operation_id: str | None =
         connection = manager.get_connection(connection_id)
         if connection is None:
             return {"error": "Connection not found", "connection_id": connection_id}
-        if connection.disconnect_requested or connection.onboarding_id != operation_id:
+        # Historical messages lack a revision. They may only resume a
+        # connecting record, never repeat a finished onboarding.
+        if (connection.disconnect_requested or connection.onboarding_id != operation_id
+                or connection.status != ConnectionStatus.CONNECTING):
             return {"skipped": True, "reason": "superseded", "connection_id": connection_id}
         if operation_id is not None:
             skipped = _skipped_while_disabled("dataspace.onboard", connection_id=connection_id)

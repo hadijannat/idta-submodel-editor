@@ -309,6 +309,21 @@ All dataspace API and worker processes must see the same switch and dataspace fi
 
 Use the same filesystem user ID for the API and worker. New or replaced state records are private to that user on Unix. Before upgrading, stop admitting requests, drain the previous workers and back up the shared state. Check the previous `celery` queue for pending jobs before switching profiles. The two dedicated workers leave that queue untouched. If it holds old work, reconcile it with the matching previous version and authorized providers before continuing. Start matching worker and API versions together. Old workers do not understand new operation IDs. A legacy job without one can only process a matching legacy record. Check pending records after a restart. To roll back, quiesce the service, drain outstanding jobs and restore the matching code and snapshot together. Never run old and new workers against the same queue during the transition.
 
+After the drain and backup, rebuild the API and worker images together.
+The Celery routing file is part of the image, outside the code bind mount.
+
+```bash
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d --build
+```
+
+Use the development token only for the isolated local stack above. Add
+`--profile magic-import` before `up` if you use both profiles. The import
+worker and local Redis are trusted services. The import worker still sees
+the common cache. Check the owner of existing PDF volumes on upgrade.
+Rebuilding initializes new volumes as the application user, and does not
+change ownership of existing files. Disconnecting removes local records.
+Revoke credentials in Vault separately according to your access policy.
+
 ### Health Checks
 
 A connection becomes `connected` only when every component answers its health check. Otherwise it becomes `degraded`.

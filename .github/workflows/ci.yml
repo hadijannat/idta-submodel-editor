@@ -561,6 +561,12 @@ jobs:
               python -m pytest -q -p no:cacheprovider backend/tests
             '
 
+      - name: Check fresh Magic Import volume permissions as the app user
+        if: env.BUILD_BACKEND_IMAGE == 'true'
+        run: |
+          docker run --rm --network none -v /app/cache -v /app/cache/magic_import \
+            idta-backend:ci sh -ec 'test "$(id -u)" != 0 && mkdir -m700 /app/cache/magic_import/write-probe'
+
       - name: Smoke test backend image startup
         if: env.BUILD_BACKEND_IMAGE == 'true'
         run: |
