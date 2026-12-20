@@ -19,8 +19,9 @@ JSON = ["application/json"]
 
 
 @pytest.fixture(scope="module")
-def reviewed():
-    return interop.reviewed_package(Service(), 20261218, "aasx-json")
+def reviewed(request):
+    fmt = getattr(request, "param", "aasx-json")
+    return interop.reviewed_package(Service(), 20261218, fmt)
 
 
 @pytest.fixture
@@ -74,7 +75,7 @@ def server(reviewed, tmp_path):
     thread.start()
 
     order = tmp_path / "order.json"
-    order.write_text(json.dumps(basic_request("aasx-json")))
+    order.write_text(json.dumps(basic_request(reviewed["format"])))
     reference = tmp_path / "reviewed.aasx"
     reference.write_bytes(reviewed["package"])
     out = tmp_path / "out.aasx"
@@ -147,6 +148,56 @@ def test_rerun_no_clobber(server, reviewed, tmp_path, capsys):
     assert code == 2 and doc["status"] != "passed"
     assert len(server.seen) == before
     assert (tmp_path / "out.aasx").read_bytes() == reviewed["package"]
+
+
+def _swap(record):
+    els = record.get("submodelElements") or []
+    named = [i for i, e in enumerate(els) if e.get("idShort")]
+    if len(named) < 2:
+        return False
+    i, j = named[:2]
+    els[i], els[j] = els[j], els[i]
+    return True
+
+
+@pytest.mark.parametrize("reviewed", ["aasx-xml", "aasx-json"], indirect=True)
+def test_swapped_named_elements(server, reviewed, capsys):
+    _patch(server, _swap)
+    code, doc, _ = _run(server, capsys)
+    rep = doc.get("report") or {}
+    if reviewed["format"] == "aasx-json":
+        assert code == 1 and not server.out.exists()
+        assert rep.get("alignedNamedArrays", 0) == 0
+        return
+    assert code == 0 and rep["alignedNamedArrays"] == 1
+    assert not rep["rawExact"] and rep["restoredExact"]
+    assert server.out.read_bytes() == reviewed["package"]
+
+
+def _corrupt(field):
+    def change(record):
+        for e in _files(record):
+            if e.get("modelType") != "File" and field in e:
+                e[field] = (
+                    {
+                        "type": "ExternalReference",
+                        "keys": [{"type": "GlobalReference", "value": "urn:x"}],
+                    }
+                    if field == "semanticId"
+                    else [{"language": "en", "text": "corrupt"}]
+                )
+                return True
+        return False
+
+    return change
+
+
+@pytest.mark.parametrize("reviewed", ["aasx-xml"], indirect=True)
+@pytest.mark.parametrize("field", ["semanticId", "description"])
+def test_xml_corrupt_refused(server, reviewed, field, capsys):
+    _patch(server, _corrupt(field))
+    code, _, _ = _run(server, capsys)
+    assert code == 1 and not server.out.exists()
 
 
 @pytest.mark.parametrize(

@@ -229,6 +229,76 @@ def recover_files(
     return restored, [rebuilt[p.path] for p in parts], moved
 
 
+def align_named_children(expected: dict, restored: dict) -> int:
+    name = re.compile(r"[A-Za-z][A-Za-z0-9_]*", re.ASCII)
+    count = 0
+
+    def keyed(items):
+        if not isinstance(items, list):
+            return None
+        out = {}
+        for item in items:
+            if not isinstance(item, dict):
+                return None
+            short, kind = item.get("idShort"), item.get("modelType")
+            if (
+                not isinstance(short, str)
+                or not name.fullmatch(short)
+                or short in out
+                or not isinstance(kind, str)
+                or not kind
+            ):
+                return None
+            out[short] = item
+        return out
+
+    def named(e_items, r_items):
+        nonlocal count
+        e_map, r_map = keyed(e_items), keyed(r_items)
+        if e_map is None or r_map is None or e_map.keys() != r_map.keys():
+            return
+        if any(e_map[k]["modelType"] != r_map[k]["modelType"] for k in e_map):
+            return
+        ordered = [r_map[k] for k in e_map]
+        if any(a is not b for a, b in zip(ordered, r_items)):
+            r_items[:] = ordered
+            count += 1
+        for k in e_map:
+            element(e_map[k], r_map[k])
+
+    def element(e, r):
+        kind = e.get("modelType")
+        if kind != r.get("modelType"):
+            return
+        if kind == "SubmodelElementCollection":
+            named(e.get("value"), r.get("value"))
+        elif kind == "SubmodelElementList":
+            ev, rv = e.get("value"), r.get("value")
+            if isinstance(ev, list) and isinstance(rv, list) and len(ev) == len(rv):
+                for a, b in zip(ev, rv):
+                    if isinstance(a, dict) and isinstance(b, dict):
+                        element(a, b)
+
+    def ids(env):
+        subs = env.get("submodels") if isinstance(env, dict) else None
+        if not isinstance(subs, list):
+            return None
+        out = {}
+        for sm in subs:
+            ident = sm.get("id") if isinstance(sm, dict) else None
+            if not isinstance(ident, str) or not ident.strip() or ident in out:
+                return None
+            out[ident] = sm
+        return out
+
+    e_subs, r_subs = ids(expected), ids(restored)
+    if e_subs is None or r_subs is None or e_subs.keys() != r_subs.keys():
+        return 0
+    for ident, sm in e_subs.items():
+        named(sm.get("submodelElements"), r_subs[ident].get("submodelElements"))
+    return count
+
+
 def wire_order(expected, actual):
     if type(expected) is not type(actual):
         raise ReadbackError("The restored model does not match the reference.")
@@ -261,6 +331,9 @@ def read_back(receiver, reference: bytes, order: bytes) -> tuple[dict, bytes | N
     restored, parts, moved = recover_files(receiver, expected, retrieved, product.parts)
 
     raw_count, records, raw_exact = exact_counts(expected, retrieved)
+    aligned = (
+        align_named_children(expected, restored) if product.format == "aasx-xml" else 0
+    )
     restored_count, _, restored_exact = exact_counts(expected, restored)
     report = {
         "referenceSha256": digest(reference),
@@ -271,6 +344,7 @@ def read_back(receiver, reference: bytes, order: bytes) -> tuple[dict, bytes | N
         "restoredExact": restored_exact,
         "records": records,
         "movedFiles": int(moved),
+        "alignedNamedArrays": aligned,
         "verifiedFiles": len(parts),
         "passed": False,
     }
