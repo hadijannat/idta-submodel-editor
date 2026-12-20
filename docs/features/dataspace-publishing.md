@@ -66,7 +66,87 @@ The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. B
 
 The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`) names the same two images with the same settings. It has no volume for BaSyx, so there too a restart of a pod empties it.
 
-The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The backend deployment of the manifests reads none of these keys: it has no dataspace settings and would use its default addresses, which have no prefix.
+### Kubernetes sandbox
+
+Use the optional component for isolated tests with synthetic data. By default,
+the editor has no dataspace queue, worker or scheduler. To render a local
+sandbox, add the following to a **copy** of the development overlay's
+`kustomization.yaml`. Include the component in exactly one place.
+
+```yaml
+components:
+  - ../../base/dataspace
+```
+
+From the repository root of the unchanged checkout, run
+`python .github/scripts/check_kubernetes_addresses.py`
+and `python .github/scripts/test_kubernetes_component.py` with PyYAML and
+`kubectl` installed. These checks render temporary copies of the unmodified
+base and overlays with the component off and on. They make no changes to a
+cluster. The checker resolves Service names, namespaces, TCP ports, environment
+references and command arguments. It allows exact Ingress hosts and three
+reserved identity placeholders in their own settings. The component tests
+check selectors, storage, worker queues and the intended network policy.
+
+| Workload | What to verify |
+|---|---|
+| API | Supply an actual backend image and a frontend image. The example registry is a placeholder. Use the same backend image for the API, worker, worker startup check and Beat. Keep the existing production secret and OIDC checks enabled. |
+| Redis | The broker and result backend use the same rendered Service on port 6379. The Redis process writes an append-only log to its own claim. Test recovery of outstanding jobs before relying on the storage. |
+| Worker | The startup check waits for the API's readiness endpoint. The worker consumes only `dataspace` and mounts only the `dataspace` directory of the API claim. It uses the same EDC management URL and runtime switches as the API. |
+| Beat | Run one scheduler per broker. It queues a connection health check every five minutes. Its local schedule file is temporary. Check the worker logs for actual execution. A successful dispatch alone cannot establish connector health. |
+| Registry and connector | PostgreSQL creates the registry and EDC users on first initialization. The DTR uses its bundled Liquibase migrations. The EDC control plane waits for PostgreSQL and Vault. The data plane waits for the control plane. Both expose startup, readiness and liveness under `/api/check/` on their default ports. |
+
+The component disables Magic Import on the API, worker and Beat. It supplies
+no PDF consumer. An installation that also needs PDFs must provision a separate
+`magic-import` consumer, its credentials and its own shared PDF storage before
+enabling the API and scheduled cleanup. Compose does not start Beat.
+
+**Keep the sandbox isolated.** The DTR local profile does not authenticate
+the caller. A tenant header affects which records it returns and can be supplied
+by a caller. Vault uses dev mode, Redis has no authentication and all example
+credentials are public. The identity URLs ending in `.invalid` deliberately
+cannot establish trust. The production overlay exercises name prefixes and
+configuration checks only. It does not turn this component into an authenticated
+exchange.
+
+Use a dedicated namespace where only trusted administrators can create or
+relabel pods. The component's [NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+restricts ingress by namespace-local pod labels and port. It needs a network
+plugin that enforces policies. Other policies can add access. Verify blocked
+and permitted connections in the target environment and restrict egress
+separately. Keep component ports private. For a local Mnestix session, use
+an authorized loopback-only port forward. A direct DTR test uses
+`/api/v3/shell-descriptors` and the configured owning tenant. Sandbox
+publication in the editor still changes only its own records.
+
+### Overlay compatibility and recovery
+
+Keep `namePrefix` on both overlays. The `*_HOST` keys of `dataspace-config`
+hold Service names. The rules in `kubernetes/base/dataspace/name-reference.yaml`
+rename them with their Services. Containers build addresses such as
+`http://$(BASYX_REGISTRY_HOST):4002` after reading the host. A Service name
+embedded in a longer literal does not follow a rename.
+
+1. Drain submissions, stop the scheduler and finish or reconcile pending jobs.
+   Back up the database, queue, cache and current manifests. Record the
+   existing Deployment and Service selectors and volume bindings.
+2. Check that the editor claim supports `ReadWriteMany`, UID 1000, hard links,
+   atomic replacement and cross-pod file locking. The API migrates the
+   existing switch to `dataspace/runtime` on that same filesystem. A storage
+   class named `standard` alone does not guarantee these capabilities.
+3. Older component installations may have `app.kubernetes.io/part-of: dataspace`
+   on the **editor's** Deployment and Service selectors. Deployment selectors
+   are immutable. If the selectors differ, use a planned replacement with
+   traffic stopped or a parallel installation. Switch both Services only
+   after the replacement pods are ready. Keep the original claims.
+4. For an existing PostgreSQL volume, verify the two roles, passwords and
+   schema grants. The initialization script runs only on an empty data
+   directory. Rotating a Secret alone does not rotate a database password.
+   Check the backup and migrations on a copy before upgrading.
+5. Check endpoints, a worker restart, broker recovery and the saved switch.
+   If a check fails, stop new work, reconcile in-flight operations, and
+   restore the prior images, selectors, configuration and matching state
+   together. Keep the old claims until rollback has been verified.
 
 **Migrating a custom overlay.** If your overlay used the former BaSyx
 `/data` mount, back up any custom contents and verify the replacement

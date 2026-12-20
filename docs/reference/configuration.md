@@ -37,7 +37,7 @@ For quick local startup, use the [repository README](https://github.com/hadijann
 | `MAPPER_CACHE_DIR` | Mapper cache directory | `./cache/mapper` |
 | `LOCAL_TEMPLATES_ENABLED` | Enable custom local templates | `true` |
 | `LOCAL_TEMPLATES_DIR` | Local template directory | `./templates/local` |
-| `REDIS_URL` | Optional Redis endpoint for distributed caching | unset |
+| `REDIS_URL` | Optional legacy cache setting. Celery uses the two queue URLs below | unset |
 
 ### Authentication (OIDC)
 
@@ -93,7 +93,7 @@ Notes:
 | `OPENAI_BASE_URL` | Custom OpenAI-compatible base URL | unset |
 | `OLLAMA_BASE_URL` | Local Ollama URL | `http://localhost:11434` |
 | `SETTINGS_STORAGE_DIR` | Encrypted settings store path | `./cache/settings` |
-| `FEATURE_FLAGS_DIR` | Optional shared runtime switch directory on the same filesystem | `SETTINGS_STORAGE_DIR`, or `/app/cache/dataspace/runtime` in Compose |
+| `FEATURE_FLAGS_DIR` | Optional shared runtime switch directory on the same filesystem | `SETTINGS_STORAGE_DIR`, or `/app/cache/dataspace/runtime` in Compose and the Kubernetes sandbox |
 | `SETTINGS_ENCRYPTION_KEY` | Fernet key for encrypting stored provider secrets | unset (auto-generated at runtime if missing) |
 | `MAGIC_IMPORT_CONFIDENCE_THRESHOLD` | Confidence threshold | `0.80` |
 | `MAGIC_IMPORT_OCR_ENABLED` | Enable OCR fallback | `true` |
@@ -146,6 +146,23 @@ Security/operations note:
 | `MNESTIX_NEXTAUTH_SECRET` | Session secret of Mnestix in Compose | a local placeholder |
 
 In the Kubernetes manifests, Mnestix reads the last two from the keys of the same names in the Secret `dataspace-secrets` (`kubernetes/base/dataspace/dataspace-secrets.yaml`). The file sets the same local placeholders, which anyone can read in the repository. Replace both in every cluster that is not a local test.
+
+#### Kubernetes dataspace settings
+
+The [optional sandbox](../features/dataspace-publishing.md#kubernetes-sandbox)
+builds `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, `VAULT_URL`, `DTR_URL`,
+`EDC_CONTROL_PLANE_URL`, `EDC_DATA_PLANE_URL` and `BASYX_AAS_SERVER_URL` from
+rendered Service names. The obsolete `REDIS_URL` entry in the editor
+ConfigMap has been removed. The API and worker share `FEATURE_FLAGS_DIR`,
+`DATASPACE_CACHE_DIR` and the same EDC key and endpoint. Beat has no mount
+for customer records. All three set `MAGIC_IMPORT_ENABLED=false`.
+
+Supply credentials from outside Git. The `dataspace-secrets` examples include
+the PostgreSQL administrator, DTR and EDC role credentials, the Vault dev
+token, the EDC management key, participant ID and Mnestix secrets. The DTR
+uses `EDC_PARTICIPANT_ID` as its owning tenant. Its local profile accepts
+unauthenticated requests. The six identity settings in `dataspace-config`
+are placeholders for local startup only.
 
 ### Feature Flags for Additional Tools
 
