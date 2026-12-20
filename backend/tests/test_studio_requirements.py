@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from typing import get_args
 from urllib.parse import quote
 
 import pytest
@@ -13,7 +14,13 @@ from app.main import app
 from app.services.studio import published, releases
 from app.services.studio.buyer import read_buyer
 from app.services.studio.models import compact
-from app.services.studio.requirement_fields import installed
+from app.services.studio.requirement_fields import (
+    FieldCatalogue,
+    GuideField,
+    Operator,
+    field_support,
+    installed,
+)
 from app.services.studio.buyer_schema import MAX_REQUEST
 from app.services.studio.requirements import validate_requirements
 from app.services.studio.safety import StudioError, digest
@@ -38,6 +45,9 @@ def test_all_released_positions_have_stable_keys_and_explicit_operators(client):
         "buyerFields"
     ]
     assert pinned.keys() == entries.keys()
+    support = json.loads(CLIENT_PINS.with_name("buyerFieldSupport.json").read_text())
+    assert support["version"] == releases.CURRENT
+    assert support["guides"].keys() == entries.keys()
     selected, unavailable = [], []
     total = 0
     for code, entry in entries.items():
@@ -60,6 +70,24 @@ def test_all_released_positions_have_stable_keys_and_explicit_operators(client):
                 unavailable.append((code, key))
             else:
                 assert "present" in f["operators"]
+        # The report the browser shows is counted from this same page.
+        usable = [f for f in fields.values() if f["operators"]]
+        assert support["guides"][code] == {
+            "release": entry["version"],
+            "fieldsSha256": pinned[code],
+            "fields": len(fields),
+            "usable": len(usable),
+            "operators": {
+                name: count
+                for name in get_args(Operator)
+                if (count := sum(name in f["operators"] for f in usable))
+            },
+            "excluded": [
+                {"field": key, "reason": f["unavailableReason"]}
+                for key, f in fields.items()
+                if not f["operators"]
+            ],
+        }
         first = next(key for key, f in fields.items() if f["operators"])
         selected.append(guide(code, rule(first)))
         if code == "02006":
@@ -80,6 +108,20 @@ def test_all_released_positions_have_stable_keys_and_explicit_operators(client):
     assert total == 8095
     assert unavailable == [
         ("02021@1.0.3", "TransformationMechanism.RackDrive.MovingPart")
+    ]
+    reported = support["guides"].values()
+    assert sum(guide["fields"] for guide in reported) == 8095
+    assert sum(guide["usable"] for guide in reported) == 8094
+    assert [
+        (code, row["field"], row["reason"])
+        for code, guide in support["guides"].items()
+        for row in guide["excluded"]
+    ] == [
+        (
+            "02021@1.0.3",
+            "TransformationMechanism.RackDrive.MovingPart",
+            "conflictingType",
+        )
     ]
     payload = request_v2(*selected)
     assert client.post(VALIDATE, json=payload).json() == payload
@@ -219,3 +261,85 @@ def test_damaged_plan_does_not_appear_as_bad_supplier_input(
     published.plan_bytes.cache_clear()
     assert client.get(f"{URL}/fields/{code}").status_code == 503
     assert client.post(VALIDATE, json=profile).status_code == 503
+
+
+def _field(name: str, operators: list[str], reason: str | None = None) -> GuideField:
+    return GuideField(
+        field=name,
+        idShort=name,
+        labels={},
+        modelType="Property",
+        valueType="xs:string",
+        semanticId="urn:test",
+        unit=None,
+        minimum=None,
+        maximum=None,
+        repeated=False,
+        choices=[],
+        bounds=None,
+        operators=operators,
+        unavailableReason=reason,
+        alternatives=[],
+        mediaTypes=[],
+        nonNegative=False,
+        canIdentifier=False,
+        durationPrecision=False,
+        requiredNames=[],
+        discriminator=None,
+    )
+
+
+def _page(*fields: GuideField) -> FieldCatalogue:
+    return FieldCatalogue(
+        guide="02999@1.0.0",
+        version="1.0.0",
+        releaseHash="0" * 64,
+        sourceSha256="1" * 64,
+        fields=list(fields),
+    )
+
+
+def test_field_support_counts_usable_positions_and_names_each_exclusion():
+    page = _page(
+        _field("Name", ["present", "languages"]),
+        _field("Mass", ["present", "equals", "oneOf", "between"]),
+        _field("Moving", [], "conflictingType"),
+        _field("Link", ["present", "equals", "oneOf", "https"]),
+        _field("Other", [], "conflictingType"),
+    )
+    assert field_support(page) == {
+        "fields": 5,
+        "usable": 3,
+        "operators": {
+            "present": 3,
+            "equals": 2,
+            "oneOf": 2,
+            "between": 1,
+            "languages": 1,
+            "https": 1,
+        },
+        "excluded": [
+            {"field": "Moving", "reason": "conflictingType"},
+            {"field": "Other", "reason": "conflictingType"},
+        ],
+    }
+    # The operators are listed in the order of the contract, not of appearance.
+    assert list(field_support(page)["operators"]) == [
+        name for name in get_args(Operator) if name in field_support(page)["operators"]
+    ]
+    assert field_support(_page()) == {
+        "fields": 0,
+        "usable": 0,
+        "operators": {},
+        "excluded": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "field",
+    [_field("Silent", []), _field("Both", ["present"], "conflictingType")],
+    ids=["neither operators nor a reason", "operators and a reason"],
+)
+def test_field_support_refuses_a_position_it_cannot_explain(field):
+    with pytest.raises(releases.ReleaseMismatch, match="operators or a reason"):
+        field_support(_page(_field("Name", ["present"]), field))

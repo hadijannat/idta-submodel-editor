@@ -46,9 +46,10 @@
   border-color: var(--line);
   box-shadow: var(--shadow);
 }
+/* Reserve room for the German coverage label, including the select arrow. */
 .libraryFilters {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(0, 0.84fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.65fr) minmax(10rem, 0.84fr) minmax(20rem, 1fr);
   gap: 12px;
 }
 .libraryFilters .field,
@@ -241,6 +242,49 @@
 .libraryDetails .needsCheck {
   color: var(--amber);
 }
+.librarySupport {
+  margin-top: 12px;
+}
+.librarySupport .libraryChecks {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.librarySupport dd,
+.libraryMeaning dd {
+  margin: 0;
+}
+.librarySupport dd {
+  color: var(--teal-dark);
+  font-weight: 600;
+}
+.libraryDetails h5 {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+.libraryOperators,
+.libraryExcluded {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--body);
+}
+.libraryExcluded li {
+  display: grid;
+  gap: 3px;
+}
+.libraryExcluded code {
+  font: 12px/1.5 var(--mono);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.libraryMeaning {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+}
+.libraryMeaning dt {
+  font-weight: 590;
+  color: var(--ink);
+}
 .libraryFields .row {
   margin-top: 10px;
 }
@@ -269,7 +313,7 @@
 }
 @media (max-width: 720px) {
   .libraryFilters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) minmax(20rem, 1.45fr);
     gap: 10px;
   }
   .libraryFilters > label:first-child {
@@ -290,6 +334,9 @@
     padding: 7px;
     flex: auto;
   }
+  .libraryModes button:first-child {
+    flex-shrink: 0;
+  }
   .libraryRow {
     grid-template-columns: minmax(0, 1fr) 18px;
     padding: 14px 12px;
@@ -306,7 +353,8 @@
     grid-row: 1/3;
   }
   .libraryWebRow,
-  .libraryChecks {
+  .libraryChecks,
+  .librarySupport .libraryChecks {
     grid-template-columns: minmax(0, 1fr);
     gap: 5px;
   }
@@ -329,13 +377,15 @@
     gap: 18px;
   }
 }
-@media (max-width: 420px) {
+@media (max-width: 540px) {
   .libraryFilters {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+@media (max-width: 420px) {
   .libraryFilters select {
     height: 38px;
-    padding-block: 5px;
+    padding: 5px 26px 5px 8px;
   }
   .librarySwitch {
     gap: 7px;

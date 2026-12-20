@@ -12,6 +12,7 @@ import io
 import json
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 from app.services.studio import buyer_schema, releases, requirement_fields
 from app.services.studio.models import catalogue, compact, semantic
@@ -398,9 +399,15 @@ def buyer_contract() -> dict:
     }
 
 
-def client_contract(
+class ClientFiles(NamedTuple):
+    contract: str
+    pins: str
+    support: str
+
+
+def compile_client(
     registry: dict, outputs: dict[str, bytes] | None = None
-) -> tuple[str, str]:
+) -> ClientFiles:
     """Refuse drift before writing any generated frontend or backend files."""
     quick = catalogue()
     selected = releases.select(releases.CURRENT, quick, registry)
@@ -420,6 +427,7 @@ def client_contract(
     # operators and ordering. The source template hash alone cannot detect
     # a different projection generated from the same template.
     fields = {}
+    guides = {}
     for key, entry in selected.items():
         if outputs is not None and key in registry:
             raw = gzip.decompress(outputs[key + ".json.gz"])
@@ -431,6 +439,13 @@ def client_contract(
         else:
             page = requirement_fields.field_catalogue(key, entry)
         fields[key] = digest(compact(page.model_dump()))
+        # Derive the report and its pin from this exact projection. Keep
+        # only the digest and the summary when moving to the next guide.
+        guides[key] = {
+            "release": entry["version"],
+            "fieldsSha256": fields[key],
+            **requirement_fields.field_support(page),
+        }
     contract = {
         "version": releases.CURRENT,
         "quickStarts": quick_sources,
@@ -439,7 +454,20 @@ def client_contract(
         "buyer": buyer_contract(),
     }
     pins = {k: v["planSha256"] for k, v in selected.items() if k in registry}
-    return json.dumps(contract, indent=2) + "\n", json.dumps(pins, indent=2) + "\n"
+    report = {"version": releases.CURRENT, "guides": guides}
+    return ClientFiles(
+        json.dumps(contract, indent=2) + "\n",
+        json.dumps(pins, indent=2) + "\n",
+        json.dumps(report, indent=2) + "\n",
+    )
+
+
+def client_contract(
+    registry: dict, outputs: dict[str, bytes] | None = None
+) -> tuple[str, str]:
+    """Keep the original contract and pin interface for release checks."""
+    files = compile_client(registry, outputs)
+    return files.contract, files.pins
 
 
 def main() -> None:
@@ -452,7 +480,8 @@ def main() -> None:
     # A cached client must not open a saved product with a different rule set.
     registry = json.loads(outputs["index.json"])
     contract_path = CLIENT_PINS.with_name("clientRelease.json")
-    contract, pins = client_contract(registry, outputs)
+    contract, pins, support = compile_client(registry, outputs)
+    support_path = CLIENT_PINS.with_name("buyerFieldSupport.json")
     # Only an exact, reviewed source can lead from a rejected package to a
     # separate blank guide. The reader still refuses to rewrite that package.
     embedded_path = CLIENT_PINS.with_name("embeddedSources.json")
@@ -472,6 +501,10 @@ def main() -> None:
             raise SystemExit(
                 "The client version, quick starts or buyer fields differ from the release."
             )
+        if support_path.read_text() != support:
+            raise SystemExit(
+                "The buyer field support report differs from the compiled fields."
+            )
         if embedded_path.read_text() != embedded:
             raise SystemExit(
                 "The embedded source pins differ from the selected releases."
@@ -490,6 +523,7 @@ def main() -> None:
                 raise SystemExit(f"Guide differs from the pinned source: {name}")
     else:
         contract_path.write_text(contract)
+        support_path.write_text(support)
         embedded_path.write_text(embedded)
         CLIENT_PINS.write_text(pins)
         DIRECTORY.mkdir(exist_ok=True)
