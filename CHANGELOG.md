@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `readWarnings` on the UI schema and a notice above the form when part of a template cannot be read or a package holds more submodels than the form shows
 - The IDTA catalogue in Supplier Studio shows, for each guided release, how many positions it has, how many of them a buyer request can require, which checks it can ask for and each position that cannot be required with the reason. A new **Buyer fields with limits** filter lists the releases with such a position, and **Save CSV** has five more columns at the end of each row
 - Repeatable Supplier Studio benchmarks and read-back comparisons with fictional products (`backend/scripts/studio_benchmark.py`, `backend/scripts/studio_interop.py`, `npm run bench:studio`). Receiver probes are opt-in
+- Signed releases: pushing a `v*` tag on `main` publishes the backend and frontend images to the GitHub Container Registry with a Sigstore signature, an SPDX SBOM and SLSA provenance, and creates a GitHub release with the changelog section, checksums and the source archive. See [Releasing](docs/reference/releasing.md)
+- `VERSION` holds the application version; `.github/scripts/release_version.py` writes it to the ten copies in eight other files, and CI fails when they differ. `/health` and the API description now read it instead of a fixed value
 
 ### Fixed
 - The oldest release of a template was loaded instead of the newest
