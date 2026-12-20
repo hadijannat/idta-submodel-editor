@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import shutil
 import tempfile
 import unittest
@@ -61,16 +62,40 @@ class RenderedComponentTests(unittest.TestCase):
                 self.assertNotIn("REDIS_URL", before["ConfigMap", prefix + "submodel-editor-config"]["data"])
                 settings = docs["ConfigMap", prefix + "dataspace-config"]["data"]
                 for key, name in (
+                    ("BASYX_AAS_SERVER_HOST", "basyx-aas-server"),
+                    ("BASYX_REGISTRY_HOST", "basyx-registry"),
+                    ("POSTGRES_HOST", "postgres-dataspace"),
+                    ("VAULT_HOST", "vault"),
                     ("REDIS_HOST", "redis-dataspace"),
                     ("DTR_HOST", "dtr"),
                     ("EDC_CONTROL_PLANE_HOST", "edc-control-plane"),
+                    ("EDC_DATA_PLANE_HOST", "edc-data-plane"),
+                    ("MNESTIX_HOST", "mnestix"),
                     ("EDITOR_BACKEND_HOST", "submodel-editor-backend"),
                 ):
                     self.assertEqual(settings[key], prefix + name)
+                    self.assertIn(("Service", settings[key]), docs)
                 for rendered in (before, docs):
                     errors, _, count = addresses.check(list(rendered.values()), set())
                     self.assertEqual(errors, [])
                     self.assertGreater(count, 20 if rendered is docs else 0)
+
+    def test_expanded_registry_port_must_be_exposed_by_the_rendered_service(self):
+        for target, (_, docs) in self.renders.items():
+            with self.subTest(target=target):
+                broken = copy.deepcopy(docs)
+                api = next(
+                    doc
+                    for (kind, _), doc in broken.items()
+                    if kind == "Deployment" and doc["metadata"]["labels"][COMPONENT] == "backend"
+                )
+                url = environment(api)["DTR_URL"]
+                self.assertEqual(url["value"], "http://$(DTR_HOST):4003")
+                url["value"] = "http://$(DTR_HOST):4999"
+                errors, _, _ = addresses.check(list(broken.values()), set())
+                self.assertEqual(len(errors), 1)
+                self.assertIn("DTR_URL", errors[0])
+                self.assertIn("does not expose TCP port 4999", errors[0])
 
     def test_existing_selectors_and_storage_are_preserved(self):
         for target, (before, after) in self.renders.items():
@@ -124,7 +149,16 @@ class RenderedComponentTests(unittest.TestCase):
                 self.assertEqual([c["name"] for c in init], ["wait-for-backend"])
                 self.assertEqual(init[0]["image"], container(api)["image"])
                 self.assertIn("http://$(EDITOR_BACKEND_HOST)/health/readiness", init[0]["command"][-1])
-                self.assertIn("--queues=dataspace", container(worker)["command"])
+                process = container(worker)
+                argv = process["command"] + process.get("args", [])
+                queues = [arg for arg in argv if arg.startswith(("-Q", "--queues"))]
+                self.assertEqual(queues, ["--queues=dataspace"])
+                self.assertIn(
+                    'inspect ping -d "celery@$HOSTNAME"', process["readinessProbe"]["exec"]["command"][-1]
+                )
+                # Broker failures affect readiness. Only process exit should restart this worker.
+                self.assertNotIn("livenessProbe", process)
+                self.assertEqual(pod(worker).get("restartPolicy", "Always"), "Always")
                 self.assertEqual(beat["spec"]["replicas"], 1)
                 self.assertEqual(beat["spec"]["strategy"]["type"], "Recreate")
                 self.assertIn("--schedule=/app/tmp/celerybeat-schedule", container(beat)["command"])

@@ -70,10 +70,14 @@ class ExpandTests(unittest.TestCase):
 
     def test_hosts_of_addresses(self) -> None:
         self.assertEqual(
-            self.module.hosts("jdbc:postgresql://db:5432/edc and http://a.example.com/x,redis://cache"),
-            ["db", "a.example.com", "cache"],
+            list(
+                self.module.addresses(
+                    "jdbc:postgresql://db:5432/edc and http://a.example.com/x,redis://cache"
+                )
+            ),
+            [("db", 5432), ("a.example.com", 80), ("cache", 6379)],
         )
-        self.assertEqual(self.module.hosts("urn:connector:edc-control-plane"), [])
+        self.assertEqual(list(self.module.addresses("urn:connector:edc-control-plane")), [])
 
 
 class CheckTests(unittest.TestCase):
@@ -300,10 +304,12 @@ class SecretValueTests(unittest.TestCase):
 
     def test_host_after_a_user_and_password_is_found(self) -> None:
         self.assertEqual(
-            self.module.hosts(
-                "postgresql://app:fictional-password@db:5432/edc and http://user@a.example.com/x"
+            list(
+                self.module.addresses(
+                    "postgresql://app:fictional-password@db:5432/edc and http://user@a.example.com/x"
+                )
             ),
-            ["db", "a.example.com"],
+            [("db", 5432), ("a.example.com", 80)],
         )
 
     def test_wrong_address_in_a_secret_fails_without_its_value(self) -> None:

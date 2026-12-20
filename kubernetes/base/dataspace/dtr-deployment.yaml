@@ -60,10 +60,10 @@ spec:
             memory: "1Gi"
             cpu: "500m"
         env:
-        # The local profile of the image runs the registry without an identity
-        # provider. Without it the DTR does not start. With it every request
-        # is accepted, so this is for a local test only: the Service lets
-        # every pod of the cluster reach the registry.
+        # The local profile starts without an identity provider and accepts
+        # unauthenticated requests. The included NetworkPolicy restricts
+        # port 4003 to the API and worker in this namespace. Use a private
+        # sandbox with a network plugin that enforces the policy.
         - name: SPRING_PROFILES_ACTIVE
           value: "local"
         - name: SERVER_PORT

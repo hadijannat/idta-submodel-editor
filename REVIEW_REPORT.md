@@ -24,6 +24,12 @@ subdirectory after API readiness. It receives the same EDC management URL
 as the API so the endpoint-scoped key works on prefixed Services. The
 scheduler omits PDF cleanup when Magic Import is disabled.
 
+**P2 · Resolved for the sandbox.** A Redis failure could fail both worker
+probes and interrupt in-flight work. Only readiness uses a broker ping now.
+The worker runs in the foreground and container restarts follow process
+exit. Upgrade instructions keep workers and Beat stopped until the API
+rollout and saved switch verification finish.
+
 **P2 · Resolved.** The old address check accepted a misspelled Service,
 a wrong namespace and an unserved port. The checker now rejects each one,
 checks required references including `envFrom`, and redacts Secret-derived
@@ -34,7 +40,7 @@ Hibernate attempted to rewrite the registry's Liquibase schema. The
 Kubernetes component lets Liquibase own the DTR schema.
 
 **Evidence.** The workflow helper tests cover addresses and redaction.
-`.github/scripts/test_kubernetes_component.py` checks the actual base and both
+`.github/scripts/verify_kubernetes_component.py` checks the actual base and both
 overlays with the sandbox off and on. The Celery routing test covers both
 Magic Import settings. With the local stock images, direct DTR create, update
 and delete returned 201, 204 and 204. Separate reads returned 200, 200

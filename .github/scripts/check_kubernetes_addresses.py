@@ -114,10 +114,6 @@ def port_key(key: str) -> str:
     return HOST_KEY.sub(r"\1PORT", key)
 
 
-def hosts(value: str) -> list[str]:
-    return [host for host, _ in addresses(value)]
-
-
 def service_names(documents: Iterable[Document]) -> set[str]:
     return {d["metadata"]["name"] for d in documents if d.get("kind") == "Service"}
 

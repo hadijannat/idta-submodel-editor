@@ -70,8 +70,11 @@ retrying. Claude is advisory and separate from the required checks.
 
 To test the workflow conditions locally, install the pinned expression evaluator
 with `npm ci --prefix .github/scripts --ignore-scripts`. Then run
-`python -m unittest discover -s .github/scripts -p 'test_*.py'` with PyYAML and `kubectl` installed.
-The Kubernetes tests use local Kustomize renders and need no cluster access.
+`python -m unittest discover -s .github/scripts -p 'test_*.py'`.
+
+For Kubernetes changes, run `python .github/scripts/check_kubernetes_addresses.py`
+and `python .github/scripts/verify_kubernetes_component.py` with PyYAML and
+`kubectl` installed. Both use local Kustomize renders and need no cluster access.
 
 ## Branch and Commit Guidelines
 

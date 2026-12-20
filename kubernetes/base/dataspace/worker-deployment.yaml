@@ -25,8 +25,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       # The backend creates the shared runtime directory and migrates a
-      # stored disable switch before serving requests. Do not consume a
-      # retained queue with environment defaults during that migration.
+      # stored disable switch before serving requests. When upgrading,
+      # keep workers stopped until old API replicas have drained. A Service
+      # readiness check cannot distinguish revisions.
       initContainers:
       - name: wait-for-backend
         image: registry.example.com/submodel-editor-backend:1.0.0
@@ -161,17 +162,9 @@ spec:
           subPath: dataspace
         - name: temp-storage
           mountPath: /app/tmp
-        # A worker opens no port. Ask the worker itself, as Docker Compose does.
-        livenessProbe:
-          exec:
-            command:
-            - sh
-            - -c
-            - celery -A celery_app inspect ping -d "celery@$HOSTNAME"
-          initialDelaySeconds: 30
-          periodSeconds: 60
-          timeoutSeconds: 30
-          failureThreshold: 3
+        # inspect ping needs Redis. A broker outage must mark the worker
+        # unready without killing in-flight tasks. Kubernetes restarts the
+        # container if the foreground Celery process exits.
         readinessProbe:
           exec:
             command:
