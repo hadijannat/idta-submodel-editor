@@ -162,7 +162,9 @@ def classify_changed_files(changed_files: Iterable[str]) -> dict[str, bool]:
     }
 
     for file_path in changed_files:
-        if file_path.startswith("backend/"):
+        if file_path.startswith("backend/") or file_path in {
+            "pyproject.toml", "VERSION", "docs/reference/offline-inspection.md", "LICENSE.txt"
+        }:
             outputs["backend"] = True
         if file_path.startswith("frontend/"):
             outputs["frontend"] = True

@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 
+from . import releases
 from .buyer import read_buyer
-from .buyer_schema import MAX_REQUEST, Buyer, BuyerV1
-from .handoff import Delivery, SCOPE, unwrap_delivery
-from .models import compact, issue, verify_model
-from .product_checks import base_report, evaluate_product, read_back, read_product
+from .buyer_schema import MAX_REQUEST, Buyer, BuyerV1, BuyerV2
+from .received import Delivery, SCOPE, unwrap_delivery
+from .models import compact, issue, source_for, verify_model
+from .product_checks import (
+    Reader,
+    base_report,
+    evaluate_product,
+    independent_read,
+    read_back,
+    read_product,
+)
 from .safety import MAX_TOTAL, MIB, StudioError, digest, read_json
 
 
@@ -34,6 +43,41 @@ def _identity(data: bytes) -> dict:
 
 
 def inspect_receipt(data: bytes, fmt: str, original: bytes) -> dict:
+    """Preserve the HTTP and Python receipt contract around the measured verdict."""
+    result = assess_receipt(
+        data,
+        fmt,
+        original,
+        registry=releases.pins(releases.CURRENT),
+        probe=independent_read,
+    )
+    return {
+        **result,
+        "checkedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "scope": SCOPE,
+    }
+
+
+def assess_receipt(
+    data: bytes,
+    fmt: str,
+    original: bytes,
+    *,
+    registry: Mapping[str, str],
+    probe: Reader | None,
+) -> dict:
+    """Check bytes without a clock. Supplied pins can only narrow the installed guides."""
+    installed = releases.pins(releases.CURRENT)
+    pins = {code: pin for code, pin in registry.items() if installed.get(code) == pin}
+
+    def check_guide(code: str | None) -> None:
+        if code is not None and releases.release_pin(source_for(code)) != pins.get(
+            code
+        ):
+            raise releases.ReleaseMismatch(
+                "The guide differs from the trusted inspection registry."
+            )
+
     if not original or len(original) > MAX_REQUEST:
         raise StudioError("Choose one original buyer request of at most 64 KiB.")
     terms = read_json(original)
@@ -49,6 +93,13 @@ def inspect_receipt(data: bytes, fmt: str, original: bytes) -> dict:
     if len(data) > MAX_TOTAL + (2 * MIB if fmt == "zip" else 0):
         raise StudioError("This delivery exceeds the supported size.")
     delivery = unwrap_delivery(data) if fmt == "zip" else None
+    for order in (buyer, delivery.buyer if delivery else None):
+        if isinstance(order, BuyerV2):
+            for guide in order.guides:
+                if pins.get(guide.guide) != guide.releaseHash:
+                    raise releases.ReleaseMismatch(
+                        "The request differs from the trusted inspection registry."
+                    )
     raw = delivery.product if delivery else data
     # Bare JSON has no namespace. Check the metamodel requested by the buyer.
     # A ZIP declares a version, which must also match the buyer's version.
@@ -65,8 +116,6 @@ def inspect_receipt(data: bytes, fmt: str, original: bytes) -> dict:
     submitted = _identity(data)
     report.update(
         studioInspection=1,
-        checkedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        scope=SCOPE,
         original=_identity(original),
         input={"kind": "zip" if delivery else "product", **submitted},
         size=len(raw),
@@ -108,13 +157,15 @@ def inspect_receipt(data: bytes, fmt: str, original: bytes) -> dict:
         )
     issues.extend(product.issues)
     issues.extend(verify_model(obj, product.target))
-    issues.extend(evaluate_product(report, obj, parts, buyer, set()))
-    # Decide from all findings. Bound only the detail returned to the browser.
-    # Keep buyer advice visible even if model warnings alone fill the list.
-    report["issues"] = sorted(
-        issues, key=lambda i: (i["severity"] != "error", i["group"] != "buyer")
-    )[:150]
+    issues.extend(evaluate_product(report, obj, parts, buyer, set(), check_guide))
+    # Decide from all findings. Reserve space for the read-back result even
+    # when model advice alone would fill the entire visible list.
     if not any(i["severity"] == "error" for i in issues):
-        report["passed"] = read_back(report, raw, obj, parts, buyer)
-    report["omittedIssues"] = max(0, len(issues) - 150)
+        report["passed"] = read_back(report, raw, obj, parts, buyer, probe=probe)
+    reader_issues = report["issues"]
+    ordered = sorted(
+        issues, key=lambda i: (i["severity"] != "error", i["group"] != "buyer")
+    )
+    report["issues"] = reader_issues + ordered[: 150 - len(reader_issues)]
+    report["omittedIssues"] = max(0, len(issues) + len(reader_issues) - 150)
     return report

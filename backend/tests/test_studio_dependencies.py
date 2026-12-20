@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from functools import lru_cache
 from pathlib import Path
 
@@ -572,6 +573,21 @@ def test_the_application_reaches_studio_only_through_its_routes():
         for target in ig.targets(REAL, entry)
         if in_studio(target)
     } >= {f"{STUDIO}.delivery", f"{STUDIO}.requirements"}
+
+
+def test_verifier_distribution_includes_only_its_dependency_closure():
+    metadata = tomllib.loads((BACKEND.parent / "pyproject.toml").read_text())
+    build = metadata["tool"]["hatch"]["build"]
+    assert build["targets"]["wheel"]["sources"] == {"backend/app/services/studio": "idta_smt"}
+    reached = ig.reachable(ig.graph(REAL), f"{STUDIO}.__main__")
+    modules = {
+        "__init__" if name == STUDIO else short(name)
+        for name in reached if in_studio(name)
+    }
+    assert {"inspection", "reader", "verifier", "cli", "received", "__main__"} <= modules
+    assert modules.isdisjoint({"delivery", "handoff", "backup", "sources"})
+    files = {f"{module}.py" for module in modules} | {"resources", "inspection.schema.json"}
+    assert set(build["only-include"]) == {f"backend/app/services/studio/{file}" for file in files}
 
 
 def test_each_studio_module_imports_only_the_libraries_recorded_for_it():

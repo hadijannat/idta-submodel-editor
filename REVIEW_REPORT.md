@@ -9,6 +9,38 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Offline buyer inspection · 2026-12-20
+
+**P1 · Shared receipt checks.** The [private wheel](pyproject.toml) maps
+the existing Studio sources into `idta_smt`. The [file API](backend/app/services/studio/verifier.py)
+bounds reads. [ZIP reading](backend/app/services/studio/received.py) is
+separate from supplier delivery. The earlier imports still work. A test
+checks the shipped Python modules against the command's import graph.
+The measured verdict excludes clock and scope text. An explicit registry
+can narrow the pinned guides, and a missing independent reader fails a
+required check. An optional reader failure remains a visible warning.
+Reader findings count toward the 150-item cap.
+
+**Verification.** The [installed comparison](backend/scripts/check_installed_verifier.py)
+matched nine ZIPs and their nine bare products with the HTTP endpoint,
+apart from the timestamp, under Python 3.11 and 3.14. Six examples were
+retained from the assessment and three came from the battery fixture.
+Changed orders failed. Orders requiring conflicting original definitions
+were refused. A separate environment without BaSyx exercised both buyer
+policies. Thirty additional cases per interpreter covered v1 and v2
+orders, XML, JSON, both AASX encodings, ZIPs and invalid inputs.
+The [installation guide](docs/reference/offline-inspection.md) describes
+the private distribution and limits.
+
+**Distribution.** Two local builds produced identical wheel and source
+archive hashes. A Python 3.11 installation from a local wheelhouse passed
+on Apple Silicon macOS and Linux AMD64. The Linux container had networking
+disabled. The frozen macOS validator independently matched all three Loopline
+receipt reports apart from time. All 110 packaged source and resource files
+matched the checkout.
+The tests establish local receipt behavior. They do not authenticate the
+supplier or establish acceptance by an external buyer.
+
 ### Signed release pipeline · 2026-12-20
 
 **P1 · Local verification passed.** The

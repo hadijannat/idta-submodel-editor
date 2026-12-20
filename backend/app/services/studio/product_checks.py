@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import published, reader
+from . import published
 from .attachments import file_checks
 from .buyer import buyer_checks, definition_issue
 from .buyer_schema import Buyer, BuyerV2
@@ -26,6 +26,15 @@ from .models import (
 from .package import Part, check_parts, unpack
 from .requirement_checks import evaluate
 from .safety import StudioError, digest
+
+try:
+    from . import reader
+except ModuleNotFoundError as exc:
+    # Preserve the buyer's policy on a machine without the independent SDK.
+    # An unrelated broken import must still fail loudly.
+    if (exc.name or "").split(".")[0] != "basyx":
+        raise
+    reader = None
 
 
 def identities(obj: dict) -> list[str]:
@@ -227,20 +236,52 @@ def evaluate_product(
     return problems
 
 
+Reader = Callable[[bytes, dict, list[Part]], dict | None]
+
+
+def independent_read(data: bytes, obj: dict, parts: list[Part]) -> dict | None:
+    """Resolve the installed independent reader at call time."""
+    return reader.independent(data, obj, parts) if reader is not None else None
+
+
 def read_back(
-    report: dict, data: bytes, obj: dict, parts: list[Part], buyer: Buyer | None
+    report: dict,
+    data: bytes,
+    obj: dict,
+    parts: list[Part],
+    buyer: Buyer | None,
+    *,
+    probe: Reader | None = independent_read,
 ) -> bool:
     """Hand the actual AASX to BaSyx only after the package has passed inspection."""
     fmt = report["format"]
     package = fmt.startswith("aasx-")
     required = bool(buyer and "reader" in buyer.require)
-    if package:
-        report["reader"] = reader.independent(data, obj, parts)
+    result = probe(data, obj, parts) if package and probe is not None else None
+    if package and result is None:
+        report["reader"] = {
+            "status": "unreadable",
+            "engine": "Independent AASX reader",
+            "reason": "ReaderUnavailable",
+        }
+        report["issues"].append(
+            issue(
+                "buyer" if required else "reader",
+                "The independent AASX reader is unavailable.",
+                "reader",
+                warning=not required,
+            )
+        )
+        return not required
+    if result is not None:
+        report["reader"] = result
     if report["reader"]["status"] != "passed" and (package or required):
         report["issues"].append(
             issue(
                 "buyer" if required else "reader",
-                reader.reader_message(report["reader"], obj, report["target"], fmt),
+                reader.reader_message(report["reader"], obj, report["target"], fmt)
+                if reader is not None
+                else "An independent AASX read-back could not be confirmed.",
                 report["reader"].get("firstDifference") or "",
                 warning=not required,
             )
