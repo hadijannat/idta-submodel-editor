@@ -242,7 +242,9 @@ class TractusXClient:
                 response_body=response.text,
             )
 
-        if response.status_code >= 400:
+        # A redirect body can look like a valid catalog or negotiation.
+        # Only a direct success from the configured management API counts.
+        if not 200 <= response.status_code < 300:
             raise EDCClientError(
                 f"{operation} failed: {response.status_code}",
                 status_code=response.status_code,

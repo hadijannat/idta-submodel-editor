@@ -432,6 +432,24 @@ leaves health degraded without sending the deployment key.
 
 In Docker Compose, `EDC_API_KEY` goes to the backend, the Celery worker and the EDC control plane, and it defaults to `edc-api-key`. Change it in `.env` so that all three get the same value.
 
+### Catalog and negotiation access
+
+The sandbox enables local connection and publication checks. It does not
+authorize partner traffic. Saving a provider only records the address.
+For catalog requests and negotiations the operator must set
+`EDC_ALLOWED_PROVIDER_URLS` on the API to a JSON array of exact DSP URLs,
+for example `["https://provider.example.org/api/v1/dsp"]`. The default is
+`[]`. Treat a trailing slash as part of the provider address. Use trusted
+endpoints, restrict connector egress and protect the editor with authentication.
+
+The catalog client requires a Tractus-X connection, a configured management
+key and the same saved control plane URL as the health check. It ignores
+keys in stored metadata. The provider address is in the request body.
+Only the configured management API receives the key. After an endpoint or
+permission change, recheck operator settings before retrying. If a
+negotiation can no longer be refreshed, its last saved state remains visible.
+A redirect never confirms a catalog request or negotiation.
+
 ---
 
 ## Configuration

@@ -130,6 +130,7 @@ Security/operations note:
 | `EDC_CONTROL_PLANE_URL` | EDC control plane URL | `http://edc-control-plane:19192` |
 | `EDC_DATA_PLANE_URL` | EDC data plane URL | `http://edc-data-plane:19291` |
 | `EDC_API_KEY` | EDC Management API key, also used by the EDC health check | unset (`edc-api-key` in Docker Compose) |
+| `EDC_ALLOWED_PROVIDER_URLS` | JSON array of exact operator-approved DSP addresses for [catalog and negotiation access](../features/dataspace-publishing.md#catalog-and-negotiation-access) | `[]` |
 | `EDC_AAS_EXTENSION_URL` | Alternate AAS extension URL | unset |
 | `DTR_URL` | Digital Twin Registry URL | `http://dtr:4003` |
 | `VAULT_URL` | Vault URL | `http://vault:8200` |

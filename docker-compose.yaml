@@ -57,6 +57,7 @@ services:
       - VAULT_TOKEN=${VAULT_TOKEN:-}
       # The key the EDC control plane below expects
       - EDC_API_KEY=${EDC_API_KEY:-edc-api-key}
+      - EDC_ALLOWED_PROVIDER_URLS=${EDC_ALLOWED_PROVIDER_URLS:-[]}
       # Mnestix (browser-accessible URL for AAS Browser iframe)
       - MNESTIX_ENABLED=${MNESTIX_ENABLED:-false}
       - MNESTIX_URL=${MNESTIX_URL:-http://localhost:3001}

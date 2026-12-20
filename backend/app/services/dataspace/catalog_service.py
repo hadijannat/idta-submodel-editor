@@ -17,7 +17,8 @@ from typing import Any
 
 from app.config import get_settings
 from app.services.dataspace.connection_manager import ConnectionManager
-from app.services.dataspace.edc.tractus_x_client import TractusXClient
+from app.services.dataspace.edc.credentials import management_key
+from app.services.dataspace.edc.tractus_x_client import EDCClientError, TractusXClient
 from app.services.dataspace.models import (
     ConnectionStatus,
     ContractNegotiation,
@@ -218,48 +219,37 @@ class CatalogService:
         self.providers_dir = self.conn_manager.base_dir / "providers"
         self.providers_dir.mkdir(parents=True, exist_ok=True)
 
-        # Client cache
-        self._edc_clients: dict[str, TractusXClient] = {}
-
-    async def _get_edc_client(self, connection_id: str) -> TractusXClient:
-        """
-        Get or create an EDC client for a connection.
-
-        Args:
-            connection_id: Connection ID
-
-        Returns:
-            TractusXClient instance
-
-        Raises:
-            CatalogServiceError: If connection not found or not connected
-        """
-        if connection_id in self._edc_clients:
-            return self._edc_clients[connection_id]
-
+    async def _get_edc_client(
+        self, connection_id: str, provider_address: str | None
+    ) -> TractusXClient:
+        """Check current records for every operation, even a negotiation refresh."""
         connection = await asyncio.to_thread(self.conn_manager.get_connection, connection_id)
         if connection is None:
             raise CatalogServiceError(f"Connection not found: {connection_id}")
 
-        if connection.status != ConnectionStatus.CONNECTED:
+        if connection.status != ConnectionStatus.CONNECTED or connection.disconnect_requested:
             raise CatalogServiceError(
                 f"Connection not active: {connection.status.value}"
             )
 
+        # Provider URLs are user-editable. Only an operator may authorize the
+        # connector to contact one. An empty list keeps the sandbox offline.
+        if not provider_address or provider_address not in self.settings.edc_allowed_provider_urls:
+            raise CatalogServiceError("EDC provider is not approved for this deployment")
+        if connection.metadata.get("edc_mode", "tractus-x") != "tractus-x":
+            raise CatalogServiceError("Catalog operations require a Tractus-X connection")
         if not connection.edc_url:
             raise CatalogServiceError("Connection has no EDC URL configured")
 
-        # Get API key from settings or metadata
-        api_key = connection.metadata.get("edc_api_key") or self.settings.edc_api_key
+        try:
+            api_key = management_key(self.settings, connection.edc_url)
+        except ValueError as exc:
+            raise CatalogServiceError(str(exc)) from exc
 
-        client = TractusXClient(
-            control_plane_url=connection.edc_url,
-            data_plane_url=connection.metadata.get("edc_data_url"),
-            api_key=api_key,
-        )
+        if not api_key:
+            raise CatalogServiceError("EDC management key is not configured")
 
-        self._edc_clients[connection_id] = client
-        return client
+        return TractusXClient(base_url=self.settings.edc_control_plane_url, api_key=api_key)
 
     # -------------------------------------------------------------------------
     # Catalog Search
@@ -290,13 +280,7 @@ class CatalogService:
         Returns:
             Tuple of (offers, total_count)
         """
-        logger.info(
-            "Searching catalog at %s (connection=%s)",
-            provider_address,
-            connection_id,
-        )
-
-        client = await self._get_edc_client(connection_id)
+        client = await self._get_edc_client(connection_id, provider_address)
 
         # Build query spec with filters
         query_spec = None
@@ -319,12 +303,15 @@ class CatalogService:
         if filter_expressions:
             query_spec = {"filterExpression": filter_expressions}
 
-        # Request catalog
-        catalog = await client.request_catalog(
-            counter_party_address=provider_address,
-            counter_party_id=provider_bpn,
-            query_spec=query_spec,
-        )
+        try:
+            async with client:
+                catalog = await client.request_catalog(
+                    counter_party_address=provider_address,
+                    counter_party_id=provider_bpn,
+                    query_spec=query_spec,
+                )
+        except EDCClientError as exc:
+            raise CatalogServiceError("EDC catalog request failed") from exc
 
         # Extract datasets
         datasets = catalog.get("dcat:dataset", catalog.get("dataset", []))
@@ -472,13 +459,7 @@ class CatalogService:
         Raises:
             CatalogServiceError: If negotiation fails to start
         """
-        logger.info(
-            "Initiating negotiation for asset %s with %s",
-            asset_id,
-            provider_address,
-        )
-
-        client = await self._get_edc_client(connection_id)
+        client = await self._get_edc_client(connection_id, provider_address)
         connection = await asyncio.to_thread(self.conn_manager.get_connection, connection_id)
 
         if not connection or connection.disconnect_requested:
@@ -491,16 +472,16 @@ class CatalogService:
             "policy": policy,
         }
 
-        # Initiate negotiation via EDC
         try:
-            result = await client.initiate_negotiation(
-                counter_party_address=provider_address,
-                protocol="dataspace-protocol-http",
-                offer=offer,
-                counter_party_id=provider_bpn,
-            )
-        except Exception as e:
-            raise CatalogServiceError(f"Failed to initiate negotiation: {e}", cause=e)
+            async with client:
+                result = await client.initiate_negotiation(
+                    counter_party_address=provider_address,
+                    protocol="dataspace-protocol-http",
+                    offer=offer,
+                    counter_party_id=provider_bpn,
+                )
+        except EDCClientError as exc:
+            raise CatalogServiceError("EDC negotiation request failed") from exc
 
         edc_negotiation_id = result.get("@id") or result.get("id")
         if not edc_negotiation_id:
@@ -553,8 +534,11 @@ class CatalogService:
 
         # Fetch current state from EDC
         try:
-            client = await self._get_edc_client(negotiation.connection_id)
-            edc_state = await client.get_negotiation(edc_negotiation_id)
+            client = await self._get_edc_client(
+                negotiation.connection_id, negotiation.metadata.get("provider_address")
+            )
+            async with client:
+                edc_state = await client.get_negotiation(edc_negotiation_id)
 
             if edc_state:
                 # Map EDC state to our state

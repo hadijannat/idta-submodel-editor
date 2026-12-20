@@ -39,6 +39,15 @@ dependencies and probes. PostgreSQL logged failed column conversions when
 Hibernate attempted to rewrite the registry's Liquibase schema. The
 Kubernetes component lets Liquibase own the DTR schema.
 
+**P2 · Resolved.** The new component supplies a management key to the API.
+The existing catalog path paired that key with a saved URL, then called
+the real Tractus-X client with obsolete arguments and failed before sending
+a request. The client now uses the configured management base and shares
+the health check’s endpoint and key checks. Only operator-approved provider
+addresses can start catalog or negotiation traffic. The default list is
+empty. HTTP transport tests cover key scope, rotation, refused redirects,
+negotiation tracking and closure of client sessions.
+
 **Evidence.** The workflow helper tests cover addresses and redaction.
 `.github/scripts/verify_kubernetes_component.py` checks the actual base and both
 overlays with the sandbox off and on. The Celery routing test covers both
