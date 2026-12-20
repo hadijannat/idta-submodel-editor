@@ -198,6 +198,16 @@ a denied identity, changed terms and a missing receipt. Keep the existing
 Classic sandbox separate. Local authoring makes no connector requests.
 The [exchange plan](08-dataspace-qualification.md) defines the target flow.
 
+### 3.6a Dictionary tasks
+
+| ID | Behaviour | Test |
+|---|---|---|
+| FE-SEM-1 | Both editors show definitions, units and allowed values from the active release | Component test with synthetic release |
+| FE-SEM-2 | Class-based suggestions never alter the chosen IDTA template | Template digest unchanged after suggestion |
+| FE-SEM-3 | Private values are shown but never embedded in exports | Export scan finds no licensed values |
+| FE-SEM-4 | Deprecated or conflicting values are flagged before approval | E2E test blocks approval until resolved |
+| FE-SEM-5 | Production shows no demo fallback when no release is active | E2E test shows an empty state with a release prompt |
+
 ### 3.7 Import, drafts and history
 
 | ID | Specification | Source | Doc 2 |

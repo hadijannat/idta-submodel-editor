@@ -34,6 +34,16 @@ exchange turned off. Status here refers to the December 2026 review. The
 | DS-R4 | Reconcile uncertain outcomes and withdraw safely | Lose the response, restart a worker and retry. Prove one remote asset, retained history, denied future access and documented treatment of prior rights | External changes disabled |
 | DS-R5 | Qualify a named operational profile | Independent assessment, two site dossiers, measured recovery, upgrade and rollback, support policy and DS6 decision | No qualified exchange profile |
 
+## Dictionary requirements
+
+| ID | Requirement | Acceptance |
+|---|---|---|
+| SEM-R1 | Lookups work offline against a pinned, validated release | Import, activate, pin and roll back pass with no network |
+| SEM-R2 | The authenticated organisation selects the store scope after permission checks | Zero cross-organisation reads in negative tests |
+| SEM-R3 | Licensed content never enters exports, logs or the repository | Responses carry `internalUseOnly: true` and `embeddable: false`, and scans find no licensed values |
+| SEM-R4 | Equivalence is never inferred from labels | Cross-dictionary links need a reviewed mapping with two approvers |
+| SEM-R5 | IDs, types, units, languages and reference kinds survive every hop | 100% preservation on the P-402 witness and the battery |
+
 ## Identity
 
 | ID | P | Requirement | Acceptance test | Baseline |

@@ -63,6 +63,12 @@ December draft migration changes require a separate release assessment.
 | SAMM aspect model tooling | ESMF SDK |
 | Multi-tenant SaaS | Out of scope; the tool is self-hosted for one team |
 
+## ECLASS and IEC CDD
+
+The scope includes ECLASS and IEC CDD alongside the dataspace track. DS0–DS6 remain in scope, and the Policy Builder and isolated sandbox are retained. Studio and the Classic Editor share one semantic service. Licensed releases are imported offline into a private per-organisation store. Online resolution is optional, disabled by default and depends on organisation credentials. Live ECLASS credentials and a direct IEC API remain unverified. No authoritative release or live access has been tested.
+
+See the [dictionary qualification plan](10-dictionary-qualification.md).
+
 ## Status labels
 
 | Label | Meaning | Rule |

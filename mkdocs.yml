@@ -70,6 +70,7 @@ nav:
       - Implementation Plan: planning/07-implementation-plan.md
       - Dataspace Qualification: planning/08-dataspace-qualification.md
       - Implementation and Qualification Evidence: planning/09-qualification-evidence.md
+      - ECLASS and IEC CDD Qualification: planning/10-dictionary-qualification.md
 
 markdown_extensions:
   - pymdownx.highlight:

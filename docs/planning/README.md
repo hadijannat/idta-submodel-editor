@@ -1,8 +1,8 @@
 # Planning Documents
 
-[Track implementation and qualification evidence](09-qualification-evidence.md) for the receiver and dataspace work.
+[Track implementation and qualification evidence](09-qualification-evidence.md) for the receivers, dataspace and dictionaries.
 
-These eight documents define what the editor is meant to be, what "done" means for
+These ten documents define what the editor is meant to be, what "done" means for
 its core, which design decisions the refactoring depends on, how correctness is
 proven, in which order the work ships, and how the interface is built.
 
@@ -16,11 +16,13 @@ proven, in which order the work ships, and how the interface is built.
 | 6 | [Frontend design specification](06-frontend-design-specification.md) | Screens, field behaviour, competitor capability decisions, accessibility and the compliance matrix |
 | 7 | [Implementation plan](07-implementation-plan.md) | Six phases with ordered steps, acceptance criteria and one acceptance gate each, ending in the definition of the finished tool |
 | 8 | [Dataspace qualification](08-dataspace-qualification.md) | Integration boundaries, partner evidence, DS0–DS6, staffing and a bounded TRL 8 decision |
+| 9 | [Qualification evidence](09-qualification-evidence.md) | Verified changes and limitations by milestone |
+| 10 | [Dictionary qualification](10-dictionary-qualification.md) | ECLASS and IEC CDD integration, separate budgets and joint qualification gates |
 
 ## Status
 
 On **20 December 2026**, the product owner decided to keep dataspace
-integration, Policy Builder and the isolated sandbox. The design and release
+integration, Policy Builder and the isolated sandbox, and to include ECLASS and IEC CDD in both editors. The design and release
 gates remain proposals. No exchange qualification follows from this decision.
 Document 8 supplements the core phases in documents 5 and 7. Earlier audit
 figures describe their stated snapshots. Check the release record for current

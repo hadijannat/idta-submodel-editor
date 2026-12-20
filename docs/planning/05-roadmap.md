@@ -114,6 +114,12 @@ overlapping onboarding. Independent partner and site availability can extend
 it. See [stage costs, entry conditions and stop rules](08-dataspace-qualification.md).
 Neither release dates nor a successful repository upload qualify an exchange.
 
+### Dictionary dependencies
+
+Start local SEM6 work on the private release store. Shared deployment depends on DS4 services. SEM8 depends on DS2 and SEM9 on DS3. The IEC CDD export adapter has passed a synthetic local import only. Illustrative total incremental effort is 173–325 DS days plus 75–145 SEM days including the licensed-export check, giving **248–470 additional engineering days** beyond the shared core. These figures are estimates. Staffing, licence delivery, authorised exports and partner timing are conditional and can extend the schedule. Re-estimate after SEM6.
+
+See the [dictionary qualification plan](10-dictionary-qualification.md).
+
 ## Later core work, not scheduled
 
 - Magic Import as Stable, after TEST-8 gives it a measured accuracy figure.

@@ -316,7 +316,7 @@ assumptions with measurements.
 | 5.4 | Selection of a submodel in packages with several | importer, import screen | RT-5 |
 | 5.5 | One matching algorithm for diff, plan and recipe; migration of filled data across major releases with decisions by the user | `migration_service.py`, compare screen | MIG-5 |
 | 5.6 | PDF import: run in process, build a set of real datasheets with reviewed reference values, publish accuracy; label Stable only if the published figure meets a threshold the maintainer sets beforehand | `backend/app/services/magic_import/`, `backend/tests/fixtures/magic_import/` | TEST-8 |
-| 5.7 | Semantic lookup on a real, user-supplied dictionary index; repair the index builder | `backend/scripts/semantic_import.py`, `backend/app/services/semantic/` | Document 1 |
+| 5.7 | Import and verify authorised ECLASS and IEC CDD releases, then execute SEM6–SEM9 | `backend/scripts/semantic_import.py`, `backend/app/services/semantic/` | Document 1 |
 | 5.8 | Derive the DPP value-only JSON from a filled IDTA 02099-1 submodel | `idta_smt/` | Roadmap, later list |
 | 5.9 | Kubernetes manifests that start with the settings they ship | `kubernetes/`, CI job | OPS-6 |
 | 5.10 | Usability tests as planned in document 6, with the findings turned into issues and the top findings fixed | — | Document 6 §9 |
@@ -374,6 +374,19 @@ requirement the roadmap left unscheduled, this plan is the reference.
 | DS2–DS3 | Integrate FE-DS-1 to FE-DS-5 with the review, migration and receiver fixtures in phases 2–3. Repeat DS-R1 to DS-R4 externally with permission |
 | DS4–DS5 | Extend OPS-2, OPS-3, OPS-7, EXP-7 and DS-R1 to DS-R4 to durable operations at both sites. Independent assessment before pilot entry |
 | DS6 | Close DS-R5 under the [profile-specific qualification rules](08-dataspace-qualification.md). No waiver for lost data, unauthorised access or missing evidence |
+
+## Dictionary work packages
+
+These packages extend step 5.7 and run alongside the [dataspace and dictionary qualification work](10-dictionary-qualification.md).
+
+| Package | Scope | Depends on |
+|---|---|---|
+| SEM6 | Authorised online resolution with caps, licence-bound TTL and kill switch | SEM5b2 locally, DS4 for shared operations |
+| SEM7 | Validation of deprecated IDs, types and units, plus reviewed mappings | Export adapter |
+| SEM8 | Editor integration in Studio and Classic | SEM7, DS2 |
+| SEM9 | Receiver evidence after export, import and transfer | SEM8, DS3 |
+
+Step 5.7 covers the index builder repair and lookup on a user-supplied release.
 
 ## Limits of this plan
 

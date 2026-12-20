@@ -187,3 +187,7 @@ No site can compensate for another. Missing evidence is a hold. On a safety
 incident suspend the affected route, preserve evidence and investigate.
 Requalify changed components and restart the affected observation window
 after a material change. Record the scope and expiry of the resulting decision.
+
+## Joint qualification
+
+Dictionary and DS evidence are reviewed together at each Q stage. A gate passes only when both refer to the same build. Q4 pairs with the sandbox, Q5 with DS1, Q6 with DS3, Q7 with DS5 and Q8 with DS6. A missing licence holds the gate and no access is assumed. See the [joint plan](10-dictionary-qualification.md) for criteria and failure rules.

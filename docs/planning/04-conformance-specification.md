@@ -147,3 +147,7 @@ release, the `full` export of Digital Nameplate, Technical Data, Handover
 Documentation and battery passport part 1 is loaded into a BaSyx repository in
 a CI service container and read back. Loading into AASX Package Explorer is a
 manual release check until it can be automated.
+
+## Dictionary conformance witness
+
+The P-402 witness in `backend/tests/fixtures/p402/five-json.aasx` holds 130 ConceptDescriptions and 54 ECLASS IDs. Pin it by SHA-256 with the dictionary release digest. `0173-1#02-AAO677#004` must stay a Property and `0112//2///61360_7#CBA031#001` must stay a MultiLanguageProperty through every hop. Extend the comparison to the eight-guide Loopline battery, then to the [authorised five-category corpus](10-dictionary-qualification.md). Each run records release IDs, both digests, the adapter version and the build digest. A missing class, digest or log counts as a failure.

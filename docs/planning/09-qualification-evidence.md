@@ -73,3 +73,5 @@ A separate invocation of the opt-in lab tests passed all 16 receiver checks and 
 ## Source
 
 [Dataspace qualification plan](08-dataspace-qualification.md)
+
+[ECLASS and IEC CDD qualification plan](10-dictionary-qualification.md)

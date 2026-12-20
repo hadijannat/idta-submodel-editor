@@ -1,8 +1,7 @@
 # 3. Architecture Decisions
 
 **Status.** The product owner decided to retain dataspace integration on
-20 December 2026. ADR-006 records that scope decision. Its design, the separate
-SAMM proposal and the other records remain **Proposed**. A new record supersedes
+20 December 2026. ADR-006 records that scope decision. ADR-009 records the decision to include ECLASS and IEC CDD. Both architectures, the separate SAMM proposal and the other records remain **Proposed**. A new record supersedes
 a previously accepted design.
 
 | Record | Decision in one line |
@@ -15,6 +14,7 @@ a previously accepted design.
 | [ADR-006](#adr-006-publishing-and-samm) | Keep dataspace, Policy Builder and sandbox. Use verified repository storage before exchange. Decide SAMM independently |
 | [ADR-007](#adr-007-package-layout) | One installable core package with optional extras; the PLC bridge moves out |
 | [ADR-008](#adr-008-background-work) | Local tasks may run in process. Exchange requires durable operations and isolated workers |
+| [ADR-009](#adr-009-dictionary-access-and-provenance) | Support both dictionaries in both editors, with organisation-specific rights and reviewed mappings |
 
 ---
 
@@ -230,3 +230,13 @@ retryable local jobs and refuse external exchange. The exchange profile uses
 PostgreSQL, a transactional outbox, an isolated queue and workers, idempotent
 operation IDs and remote reconciliation. A broker acknowledgement alone cannot
 complete an exchange. The sandbox stays isolated from these providers.
+
+## ADR-009 Dictionary access and provenance
+
+**Status.** Accepted for scope. The architecture is proposed.
+
+**Accepted scope.** Support ECLASS and IEC CDD in both editors next to DS0–DS6. The Policy Builder and sandbox remain. Dictionary work is estimated separately and qualified jointly with the [dataspace work](10-dictionary-qualification.md).
+
+**Proposed architecture.** Releases are imported offline into an immutable per-organisation store with digest binding. An optional online adapter needs credentials, a cache policy and a spending cap. Use authorised IEC CDD exports or an explicitly configured gateway to those releases. Each response records the release ID, digest and adapter version.
+
+**Consequences.** Online use stays synthetic until a licence and certificate exist. Caches expire with their release and are deleted on revocation. A missing licence holds the affected gate.
