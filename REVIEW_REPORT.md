@@ -9,6 +9,19 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM6c · 2026-12-20
+
+- Added 62 new tests.
+- 455 semantic tests pass.
+- 763 selected tests pass on Python 3.11 and on Python 3.14.
+- Clean SEM6c backend suite passed 5,698 with 23 skips on the tested SEM6b base.
+- Both providers were exercised with an actual local signed OIDC token and JWKS.
+- Both providers were exercised with local mTLS.
+- Strict `confirm: true` handling now resolves the Pydantic `Literal[True]` ambiguity.
+- A missing permission produces no outbound request.
+- A wrong org produces no outbound request.
+- No vendor access was used.
+
 ### DS1f.1 · 2026-12-20
 
 - 91 tests pass, including 2 SIGKILL process deaths before and after commit. A kill before commit leaves zero rows. A kill after commit leaves one complete row set. Integrity and foreign key checks stay clean and staged blobs remain readable.

@@ -410,3 +410,55 @@ The top-level keys must be exactly `format`, `release` and `property`. The relea
 - Rights and config are rechecked after fetch and after store.
 - Errors collapse to `unavailable` or `budget`, with no secrets in output.
 - Results are marked `internalUseOnly` and are never embeddable.
+
+## Authenticated online property lookup
+
+### Feature gates
+
+All of `oidc_enabled`, `semantic_enabled` and `semantic_online_enabled = true` are required. `semantic_online_root` must be an absolute, existing, fully resolved directory. A missing gate returns 404. An unusable root returns 503.
+
+### Permissions
+
+Tokens need a non-empty `sub`, an integer future `exp`, a safe `org` and a `permissions` list containing `semantic:private:read` and `semantic:private:online`. Expiry is rechecked before and after each outbound call.
+
+### Cache and storage rights
+
+Cache and budget state live under `<root>/<org>/<provider>`. Every directory level must pass the store permission check and resolve without symlinks. The CLI runs on POSIX only.
+
+### App routes
+
+- `GET /api/semantic/private/online/status`
+- `POST /api/semantic/private/online` with `application/json`, a 2048-byte limit and no query parameters
+
+Fictional request body `{"provider": "eclass", "identifier": "0173-1#02-ZZZ999#001", "release": "0173-1#11-ECLASS14.0#001", "confirm": true}`
+
+### CLI paths
+
+- `python backend/scripts/semantic_online.py status --root /srv/sem-online --org acme --provider eclass`
+- `python backend/scripts/semantic_online.py purge-cache --root /srv/sem-online --org acme --provider iec_cdd`
+
+### Lookup side effects
+
+Each accepted lookup may contact the provider, consume daily and per-minute budget, and write a cache entry. A token that expires during a lookup causes a 401 response even if the request has already consumed quota. An exhausted budget returns 429.
+
+### Revocation sequence
+
+1. Disable `semantic_online_enabled` and reload the service configuration. Confirm the routes return 404.
+2. Drain by waiting for in-flight requests to finish.
+3. Purge with `purge-cache` for each org and provider.
+
+Purge removes cached rows while preserving quota counters. Secure erasure and backup retention require separate storage controls.
+
+### Private headers
+
+`Cache-Control: no-store, private`, `Pragma: no-cache`, `Vary: Authorization`, `X-Robots-Tag: noindex`, `Content-Security-Policy: frame-ancestors 'none'`. Responses to 401 add `WWW-Authenticate: Bearer`.
+
+### Limitations
+
+- Error messages are generic.
+- Providers are limited to `eclass` and `iec_cdd`.
+- The routes are excluded from the OpenAPI schema.
+
+### Legacy gateway deprecation
+
+The legacy `eclass_online` gateway is deprecated and limited to dev and demo use. It runs only with `env = development`, `semantic_demo_enabled`, `semantic_eclass_online_enabled` and OIDC disabled.

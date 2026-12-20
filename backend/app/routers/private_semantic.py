@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Security
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.config import get_settings
 from app.dependencies import (
@@ -27,11 +27,14 @@ from app.services.semantic.private_service import (
     lookup,
 )
 from app.services.semantic.releases import ReleaseStore, safe_org
+from app.services.semantic import online_service
 
 router = APIRouter(prefix="/private", include_in_schema=False)
 
 _READ = "semantic:private:read"
 _HIST = "semantic:private:history"
+_ONLINE = "semantic:private:online"
+_ONLINE_LIMIT = 2048
 _PROVIDERS = ("eclass", "iec_cdd")
 _BODY_LIMIT = 16 * 1024
 _HEADERS = {
@@ -52,7 +55,10 @@ class Principal(BaseModel):
 
 def _fail(code: int, msg: str) -> HTTPException:
     # Generic messages only; never echo input, claims, paths or parser details.
-    return HTTPException(code, msg, headers=dict(_HEADERS))
+    h = dict(_HEADERS)
+    if code == 401:
+        h["WWW-Authenticate"] = "Bearer"
+    return HTTPException(code, msg, headers=h)
 
 
 def _ok(payload: dict[str, Any]) -> JSONResponse:
@@ -82,6 +88,14 @@ async def require_private(
     validator: Annotated[OIDCValidator | None, Depends(get_oidc_validator)] = None,
 ) -> Principal:
     _store()  # feature gates first; fail closed with 404
+    return await _authenticate(request, credentials, validator)
+
+
+async def _authenticate(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None,
+    validator: OIDCValidator | None,
+) -> Principal:
     if request.query_params:
         raise _fail(400, "Invalid request.")
     if credentials is None:
@@ -159,6 +173,7 @@ async def private_releases(
 ) -> JSONResponse:
     store = _store()
     data = await run_in_threadpool(_summary, store, p.org, _HIST in p.permissions)
+    _live(p)
     return _ok(data)
 
 
@@ -190,4 +205,127 @@ async def private_lookup(
         raise _fail(404, "Not found.") from None
     except Exception:
         raise _fail(409, "Lookup unavailable.") from None
+    _live(p)
+    return _ok(result)
+
+
+class OnlineLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    provider: Literal["eclass", "iec_cdd"]
+    identifier: str = Field(min_length=1, max_length=256)
+    release: str = Field(min_length=1, max_length=128)
+    confirm: Literal[True]
+
+
+def _online_root() -> Path:
+    s = get_settings()
+    root: Path | None = getattr(s, "semantic_online_root", None)
+    if not (
+        s.oidc_enabled
+        and s.semantic_enabled
+        and getattr(s, "semantic_online_enabled", False) is True
+        and isinstance(root, Path)
+    ):
+        raise _fail(404, "Not found.")
+    try:
+        ok = root.is_absolute() and root.is_dir() and root.resolve() == root
+    except Exception:
+        ok = False
+    if not ok:
+        raise _fail(503, "Online lookup unavailable.")
+    return root
+
+
+def _live(p: Principal) -> None:
+    if p.exp <= int(time.time()):
+        raise _fail(401, "Authentication required.")
+
+
+def _resolve_live(p: Principal, root: Path, body: OnlineLookup) -> Any:
+    _live(p)
+    result = online_service.resolve(
+        root, p.org, body.provider, body.identifier, body.release
+    )
+    _live(p)
+    return result
+
+
+async def require_online(
+    request: Request,
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None, Security(security)
+    ] = None,
+    validator: Annotated[OIDCValidator | None, Depends(get_oidc_validator)] = None,
+) -> Principal:
+    request.state.online_root = _online_root()  # single disabled gate, 404
+    p = await _authenticate(request, credentials, validator)
+    if _ONLINE not in p.permissions:
+        raise _fail(403, "Forbidden.")
+    _live(p)
+    return p
+
+
+def _online_status(root: Path, org: str) -> dict[str, Any]:
+    items: list[dict[str, Any]] = []
+    for prov in _PROVIDERS:
+        try:
+            st = online_service.status(root, org, prov)
+            items.append(
+                {
+                    "provider": prov,
+                    "health": "ready",
+                    "release": st["release"],
+                    "remainingDaily": st["remainingDaily"],
+                    "remainingMinute": st["remainingMinute"],
+                    "cachedCount": st["cachedCount"],
+                }
+            )
+        except Exception:
+            items.append({"provider": prov, "health": "unavailable"})
+    return {"providers": items}
+
+
+@router.get("/online/status")
+async def private_online_status(
+    request: Request,
+    p: Annotated[Principal, Depends(require_online)],
+) -> JSONResponse:
+    data = await run_in_threadpool(_online_status, request.state.online_root, p.org)
+    _live(p)
+    return _ok(data)
+
+
+@router.post("/online")
+async def private_online(
+    request: Request, p: Annotated[Principal, Depends(require_online)]
+) -> JSONResponse:
+    root = request.state.online_root
+    if (
+        request.headers.get("content-type", "").split(";")[0].strip()
+        != "application/json"
+    ):
+        raise _fail(415, "Unsupported media type.")
+    try:
+        raw = await _read_limited(request, _ONLINE_LIMIT)
+    except HTTPException as e:
+        raise _fail(e.status_code, "Invalid request.") from None
+    try:
+        data = _strict_json(raw.decode("utf-8", "strict"))
+        if not isinstance(data, dict) or data.get("confirm") is not True:
+            raise ValueError
+        body = OnlineLookup.model_validate(data, strict=True)
+    except (ValueError, UnicodeDecodeError, RecursionError, ValidationError):
+        raise _fail(422, "Invalid request.") from None
+    _live(p)
+    try:
+        result = await run_in_threadpool(_resolve_live, p, root, body)
+    except HTTPException:
+        raise
+    except online_service.OnlineError as e:
+        if str(e) == "budget":
+            raise _fail(429, "Rate limit exceeded.") from None
+        raise _fail(503, "Online lookup unavailable.") from None
+    except Exception:
+        raise _fail(503, "Online lookup unavailable.") from None
+    _live(p)
     return _ok(result)

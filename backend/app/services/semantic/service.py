@@ -46,7 +46,13 @@ class SemanticService:
                 cert_path=settings.eclass_cert_path,
                 key_path=settings.eclass_key_path,
                 cert_password=settings.eclass_cert_password,
-                enabled=enabled and settings.semantic_eclass_online_enabled,
+                enabled=(
+                    enabled
+                    and settings.semantic_eclass_online_enabled
+                    and settings.env == "development"
+                    and settings.semantic_demo_enabled
+                    and not settings.oidc_enabled
+                ),
                 cache_ttl_seconds=settings.semantic_cache_ttl_seconds,
                 cache_max_entries=settings.semantic_cache_max_entries,
                 search_rate_limit=settings.semantic_search_rate_limit_per_min,

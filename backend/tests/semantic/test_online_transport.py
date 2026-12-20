@@ -3,6 +3,18 @@
 
 from __future__ import annotations
 
+import hashlib
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+from jwt.algorithms import RSAAlgorithm
+
+from app.config import get_settings
+from app.dependencies import OIDCValidator, get_oidc_validator
+from app.main import app
+from app.routers import private_semantic as ps
+
 import datetime as dt
 import json
 import os
@@ -472,31 +484,7 @@ def test_service_resolve_end_to_end(pki, serve, tmp_path, prov):
     good = _org(base, pki, prov)
     c = online_config.load(base, "org-a", prov, int(time.time()))
     rel = c.release
-    if prov == "eclass":
-        ident, path = ECLASS_ID, ECLASS_PATH
-        body = json.dumps(
-            {
-                "irdi": ident,
-                "release": rel,
-                "preferredName": {"en": "FictionLength"},
-                "definition": {"en": "Fiction only."},
-                "propertyType": "non-dependent",
-                "propertyDataType": "String",
-            }
-        ).encode()
-    else:
-        ident, path = IEC_ID, IEC_PATH
-        body = json.dumps(
-            {
-                "format": "studio-iec-cdd-property/1",
-                "release": rel,
-                "property": {
-                    "canonicalId": ident,
-                    "kind": "property",
-                    "preferredName": {"en": "FictionWidth"},
-                },
-            }
-        ).encode()
+    ident, path, body = _synthetic(prov, rel)
     secrets = [(pki / "client.key").read_text()]
 
     seen = serve(c, _http(body))
@@ -505,7 +493,7 @@ def test_service_resolve_end_to_end(pki, serve, tmp_path, prov):
     assert len(gets) == 1
     assert gets[0].split(b"\r\n", 1)[0] == f"GET {path} HTTP/1.1".encode()
     assert r["cached"] is False and r["entry"]["canonicalId"] == ident
-    assert r["sourceSha256"] == __import__("hashlib").sha256(body).hexdigest()
+    assert r["sourceSha256"] == hashlib.sha256(body).hexdigest()
     assert r["release"] == rel and r["provider"] == prov
     assert r["internalUseOnly"] is True and r["embeddable"] is False
     if prov == "iec_cdd":
@@ -624,3 +612,144 @@ def test_deadline_trickled_partial_body(pki, serve, monkeypatch):
         _finish(lsock, t, stop)
     assert len(seen) == 1
     assert seen[0].startswith(f"GET {IEC_PATH} HTTP/1.1\r\n".encode())
+
+
+_ISS, _AUD, _KID = "https://idp.test.invalid", "semantic-api", "k1"
+_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_JWK = {**RSAAlgorithm.to_jwk(_KEY.public_key(), as_dict=True), "kid": _KID}
+
+
+def _tok(org="org-a", perms=(ps._READ, ps._ONLINE)):
+    c = {
+        "iss": _ISS,
+        "aud": _AUD,
+        "sub": "u-1",
+        "org": org,
+        "exp": int(time.time()) + 600,
+        "permissions": list(perms),
+    }
+    return {
+        "Authorization": "Bearer "
+        + jwt.encode(c, _KEY, algorithm="RS256", headers={"kid": _KID})
+    }
+
+
+def _synthetic(prov, rel):
+    if prov == "eclass":
+        return (
+            ECLASS_ID,
+            ECLASS_PATH,
+            json.dumps(
+                {
+                    "irdi": ECLASS_ID,
+                    "release": rel,
+                    "preferredName": {"en": "FictionLength"},
+                    "definition": {"en": "Fiction only."},
+                    "propertyType": "non-dependent",
+                    "propertyDataType": "String",
+                }
+            ).encode(),
+        )
+    return (
+        IEC_ID,
+        IEC_PATH,
+        json.dumps(
+            {
+                "format": "studio-iec-cdd-property/1",
+                "release": rel,
+                "property": {
+                    "canonicalId": IEC_ID,
+                    "kind": "property",
+                    "preferredName": {"en": "FictionWidth"},
+                },
+            }
+        ).encode(),
+    )
+
+
+@pytest.fixture
+def online_api(tmp_path, monkeypatch):
+    base = type(tmp_path)(os.path.realpath(tmp_path)) / "online-api"
+    base.mkdir()
+    settings = get_settings()
+    for name, value in dict(
+        oidc_enabled=True,
+        semantic_enabled=True,
+        oidc_issuer_url=_ISS,
+        oidc_audience=_AUD,
+        semantic_online_enabled=True,
+        semantic_online_root=base,
+    ).items():
+        monkeypatch.setattr(settings, name, value)
+    validator = OIDCValidator(settings)
+    validator._jwks_cache = {"keys": [_JWK]}
+    monkeypatch.setitem(app.dependency_overrides, get_oidc_validator, lambda: validator)
+    yield base, TestClient(app)
+
+
+@pytest.mark.parametrize("prov", ["eclass", "iec_cdd"])
+def test_api_online_end_to_end(pki, serve, online_api, prov):
+    base, client = online_api
+    _org(base, pki, prov)
+    c = online_config.load(base, "org-a", prov, int(time.time()))
+    ident, path, body = _synthetic(prov, c.release)
+    seen = serve(c, _http(body))
+    req = {"provider": prov, "identifier": ident, "release": c.release, "confirm": True}
+
+    st = client.get("/api/semantic/private/online/status", headers=_tok())
+    assert st.status_code == 200
+    item = {i["provider"]: i for i in st.json()["providers"]}[prov]
+    assert item["health"] == "ready" and item["remainingDaily"] == 10
+
+    # strict: string "true" refused before any network
+    bad = client.post(
+        "/api/semantic/private/online", headers=_tok(), json={**req, "confirm": "true"}
+    )
+    assert bad.status_code == 422 and _gets(seen) == []
+
+    # missing online permission: 403, no network
+    r = client.post(
+        "/api/semantic/private/online",
+        headers=_tok(perms=("semantic:private:read",)),
+        json=req,
+    )
+    assert r.status_code == 403 and _gets(seen) == []
+
+    # org-b with correct permission cannot use org-a config
+    r = client.post("/api/semantic/private/online", headers=_tok("org-b"), json=req)
+    assert r.status_code == 503 and _gets(seen) == []
+    st_b = client.get(
+        "/api/semantic/private/online/status", headers=_tok("org-b")
+    ).json()["providers"]
+    assert all(i["health"] == "unavailable" for i in st_b)
+
+    r = client.post("/api/semantic/private/online", headers=_tok(), json=req)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    gets = _gets(seen)
+    assert len(gets) == 1
+    assert gets[0].split(b"\r\n", 1)[0] == f"GET {path} HTTP/1.1".encode()
+    assert d["cached"] is False and d["entry"]["canonicalId"] == ident
+    assert d["sourceSha256"] == hashlib.sha256(body).hexdigest()
+
+    # cache hit: no new GET, budget charged once
+    r2 = client.post("/api/semantic/private/online", headers=_tok(), json=req)
+    assert r2.status_code == 200 and r2.json()["cached"] is True
+    assert len(_gets(seen)) == 1
+    item = {
+        i["provider"]: i
+        for i in client.get(
+            "/api/semantic/private/online/status", headers=_tok()
+        ).json()["providers"]
+    }[prov]
+    assert item["remainingDaily"] == 9 and item["cachedCount"] == 1
+
+    # daily budget exhausted -> 429, no GET
+    _org(base, pki, prov, daily_limit=1)
+    r3 = client.post(
+        "/api/semantic/private/online",
+        headers=_tok(),
+        json={**req, "identifier": ident[:-1] + "2"},
+    )
+    assert r3.status_code == 429 and len(_gets(seen)) == 1
+    assert "PRIVATE KEY" not in r.text + r2.text + r3.text
