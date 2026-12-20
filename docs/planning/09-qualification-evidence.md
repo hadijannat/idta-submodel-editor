@@ -51,7 +51,8 @@ A separate invocation of the opt-in lab tests passed all 16 receiver checks and 
 
 | Work | State | Evidence | Outstanding |
 |---|---|---|---|
-| SEM1 · FTS5 import and exact lookup | Verified locally | 32 semantic tests pass on Python 3.11 and 3.14 · `backend/tests/semantic/test_dictionary_index.py` | Next changes are direct offline CSV handling outside this index and replacing misleading samples |
+| SEM1 · FTS5 import and exact lookup | Verified locally | `02244ed` · 32 semantic tests pass on Python 3.11 and 3.14 · `backend/tests/semantic/test_dictionary_index.py` | See SEM2 for direct files and isolation |
+| SEM2 · Local ECLASS and IEC CDD sources | Verified locally | 60 semantic tests on each of Python 3.11 and 3.14 · 6 API tests with demo disabled and 6 with it enabled · [operator setup](../semantic/indexing.md) | No authoritative releases or live dictionary access in this test |
 
 ## Boundaries
 

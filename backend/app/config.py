@@ -65,6 +65,7 @@ class Settings(BaseSettings):
 
     # Semantic dictionary lookup
     semantic_enabled: bool = True
+    semantic_demo_enabled: bool = False
     semantic_prefer_iri: bool = True
     semantic_embed_concept_descriptions: bool = False
     semantic_eclass_offline_enabled: bool = True

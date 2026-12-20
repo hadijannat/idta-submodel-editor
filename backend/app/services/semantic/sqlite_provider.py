@@ -25,13 +25,16 @@ class SQLiteSemanticProvider:
         self._db_path = db_path
         self._enabled = enabled
         self._status_reason: str | None = None
+        self._available = False
         self._validate_db()
 
     def status(self) -> tuple[str, str | None]:
         if not self._enabled:
             return ("disabled", self._status_reason or "disabled by configuration")
+        if not self._available:
+            return ("error", self._status_reason or "index unavailable")
         if not self._db_path.exists():
-            return ("error", self._status_reason or "index not found")
+            return ("error", "index file not found")
         return ("ready", None)
 
     async def search(
@@ -42,14 +45,14 @@ class SQLiteSemanticProvider:
         limit: int,
         offset: int,
     ) -> tuple[list[SemanticEntry], int]:
-        if not self._enabled:
+        if not self._enabled or not self._available:
             return ([], 0)
 
         query = q.strip()
         if not query:
             return ([], 0)
         terms = [t for t in query.split() if t]
-        query = " AND ".join('"' + t.replace('"', '""') + '"' for t in terms)
+        query = " AND ".join('"' + t.replace('"', '""') + '"*' for t in terms)
 
         where_clause = "" if kind is None else "AND e.kind = ?"
         count_params = [query]
@@ -87,7 +90,7 @@ class SQLiteSemanticProvider:
         return results, total
 
     async def resolve(self, identifier: str, lang: str) -> SemanticEntry | None:
-        if not self._enabled:
+        if not self._enabled or not self._available:
             return None
 
         lookup = identifier.strip()
@@ -115,17 +118,17 @@ class SQLiteSemanticProvider:
         if not self._enabled:
             self._status_reason = "disabled by configuration"
             return
-        if not self._db_path.exists():
-            self._enabled = False
-            self._status_reason = f"index not found at {self._db_path}"
+        if not self._db_path.is_file():
+            self._status_reason = "index file not found"
             return
         try:
             with self._connect() as conn:
                 conn.execute("SELECT 1 FROM semantic_entries LIMIT 1")
                 conn.execute("SELECT 1 FROM semantic_fts LIMIT 1")
         except sqlite3.Error as exc:
-            self._enabled = False
-            self._status_reason = f"invalid index: {exc}"
+            self._status_reason = f"invalid index ({type(exc).__name__})"
+            return
+        self._available = True
 
 
 def _row_to_entry(

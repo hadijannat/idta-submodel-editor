@@ -19,6 +19,7 @@ class SemanticProviderInfo(BaseModel):
     label: str
     status: SemanticProviderStatus
     reason: str | None = None
+    demo: bool = False
 
 
 class SemanticEntry(BaseModel):

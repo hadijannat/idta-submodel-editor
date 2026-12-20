@@ -102,7 +102,7 @@ export async function isDataspaceServiceAvailable(
 // ============================================================================
 
 // Synthetic records for optional mock-only tests. The default lookup suite
-// exercises the backend's eclass_sample.json directly without these helpers.
+// tests the offline service and its explicit fictional demo without mocks.
 const temperatureSensor = mockProperty(
   '0173-1#02-AAH123#001',
   'Temperature sensor',

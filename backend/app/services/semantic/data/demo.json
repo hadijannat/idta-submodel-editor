@@ -1,0 +1,47 @@
+[
+  {
+    "canonicalId": "urn:demo:torque",
+    "kind": "property",
+    "preferredName": {
+      "en": "Torque"
+    },
+    "definition": {
+      "en": "Fictional demo entry: rotational force example."
+    },
+    "synonyms": [
+      "turning moment (demo)"
+    ],
+    "datatypeHint": "xs:double",
+    "unitHint": "N·m"
+  },
+  {
+    "canonicalId": "urn:demo:rated-voltage",
+    "kind": "property",
+    "preferredName": {
+      "en": "Rated voltage"
+    },
+    "definition": {
+      "en": "Fictional demo entry: nominal voltage example."
+    },
+    "synonyms": [
+      "nominal voltage (demo)"
+    ],
+    "datatypeHint": "xs:double",
+    "unitHint": "V"
+  },
+  {
+    "canonicalId": "urn:demo:pump",
+    "kind": "class",
+    "preferredName": {
+      "en": "Pump"
+    },
+    "definition": {
+      "en": "Fictional demo entry: example device class."
+    },
+    "synonyms": [
+      "demo pump"
+    ],
+    "datatypeHint": null,
+    "unitHint": null
+  }
+]

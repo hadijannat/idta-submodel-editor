@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Dictionary source isolation · 2026-12-20
+
+**P1** Missing sources in `backend/app/services/semantic/service.py` previously selected sample data. The two misleading samples have been removed. Only an explicit development provider can resolve fictional examples. Direct JSON, CSV and SQLite read UTF-8 data with shared validation. Each language map contributes text values to the search index. Regression coverage includes identifier collisions, absent and malformed sources, punctuation, and the risk of returning “Torque” for a real manufacturer identifier. All 60 semantic tests passed on Python 3.11 and 3.14. Six API tests passed with demo mode off and again with it on.
+
 ### Dictionary index repair · 2026-12-20
 
 **P1** Reproduced the `T.preferred_name` error during the FTS5 rebuild and verified 32 semantic tests passing on Python 3.11 and 3.14. Direct offline CSV handling outside this index and replacing misleading samples are separate next changes.

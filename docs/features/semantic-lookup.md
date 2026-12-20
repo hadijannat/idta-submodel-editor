@@ -44,6 +44,7 @@ The offline index supports JSON/CSV and SQLite FTS. See: [indexing.md](../semant
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `SEMANTIC_ENABLED` | Enable semantic lookup | true |
+| `SEMANTIC_DEMO_ENABLED` | List a separate fictional demo provider only in development | false |
 | `SEMANTIC_PREFER_IRI` | Prefer IRI when available | true |
 | `SEMANTIC_ECLASS_OFFLINE_ENABLED` | Enable ECLASS offline index | true |
 | `SEMANTIC_IEC_CDD_OFFLINE_ENABLED` | Enable IEC CDD offline index | true |
