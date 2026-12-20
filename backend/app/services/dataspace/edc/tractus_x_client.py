@@ -99,6 +99,26 @@ EDC_CONTEXT = {
 # ---------------------------------------------------------------------------
 
 
+def catalog_datasets(catalog: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read compact or expanded DCAT without treating an error page as an empty catalog."""
+    for key in ("dcat:dataset", "dataset", EDC_CONTEXT["dcat"] + "dataset"):
+        if key in catalog:
+            value = catalog[key]
+            if isinstance(value, dict):
+                return [value]
+            if isinstance(value, list) and all(isinstance(item, dict) for item in value):
+                return value
+            raise EDCClientError("Invalid catalog datasets")
+
+    # JSON-LD may omit the dataset property of an empty catalog.
+    types = catalog.get("@type", [])
+    if isinstance(types, str):
+        types = [types]
+    if isinstance(types, list) and any(t in ("dcat:Catalog", EDC_CONTEXT["dcat"] + "Catalog") for t in types):
+        return []
+    raise EDCClientError("Missing catalog datasets")
+
+
 class TractusXClient:
     """
     Client for Tractus-X EDC Management API.
@@ -831,10 +851,7 @@ class TractusXClient:
             EDCNegotiationError: If negotiation initiation fails
             EDCClientError: For other errors
         """
-        logger.info(
-            "Initiating EDC contract negotiation with %s",
-            counter_party_address,
-        )
+        logger.info("Initiating EDC contract negotiation")
 
         client = await self._get_client()
 
@@ -862,17 +879,14 @@ class TractusXClient:
                 response, "Initiate negotiation", resource_type="negotiation"
             )
 
-            if result is None:
+            negotiation_id = (result.get("@id") or result.get("id")) if isinstance(result, dict) else None
+            if not isinstance(negotiation_id, str) or not negotiation_id.strip():
                 raise EDCNegotiationError(
-                    "Negotiation initiation returned no result",
+                    "Negotiation initiation returned no valid ID",
                     status_code=response.status_code,
-                    response_body=response.text,
                 )
 
-            logger.info(
-                "Successfully initiated EDC negotiation: %s",
-                result.get("@id", "unknown"),
-            )
+            logger.info("Successfully initiated EDC negotiation")
             return result
         except httpx.HTTPError as e:
             logger.error("Failed to initiate EDC negotiation: %s", str(e))
@@ -1138,7 +1152,7 @@ class TractusXClient:
         Returns:
             Catalog response containing DCAT datasets
         """
-        logger.info("Requesting EDC catalog from %s", counter_party_address)
+        logger.info("Requesting EDC catalog")
 
         client = await self._get_client()
 
@@ -1162,16 +1176,10 @@ class TractusXClient:
             )
             result = await self._handle_response(response, "Request catalog")
 
-            if result is None:
-                return {
-                    "@type": "dcat:Catalog",
-                    "dcat:dataset": [],
-                }
-
-            logger.info(
-                "Received EDC catalog with %d datasets",
-                len(result.get("dcat:dataset", result.get("dataset", []))),
-            )
+            if not isinstance(result, dict):
+                raise EDCClientError("Invalid catalog response", status_code=response.status_code)
+            datasets = catalog_datasets(result)
+            logger.info("Received EDC catalog with %d datasets", len(datasets))
             return result
         except httpx.HTTPError as e:
             logger.error("Failed to request EDC catalog: %s", str(e))
@@ -1216,14 +1224,7 @@ class TractusXClient:
             query_spec=query_spec,
         )
 
-        # Extract datasets from catalog
-        datasets = catalog.get("dcat:dataset", catalog.get("dataset", []))
-
-        # Ensure it's a list
-        if isinstance(datasets, dict):
-            datasets = [datasets]
-
-        return datasets
+        return catalog_datasets(catalog)
 
     # -------------------------------------------------------------------------
     # Transfer Process

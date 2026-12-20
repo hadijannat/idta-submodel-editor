@@ -91,7 +91,7 @@ check selectors, storage, worker queues and the intended network policy.
 | Workload | What to verify |
 |---|---|
 | API | Supply an actual backend image and a frontend image. The example registry is a placeholder. Use the same backend image for the API, worker, worker startup check and Beat. Keep the existing production secret and OIDC checks enabled. |
-| Redis | The broker and result backend use the same rendered Service on port 6379. The Redis process writes an append-only log to its own claim. Test recovery of outstanding jobs before relying on the storage. |
+| Redis | The broker and result backend use the same rendered Service on port 6379. The Redis process writes an append-only log to its own claim. The readiness probe rejects a loading response while the log is restored. Test recovery of outstanding jobs before relying on the storage. |
 | Worker | The startup check waits for the API's readiness endpoint. The worker consumes only `dataspace` and mounts only the `dataspace` directory of the API claim. It uses the same EDC management URL and runtime switches as the API. The targeted readiness ping requires Redis. Repeated ping failures mark the worker unready without terminating in-flight work. Kubernetes restarts the container if Celery exits. |
 | Beat | Run one scheduler per broker. It queues a connection health check every five minutes. Its local schedule file is temporary. Check the worker logs for actual execution. A successful dispatch alone cannot establish connector health. |
 | Registry and connector | PostgreSQL creates the registry and EDC users on first initialization. The DTR uses its bundled Liquibase migrations. The EDC control plane waits for PostgreSQL and Vault. The data plane waits for the control plane. Both expose startup, readiness and liveness under `/api/check/` on their default ports. |
@@ -114,7 +114,9 @@ relabel pods. The component's [NetworkPolicy](https://kubernetes.io/docs/concept
 restricts ingress by namespace-local pod labels and port. It needs a network
 plugin that enforces policies. Other policies can add access. Verify blocked
 and permitted connections in the target environment and restrict egress
-separately. Keep component ports private. For a local Mnestix session, use
+separately. Keep component ports private. The existing editor Ingress still routes
+`/api`. Disable public ingress or restrict it to authenticated operators before
+enabling the sandbox. For a local Mnestix session, use
 an authorized loopback-only port forward. A direct DTR test uses
 `/api/v3/shell-descriptors` and the configured owning tenant. Sandbox
 publication in the editor still changes only its own records.
@@ -439,8 +441,8 @@ authorize partner traffic. Saving a provider only records the address.
 For catalog requests and negotiations the operator must set
 `EDC_ALLOWED_PROVIDER_URLS` on the API to a JSON array of exact DSP URLs,
 for example `["https://provider.example.org/api/v1/dsp"]`. The default is
-`[]`. Treat a trailing slash as part of the provider address. Use trusted
-endpoints, restrict connector egress and protect the editor with authentication.
+`[]`. Treat a trailing slash as part of the provider address. Use trusted,
+credential-free endpoints, restrict connector egress and protect the editor with authentication.
 
 The catalog client requires a Tractus-X connection, a configured management
 key and the same saved control plane URL as the health check. It ignores
@@ -448,7 +450,9 @@ keys in stored metadata. The provider address is in the request body.
 Only the configured management API receives the key. After an endpoint or
 permission change, recheck operator settings before retrying. If a
 negotiation can no longer be refreshed, its last saved state remains visible.
-A redirect never confirms a catalog request or negotiation.
+A redirect never confirms a catalog request or negotiation. The API reports a
+request failure for unreadable catalog JSON and malformed dataset containers.
+A typed, empty DCAT catalog can omit the dataset property.
 
 ---
 

@@ -18,7 +18,11 @@ from typing import Any
 from app.config import get_settings
 from app.services.dataspace.connection_manager import ConnectionManager
 from app.services.dataspace.edc.credentials import management_key
-from app.services.dataspace.edc.tractus_x_client import EDCClientError, TractusXClient
+from app.services.dataspace.edc.tractus_x_client import (
+    EDCClientError,
+    TractusXClient,
+    catalog_datasets,
+)
 from app.services.dataspace.models import (
     ConnectionStatus,
     ContractNegotiation,
@@ -310,13 +314,9 @@ class CatalogService:
                     counter_party_id=provider_bpn,
                     query_spec=query_spec,
                 )
+            datasets = catalog_datasets(catalog)
         except EDCClientError as exc:
             raise CatalogServiceError("EDC catalog request failed") from exc
-
-        # Extract datasets
-        datasets = catalog.get("dcat:dataset", catalog.get("dataset", []))
-        if isinstance(datasets, dict):
-            datasets = [datasets]
 
         # Transform to domain models
         offers = []

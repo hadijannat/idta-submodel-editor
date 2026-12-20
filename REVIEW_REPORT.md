@@ -30,6 +30,11 @@ The worker runs in the foreground and container restarts follow process
 exit. Upgrade instructions keep workers and Beat stopped until the API
 rollout and saved switch verification finish.
 
+**P2 · Resolved.** A bare Redis ping returned exit status zero during a slow
+append-only recovery even though the reply said `LOADING`. Readiness now
+uses `redis-cli -e ping` and liveness stays independent. A local Redis 7
+reload rejected readiness until all 400 synthetic keys were available.
+
 **P2 · Resolved.** The old address check accepted a misspelled Service,
 a wrong namespace and an unserved port. The checker now rejects each one,
 checks required references including `envFrom`, and redacts Secret-derived
@@ -46,7 +51,8 @@ a request. The client now uses the configured management base and shares
 the health check’s endpoint and key checks. Only operator-approved provider
 addresses can start catalog or negotiation traffic. The default list is
 empty. HTTP transport tests cover key scope, rotation, refused redirects,
-negotiation tracking and closure of client sessions.
+malformed response bodies, negotiation persistence and closure of client
+sessions. The client no longer logs full provider URLs for these operations.
 
 **Evidence.** The workflow helper tests cover addresses and redaction.
 `.github/scripts/verify_kubernetes_component.py` checks the actual base and both

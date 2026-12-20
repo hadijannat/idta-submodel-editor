@@ -78,24 +78,20 @@ class TestCatalogServiceSearch:
         return manager
 
     @pytest.fixture
-    def catalog_service(self, mock_connection_manager, temp_dataspace_dir):
-        """Create CatalogService with mocked dependencies."""
-        # Set up providers directory
-        providers_dir = temp_dataspace_dir / "providers"
-        providers_dir.mkdir(parents=True, exist_ok=True)
+    def catalog_settings(self):
+        settings = Settings(
+            edc_api_key="test-api-key",
+            edc_control_plane_url="http://edc:8080/",
+            edc_allowed_provider_urls=("https://provider.test/dsp",),
+            _env_file=None,
+        )
+        with patch("app.services.dataspace.catalog_service.get_settings", return_value=settings):
+            yield settings
+
+    @pytest.fixture
+    def catalog_service(self, mock_connection_manager, temp_dataspace_dir, catalog_settings):
         mock_connection_manager.base_dir = temp_dataspace_dir
-
-        mock_settings = MagicMock()
-        mock_settings.edc_api_key = "test-api-key"
-        mock_settings.edc_control_plane_url = "http://edc:8080/"
-        mock_settings.edc_allowed_provider_urls = ("https://provider.test/dsp",)
-
-        with patch(
-            "app.services.dataspace.catalog_service.get_settings",
-            return_value=mock_settings,
-        ):
-            service = CatalogService(connection_manager=mock_connection_manager)
-            yield service
+        return CatalogService(connection_manager=mock_connection_manager)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -167,7 +163,10 @@ class TestCatalogServiceSearch:
         assert all(session.is_closed for session in sessions)
 
     @pytest.mark.asyncio
-    async def test_real_catalog_client_rechecks_endpoint_after_rotation(self, catalog_service, management_api):
+    async def test_real_catalog_client_rechecks_endpoint_after_rotation(
+        self, catalog_service, management_api, caplog
+    ):
+        caplog.set_level("INFO", logger="app.services.dataspace")
         sent, replies = management_api
         replies.append(httpx.Response(200, json={"dcat:dataset": []}))
         target = "https://provider.test/dsp"
@@ -181,6 +180,7 @@ class TestCatalogServiceSearch:
         assert sent[0].headers["X-Api-Key"] == "test-api-key"
         assert json.loads(sent[0].content)["counterPartyAddress"] == target
         assert b"test-api-key" not in sent[0].content
+        assert target not in caplog.text
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("operation", ["search", "negotiate"])
@@ -199,27 +199,72 @@ class TestCatalogServiceSearch:
         catalog_service.conn_manager.create_negotiation.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_negotiation_and_refresh_use_approved_provider(self, catalog_service, management_api):
+    @pytest.mark.parametrize(
+        "body",
+        [b"proxy error", b"null", b"[]", b'{"error":"unavailable"}',
+         b'{"dcat:dataset":null}', b'{"dataset":[1]}'],
+    )
+    async def test_invalid_success_is_not_an_empty_catalog(self, catalog_service, management_api, body):
+        sent, replies = management_api
+        replies.append(httpx.Response(200, content=body))
+        with pytest.raises(CatalogServiceError, match="catalog request failed"):
+            await catalog_service.search_catalog("id", "https://provider.test/dsp")
+        assert len(sent) == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "payload, expected",
+        [
+            ({"@type": "dcat:Catalog"}, []),
+            ({"@type": ["http://www.w3.org/ns/dcat#Catalog"]}, []),
+            ({"dataset": {"@id": "single"}}, ["single"]),
+            ({"http://www.w3.org/ns/dcat#dataset": [{"@id": "expanded"}]}, ["expanded"]),
+        ],
+    )
+    async def test_catalog_dataset_forms(self, catalog_service, management_api, payload, expected):
+        _, replies = management_api
+        replies.append(httpx.Response(200, json=payload))
+        offers, total = await catalog_service.search_catalog("id", "https://provider.test/dsp")
+        assert total == len(expected)
+        assert [offer.offer_id for offer in offers] == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("result", [["invalid"], {"@id": 123}])
+    async def test_invalid_negotiation_is_not_saved(self, catalog_service, management_api, result):
+        _, replies = management_api
+        replies.append(httpx.Response(201, json=result))
+        with pytest.raises(CatalogServiceError, match="negotiation"):
+            await catalog_service.initiate_negotiation(
+                "id", "https://provider.test/dsp", "offer", "asset", {}
+            )
+        catalog_service.conn_manager.create_negotiation.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_negotiation_and_refresh_use_approved_provider(
+        self, catalog_settings, management_api, store, connection, caplog
+    ):
         sent, replies = management_api
         target = "https://provider.test/dsp"
         replies.extend([
             httpx.Response(201, json={"@id": "neg-1"}),
             httpx.Response(200, json={"state": "AGREED", "contractAgreementId": "agr-1"}),
         ])
-        store = catalog_service.conn_manager
-        stored = store.create_negotiation.return_value
-        stored.connection_id = "id"
-        stored.negotiation_id = "local-id"
-        await catalog_service.initiate_negotiation("id", target, "offer", "asset", {})
-        stored.metadata = store.create_negotiation.call_args.kwargs["metadata"]
-        store.get_negotiation.return_value = stored
-        assert await catalog_service.get_negotiation_status("local-id") is stored
+        caplog.set_level("INFO", logger="app.services.dataspace")
+        store.update_connection(connection, edc_url="http://edc:8080")
+        service = CatalogService(connection_manager=store)
+        negotiation = await service.initiate_negotiation(connection, target, "offer", "asset", {})
+        key = negotiation.negotiation_id
+        assert store.get_negotiation(key).metadata["provider_address"] == target
+        refreshed = await service.get_negotiation_status(key)
+        assert refreshed is not None
+        stored = store.get_negotiation(key)
         assert stored.state == ContractState.AGREED and stored.agreement_id == "agr-1"
         assert [r.url.path for r in sent] == [
             "/management/v3/contractnegotiations", "/management/v3/contractnegotiations/neg-1"
         ]
         assert all(r.url.host == "edc" and r.headers["X-Api-Key"] == "test-api-key" for r in sent)
         assert json.loads(sent[0].content)["counterPartyAddress"] == target
+        assert target not in caplog.text
 
     def test_allowed_provider_urls_are_opt_in(self, monkeypatch):
         monkeypatch.delenv("EDC_ALLOWED_PROVIDER_URLS", raising=False)
