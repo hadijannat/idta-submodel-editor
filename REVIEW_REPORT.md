@@ -104,6 +104,16 @@ were reproduced and covered with regression tests.
   IPv4 loopback address. The Java bridge uses Spring's JSON mapper for
   the BaSyx scalar body. HTTP tests include Unicode and control characters.
 
+- **P1 · Resolved.** A refused edit could restore a pending publication
+  while the first submission also failed. The POST handler now reserves
+  the publication lock before exposing the new row. The regression test
+  overlaps two refusals and then completes a retry.
+- **P1 · Resolved.** An empty audit filter could expose other connections.
+  The API rejects it and applies the owner's scope before counting or paging.
+- **P2 · Resolved.** A delayed sandbox transfer task could reverse a terminal
+  result. Start and stop now share a record lock, preserve the first result
+  and avoid duplicate terminal audit events.
+
 The following entry records the earlier review. This entry supersedes its
 open findings on withdrawal order, competing writes, disabled publication
 jobs, rejected transfer dispatch and placeholder success. The separate Kubernetes integration remains

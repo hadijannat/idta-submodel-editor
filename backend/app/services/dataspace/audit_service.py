@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -118,6 +119,8 @@ class AuditService:
         success: bool | None = None,
         limit: int = 100,
         offset: int = 0,
+        *,
+        allowed_connection_ids: set[str] | None = None,
     ) -> tuple[list[AuditLogEntry], int]:
         """
         List audit entries with optional filters.
@@ -131,11 +134,16 @@ class AuditService:
             success: Filter by success status
             limit: Maximum entries to return
             offset: Number of entries to skip
+            allowed_connection_ids: Restrict visibility before counting and paging.
+                An empty set grants no access. None is the unscoped local view.
 
         Returns:
             Tuple of (entries, total_count)
         """
         entries: list[AuditLogEntry] = []
+
+        if allowed_connection_ids is not None and not allowed_connection_ids:
+            return [], 0
 
         # Determine which files to search
         if start_date and end_date:
@@ -156,7 +164,10 @@ class AuditService:
                 end_date=end_date,
                 success=success,
             )
-            entries.extend(file_entries)
+            if allowed_connection_ids is None:
+                entries.extend(file_entries)
+            else:
+                entries.extend(e for e in file_entries if e.connection_id in allowed_connection_ids)
 
         # Sort by timestamp descending
         entries.sort(key=lambda e: e.timestamp, reverse=True)
@@ -174,7 +185,8 @@ class AuditService:
         date_str = entry.timestamp.strftime("%Y-%m-%d")
         log_file = self.audit_dir / f"{date_str}.jsonl"
 
-        with open(log_file, "a") as f:
+        fd = os.open(log_file, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "a") as f:
             f.write(json.dumps(entry.to_dict()) + "\n")
 
     def _get_files_in_range(
@@ -220,7 +232,7 @@ class AuditService:
                         entry = AuditLogEntry.from_dict(data)
 
                         # Apply filters
-                        if connection_id and entry.connection_id != connection_id:
+                        if connection_id is not None and entry.connection_id != connection_id:
                             continue
                         if event_type and entry.event_type != event_type:
                             continue

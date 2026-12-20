@@ -415,3 +415,59 @@ def test_negotiation_cannot_be_saved_under_a_removed_or_closing_parent(
     with pytest.raises(LookupError):
         store.create_negotiation(connection, "asset", "provider", "consumer")
     assert not list(store.negotiations_dir.glob("*.json"))
+
+
+def test_audit_filters_before_counting_and_paging(client, store, connection):
+    from app.services.dataspace.models import DataspaceType
+
+    other = store.create_connection(DataspaceType.SANDBOX, owner_id="someone")
+    audit = AuditService()
+    for key in [connection, connection, other.connection_id, None]:
+        audit.log_event(
+            event_type=AuditEventType.PUBLICATION_STARTED,
+            action="Starting publication",
+            connection_id=key,
+        )
+    url = "/api/dataspace/audit"
+    assert client.get(url + "?connection_id=").status_code == 422
+    assert (
+        client.get(url, params={"connection_id": other.connection_id}).status_code
+        == 403
+    )
+    for offset in range(2):
+        page = client.get(url, params={"limit": 1, "offset": offset}).json()
+        assert page["total"] == 2 and page["has_more"] == (offset == 0)
+        assert [e["connection_id"] for e in page["entries"]] == [connection]
+    entries, _ = audit.list_entries()
+    assert client.get(f"{url}/{entries[0].entry_id}").status_code == 404
+    assert client.get(f"{url}/{entries[-1].entry_id}").status_code == 200
+    assert client.get(url, params={"connection_id": connection}).json()["total"] == 2
+    client.app.dependency_overrides[get_current_user] = lambda: {
+        "sub": "no-connections"
+    }
+    assert client.get(url).json() == {"entries": [], "total": 0, "has_more": False}
+
+
+@pytest.mark.parametrize("stop_first", [False, True])
+def test_sandbox_transfer_preserves_first_terminal_result(
+    store, connection, stop_first
+):
+    item = store.create_transfer(connection, "agreement", "asset", "provider")
+    start = tasks.initiate_transfer_task.run
+    stop = tasks.terminate_transfer_task.run
+    first, late = (stop, start) if stop_first else (start, stop)
+    expected = "terminated" if stop_first else "completed"
+    assert first(item.transfer_id)["status"] == expected
+    done = store.get_transfer(item.transfer_id)
+    assert late(item.transfer_id)["status"] == expected
+    assert first(item.transfer_id)["status"] == expected
+    assert store.get_transfer(item.transfer_id) == done
+    events, _ = AuditService().list_entries(connection_id=connection)
+    terminal = [
+        e.event_type for e in events if e.event_type != AuditEventType.TRANSFER_STARTED
+    ]
+    assert terminal == [
+        AuditEventType.TRANSFER_TERMINATED
+        if stop_first
+        else AuditEventType.TRANSFER_COMPLETED
+    ]

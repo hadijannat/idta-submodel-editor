@@ -385,6 +385,8 @@ class PublishSubmodelRequest(BaseModel):
 class PublishSubmodelResponse(BaseModel):
     """Response after initiating submodel publication."""
 
+    queued: bool = Field(description="Whether the broker accepted the publication job")
+
     publication: SubmodelPublication = Field(description="Publication details")
     message: str = Field(description="Status message")
 

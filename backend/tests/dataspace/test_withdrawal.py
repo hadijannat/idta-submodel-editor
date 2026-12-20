@@ -628,3 +628,60 @@ def test_update_distinguishes_queue_refusal_from_a_successful_retry(
     assert retry["queued"] and retry["status"] == "updating"
     assert run_job(sent_tasks.call_args)["status"] == "registered"
     assert store.get_registration(publication).metadata["form_data"] == {"a": 42}
+
+
+def test_refused_first_dispatch_cannot_be_restored_by_overlapping_edit(
+    client, store, connection, sent_tasks
+):
+    """The first dispatch can still be waiting while its row is visible."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.services.dataspace.record_lock import RecordLock
+
+    body = {"connection_id": connection, "template_name": "Nameplate", "form_data": {}}
+    url = "/api/dataspace/publications"
+    started, release, contender = (
+        threading.Event(),
+        threading.Event(),
+        threading.Event(),
+    )
+    acquire = RecordLock._acquire
+
+    def refuse(task, *args, **kwargs):
+        if task == "dataspace.register_asset":
+            started.set()
+            assert release.wait(5)
+        raise OperationalError("refused")
+
+    def observe(lock, stream, wait):
+        try:
+            acquire(lock, stream, wait)
+        except BlockingIOError:
+            if lock.path.name.startswith(".publication-"):
+                contender.set()
+            raise
+
+    sent_tasks.side_effect = refuse
+    with ThreadPoolExecutor(2) as pool, patch.object(RecordLock, "_acquire", observe):
+        post = pool.submit(client.post, url, json=body)
+        try:
+            assert started.wait(5)
+            [pending] = store.list_registrations()
+            path = f"{url}/{pending.registration_id}"
+            edit = pool.submit(client.put, path, json=body)
+            edit.add_done_callback(lambda _: contender.set())
+            assert contender.wait(5)
+        finally:
+            release.set()
+        first, second = post.result(), edit.result()
+
+    final = store.get_registration(pending.registration_id)
+    assert final.status == RegistrationStatus.FAILED
+    assert (
+        final.operation_id is None and final.error_message == "Publication not queued"
+    )
+    assert first.status_code == 201 and not first.json()["queued"]
+    assert second.status_code == 200 and not second.json()["queued"]
+    sent_tasks.reset_mock(side_effect=True)
+    assert client.put(path, json=body).json()["queued"]
+    assert run_job(sent_tasks.call_args)["status"] == "registered"

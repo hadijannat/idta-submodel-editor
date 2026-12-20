@@ -68,6 +68,22 @@ The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`
 
 The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The backend deployment of the manifests reads none of these keys: it has no dataspace settings and would use its default addresses, which have no prefix.
 
+**Migrating a custom overlay.** Check every patch and workload that reads
+`dataspace-config` before updating. This version removes the following
+full-address keys from that ConfigMap.
+
+- `BASYX_AAS_SERVER_URL`, `BASYX_REGISTRY_URL`, `DTR_URL`
+- `VAULT_URL`, `EDC_CONTROL_PLANE_URL`, `EDC_PROTOCOL_URL`
+- `EDC_PUBLIC_URL`, `EDC_DSP_CALLBACK_ADDRESS`, `EDC_DATA_PLANE_URL`
+- `EDC_DATA_CONTROL_URL`, `MNESTIX_URL`, `DATASPACE_BASYX_URL`
+- `DATASPACE_REGISTRY_URL`, `DATASPACE_DTR_URL`, `DATASPACE_EDC_MANAGEMENT_URL`
+
+For example, replace the ConfigMap reference to `BASYX_REGISTRY_URL` by
+reading `BASYX_REGISTRY_HOST` first and defining the workload's URL as
+`http://$(BASYX_REGISTRY_HOST):4002` after it in the same container.
+The old `BASYX_AASX_UPLOAD_ENABLED` switch was specific to BaSyx 1.
+Render the overlay and check every expanded address before rollout.
+
 ---
 
 ## Environments
@@ -245,6 +261,12 @@ Choose **Unpublish** to withdraw one registration. When you choose **Disconnect*
 | Queue unavailable | The server stopped submitting jobs at the first refusal. | Restore Redis, then retry. The connection and outstanding targets remain available. |
 | Withdrawal failed | A worker could not confirm the requested change. | Check the worker and feature switch, then choose **Retry withdrawal** or **Retry disconnect**. |
 | Disconnected | The normal disconnect flow confirmed all withdrawals before removing the local connection. | You can onboard again. |
+
+For `POST /api/dataspace/publications` and `PUT /api/dataspace/publications/{id}`,
+check `queued` before polling. A refused POST saves a failed publication and
+returns HTTP 201. Retry that record with PUT when the broker is available.
+A refused PUT keeps the earlier form data. Audit listings and totals for a
+signed-in user cover that user's existing connections only.
 
 For a single `DELETE /api/dataspace/publications/{id}`, check `queued` even on HTTP 200. A true value means the broker accepted this submission. Follow `GET /api/dataspace/publications/{id}` until `unpublished` or `failed`. A false value with `already_withdrawn: true` confirms a previous withdrawal. Other false values indicate a refusal. The reported status may still reflect an older job. The sandbox supports only complete withdrawals. Setting either removal flag to false returns HTTP 422.
 

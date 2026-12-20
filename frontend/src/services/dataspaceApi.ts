@@ -200,6 +200,7 @@ export interface PublishSubmodelRequest {
 }
 
 export interface PublishSubmodelResponse {
+  queued?: boolean;
   publication: SubmodelPublication;
   message: string;
 }

@@ -22,24 +22,25 @@ class LocalEndpoints(unittest.TestCase):
         )
         return json.loads(result.stdout)["services"]
 
-    def bindings(self, **overrides):
-        return {
-            port["target"]: port.get("host_ip")
-            for service in self.services(**overrides).values()
-            for port in service.get("ports", [])
+    def assert_bindings(self, services, management="127.0.0.1"):
+        expected = {
+            "mnestix": 3000, "basyx-aas-server": 4001, "basyx-registry": 4002,
+            "dtr": 4003, "edc-control-plane": 19192, "edc-data-plane": 19291,
+            "vault": 8200, "postgres-dataspace": 5432, "plc4x-bridge": 8090,
         }
+        for name, target in expected.items():
+            with self.subTest(service=name, target=target):
+                bindings = services[name]["ports"]
+                self.assertIn(target, [port["target"] for port in bindings])
+                for port in bindings:
+                    host = management if (name, port["target"]) == ("edc-control-plane", 19192) else "127.0.0.1"
+                    self.assertEqual(port.get("host_ip"), host)
 
     def test_local_endpoints_bind_only_to_loopback_by_default(self):
-        bindings = self.bindings()
-        for port in (3000, 4001, 4002, 4003, 19192, 19291, 8200, 5432, 8090):
-            with self.subTest(port=port):
-                self.assertEqual(bindings[port], "127.0.0.1")
+        self.assert_bindings(self.services())
 
     def test_explicit_bind_address_does_not_change_other_services(self):
-        bindings = self.bindings(EDC_MANAGEMENT_HOST_BIND="192.0.2.31")
-        self.assertEqual(bindings[19192], "192.0.2.31")
-        self.assertEqual(bindings[4001], "127.0.0.1")
-        self.assertEqual(bindings[19291], "127.0.0.1")
+        self.assert_bindings(self.services(EDC_MANAGEMENT_HOST_BIND="192.0.2.31"), "192.0.2.31")
 
     def test_mnestix_probes_its_ipv4_listener(self):
         # BusyBox on this image prefers ::1 for localhost. Next listens on 0.0.0.0.

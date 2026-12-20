@@ -141,6 +141,10 @@ export function usePublications(
         setPublications((prev) => [publication, ...prev]);
         setActivePublication(publication);
 
+        if (response.queued === false) {
+          throw new Error(response.message);
+        }
+
         // Start polling for publication progress
         pollingRef.current = true;
         const finalPublication = await pollPublicationStatus(

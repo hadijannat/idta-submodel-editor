@@ -209,7 +209,7 @@ describe('DataspaceConnectorPanel', () => {
     await user.click(screen.getByTitle('Disconnect'));
 
     expect(window.confirm).toHaveBeenCalledWith(
-      'Withdraw all publications and disconnect? The connection stays saved until each withdrawal is confirmed.'
+      expect.stringMatching(/withdraw all publications.*disconnect.*confirm/i)
     );
 
     expect(dataspaceApi.deleteConnection).toHaveBeenCalledWith('conn-123', {

@@ -220,6 +220,26 @@ describe('usePublications hook', () => {
       });
     });
 
+    it('keeps a refused publication visible without polling a job that never started', async () => {
+      const message = 'Publishing could not be queued';
+      const publication = { ...mockPublication, status: 'failed' as const };
+      vi.mocked(dataspaceApi.createPublication).mockResolvedValue({
+        publication,
+        queued: false,
+        message,
+      });
+      const onError = vi.fn();
+      const { result } = renderHook(() => usePublications({ onError }));
+
+      await act(async () => {
+        await expect(result.current.publish('conn-123', 'Nameplate', {})).rejects.toThrow(message);
+      });
+      expect(dataspaceApi.pollPublicationStatus).not.toHaveBeenCalled();
+      expect(result.current.publications).toEqual([publication]);
+      expect(result.current.isPublishing).toBe(false);
+      expect(onError).toHaveBeenCalledWith(message);
+    });
+
     it('should handle publication failure', async () => {
       vi.mocked(dataspaceApi.createPublication).mockRejectedValue(
         new Error('Publication failed')

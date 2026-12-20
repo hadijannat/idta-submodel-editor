@@ -1056,78 +1056,83 @@ def initiate_transfer_task(self, transfer_id: str, provider_address: str | None 
     manager = ConnectionManager()
     audit = AuditService()
 
-    transfer = manager.get_transfer(transfer_id)
-    if transfer is None:
-        return {"error": "Transfer not found", "transfer_id": transfer_id}
+    # The sandbox transitions below are local only. Serialize them with a
+    # competing stop and check the persisted result on duplicate deliveries.
+    with manager.operation("transfer", transfer_id).hold(), manager.state_lock():
+        transfer = manager.get_transfer(transfer_id)
+        if transfer is None:
+            return {"error": "Transfer not found", "transfer_id": transfer_id}
+        if transfer.is_terminal:
+            return {"transfer_id": transfer_id, "status": transfer.state.value}
 
-    connection = manager.get_connection(transfer.connection_id)
-    if connection is None:
-        return {"error": "Connection not found", "transfer_id": transfer_id}
+        connection = manager.get_connection(transfer.connection_id)
+        if connection is None:
+            return {"error": "Connection not found", "transfer_id": transfer_id}
 
-    if connection.dataspace_type != DataspaceType.SANDBOX:
+        if connection.dataspace_type != DataspaceType.SANDBOX:
+            manager.update_transfer(
+                transfer_id,
+                state=TransferState.ERROR,
+                error_message="Transfer simulation only available for sandbox connections.",
+                completed_at=datetime.now(timezone.utc),
+            )
+            audit.log_event(
+                event_type=AuditEventType.TRANSFER_FAILED,
+                action="Transfer failed (simulation only)",
+                connection_id=transfer.connection_id,
+                resource_id=transfer_id,
+                resource_type="transfer",
+                details={"reason": "simulation_only"},
+                success=False,
+            )
+            return {"transfer_id": transfer_id, "status": "error"}
+
+        # Simulate transfer lifecycle
         manager.update_transfer(
             transfer_id,
-            state=TransferState.ERROR,
-            error_message="Transfer simulation only available for sandbox connections.",
+            state=TransferState.PROVISIONING,
+        )
+        manager.update_transfer(
+            transfer_id,
+            state=TransferState.STARTED,
+            started_at=datetime.now(timezone.utc),
+        )
+
+        edr_endpoint = f"{provider_address or 'http://sandbox-provider'}/edr/{transfer_id}"
+        edr_token = f"sandbox-token-{uuid.uuid4().hex[:12]}"
+        edr_expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+
+        manager.update_transfer(
+            transfer_id,
+            state=TransferState.COMPLETED,
+            edr_endpoint=edr_endpoint,
+            edr_token=edr_token,
+            edr_expires_at=edr_expires_at,
             completed_at=datetime.now(timezone.utc),
         )
+
         audit.log_event(
-            event_type=AuditEventType.TRANSFER_FAILED,
-            action="Transfer failed (simulation only)",
+            event_type=AuditEventType.TRANSFER_STARTED,
+            action="Transfer started",
             connection_id=transfer.connection_id,
             resource_id=transfer_id,
             resource_type="transfer",
-            details={"reason": "simulation_only"},
-            success=False,
+            details={"provider_address": provider_address},
         )
-        return {"transfer_id": transfer_id, "status": "error"}
+        audit.log_event(
+            event_type=AuditEventType.TRANSFER_COMPLETED,
+            action="Transfer completed",
+            connection_id=transfer.connection_id,
+            resource_id=transfer_id,
+            resource_type="transfer",
+            details={"edr_endpoint": edr_endpoint},
+        )
 
-    # Simulate transfer lifecycle
-    manager.update_transfer(
-        transfer_id,
-        state=TransferState.PROVISIONING,
-    )
-    manager.update_transfer(
-        transfer_id,
-        state=TransferState.STARTED,
-        started_at=datetime.now(timezone.utc),
-    )
-
-    edr_endpoint = f"{provider_address or 'http://sandbox-provider'}/edr/{transfer_id}"
-    edr_token = f"sandbox-token-{uuid.uuid4().hex[:12]}"
-    edr_expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
-
-    manager.update_transfer(
-        transfer_id,
-        state=TransferState.COMPLETED,
-        edr_endpoint=edr_endpoint,
-        edr_token=edr_token,
-        edr_expires_at=edr_expires_at,
-        completed_at=datetime.now(timezone.utc),
-    )
-
-    audit.log_event(
-        event_type=AuditEventType.TRANSFER_STARTED,
-        action="Transfer started",
-        connection_id=transfer.connection_id,
-        resource_id=transfer_id,
-        resource_type="transfer",
-        details={"provider_address": provider_address},
-    )
-    audit.log_event(
-        event_type=AuditEventType.TRANSFER_COMPLETED,
-        action="Transfer completed",
-        connection_id=transfer.connection_id,
-        resource_id=transfer_id,
-        resource_type="transfer",
-        details={"edr_endpoint": edr_endpoint},
-    )
-
-    return {
-        "transfer_id": transfer_id,
-        "status": "completed",
-        "edr_endpoint": edr_endpoint,
-    }
+        return {
+            "transfer_id": transfer_id,
+            "status": "completed",
+            "edr_endpoint": edr_endpoint,
+        }
 
 
 @shared_task(bind=True, name="dataspace.terminate_transfer")
@@ -1148,25 +1153,30 @@ def terminate_transfer_task(self, transfer_id: str) -> dict:
     manager = ConnectionManager()
     audit = AuditService()
 
-    transfer = manager.get_transfer(transfer_id)
-    if transfer is None:
-        return {"error": "Transfer not found", "transfer_id": transfer_id}
+    # The sandbox transitions below are local only. Serialize them with a
+    # competing stop and check the persisted result on duplicate deliveries.
+    with manager.operation("transfer", transfer_id).hold(), manager.state_lock():
+        transfer = manager.get_transfer(transfer_id)
+        if transfer is None:
+            return {"error": "Transfer not found", "transfer_id": transfer_id}
+        if transfer.is_terminal:
+            return {"transfer_id": transfer_id, "status": transfer.state.value}
 
-    manager.update_transfer(
-        transfer_id,
-        state=TransferState.TERMINATED,
-        completed_at=datetime.now(timezone.utc),
-    )
+        manager.update_transfer(
+            transfer_id,
+            state=TransferState.TERMINATED,
+            completed_at=datetime.now(timezone.utc),
+        )
 
-    audit.log_event(
-        event_type=AuditEventType.TRANSFER_TERMINATED,
-        action="Transfer terminated",
-        connection_id=transfer.connection_id,
-        resource_id=transfer_id,
-        resource_type="transfer",
-    )
+        audit.log_event(
+            event_type=AuditEventType.TRANSFER_TERMINATED,
+            action="Transfer terminated",
+            connection_id=transfer.connection_id,
+            resource_id=transfer_id,
+            resource_type="transfer",
+        )
 
-    return {"transfer_id": transfer_id, "status": "terminated"}
+        return {"transfer_id": transfer_id, "status": "terminated"}
 
 
 @shared_task(bind=True, name="dataspace.update_publication")

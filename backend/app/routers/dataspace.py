@@ -909,76 +909,81 @@ async def publish_submodel(
     The sandbox simulates registration of the identifiers. External providers are unavailable.
     Returns immediately with publication ID; actual publishing happens in background.
     """
-    async with conn_manager.async_state_lock():
-        connection = _owned_connection(conn_manager, request.connection_id, user)
-        _require_open(connection)
-        _require_publication_provider(connection)
-        if connection.status != InternalConnectionStatus.CONNECTED:
-            raise APIError(
-                code=ErrorCode.RESOURCE_CONFLICT,
-                message="Connection is not active",
-                detail={"current_status": connection.status.value},
+    # Reserve the key before making the row visible. A refused concurrent edit
+    # must never be able to restore a first dispatch that also failed.
+    key = uuid.uuid4()
+    async with conn_manager.operation("publication", key.hex):
+        async with conn_manager.async_state_lock():
+            connection = _owned_connection(conn_manager, request.connection_id, user)
+            _require_open(connection)
+            _require_publication_provider(connection)
+            if connection.status != InternalConnectionStatus.CONNECTED:
+                raise APIError(
+                    code=ErrorCode.RESOURCE_CONFLICT,
+                    message="Connection is not active",
+                    detail={"current_status": connection.status.value},
+                )
+
+            # Generate IDs if not provided
+            aas_id = request.aas_id or f"urn:aas:{uuid.uuid4()}"
+            submodel_id = request.submodel_id or f"urn:submodel:{uuid.uuid4()}"
+
+            # Create registration record
+            operation_id = uuid.uuid4().hex
+            registration = conn_manager.create_registration(
+                connection_id=request.connection_id,
+                registration_uuid=key,
+                aas_id=aas_id,
+                submodel_id=submodel_id,
+                operation_id=operation_id,
+                metadata={
+                    "template_name": request.template_name,
+                    "template_status": request.template_status,
+                    "template_version": request.template_version,
+                    "form_data": request.form_data,
+                    "policy": request.policy.model_dump() if request.policy else None,
+                },
             )
 
-        # Generate IDs if not provided
-        aas_id = request.aas_id or f"urn:aas:{uuid.uuid4()}"
-        submodel_id = request.submodel_id or f"urn:submodel:{uuid.uuid4()}"
-
-        # Create registration record
-        operation_id = uuid.uuid4().hex
-        registration = conn_manager.create_registration(
+        audit_service.log_event(
+            event_type=InternalAuditEventType.PUBLICATION_STARTED,
+            action=f"Started publishing {request.template_name} submodel",
             connection_id=request.connection_id,
-            aas_id=aas_id,
-            submodel_id=submodel_id,
-            operation_id=operation_id,
-            metadata={
-                "template_name": request.template_name,
-                "template_status": request.template_status,
-                "template_version": request.template_version,
-                "form_data": request.form_data,
-                "policy": request.policy.model_dump() if request.policy else None,
-            },
+            resource_id=registration.registration_id,
+            resource_type="publication",
+            actor=_get_owner_id(user),
+            details={"template_name": request.template_name},
         )
 
-    audit_service.log_event(
-        event_type=InternalAuditEventType.PUBLICATION_STARTED,
-        action=f"Started publishing {request.template_name} submodel",
-        connection_id=request.connection_id,
-        resource_id=registration.registration_id,
-        resource_type="publication",
-        actor=_get_owner_id(user),
-        details={"template_name": request.template_name},
-    )
+        # Queue background publication task
+        from app.services.dataspace.tasks import register_asset_task
 
-    # Queue background publication task
-    from app.services.dataspace.tasks import register_asset_task
-
-    try:
-        submitted = await _queue_task(
-            register_asset_task, registration.registration_id, operation_id=operation_id
-        )
-    except Exception:
-        await asyncio.to_thread(
-            conn_manager.update_registration,
-            registration.registration_id, status=RegistrationStatus.FAILED,
-            error_message="Publication dispatch failed", operation_id=None,
-            expected_updated_at=registration.updated_at,
-        )
-        raise
-    if submitted:
-        logger.info("Queued publication for registration %s", registration.registration_id)
-        message = "Publication initiated. Processing in background."
-    else:
-        await asyncio.to_thread(
-            conn_manager.update_registration,
-            registration.registration_id, status=RegistrationStatus.FAILED,
-            error_message="Publication not queued", operation_id=None,
-            expected_updated_at=registration.updated_at,
-        )
-        message = (
-            "Publication created, but publishing was not started: "
-            "the task queue is unreachable."
-        )
+        try:
+            submitted = await _queue_task(
+                register_asset_task, registration.registration_id, operation_id=operation_id
+            )
+        except Exception:
+            await asyncio.to_thread(
+                conn_manager.update_registration,
+                registration.registration_id, status=RegistrationStatus.FAILED,
+                error_message="Publication dispatch failed", operation_id=None,
+                expected_updated_at=registration.updated_at,
+            )
+            raise
+        if submitted:
+            logger.info("Queued publication for registration %s", registration.registration_id)
+            message = "Publication initiated. Processing in background."
+        else:
+            await asyncio.to_thread(
+                conn_manager.update_registration,
+                registration.registration_id, status=RegistrationStatus.FAILED,
+                error_message="Publication not queued", operation_id=None,
+                expected_updated_at=registration.updated_at,
+            )
+            message = (
+                "Publication created, but publishing was not started: "
+                "the task queue is unreachable."
+            )
 
     # A worker or disconnect can already have changed the publication.
     registration = _publication(conn_manager, registration.registration_id)
@@ -994,6 +999,7 @@ async def publish_submodel(
 
     return PublishSubmodelResponse(
         publication=publication,
+        queued=submitted,
         message=message,
     )
 
@@ -2397,65 +2403,66 @@ async def terminate_transfer(
 
     Stops the transfer process and releases any resources.
     """
-    transfer = conn_manager.get_transfer(transfer_id)
-    if transfer is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Transfer not found",
-            detail={"transfer_id": transfer_id},
-        )
-
-    # Verify ownership
-    await asyncio.to_thread(_owned_connection, conn_manager, transfer.connection_id, user)
-
-    # Check if transfer can be terminated
-    if transfer.is_terminal:
-        raise APIError(
-            code=ErrorCode.RESOURCE_CONFLICT,
-            message="Transfer is already in a terminal state",
-            detail={"current_state": transfer.state.value},
-        )
-
-    try:
-        # Queue background termination task
-        from app.services.dataspace.tasks import terminate_transfer_task
-
-        if await _queue_task(terminate_transfer_task, transfer_id):
-            logger.info("Queued termination for transfer %s", transfer_id)
-        else:
-            _transfer_refused(audit_service, transfer, user, "termination")
-
-        # Update local state
-        transfer = await asyncio.to_thread(
-            conn_manager.update_transfer,
-            transfer_id,
-            state=InternalTransferState.TERMINATED,
-            completed_at=datetime.now(timezone.utc),
-        )
-
+    async with conn_manager.operation("transfer", transfer_id):
+        transfer = conn_manager.get_transfer(transfer_id)
         if transfer is None:
-            raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Transfer not found")
-        response = _transfer_to_response(transfer)
+            raise APIError(
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+                message="Transfer not found",
+                detail={"transfer_id": transfer_id},
+            )
 
-        audit_service.log_event(
-            event_type=InternalAuditEventType.TRANSFER_TERMINATED,
-            action="Transfer terminated",
-            connection_id=transfer.connection_id,
-            resource_id=transfer.transfer_id,
-            resource_type="transfer",
-            actor=_get_owner_id(user),
-        )
+        # Verify ownership
+        await asyncio.to_thread(_owned_connection, conn_manager, transfer.connection_id, user)
 
-        return response
+        # Check if transfer can be terminated
+        if transfer.is_terminal:
+            raise APIError(
+                code=ErrorCode.RESOURCE_CONFLICT,
+                message="Transfer is already in a terminal state",
+                detail={"current_state": transfer.state.value},
+            )
 
-    except APIError:
-        raise
-    except Exception:
-        logger.exception("Failed to terminate transfer")
-        raise APIError(
-            code=ErrorCode.INTERNAL_ERROR,
-            message="Failed to terminate transfer",
-        )
+        try:
+            # Queue background termination task
+            from app.services.dataspace.tasks import terminate_transfer_task
+
+            if await _queue_task(terminate_transfer_task, transfer_id):
+                logger.info("Queued termination for transfer %s", transfer_id)
+            else:
+                _transfer_refused(audit_service, transfer, user, "termination")
+
+            # Update local state
+            transfer = await asyncio.to_thread(
+                conn_manager.update_transfer,
+                transfer_id,
+                state=InternalTransferState.TERMINATED,
+                completed_at=datetime.now(timezone.utc),
+            )
+
+            if transfer is None:
+                raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Transfer not found")
+            response = _transfer_to_response(transfer)
+
+            audit_service.log_event(
+                event_type=InternalAuditEventType.TRANSFER_TERMINATED,
+                action="Transfer terminated",
+                connection_id=transfer.connection_id,
+                resource_id=transfer.transfer_id,
+                resource_type="transfer",
+                actor=_get_owner_id(user),
+            )
+
+            return response
+
+        except APIError:
+            raise
+        except Exception:
+            logger.exception("Failed to terminate transfer")
+            raise APIError(
+                code=ErrorCode.INTERNAL_ERROR,
+                message="Failed to terminate transfer",
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -2467,7 +2474,7 @@ async def terminate_transfer(
 async def list_audit_logs(
     audit_service: Annotated[AuditService, Depends(get_audit_service)],
     conn_manager: Annotated[ConnectionManager, Depends(get_connection_manager)],
-    connection_id: Annotated[str | None, Query()] = None,
+    connection_id: Annotated[str | None, Query(min_length=1)] = None,
     event_type: Annotated[AuditEventTypeSchema | None, Query()] = None,
     resource_type: Annotated[str | None, Query()] = None,
     start_date: Annotated[datetime | None, Query()] = None,
@@ -2491,12 +2498,12 @@ async def list_audit_logs(
             allowed_connection_ids = {
                 conn.connection_id
                 for conn in await asyncio.to_thread(
-                    conn_manager.list_connections, owner_id=owner_id, limit=100
+                    conn_manager.list_connections, owner_id=owner_id, limit=None
                 )
             }
 
         # Verify access to specific connection if provided
-        if connection_id and allowed_connection_ids is not None:
+        if connection_id is not None and allowed_connection_ids is not None:
             if connection_id not in allowed_connection_ids:
                 raise APIError(
                     code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -2512,7 +2519,9 @@ async def list_audit_logs(
             except ValueError:
                 pass
 
-        entries, total = audit_service.list_entries(
+        entries, total = await asyncio.to_thread(
+            audit_service.list_entries,
+            allowed_connection_ids=allowed_connection_ids,
             connection_id=connection_id,
             event_type=internal_event_type,
             resource_type=resource_type,
@@ -2522,14 +2531,6 @@ async def list_audit_logs(
             limit=limit,
             offset=offset,
         )
-
-        # Filter by allowed connections if auth is enabled
-        if allowed_connection_ids is not None and connection_id is None:
-            entries = [
-                e for e in entries
-                if e.connection_id is None or e.connection_id in allowed_connection_ids
-            ]
-            total = len(entries)
 
         # Convert to API model
         api_entries = [
@@ -2575,8 +2576,8 @@ async def get_audit_entry(
     """
     Get a specific audit log entry.
     """
-    entry = audit_service.get_entry(entry_id)
-    if entry is None:
+    entry = await asyncio.to_thread(audit_service.get_entry, entry_id)
+    if entry is None or (user is not None and not entry.connection_id):
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
             message="Audit entry not found",
@@ -2584,7 +2585,7 @@ async def get_audit_entry(
         )
 
     # Verify ownership if entry has a connection_id
-    if entry.connection_id and user is not None:
+    if user is not None and entry.connection_id:
         await asyncio.to_thread(_owned_connection, conn_manager, entry.connection_id, user)
 
     return AuditEvent(

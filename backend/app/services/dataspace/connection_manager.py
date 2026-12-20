@@ -304,7 +304,7 @@ class ConnectionManager:
         dataspace_type: DataspaceType | None = None,
         status: ConnectionStatus | None = None,
         owner_id: str | None = None,
-        limit: int = 50,
+        limit: int | None = 50,
     ) -> list[ConnectionState]:
         """
         List connections with optional filters.
@@ -312,7 +312,7 @@ class ConnectionManager:
         Args:
             dataspace_type: Filter by dataspace type
             status: Filter by connection status
-            limit: Maximum connections to return
+            limit: Maximum connections to return, or None for an ownership check
 
         Returns:
             List of matching connections
@@ -359,6 +359,8 @@ class ConnectionManager:
         submodel_id: str,
         metadata: dict | None = None,
         operation_id: str | None = None,
+        *,
+        registration_uuid: uuid.UUID | None = None,
     ) -> AssetRegistration:
         """
         Create a new asset registration.
@@ -368,11 +370,13 @@ class ConnectionManager:
             aas_id: AAS identifier
             submodel_id: Submodel identifier
             metadata: Additional registration metadata
+            operation_id: Current publication job
+            registration_uuid: ID reserved by a caller holding the publication lock
 
         Returns:
             Created registration
         """
-        registration_id = uuid.uuid4().hex
+        registration_id = (registration_uuid or uuid.uuid4()).hex
         now = datetime.now(timezone.utc)
 
         registration = AssetRegistration(
@@ -677,6 +681,9 @@ class ConnectionManager:
         if transfer is None:
             return None
 
+        # A late refusal cannot turn a completed or terminated transfer into an error.
+        if state is not None and transfer.is_terminal:
+            return transfer
         if state is not None:
             transfer.state = state
         if edc_transfer_id is not None:
