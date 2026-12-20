@@ -12,6 +12,7 @@ import logging
 import os
 import threading
 import uuid
+from collections.abc import Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -59,7 +60,11 @@ def _write_json(path: Path, data: dict) -> None:
     """
     temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     try:
-        temporary.write_text(json.dumps(data, indent=2))
+        # A published record may hold policy or transfer credentials. Restrict
+        # access at creation, including the interval before the atomic rename.
+        with os.fdopen(os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600),
+                       "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -459,8 +464,18 @@ class ConnectionManager:
 
         ``limit`` set to None returns all of them.
         """
-        registrations: list[AssetRegistration] = []
+        registrations = list(self.iter_registrations(connection_id, status, strict=strict))
+        registrations.sort(key=lambda r: _utc(r.created_at), reverse=True)
+        return registrations[:limit]
 
+    def iter_registrations(
+        self,
+        connection_id: str | None = None,
+        status: RegistrationStatus | None = None,
+        *,
+        strict: bool = False,
+    ) -> Iterator[AssetRegistration]:
+        """Stream validated records for callers that need no ordering or limit."""
         for reg_path in _records(self.registrations_dir):
             try:
                 data = json.loads(reg_path.read_text())
@@ -472,15 +487,12 @@ class ConnectionManager:
                 if status is not None and registration.status != status:
                     continue
 
-                registrations.append(registration)
+                yield registration
 
             except Exception as e:
                 if strict:
                     raise
                 logger.warning("Failed to load registration %s: %s", reg_path.stem, e)
-
-        registrations.sort(key=lambda r: _utc(r.created_at), reverse=True)
-        return registrations[:limit]
 
     def _save_registration(self, registration: AssetRegistration) -> None:
         """Save registration to disk."""

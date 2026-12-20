@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class LocalEndpoints(unittest.TestCase):
-    def bindings(self, **overrides):
+    def services(self, **overrides):
         result = subprocess.run(
             [
                 "docker", "compose", "--env-file", os.devnull, "--profile", "dataspace", "--profile", "mnestix",
@@ -20,9 +20,12 @@ class LocalEndpoints(unittest.TestCase):
             cwd=ROOT, check=True, capture_output=True,
             env={"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], **overrides},
         )
+        return json.loads(result.stdout)["services"]
+
+    def bindings(self, **overrides):
         return {
             port["target"]: port.get("host_ip")
-            for service in json.loads(result.stdout)["services"].values()
+            for service in self.services(**overrides).values()
             for port in service.get("ports", [])
         }
 
@@ -37,3 +40,8 @@ class LocalEndpoints(unittest.TestCase):
         self.assertEqual(bindings[19192], "192.0.2.31")
         self.assertEqual(bindings[4001], "127.0.0.1")
         self.assertEqual(bindings[19291], "127.0.0.1")
+
+    def test_mnestix_probes_its_ipv4_listener(self):
+        # BusyBox on this image prefers ::1 for localhost. Next listens on 0.0.0.0.
+        health = self.services()["mnestix"]["healthcheck"]["test"]
+        self.assertIn("http://127.0.0.1:3000", health)

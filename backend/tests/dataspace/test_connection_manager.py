@@ -863,3 +863,20 @@ class TestConnectionManagerPersistence:
             assert retrieved is not None
             assert retrieved.registration_id == reg_id
             assert retrieved.aas_id == "urn:aas:persist"
+
+
+def test_replacing_private_state_never_grants_new_readers(mock_connection_manager):
+    if os.name == "nt":
+        return
+    manager = mock_connection_manager
+    previous = os.umask(0o022)
+    try:
+        connection = manager.create_connection(DataspaceType.SANDBOX)
+        path = manager.connections_dir / f"{connection.connection_id}.json"
+        initial = path.stat().st_mode & 0o777
+        path.chmod(0o600)
+        manager.update_connection(connection.connection_id, status=ConnectionStatus.CONNECTED)
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert initial == 0o600
+    finally:
+        os.umask(previous)

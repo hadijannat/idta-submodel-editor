@@ -71,6 +71,15 @@ interface UseDataspaceReturn {
   reset: () => void;
 }
 
+export function isOnboarding(connection: DataspaceConnection) {
+  return [
+    'configuring_edc',
+    'provisioning_secrets',
+    'registering_connector',
+    'publishing_self_description',
+  ].includes(connection.status);
+}
+
 export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceReturn {
   const { onStatusChange, onConnected, onDisconnected, onError } = options;
 
@@ -82,14 +91,6 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
   const [disconnectProgress, setDisconnectProgress] = useState<string | null>(null);
   const disconnectAttempt = useRef(0);
   const attempts = useRef(0);
-  const adoptConnection = useCallback((saved: DataspaceConnection) => {
-    disconnectAttempt.current++;
-    attempts.current = 0;
-    setError(null);
-    setDisconnectProgress(null);
-    setIsDisconnecting(false);
-    setConnection(saved);
-  }, []);
   const [error, setError] = useState<string | null>(null);
 
   // Configuration state
@@ -201,6 +202,23 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
       }
     },
     [onStatusChange, onConnected, onError, stopPolling]
+  );
+
+  const adoptConnection = useCallback(
+    (saved: DataspaceConnection) => {
+      stopPolling();
+      disconnectAttempt.current++;
+      attempts.current = 0;
+      setError(null);
+      setDisconnectProgress(null);
+      setIsConnecting(false);
+      setIsDisconnecting(false);
+      setConnection(saved);
+      // Listing a connection in progress resumes reads only. A reload must
+      // never submit a second job or create a second connection.
+      if (isOnboarding(saved)) void onboard(async () => ({ connection: saved, message: '' }));
+    },
+    [stopPolling, onboard]
   );
 
   const connect = useCallback(

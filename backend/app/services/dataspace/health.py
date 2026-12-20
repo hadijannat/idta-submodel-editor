@@ -102,15 +102,15 @@ class DataspaceHealthChecker:
                 checked_at=datetime.now(timezone.utc),
             )
 
-        except Exception as e:
+        except Exception:
             latency_ms = (time.time() - start_time) * 1000
-            logger.warning("DTR health check failed: %s", e)
+            logger.warning("DTR health check failed")
 
             return HealthCheckResult(
                 component="dtr",
                 healthy=False,
                 latency_ms=latency_ms,
-                message=str(e),
+                message="Health check failed",
                 checked_at=datetime.now(timezone.utc),
             )
 
@@ -133,6 +133,12 @@ class DataspaceHealthChecker:
         try:
             api_key = (secrets or {}).get("edc_api_key") or get_settings().edc_api_key
 
+            # HTTPX errors can contain the header verbatim. Reject malformed
+            # credentials before constructing any request. Never echo a key.
+            if api_key and (not api_key.isascii() or not api_key.isprintable()
+                            or api_key != api_key.strip()):
+                raise ValueError("Invalid EDC key format")
+
             if connection.metadata.get("edc_mode", "tractus-x") == "tractus-x":
                 healthy, message, latency_ms = self._probe_edc_management(
                     connection.edc_url,
@@ -152,15 +158,15 @@ class DataspaceHealthChecker:
                 checked_at=datetime.now(timezone.utc),
             )
 
-        except Exception as e:
+        except Exception:
             latency_ms = (time.time() - start_time) * 1000
-            logger.warning("EDC health check failed: %s", e)
+            logger.warning("EDC health check failed")
 
             return HealthCheckResult(
                 component="edc",
                 healthy=False,
                 latency_ms=latency_ms,
-                message=str(e),
+                message="Health check failed",
                 checked_at=datetime.now(timezone.utc),
             )
 
@@ -198,15 +204,15 @@ class DataspaceHealthChecker:
                 checked_at=datetime.now(timezone.utc),
             )
 
-        except Exception as e:
+        except Exception:
             latency_ms = (time.time() - start_time) * 1000
-            logger.warning("Provider health check failed: %s", e)
+            logger.warning("Provider health check failed")
 
             return HealthCheckResult(
                 component="provider",
                 healthy=False,
                 latency_ms=latency_ms,
-                message=str(e),
+                message="Health check failed",
                 checked_at=datetime.now(timezone.utc),
             )
 
@@ -225,8 +231,8 @@ class DataspaceHealthChecker:
         for connection in connections:
             try:
                 results[connection.connection_id] = self.check_connection(connection)
-            except Exception as e:
-                logger.exception(
+            except Exception:
+                logger.warning(
                     "Health check failed for connection %s",
                     connection.connection_id,
                 )
@@ -234,7 +240,7 @@ class DataspaceHealthChecker:
                     HealthCheckResult(
                         component="overall",
                         healthy=False,
-                        message=f"Health check error: {e}",
+                        message="Health check failed",
                         checked_at=datetime.now(timezone.utc),
                     )
                 ]
@@ -270,8 +276,8 @@ class DataspaceHealthChecker:
                     json=EDC_QUERY_BODY,
                     headers=headers,
                 )
-        except httpx.HTTPError as e:
-            return False, str(e), (time.time() - start_time) * 1000
+        except httpx.HTTPError:
+            return False, "EDC request failed", (time.time() - start_time) * 1000
 
         latency_ms = (time.time() - start_time) * 1000
         status = response.status_code
@@ -316,7 +322,7 @@ class DataspaceHealthChecker:
                 if 200 <= response.status_code < 300:
                     return True, f"OK ({response.status_code})", latency_ms
                 last_error = f"HTTP {response.status_code}"
-            except httpx.HTTPError as e:
+            except httpx.HTTPError:
                 latency_ms = (time.time() - start_time) * 1000
-                last_error = str(e)
+                last_error = "Health request failed"
         return False, last_error or "Health check failed", latency_ms

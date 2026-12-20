@@ -84,6 +84,26 @@ were reproduced and covered with regression tests.
   success callbacks. The Docker job also checks loopback bindings when
   Compose changes without workflow changes.
 
+**Final verification findings.**
+
+- **P1 · Resolved.** A transport error could quote a malformed API key
+  in a health response. Health probes and worker results now use safe
+  messages. New state files and atomic replacements use private permissions.
+  Tests verify response, log, persisted error and file mode behavior.
+- **P1 · Resolved.** A late health result could overwrite newer onboarding.
+  Both scheduled and targeted probes check revisions and skip active jobs.
+  The panel resumes polling the saved ID after reload. Lifecycle and
+  withdrawal tests share an isolated store and HTTP client.
+- **P2 · Resolved.** Disconnect polls now count registrations one at a time.
+  They retain the locked, complete check, with no form collection or sort.
+  The scan still reads the full directory. Large shared stores need a
+  representative filesystem benchmark.
+- **P2 · Resolved.** Missing command and argument variables now fail the
+  rendered manifest check. In the local Compose profile, Mnestix listened
+  on IPv4 while BusyBox tried IPv6 for localhost. Its probe now uses the
+  IPv4 loopback address. The Java bridge uses Spring's JSON mapper for
+  the BaSyx scalar body. HTTP tests include Unicode and control characters.
+
 The following entry records the earlier review. This entry supersedes its
 open findings on withdrawal order, competing writes, disabled publication
 jobs, rejected transfer dispatch and placeholder success. The separate Kubernetes integration remains

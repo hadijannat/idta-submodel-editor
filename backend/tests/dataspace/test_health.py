@@ -252,3 +252,68 @@ class TestCatenaXPreflight:
 
         with pytest.raises(DataspaceConnectionError, match="edc"):
             self._connect(edc, None)
+
+
+@pytest.mark.parametrize("edc_mode", ["tractus-x", "aas-extension"])
+@pytest.mark.parametrize("suffix", ["\n", " ", "\N{EURO SIGN}"])
+def test_malformed_key_is_not_in_health_results_or_logs(
+    edc, settings_key, edc_mode, suffix, caplog
+):
+    settings_key.edc_api_key = EDC_KEY + suffix
+    result = _check_edc(_connection(edc.url, edc_mode=edc_mode))
+    assert not result.healthy and result.message
+    assert EDC_KEY not in str(result.to_dict())
+    assert EDC_KEY not in caplog.text
+    assert not edc.requests
+
+
+def test_unexpected_probe_errors_are_safe(edc, settings_key, caplog):
+    checker = DataspaceHealthChecker()
+    connection = _connection(edc.url)
+    connection.dtr_url = edc.url
+    connection.provider_url = edc.url
+    with (
+        patch.object(checker, "_probe_endpoint", side_effect=ValueError(EDC_KEY)),
+        patch.object(checker, "_probe_edc_management", side_effect=ValueError(EDC_KEY)),
+    ):
+        results = checker.check_connection(connection)
+    with patch.object(checker, "check_connection", side_effect=ValueError(EDC_KEY)):
+        results.extend(checker.check_all([connection])[connection.connection_id])
+    assert len(results) == 4
+    assert all(not result.healthy and result.message for result in results)
+    assert EDC_KEY not in repr(results) + caplog.text
+
+
+@pytest.mark.parametrize("task", ["periodic", "targeted"])
+@pytest.mark.parametrize("fail", [False, True])
+def test_probe_cannot_settle_newer_onboarding(
+    mock_connection_manager, task, fail, caplog
+):
+    from app.services.dataspace import tasks
+
+    manager = mock_connection_manager
+    key = manager.create_connection(DataspaceType.SANDBOX).connection_id
+    manager.update_connection(key, status=ConnectionStatus.CONNECTED)
+
+    def start_retry(*args, **kwargs):
+        manager.update_connection(key, status=ConnectionStatus.CONNECTING, onboarding_id="new")
+        if fail:
+            raise RuntimeError(EDC_KEY)
+        return [HealthCheckResult(component="dtr", healthy=True)]
+
+    with (
+        patch("app.services.dataspace.connection_manager.ConnectionManager", return_value=manager),
+        patch("app.services.dataspace.identity.vault_client.VaultClient") as vault,
+        patch("app.services.settings_service.get_effective_feature_flag", return_value=True),
+        patch.object(DataspaceHealthChecker, "check_connection", side_effect=start_retry) as probe,
+    ):
+        vault.return_value.is_configured = False
+        result = tasks.health_check_all.run() if task == "periodic" else tasks.health_check_task.run(key)
+        current = manager.get_connection(key)
+        assert current.status == ConnectionStatus.CONNECTING
+        assert current.onboarding_id == "new"
+        assert not current.error_message
+        assert EDC_KEY not in repr(result) + caplog.text
+        assert tasks.health_check_task.run(key)["skipped"]
+        assert tasks.health_check_all.run()["connections_checked"] == 0
+        probe.assert_called_once()

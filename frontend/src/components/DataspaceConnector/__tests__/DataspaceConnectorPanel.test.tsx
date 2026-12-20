@@ -477,6 +477,50 @@ describe('DataspaceConnectorPanel', () => {
     }
   );
 
+  it.each(['configuring_edc', 'provisioning_secrets'] as const)(
+    'resumes %s without duplicate creation or early publishing after reload',
+    async (status) => {
+      vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
+        connections: [{ ...mockConnection, status }],
+        total: 1,
+      });
+      let complete!: (result: typeof mockConnection) => void;
+      vi.mocked(dataspaceApi.pollConnectionStatus).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            complete = resolve;
+          })
+      );
+      const panel = () =>
+        render(
+          <DataspaceConnectorPanel
+            templateName="DigitalNameplate"
+            templateStatus="published"
+            form={mockForm as never}
+          />
+        );
+      const first = panel();
+      await waitFor(() => expect(dataspaceApi.pollConnectionStatus).toHaveBeenCalledTimes(1));
+      expect(screen.getByRole('button', { name: 'Publish to Dataspace' })).toBeDisabled();
+      const previous = complete;
+      first.unmount();
+      panel();
+      await waitFor(() => expect(dataspaceApi.pollConnectionStatus).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(dataspaceApi.pollConnectionStatus).mock.calls.map(([id]) => id)).toEqual([
+        mockConnection.connection_id,
+        mockConnection.connection_id,
+      ]);
+      previous(mockConnection);
+      expect(screen.getByRole('button', { name: 'Publish to Dataspace' })).toBeDisabled();
+      complete(mockConnection);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Publish to Dataspace' })).toBeEnabled()
+      );
+      expect(dataspaceApi.createConnection).not.toHaveBeenCalled();
+      expect(dataspaceApi.reconnectConnection).not.toHaveBeenCalled();
+    }
+  );
+
   it('should show reconnect button when not connected', async () => {
     vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
       connections: [],

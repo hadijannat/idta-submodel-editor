@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import org.springframework.web.util.UriUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
@@ -37,6 +38,7 @@ public class AasUpdater {
     private final WebClient basyxWebClient;
     private final BasyxConfig basyxConfig;
     private final MappingConfig mappingConfig;
+    private final JsonMapper jsonMapper;
 
     // JavaScript engine for transformations - uses admin-configured expressions only
     private final ScriptEngine scriptEngine = new ScriptEngineManager().getEngineByName("javascript");
@@ -238,26 +240,7 @@ public class AasUpdater {
      * BaSyx 2 answers 500 to a JSON number and to an object.
      */
     private String createValuePayload(Object value) {
-        String text = value != null ? value.toString() : "";
-        StringBuilder json = new StringBuilder(text.length() + 2).append('"');
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            switch (c) {
-                case '"' -> json.append("\\\"");
-                case '\\' -> json.append("\\\\");
-                case '\n' -> json.append("\\n");
-                case '\r' -> json.append("\\r");
-                case '\t' -> json.append("\\t");
-                default -> {
-                    if (c < 0x20) {
-                        json.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        json.append(c);
-                    }
-                }
-            }
-        }
-        return json.append('"').toString();
+        return jsonMapper.writeValueAsString(Objects.toString(value, ""));
     }
 
     /**

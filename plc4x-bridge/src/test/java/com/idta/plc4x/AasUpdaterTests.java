@@ -4,6 +4,7 @@ import com.idta.plc4x.config.BasyxConfig;
 import com.idta.plc4x.config.MappingConfig;
 import com.idta.plc4x.model.TagMapping;
 import com.idta.plc4x.service.AasUpdater;
+import tools.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,7 +61,7 @@ class AasUpdaterTests {
 
         BasyxConfig basyxConfig = new BasyxConfig();
         basyxConfig.getAasServer().setUrl("http://127.0.0.1:" + server.getAddress().getPort());
-        updater = new AasUpdater(basyxConfig.basyxWebClient(), basyxConfig, new MappingConfig());
+        updater = new AasUpdater(basyxConfig.basyxWebClient(), basyxConfig, new MappingConfig(), new JsonMapper());
     }
 
     @AfterEach
@@ -109,6 +110,13 @@ class AasUpdaterTests {
     }
 
     @Test
+    void preservesUnicodeAndControlCharactersInOneJsonString() {
+        String value = "Temperature 21 °C\t📟\r\n\b\f";
+        assertTrue(updater.updateElement(mapping("State"), value));
+        assertEquals(value, new JsonMapper().readValue(requests.get(0).body(), String.class));
+    }
+
+    @Test
     void reportsAFailedWrite() {
         TagMapping unknown = mapping("Temperature");
         unknown.setSubmodelId("urn:demo:sm:unknown");
@@ -129,7 +137,7 @@ class AasUpdaterTests {
         BasyxConfig basyxConfig = new BasyxConfig();
         basyxConfig.getAasServer().setUrl("http://127.0.0.1:" + server.getAddress().getPort());
         basyxConfig.setSubmodelEndpoint("/shells/{shellId}/submodels/{submodelId}/submodel-elements");
-        AasUpdater custom = new AasUpdater(basyxConfig.basyxWebClient(), basyxConfig, new MappingConfig());
+        AasUpdater custom = new AasUpdater(basyxConfig.basyxWebClient(), basyxConfig, new MappingConfig(), new JsonMapper());
 
         custom.updateElement(mapping("Temperature"), 22.5);
 

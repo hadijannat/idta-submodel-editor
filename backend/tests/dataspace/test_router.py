@@ -325,7 +325,7 @@ class TestConnectionEndpoints:
         """Test disconnecting from a dataspace."""
         mock_manager = MagicMock()
         mock_manager.get_connection.return_value = mock_connection
-        mock_manager.list_registrations.return_value = []
+        mock_manager.iter_registrations.return_value = []
         mock_manager.delete_connection.return_value = True
 
         app = create_test_app(mock_settings, mock_manager=mock_manager)
@@ -349,7 +349,7 @@ class TestConnectionEndpoints:
         """Test disconnect fails when active publications exist."""
         mock_manager = MagicMock()
         mock_manager.get_connection.return_value = mock_connection
-        mock_manager.list_registrations.return_value = [mock_registration]
+        mock_manager.iter_registrations.return_value = [mock_registration]
 
         app = create_test_app(mock_settings, mock_manager=mock_manager)
 
@@ -976,7 +976,7 @@ class TestBackgroundTasks:
         self, client, mock_manager, mock_registration, sent_tasks
     ):
         """Test that one failed attempt is not repeated for every publication."""
-        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.iter_registrations.return_value = [mock_registration] * 3
         mock_manager.delete_connection.return_value = True
         sent_tasks.side_effect = OperationalError("[Errno 111] Connection refused")
 
@@ -996,7 +996,7 @@ class TestBackgroundTasks:
         self, client, mock_manager, mock_registration, sent_tasks
     ):
         """Test that the count leaves out what was not queued."""
-        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.iter_registrations.return_value = [mock_registration] * 3
         mock_manager.delete_connection.return_value = True
         sent_tasks.side_effect = [None, OperationalError("[Errno 111] Connection refused")]
 
@@ -1017,7 +1017,7 @@ class TestBackgroundTasks:
         self, client, mock_manager, mock_registration, sent_tasks
     ):
         """Test the count and the message when the queue is reachable."""
-        mock_manager.list_registrations.return_value = [mock_registration] * 3
+        mock_manager.iter_registrations.return_value = [mock_registration] * 3
         mock_manager.delete_connection.return_value = True
 
         response = client.request(

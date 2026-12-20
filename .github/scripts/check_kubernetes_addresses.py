@@ -273,6 +273,10 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
                 for field in ("command", "args"):
                     for raw in container.get(field) or []:
                         raw = str(raw)
+                        for missing in unfilled(raw, environment):
+                            errors.append(
+                                f"{where}, {field}: $({missing}) is not defined in this container"
+                            )
                         text = expand(raw, environment)
                         hidden = any(name in from_secret for name in referenced(raw))
                         for host in hosts(text):

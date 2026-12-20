@@ -678,25 +678,33 @@ def _prepare_disconnect(conn_manager, audit_service, connection_id, request, use
             raise APIError(
                 code=ErrorCode.RESOURCE_CONFLICT, message="No disconnect is in progress."
             )
+        active_ids = []
+        active_count = confirmed = pending = 0
+        # A poll needs counts only. Keep the complete, locked validation pass
+        # but discard each form as soon as its state has been read.
         try:
-            records = conn_manager.list_registrations(
-                connection_id=connection_id, limit=None, strict=True
-            )
+            for record in conn_manager.iter_registrations(connection_id=connection_id, strict=True):
+                if record.status == RegistrationStatus.UNPUBLISHED:
+                    confirmed += 1
+                else:
+                    active_count += 1
+                    if record.status == RegistrationStatus.UNPUBLISHING:
+                        pending += 1
+                    if not request.finalize_only:
+                        active_ids.append(record.registration_id)
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             raise APIError(
                 code=ErrorCode.INTERNAL_ERROR,
                 message="Could not verify every publication. The connection was kept.",
             ) from exc
-        active = [r for r in records if r.status != RegistrationStatus.UNPUBLISHED]
-        confirmed = len(records) - len(active)
         withdraw = request.unpublish_all or request.finalize_only
-        if active and not withdraw and not request.force:
+        if active_count and not withdraw and not request.force:
             raise APIError(
                 code=ErrorCode.RESOURCE_CONFLICT,
-                message=f"Connection has {len(active)} active publications",
+                message=f"Connection has {active_count} active publications",
                 detail={"hint": "Use force=true or unpublish_all=true to proceed"},
             )
-        if active and withdraw:
+        if active_count and withdraw:
             _require_publication_provider(connection)
             if not connection.disconnect_requested:
                 conn_manager.update_connection(connection_id, disconnect_requested=True, onboarding_id=None)
@@ -712,7 +720,7 @@ def _prepare_disconnect(conn_manager, audit_service, connection_id, request, use
                 resource_id=connection_id,
                 resource_type="connection",
                 actor=_get_owner_id(user),
-                details={"unpublished_count": confirmed, "forced_count": len(active)},
+                details={"unpublished_count": confirmed, "forced_count": active_count},
             )
             return DisconnectResponse(
                 connection_id=connection_id,
@@ -720,10 +728,10 @@ def _prepare_disconnect(conn_manager, audit_service, connection_id, request, use
                 unpublished_count=confirmed,
                 message=(
                     "Local connection removed without withdrawing active publications."
-                    if active else "Connection disconnected successfully."
+                    if active_count else "Connection disconnected successfully."
                 ),
             )
-        return active, confirmed
+        return active_ids, confirmed, pending, active_count - pending
 
 
 @router.delete("/connections/{connection_id}", response_model=DisconnectResponse)
@@ -748,18 +756,13 @@ async def disconnect(
         )
         if isinstance(snapshot, DisconnectResponse):
             return snapshot
-        active, confirmed = snapshot
+        active_ids, confirmed, pending, failed = snapshot
         queued = 0
-        pending = 0
-        failed = 0
-        if request.finalize_only:
-            pending = sum(r.status == RegistrationStatus.UNPUBLISHING for r in active)
-            failed = len(active) - pending
-        else:
+        if not request.finalize_only:
+            failed = 0
             from app.services.dataspace.tasks import unpublish_publication_task
 
-            for index, item in enumerate(active):
-                key = item.registration_id
+            for index, key in enumerate(active_ids):
                 async with conn_manager.operation("publication", key):
                     current = _publication(conn_manager, key)
                     if current.status == RegistrationStatus.UNPUBLISHED:
@@ -782,7 +785,7 @@ async def disconnect(
                         raise
                     if not accepted:
                         await asyncio.to_thread(_rollback_publication, conn_manager, current, change)
-                        failed = len(active) - index
+                        failed = len(active_ids) - index
                         break
                     queued += 1
             pending = queued

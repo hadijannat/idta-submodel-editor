@@ -226,6 +226,16 @@ class CheckTests(unittest.TestCase):
             self.assertNotIn("prod-secrets", error)
             self.assertNotIn("OTHER", error)
 
+    def test_commands_require_defined_address_variables(self) -> None:
+        for field in ("command", "args"):
+            with self.subTest(field=field):
+                args = {field: ["wait-for", "http://$(REGISTRY_HOST):4002"]}
+                errors, _, _ = self.check([service("prod-registry"), deployment("server", [], **args)])
+                self.assertTrue(any("$(REGISTRY_HOST) is not defined" in e and field in e for e in errors))
+                quoted = {field: ["echo", "$$(REGISTRY_HOST)"]}
+                errors, _, _ = self.check([deployment("server", [], **quoted)])
+                self.assertFalse(errors)
+
     def test_address_in_a_command_is_checked(self) -> None:
         errors, _, _ = self.check(
             [

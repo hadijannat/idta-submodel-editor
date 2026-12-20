@@ -239,14 +239,14 @@ def _onboard(manager, connection, operation_id) -> dict:
             "processing_time_seconds": processing_time,
         }
 
-    except Exception as e:
-        logger.exception("Connection %s onboarding failed", connection_id)
+    except Exception:
+        logger.warning("Connection %s onboarding failed", connection_id)
         manager.update_connection(
             connection_id, expected_onboarding_id=operation_id, onboarding_id=None,
             status=ConnectionStatus.ERROR,
             error_message="Onboarding failed. Check the connector settings and retry.",
         )
-        return {"error": str(e), "connection_id": connection_id}
+        return {"error": "Onboarding failed", "connection_id": connection_id}
 
 
 @shared_task(bind=True, name="dataspace.publish_submodel")
@@ -582,6 +582,7 @@ def health_check_all() -> dict:
         conn
         for conn in manager.list_connections()
         if conn.status in (ConnectionStatus.CONNECTED, ConnectionStatus.DEGRADED)
+        and not conn.disconnect_requested and not conn.onboarding_id
     ]
 
     if not connections:
@@ -609,7 +610,7 @@ def health_check_all() -> dict:
                     secrets.setdefault('dtr_token', dtr_creds.get('token'))
 
             health_results = health_checker.check_connection(connection, secrets=secrets or None)
-            all_healthy = all(r.healthy for r in health_results)
+            all_healthy = bool(health_results) and all(r.healthy for r in health_results)
 
             # Update connection status
             new_status = ConnectionStatus.CONNECTED if all_healthy else ConnectionStatus.DEGRADED
@@ -634,26 +635,25 @@ def health_check_all() -> dict:
                 "checks": [r.to_dict() for r in health_results],
             })
 
-        except Exception as e:
+        except Exception:
             logger.warning(
-                "Health check failed for connection %s: %s",
+                "Health check failed for connection %s",
                 connection.connection_id,
-                e,
             )
             unhealthy_count += 1
 
             manager.update_connection(
                 connection.connection_id,
-                status=ConnectionStatus.DEGRADED,
+                status=ConnectionStatus.DEGRADED, expected_updated_at=connection.updated_at,
                 last_health_check=datetime.now(timezone.utc),
-                error_message=f"Health check error: {e}",
+                error_message="Health check failed",
             )
 
             results.append({
                 "connection_id": connection.connection_id,
                 "dataspace_type": connection.dataspace_type.value,
                 "healthy": False,
-                "error": str(e),
+                "error": "Health check failed",
             })
 
     logger.info(
@@ -874,6 +874,10 @@ def health_check_task(connection_id: str | None = None) -> dict:
     if connection is None:
         return {"error": "Connection not found", "connection_id": connection_id}
 
+    if (connection.onboarding_id or connection.disconnect_requested or
+            connection.status not in (ConnectionStatus.CONNECTED, ConnectionStatus.DEGRADED)):
+        return {"skipped": True, "connection_id": connection_id}
+
     try:
         secrets: dict[str, Any] = {}
         if vault.is_configured:
@@ -888,10 +892,11 @@ def health_check_task(connection_id: str | None = None) -> dict:
                 secrets.setdefault('dtr_token', dtr_creds.get('token'))
 
         health_results = health_checker.check_connection(connection, secrets=secrets or None)
-        all_healthy = all(r.healthy for r in health_results)
+        all_healthy = bool(health_results) and all(r.healthy for r in health_results)
 
         manager.update_connection(
             connection.connection_id,
+            expected_updated_at=connection.updated_at,
             status=ConnectionStatus.CONNECTED if all_healthy else ConnectionStatus.DEGRADED,
             last_health_check=datetime.now(timezone.utc),
             error_message=None if all_healthy else "Health check failed",
@@ -903,16 +908,15 @@ def health_check_task(connection_id: str | None = None) -> dict:
             "checks": [r.to_dict() for r in health_results],
         }
 
-    except Exception as e:
+    except Exception:
         logger.warning(
-            "Health check failed for connection %s: %s",
+            "Health check failed for connection %s",
             connection.connection_id,
-            e,
         )
         return {
             "connection_id": connection.connection_id,
             "healthy": False,
-            "error": str(e),
+            "error": "Health check failed",
         }
 
 

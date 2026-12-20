@@ -259,7 +259,7 @@ For the whole connection send `DELETE /api/dataspace/connections/{id}` with `{"u
 
 ### Background worker and upgrades
 
-Compose starts `celery-worker` with the `dataspace` or `magic-import` profile. Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. For both connection creation and reconnect, check `queued` before polling. A refused creation saves the connection as `failed`. A degraded result means the health checks did not pass. Use **Retry** in the wizard or **Retry connection** after reopening the panel to reuse the saved ID. A successful submission remains in progress until the worker finishes probing the configured services. A disabled worker records a retryable failure for the current attempt. Stale submissions cannot complete a newer attempt.
+Compose starts `celery-worker` with the `dataspace` or `magic-import` profile. Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. For both connection creation and reconnect, check `queued` before polling. A refused creation saves the connection as `failed`. A degraded result means the health checks did not pass. Use **Retry** in the wizard or **Retry connection** after reopening the panel to reuse the saved ID. Reopening while the worker is still running resumes status reads without resubmitting the job. A successful submission remains in progress until the worker finishes probing the configured services. A disabled worker records a retryable failure for the current attempt. Stale submissions cannot complete a newer attempt.
 
 While a disconnect is waiting for withdrawals, the API refuses new negotiations. An in-flight negotiation and a disconnect for the same connection run in sequence. A delayed status check cannot recreate a deleted negotiation.
 
@@ -269,7 +269,7 @@ A refused transfer start or termination returns HTTP 503 and a failed audit even
 
 All API and worker processes must see the same settings and dataspace files. The records and lock files live in the `dataspace` directory beside `CACHE_DIR`, by default `./cache/dataspace`. Use a filesystem that supports atomic replacement and advisory file locks across all participating processes. Test locking across nodes before using shared volumes. A writable mount alone cannot guarantee this. Do not remove lock files while any process is running.
 
-Before upgrading, stop admitting requests, drain the previous workers and back up the shared state. Start matching worker and API versions together. Old workers do not understand new operation IDs. A legacy job without one can only process a matching legacy record. Check pending records after a restart. To roll back, quiesce the service, drain outstanding jobs and restore the matching code and snapshot together. Never run old and new workers against the same queue during the transition.
+Use the same filesystem user ID for the API and worker. New or replaced state records are private to that user on Unix. Before upgrading, stop admitting requests, drain the previous workers and back up the shared state. Start matching worker and API versions together. Old workers do not understand new operation IDs. A legacy job without one can only process a matching legacy record. Check pending records after a restart. To roll back, quiesce the service, drain outstanding jobs and restore the matching code and snapshot together. Never run old and new workers against the same queue during the transition.
 
 ### Health Checks
 

@@ -9,7 +9,7 @@ import { useState, useCallback, useEffect } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import type { SubmodelUISchema } from '../../types/ui-schema';
 import type { SubmodelFormData } from '../../types/aas-elements';
-import { useDataspace } from './useDataspace';
+import { isOnboarding, useDataspace } from './useDataspace';
 import { usePublications } from './usePublications';
 import OnboardingWizard from './OnboardingWizard';
 import ConnectionStatus from './ConnectionStatus';
@@ -113,6 +113,7 @@ export default function DataspaceConnectorPanel({
         const saved =
           response.connections.find((c) => c.status === 'disconnecting') ??
           response.connections.find((c) => c.status === 'connected') ??
+          response.connections.find(isOnboarding) ??
           response.connections.find((c) => c.status === 'failed' || c.status === 'degraded');
         if (saved) {
           showConnection(saved);
