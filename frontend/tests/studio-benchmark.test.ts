@@ -787,7 +787,7 @@ describe('workload checks on damaged answers', () => {
 
 // Opt-in: the measurement itself. Not part of the ordinary run.
 describe.runIf(process.env.STUDIO_BENCH)('npm run bench:studio', () => {
-  it('measures the chosen profile and writes the report', { timeout: 600_000 }, () => {
+  it('measures the chosen profile and writes the report', () => {
     const text = measureFromEnvironment(process.env);
     if (process.env.STUDIO_BENCH_OUT) writeFileSync(process.env.STUDIO_BENCH_OUT, text);
     else process.stdout.write(text);

@@ -31,6 +31,8 @@ Each result names the route that produced it. The input is a separate part of th
 
 ### Run
 
+Install the [backend and frontend development dependencies](https://github.com/hadijannat/idta-submodel-editor#develop-and-verify) first. Activate the Python environment and run the commands from the repository root.
+
 ```bash
 # Service: review, batch, rules, hand-over, opening, inspection
 PYTHONPATH=backend python backend/scripts/studio_benchmark.py run --out candidate.json
@@ -63,13 +65,16 @@ The service uses a single in-process HTTP client and event loop. Times include r
 | `index-product-list-N`, `search-product-list-N` | Build the list rows and filter them | Every product is in the expected state, the serial number identifies one product and the filters return the expected products |
 | `health` | Read `GET /health` | The service reports a healthy state |
 | `quick-starts`, `catalogue`, `requirement-fields` | Read the pinned quick starts, the catalogue and the buyer fields of 02006 | Non-empty, same bytes on every repetition |
-| `review-product`, `review-product-reader`, `review-product-xml` | Review one product and build its AASX, without and with the independent reader, as JSON and XML | Ready, digest matches package bytes, Studio reopens JSON or the independent reader confirms model, identifiers and attachment for the reader cases |
+| `review-product` | Review a JSON AASX without an attachment. The buyer allows an independent reader warning | Ready, digest matches the package bytes and Studio reopens the package |
+| `review-product-reader`, `review-product-xml` | Review a second product with one attachment in JSON and XML AASX. The buyer requires the independent reader to pass | Ready, digest matches the package bytes and the reader confirms the model, identifiers and attachment |
 | `requirements-validate-N` | Validate a buyer request with N field rules | All N rules are kept |
 | `requirements-evaluate-N` | Review a product against N field rules | All N pass. A second product that breaks a rule is refused before timing starts |
 | `review-batch-N` | Review N products as one batch | N products ready, the ZIP holds N packages and a manifest, digests match |
 | `deliver` | Issue the hand-over for a reviewed product | The ZIP holds the reviewed bytes and the buyer's request |
 | `open-aasx`, `open-delivery` | Open a package and a hand-over again | The model and the embedded file equal what was reviewed |
 | `inspect` | Incoming inspection against the buyer's own copy of the request | Passed and matched. The same hand-over against other terms is refused before timing starts |
+
+Studio invokes BaSyx on all three single-product AASX reviews after its own round trip succeeds. In the workload sizes, `reader_required` records whether a reader failure blocks delivery and `files` counts embedded files. The two JSON workloads differ in product, attachment count and buyer policy. Subtracting their timings cannot isolate the cost of the independent reader.
 
 Service products start from the checked-in 02006 quick start. Each generated shell, asset and submodel ID starts with `urn:example:benchmark:`. The original semantic IDs and concept descriptions are retained. The generated logo is an SVG. The same seed gives the same product and buyer terms. A hand-over receipt can have a different timestamp or compressed size. The delivery check verifies the ZIP digest on every call and compares the embedded package and request across repetitions.
 
@@ -92,7 +97,7 @@ PY
 - `environment` records the Git revision, tracked changes (including staged files), Python or Node and V8, OS release, processor, logical processors, physical memory in bytes and service package versions. Untracked files, including new reports, do not set `uncommitted_changes`. Run from a clean checkout and record any copied benchmark files separately. Git fields are null without a checkout. The service reads processor model and memory from Linux procfs or macOS sysctl, leaving unavailable fields null. Host names, user names and folders are omitted.
 - `profile`, `seed`, `warmups`, `repetitions` and the sizes of every workload.
 - `samples_ms`: every timed repetition in the order it ran. `median_ms`, `p95_ms`, `min_ms`, `max_ms`, `mean_ms`, `stdev_ms` are computed from them. With fewer than 20 samples the 95th percentile is the slowest sample.
-- `memory_tracing` records whether the service ran an extra traced pass. Use the same mode for every round on both sides. For earlier reports the comparator infers the mode from peak measurements on successful workloads. It rejects mixed modes and incomplete peak data.
+- `memory_tracing` records whether the service ran an extra traced pass. Use the same mode for every round on both sides. Timed runs refuse an active `tracemalloc` profiler even with `--no-memory`. For earlier reports the comparator infers the mode from peak measurements on successful workloads. It rejects mixed modes and incomplete peak data.
 - `python_peak_bytes` measures the peak Python allocation traced during one extra, untimed operation, before its result check. Native allocations can be absent. The browser-code run omits memory because Node garbage collection makes short heap readings unreliable.
 - `max_rss` records the high-water mark of the whole service process in bytes on Linux and macOS, including startup, and is null elsewhere. Pooled service reports retain the largest available peak for each workload and the largest process high-water mark.
 - `errors` and `failure_count` describe failures. Each workload records `checked`, the facts of each successful timed repetition in `results` and, when there are samples, their agreement in `stable`. Read workloads also reject byte changes during warm-up or the memory pass.

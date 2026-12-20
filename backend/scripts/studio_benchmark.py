@@ -477,17 +477,17 @@ def workloads(
     )
     add(
         "review-product",
-        {"format": "aasx-json", "reader": False},
+        {"format": "aasx-json", "reader_required": False, "files": 0},
         lambda: _review(service, product(1), basic_request()),
     )
     add(
         "review-product-reader",
-        {"format": "aasx-json", "reader": True, "files": 1},
+        {"format": "aasx-json", "reader_required": True, "files": 1},
         lambda: _review(service, product(2), reader),
     )
     add(
         "review-product-xml",
-        {"format": "aasx-xml", "reader": True, "files": 1},
+        {"format": "aasx-xml", "reader_required": True, "files": 1},
         lambda: _review(service, product(2), basic_request("aasx-xml", "reader")),
     )
 
@@ -706,6 +706,11 @@ def measure(
     run: Operation | Callable[[], dict], warmups: int, repetitions: int, memory: bool
 ) -> dict[str, Any]:
     """Retain checked samples before a failure, but summarize only a complete run."""
+
+    def require_untraced() -> None:
+        # Tracing is global. Never reset or stop a caller's profiler.
+        expect(not tracemalloc.is_tracing(), "memory tracing is already active")
+
     operation = (
         run if isinstance(run, Operation) else Operation(run, lambda result: result)
     )
@@ -713,17 +718,19 @@ def measure(
     facts: list[dict] = []
     try:
         for _ in range(warmups):
+            require_untraced()
             operation()
         for _ in range(repetitions):
+            require_untraced()
             started = time.perf_counter_ns()
             answer = operation.work()
             elapsed = time.perf_counter_ns() - started
+            require_untraced()
             facts.append(operation.check(answer))
             record["samples_ms"].append(round(elapsed / 1e6, 3))
             del answer
         if memory:
-            # Tracing is global. Never reset or stop a caller's profiler.
-            expect(not tracemalloc.is_tracing(), "memory tracing is already active")
+            require_untraced()
             tracemalloc.start()
             try:
                 answer = operation.work()
@@ -1009,6 +1016,7 @@ def _complete(record: dict, report: dict) -> bool:
         and not record.get("failure_count")
         and isinstance(record.get("sizes"), dict)
         and isinstance(record.get("result"), dict)
+        and bool(record["result"])
         and record.get("rounds", 1) == rounds
         and len(samples) == rounds * report["repetitions"] > 0
         and all(type(x) in (float, int) and math.isfinite(x) and x > 0 for x in samples)

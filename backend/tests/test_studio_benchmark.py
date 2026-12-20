@@ -162,6 +162,46 @@ def test_the_same_seed_gives_the_same_results_and_another_seed_does_not(report):
     assert "python_peak_bytes" not in again["workloads"]["open-aasx"]
 
 
+@pytest.mark.parametrize(
+    "name,fmt,required,attachments",
+    [
+        ("review-product", "aasx-json", False, 0),
+        ("review-product-reader", "aasx-json", True, 1),
+        ("review-product-xml", "aasx-xml", True, 1),
+    ],
+)
+def test_review_sizes_describe_the_buyer_policy_not_reader_invocation(
+    service, monkeypatch, name, fmt, required, attachments
+):
+    from app.services.studio import reader
+
+    calls = []
+
+    def different(data, obj, parts):
+        calls.append(sum(part.role == "file" for part in parts))
+        return {
+            "status": "different",
+            "firstDifference": "environment.submodels[0].idShort",
+        }
+
+    monkeypatch.setattr(reader, "independent", different)
+    [(_, sizes, operation)] = bench.workloads(
+        service, SEED, bench.PROFILES["check"], only=[name]
+    )
+    report = operation.work()
+    assert calls == [attachments]
+    assert report["format"] == fmt
+    assert report["roundtrip"] and report["reader"]["status"] == "different"
+    if required:
+        assert not report["ready"] and "data" not in report
+        with pytest.raises(bench.CheckFailed, match="not ready"):
+            operation.check(report)
+    else:
+        assert report["ready"] and report["issues"][0]["severity"] == "warning"
+        assert operation.check(report)["sha256"] == report["sha256"]
+    assert sizes == {"format": fmt, "reader_required": required, "files": attachments}
+
+
 def test_repetitions_and_warmups_can_be_set(report):
     twice = bench.run(
         "check",
@@ -1061,6 +1101,32 @@ def test_failed_check_discards_the_sample_and_the_summary():
     assert "median_ms" not in record and "p95_ms" not in record
 
 
+@pytest.mark.parametrize("memory", [False, True])
+def test_caller_memory_tracing_prevents_work_without_stopping_the_profiler(memory):
+    calls = []
+    already_tracing = bench.tracemalloc.is_tracing()
+    try:
+        if not already_tracing:
+            bench.tracemalloc.start()
+        r = bench.measure(lambda: calls.append(1) or {"n": 1}, 1, 1, memory)
+        assert calls == []
+        assert bench.tracemalloc.is_tracing()
+        assert not r["checked"] and not r["samples_ms"] and r["failure_count"] == 1
+        assert "memory tracing is already active" in r["errors"][0]
+    finally:
+        if not already_tracing:
+            bench.tracemalloc.stop()
+
+
+@pytest.mark.parametrize("warmups", [0, 1])
+def test_tracing_enabled_during_work_excludes_the_sample(monkeypatch, warmups):
+    calls = []
+    monkeypatch.setattr(bench.tracemalloc, "is_tracing", lambda: bool(calls))
+    r = bench.measure(lambda: calls.append(1) or {"n": 1}, warmups, 1, False)
+    assert calls == [1]
+    assert not r["checked"] and not r["samples_ms"]
+
+
 def test_memory_high_water_is_from_the_separate_pass(monkeypatch):
     readings = []
     monkeypatch.setattr(bench.tracemalloc, "get_traced_memory", lambda: (123, 8765))
@@ -1654,6 +1720,7 @@ def test_mad_coefficient_and_p95_are_specific_to_each_side():
         "source",
         "nested",
         "missing",
+        "empty",
         "wrong",
         "type",
     ],
@@ -1677,6 +1744,8 @@ def test_saved_comparison_refuses_invalid_or_incomplete_facts(tmp_path, capsys, 
         env["packages"]["httpx"] = {"user": marker}
     elif damage == "missing":
         del row["results"]
+    elif damage == "empty":
+        row.update(result={}, results=[{}, {}])
     elif damage == "wrong":
         row["results"][1] = {"sha256": "other"}
     else:

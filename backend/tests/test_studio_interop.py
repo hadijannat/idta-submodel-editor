@@ -789,6 +789,18 @@ class _Handler(BaseHTTPRequestHandler):
             submodel["private-" + "x" * 4096] = [
                 {"type": "ModelReference", "keys": []} for _ in range(256)
             ]
+        elif fault == "shell-ids-string":
+            environment["assetAdministrationShells"][0]["assetInformation"][
+                "specificAssetIds"
+            ] = "private-value"
+        elif fault == "entity-ids-object":
+            submodel["submodelElements"].append(
+                {
+                    "modelType": "Entity",
+                    "idShort": "Drive",
+                    "specificAssetIds": {"private-key": 1},
+                }
+            )
         elif fault == "unexpected-text":
             submodel["private-label"] = {
                 "semanticId": {"type": "ModelReference", "keys": []},
@@ -1606,6 +1618,34 @@ def test_probe_limits_total_response_bytes(stand_in, monkeypatch):
     assert interop.failed(report)
     assert sum(row.get("bytes", 0) for row in result["requests"]) <= 25
     assert len(result["requests"]) == 39
+
+
+@pytest.mark.parametrize("owner", ["shell", "entity"])
+@pytest.mark.parametrize("invalid", ["abc", {"id": 1}, "", {}, False])
+def test_rejects_nonlist_specific_ids_before_iteration(owner, invalid):
+    model = _small()
+    if owner == "shell":
+        asset = model["assetAdministrationShells"][0]["assetInformation"]
+    else:
+        asset = {"modelType": "Entity", "idShort": "Drive"}
+        nameplate(model)["submodelElements"].append(asset)
+    asset.pop("specificAssetIds", None)
+    omitted = interop.identifiers(model)
+    for valid in (None, []):
+        asset["specificAssetIds"] = valid
+        assert interop.identifiers(model) == omitted
+    asset["specificAssetIds"] = invalid
+    with pytest.raises(ValueError, match="specificAssetIds"):
+        interop.identifiers(model)
+
+
+@pytest.mark.parametrize("fault", ["shell-ids-string", "entity-ids-object"])
+def test_receiver_refuses_malformed_specific_ids_without_echoing_them(stand_in, fault):
+    report = receiver_run(stand_in(fault))
+    [attempt] = report["results"]
+    assert interop.failed(report) and "comparison" not in attempt
+    assert attempt["error"] == "Receiver check could not be completed"
+    assert "private-" not in json.dumps(report) + interop.summary(report)
 
 
 def test_receiver_limits_repeated_paths_before_comparing(stand_in, monkeypatch):

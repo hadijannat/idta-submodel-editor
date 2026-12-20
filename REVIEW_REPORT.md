@@ -27,6 +27,18 @@ also limits decoded JSON and the size and depth of model paths before
 building comparison tables. Regression tests exercise both limits, separate
 checkouts and the authorization boundary before service construction.
 
+**P1 · Receiver identifiers.** The developer probe could expand malformed
+`specificAssetIds` text into one position per character. It now rejects
+non-array values other than null before iterating either shell or Entity
+identifiers. The probe tests verify that private response text stays out
+of the report.
+
+**P2 · Benchmark interpretation.** The review workloads all invoke BaSyx.
+The results identify when a buyer requires it to pass and how many files
+the product contains. Tests distinguish warnings from blocking errors.
+The timer refuses an active allocation profiler, and the comparator
+rejects empty result objects even when both reports contain them.
+
 The [measurement record](docs/reference/benchmarks-interoperability.md)
 includes the raw samples. All 17 service and 12 browser-code workloads
 returned the same checked results on both revisions. The application code

@@ -162,7 +162,13 @@ def identifiers(environment: dict) -> dict[str, str]:
     def record_asset(name: str, asset: dict) -> None:
         if "globalAssetId" in asset:
             found[f"{name}.globalAssetId"] = canonical(asset["globalAssetId"]).decode()
-        for index, specific in enumerate(asset.get("specificAssetIds") or []):
+        specific_ids = asset.get("specificAssetIds")
+        if specific_ids is None:
+            return
+        # The receiver budget counts array elements, never characters in a scalar.
+        if not isinstance(specific_ids, list):
+            raise ValueError("Invalid specificAssetIds")
+        for index, specific in enumerate(specific_ids):
             found[f"{name}.specificAssetIds[{index}]"] = canonical(specific).decode()
 
     for name, record in _records(environment).items():
