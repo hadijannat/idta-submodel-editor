@@ -78,7 +78,9 @@ class Transport:
             out = strict_loads(p.stdout)
             if not isinstance(out, dict) or not isinstance(out["headers"], dict):
                 raise TypeError
-            status = int(out["status"])
+            status = out["status"]
+            if type(status) is not int or not 100 <= status <= 599:
+                raise TypeError
             hdrs = {str(k): str(v) for k, v in out["headers"].items()}
             data = base64.b64decode(out["body"], validate=True)
         except (
@@ -91,15 +93,19 @@ class Transport:
             RecursionError,
         ):
             raise TransportError("bridge failure") from None
-        if p.returncode != 0 or status == 0:
+        if p.returncode != 0:
             raise TransportError("bridge rejected request")
         return status, hdrs, data
 
     def _key(self, role: str) -> str:
-        f = (self._keys / role / "runtime.properties").resolve(strict=True)
-        if f.parent.parent != self._keys:
-            raise TransportError("key path escape")
-        for line in f.read_text("utf-8").splitlines():
+        try:
+            f = (self._keys / role / "runtime.properties").resolve(strict=True)
+            if f != self._keys / role / "runtime.properties":
+                raise TransportError("key path escape")
+            text = f.read_text("utf-8")
+        except (OSError, ValueError):
+            raise TransportError(f"key unreadable for role {role}") from None
+        for line in text.splitlines():
             k, sep, v = line.partition("=")
             if sep and k.strip() in (
                 "edc.api.auth.key",

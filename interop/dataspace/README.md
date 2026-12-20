@@ -97,7 +97,32 @@ python qualify_offers.py
 
 The script prints one JSON line and exits non-zero on any failed check. A passing run shows `ok` true, buyer visibility 1, denied visibility 0 and a single `HttpData-PULL` distribution. It also proves lost-ACK reconciliation with one POST per resource, idempotent withdrawal and an empty-policy negative control with no residual catalog entries. Capture stdout to reproduce `ds1b-offer-2.json`.
 
-Limits apply to this stage. The lab is pull-only and serves one offer per revision across the fixed hosts supplier, buyer and denied. The supplier public endpoint remains custom. Contract negotiation, agreement and byte transfer remain outstanding.
+Limits apply to this stage. The lab is pull-only and serves one offer per revision across the fixed hosts supplier, buyer and denied. The supplier public endpoint remains custom. See DS1c for contract negotiation and agreement. This check transfers no product bytes.
+
+## DS1c agreement and reconciliation
+
+This check qualifies contract negotiation between buyer and supplier on a fresh lab. It runs in `interop/dataspace` for one local operator in an isolated lab. That operator must hold exclusive ownership of the journal.
+
+Run the lost acknowledgement path first.
+
+```
+cd interop/dataspace
+python qualify_agreements.py
+```
+
+Then run the direct path.
+
+```
+python qualify_agreements.py --direct
+```
+
+Each run prints one JSON line and ends with `"ok":true` on success. The default run drops the first acknowledgement and expects an unknown outcome error. Reconciliation then binds the listed negotiation without a second POST. The direct run keeps the acknowledgement and checks that replay matches the first result.
+
+Both runs also check denial of a known offer for the denied participant. They refuse a changed offer and confirm one negotiation and one agreement per side. They withdraw the offer and confirm that a later request terminates without an agreement.
+
+The policy `@id` is a UUIDv4 that changes with each serialization. The result omits it. Compare `policySha256` across runs.
+
+This check covers lab qualification only. It carries no external certification and no production approval.
 
 ## Named gates
 

@@ -203,3 +203,85 @@ def test_run_guards_without_docker(tmp_path, monkeypatch):
     for name, img, opts in bad:
         with pytest.raises(runtime.LabError):
             lab.run(name, img, *opts)
+
+
+def _keydir(tmp_path, role, text):
+    d = tmp_path / "k" / role
+    d.mkdir(parents=True)
+    (d / "runtime.properties").write_text(text)
+    return tmp_path / "k"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "edc.api.auth.key=short",
+        "edc.api.auth.key=has space in it",
+        "other.key=abcdefghijkl",
+        "edc.api.auth.key=bad\x7fvalue1",
+    ],
+)
+def test_key_invalid_fails_closed(tmp_path, capsys, text):
+    t = transport.Transport("bridge", _keydir(tmp_path, "buyer", text))
+    with pytest.raises(transport.TransportError) as e:
+        t._key("buyer")
+    out = capsys.readouterr()
+    val = text.partition("=")[2]
+    assert not out.out and not out.err
+    assert not val or val not in str(e.value)
+
+
+def test_key_missing_file(tmp_path):
+    (tmp_path / "k").mkdir()
+    t = transport.Transport("bridge", tmp_path / "k")
+    with pytest.raises(transport.TransportError):
+        t._key("supplier")
+
+
+def test_key_symlink_rejected(tmp_path, capsys):
+    secret = "S3cretValue-0123"
+    outside = tmp_path / "outside.properties"
+    outside.write_text(f"edc.api.auth.key={secret}\n")
+    d = tmp_path / "k" / "buyer"
+    d.mkdir(parents=True)
+    (d / "runtime.properties").symlink_to(outside)
+    t = transport.Transport("bridge", tmp_path / "k")
+    with pytest.raises(transport.TransportError) as e:
+        t._key("buyer")
+    out = capsys.readouterr()
+    assert secret not in str(e.value) + out.out + out.err
+
+
+def test_key_valid(tmp_path):
+    t = transport.Transport(
+        "bridge", _keydir(tmp_path, "buyer", "edc.api.auth.key = Abcdefgh123\n")
+    )
+    assert t._key("buyer") == "Abcdefgh123"
+
+
+def _fake_bridge(monkeypatch, status, rc=0):
+    out = json.dumps({"status": status, "headers": {}, "body": ""}).encode()
+    fake = subprocess.CompletedProcess([], rc, out, b"")
+    monkeypatch.setattr(transport.subprocess, "run", lambda *a, **k: fake)
+
+
+@pytest.mark.parametrize("status", ["200", 200.0, True, False, 99, 600, -1, None])
+def test_request_malformed_status(tmp_path, monkeypatch, status):
+    _fake_bridge(monkeypatch, status)
+    t = transport.Transport("bridge", tmp_path)
+    with pytest.raises(transport.TransportError):
+        t.request("GET", "http://supplier:8188/")
+
+
+def test_request_200_passes(tmp_path, monkeypatch):
+    _fake_bridge(monkeypatch, 200)
+    t = transport.Transport("bridge", tmp_path)
+    assert t.request("GET", "http://supplier:8188/") == (200, {}, b"")
+
+
+def test_request_nonzero_rc_rejected(tmp_path, monkeypatch):
+    _fake_bridge(monkeypatch, 200, rc=1)
+    t = transport.Transport("bridge", tmp_path)
+    with pytest.raises(transport.TransportError):
+        t.request("GET", "http://supplier:8188/")

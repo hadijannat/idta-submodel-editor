@@ -9,6 +9,21 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### DS1c agreement · 2026-12-20
+
+Both live runs passed. The lost ACK run surfaced an unknown outcome and reconciled to a single negotiation. The direct run finalized and replay matched its result. Each run recorded one POST to initiate the approved negotiation and one negotiation and one agreement on each side. The denied participant reached TERMINATED with zero agreements. A changed offer was refused. After withdrawal a fresh request terminated with no new agreement. The policy digest matched across both runs.
+
+Each side read its own agreement independently by id and by negotiation. This evidence stops at agreement. Buyer inspection and transfer remain outstanding.
+
+**P1 resolved** in `interop/dataspace/agreements.py` and its qualification script.
+
+1. The initial gate failed because the verifier received agreement reads in swapped order. The call now passes each read by keyword binding. Both live runs passed after this change.
+2. The ODRL policy `@id` is a UUIDv4 that changes with each serialization. The verifier checks its form and drops it from the result. The runner asserts its absence.
+
+Verification used 294 checks on Python 3.11 and 294 checks on Python 3.14. The journal crash test terminated its child with `os._exit(9)` and recovery held.
+
+This DS1c result assumes one operator in an isolated lab with exclusive journal ownership. It carries no external certification and no production approval.
+
 ### SEM4b private reads · 2026-12-20
 
 SEM4b adds authenticated private lookup over releases published with the SEM4a CLI. The routes live in `backend/app/routers/private_semantic.py` and the lookup logic in `backend/app/services/semantic/private_service.py`. Body limits come from `backend/app/routers/semantic_body.py` and store checks from `backend/app/services/semantic/releases.py`.
