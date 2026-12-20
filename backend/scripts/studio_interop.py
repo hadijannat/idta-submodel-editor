@@ -825,8 +825,9 @@ class Receiver:
                 entry["status"] = status
                 content = self._read(response)
             if len(content) > MAX_RESPONSE:
+                entry["error"] = "Response exceeds size limit"
                 status, content = 0, b""
-            entry.update(status=status, bytes=len(content))
+            entry.update(status=status, bytes=budget - self.remaining_bytes)
             return status, content
         except (ResponseLimit, TimeoutError):
             entry.update(error="Probe stopped", bytes=budget - self.remaining_bytes)
@@ -1205,7 +1206,10 @@ def main(argv: list[str] | None = None) -> int:
         report = local(args.seed, formats)
     else:
         authorization = None
-        if args.authorization_env:
+        if args.authorization_env is not None:
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", args.authorization_env):
+                print("Give a valid authorization variable name.", file=sys.stderr)
+                return 2
             authorization = os.environ.get(args.authorization_env)
             if not authorization:
                 print("The authorization variable is not set.", file=sys.stderr)

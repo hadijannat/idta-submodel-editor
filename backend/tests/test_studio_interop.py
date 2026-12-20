@@ -15,6 +15,7 @@ import errno
 import getpass
 import hashlib
 import http.client
+import io
 import json
 import os
 import socket
@@ -1124,8 +1125,28 @@ def test_an_answer_longer_than_the_limit_is_not_read(stand_in, reviewed, monkeyp
     assert outcome["accepted"] is True
     assert set(outcome["retrieval_statuses"]) == {"0"}
     assert outcome["verdict"] == "accepted, but different"
-    assert all(entry["bytes"] <= 40 for entry in receiver.log)
+    assert all(entry["bytes"] <= 40 for entry in receiver.log if entry["status"])
     assert {entry["status"] for entry in receiver.log[38:]} == {0}
+    assert all(
+        entry["bytes"] == 41 and entry["error"] == "Response exceeds size limit"
+        for entry in receiver.log[38:]
+    )
+
+
+def test_oversized_response_records_the_bytes_read_and_discards_the_content(
+    monkeypatch,
+):
+    target = interop.check_target("http://127.0.0.1", "stock", **ALLOWED)
+    r = interop.Receiver(target, authorization=None, timeout=30)
+    monkeypatch.setattr(interop, "MAX_RESPONSE", 6)
+    response = MagicMock(code=200, length=None)
+    response.__enter__.return_value = response
+    source = io.BytesIO(b"abcdefghij")
+    response.read1.side_effect = source.read1
+    r.opener.open = Mock(return_value=response)
+    assert r.request("GET", "/shells") == (0, b"")
+    assert source.tell() == r.log[0]["bytes"] == 7
+    assert r.log[0]["error"] == "Response exceeds size limit"
 
 
 def test_a_target_that_is_not_there_is_reported(reviewed, monkeypatch):
@@ -1818,6 +1839,20 @@ def cli_args(server):
         "fictional receiver",
         "--authorized-disposable",
     ]
+
+
+@pytest.mark.parametrize("name", ["", " ", "name\nother", "not=a=name"])
+def test_explicit_empty_or_invalid_auth_variable_never_starts_a_probe(
+    name, monkeypatch, stand_in, capsys
+):
+    server = stand_in()
+    start = Mock(side_effect=interop.Refused("unexpected start"))
+    monkeypatch.setattr(interop, "receiver_report", start)
+    rc = interop.main([*cli_args(server), "--authorization-env", name])
+    assert rc == 2
+    start.assert_not_called()
+    assert not server.seen
+    assert "variable name" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("suffix", ["\r", "\n", "\t", "\x1b", "\x7f", "\x85", "λ"])

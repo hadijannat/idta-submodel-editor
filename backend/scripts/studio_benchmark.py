@@ -428,10 +428,19 @@ def _delivery(issued: dict, expected: str, reader: dict) -> dict:
     archive = base64.b64decode(issued["data"], validate=True)
     expect(sha256(archive) == issued["sha256"], "the hand-over digest is wrong")
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        # A lookup by name alone would silently take the last duplicate.
+        expect(
+            sorted(bundle.namelist())
+            == ["Review.txt", "buyer.request.json", "checks.json", "product.aasx"],
+            "the hand-over members differ",
+        )
         product = bundle.read("product.aasx")
         terms = json.loads(bundle.read("buyer.request.json"))
-    expect(sha256(product) == expected, "the handed-over product differs")
-    expect(terms == reader, "the handed-over request differs")
+    expect(
+        sha256(product) == expected == issued.get("fileSha256"),
+        "the handed-over product differs",
+    )
+    expect(canonical(terms) == canonical(reader), "the handed-over request differs")
     # checkedAt changes the compressed length of the receipt, even for
     # identical product bytes. Only the product and terms are repeatable.
     return {"fileSha256": sha256(product), "requestSha256": sha256(canonical(terms))}
@@ -1347,7 +1356,12 @@ def _command(args: argparse.Namespace) -> int:
     if args.command == "compare":
 
         def pooled(files: list[Path]) -> dict:
-            return merge([_saved(f) for f in files])
+            runs = [_saved(f) for f in files]
+            expect(
+                len({sha256(canonical(run)) for run in runs}) == len(runs),
+                "a saved measurement was repeated within a pool",
+            )
+            return merge(runs)
 
         comparison = compare(pooled(args.baseline), pooled(args.candidate))
         # Match all environment facts, but never republish free text from

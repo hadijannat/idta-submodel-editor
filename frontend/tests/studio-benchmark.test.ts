@@ -525,10 +525,11 @@ describe('workload checks on damaged answers', () => {
     const rows = (v as { everything: unknown[] }).everything;
     rows[0] = rows[1];
   };
-  const cases: [string, string, (result: unknown) => void][] = [
+  const cases: [string, string, string, (result: unknown) => void][] = [
     [
       'edit-create-product',
       'identifier from template shell',
+      'a product kept or repeated an identifier',
       (v) => {
         shell(v).id = source.id;
       },
@@ -536,6 +537,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-create-product',
       'identifier from template asset',
+      'a product kept or repeated an identifier',
       (v) => {
         shell(v).assetInformation.globalAssetId = source.assetInformation.globalAssetId;
       },
@@ -543,6 +545,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-duplicate-product',
       'identifier from template shell',
+      'a product kept or repeated an identifier',
       (v) => {
         shell(v).id = source.id;
       },
@@ -550,6 +553,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-create-product',
       'shell reference type',
+      'the shell no longer points at its submodels',
       (v) => {
         shell(v).submodels![0].type = 'ExternalReference';
       },
@@ -557,6 +561,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-create-product',
       'shell key type',
+      'the shell no longer points at its submodels',
       (v) => {
         shell(v).submodels![0].keys[0].type = 'AssetAdministrationShell';
       },
@@ -564,6 +569,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-duplicate-product',
       'shell extra key',
+      'the shell no longer points at its submodels',
       (v) => {
         const keys = shell(v).submodels![0].keys;
         keys.push(keys[0]);
@@ -572,6 +578,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-duplicate-product',
       'manufacturer',
+      'a copy lost its manufacturer name',
       (v) => {
         lookup((v as Draft).environment.submodels![0], 'ManufacturerName')!.value = [];
       },
@@ -579,6 +586,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-compare-versions',
       'change field',
+      'the change is not the edited field',
       (v) => {
         (v as { changes: { key: string }[] }).changes[0].key = 'Other.value';
       },
@@ -586,6 +594,7 @@ describe('workload checks on damaged answers', () => {
     [
       'index-catalogue',
       'guided association',
+      'guided releases differ from their pins',
       (v) => {
         const [a, b] = (v as { guided?: string }[]).filter((row) => row.guided);
         [a.guided, b.guided] = [b.guided, a.guided];
@@ -594,17 +603,19 @@ describe('workload checks on damaged answers', () => {
     [
       'index-catalogue',
       'guided companion',
+      'guided releases differ from their pins',
       (v) => {
         const row = (v as { guided?: string; secondary?: string }[]).find((row) => row.secondary)!;
         [row.guided, row.secondary] = [row.secondary, row.guided];
       },
     ],
-    ['search-catalogue', 'empty', replaceOne],
-    ['search-guides', 'empty', replaceOne],
-    ['search-product-list-12', 'empty', replaceOne],
+    ['search-catalogue', 'empty', 'an empty search hides a release', replaceOne],
+    ['search-guides', 'empty', 'an empty search hides a guide', replaceOne],
+    ['search-product-list-12', 'empty', 'an empty search hides a product', replaceOne],
     [
       'search-product-list-12',
       'input',
+      'the input filter changed',
       (v) => {
         (v as { input: unknown[] }).input.length = 0;
       },
@@ -612,6 +623,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-create-product',
       'identifier',
+      'a product kept or repeated an identifier',
       (v) => {
         const models = (v as Draft).environment.submodels!;
         models[0].id = models[1].id;
@@ -620,6 +632,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-create-product',
       'shell',
+      'the shell no longer points at its submodels',
       (v) => {
         (v as Draft).environment.assetAdministrationShells![0].submodels = [];
       },
@@ -627,6 +640,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-create-product',
       'field',
+      'the edited field lost its text',
       (v) => {
         lookup((v as Draft).environment.submodels![0], 'SerialNumber')!.value = 'wrong';
       },
@@ -634,6 +648,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-create-product',
       'submodel',
+      'a product lacks a submodel',
       (v) => {
         (v as Draft).environment.submodels!.pop();
       },
@@ -641,6 +656,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-duplicate-product',
       'definition',
+      'a product lost or changed a definition',
       (v) => {
         (v as Draft).environment.conceptDescriptions![0].id = 'urn:example:different';
       },
@@ -648,6 +664,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-duplicate-product',
       'serial',
+      'a copy kept its original serial number',
       (v) => {
         lookup((v as Draft).environment.submodels![0], 'SerialNumber')!.value = 'retained';
       },
@@ -655,6 +672,7 @@ describe('workload checks on damaged answers', () => {
     [
       'edit-compare-versions',
       'change',
+      'one edit is not one change',
       (v) => {
         (v as { changes: unknown[] }).changes.length = 0;
       },
@@ -662,6 +680,7 @@ describe('workload checks on damaged answers', () => {
     [
       'index-catalogue',
       'guided',
+      'guided releases differ from their pins',
       (v) => {
         const rows = v as { guided?: string }[];
         delete rows.find((row) => row.guided)!.guided;
@@ -670,6 +689,7 @@ describe('workload checks on damaged answers', () => {
     [
       'index-catalogue',
       'release',
+      'the index lost a release',
       (v) => {
         // Keep counts, guide flags and the number of current releases unchanged.
         const [lost, replacement] = (v as { guided?: string; release: { path: string } }[]).filter(
@@ -681,6 +701,7 @@ describe('workload checks on damaged answers', () => {
     [
       'search-catalogue',
       'battery',
+      'battery search lost affected releases',
       (v) => {
         (v as { hits: unknown[][] }).hits[3] = [];
       },
@@ -688,6 +709,7 @@ describe('workload checks on damaged answers', () => {
     [
       'search-guides',
       'version',
+      'version search lost matching guides',
       (v) => {
         (v as { hits: unknown[][] }).hits[4] = [];
       },
@@ -695,6 +717,7 @@ describe('workload checks on damaged answers', () => {
     [
       'search-catalogue',
       'guided',
+      'the guided filter lost or added releases',
       (v) => {
         (v as { guided: unknown[] }).guided.length = 0;
       },
@@ -702,6 +725,7 @@ describe('workload checks on damaged answers', () => {
     [
       'search-catalogue',
       'guided paths',
+      'the guided filter lost or added releases',
       (v) => {
         // The real row also occurs in the unfiltered search results.
         // Replace only the filtered row, preserving its guide and digest.
@@ -714,6 +738,7 @@ describe('workload checks on damaged answers', () => {
     [
       'search-catalogue',
       'nameplate',
+      'the nameplate is not found by number or name',
       (v) => {
         (v as { hits: unknown[][] }).hits[1] = [];
       },
@@ -721,6 +746,7 @@ describe('workload checks on damaged answers', () => {
     [
       'search-guides',
       'nameplate',
+      'the guide search lost the nameplate',
       (v) => {
         (v as { hits: string[][] }).hits[0] = [];
       },
@@ -728,6 +754,7 @@ describe('workload checks on damaged answers', () => {
     [
       'validate-product-list-12',
       'manufacturer',
+      'incorrect missing manufacturer name',
       (v) => {
         (v as unknown[][])[4] = [];
       },
@@ -735,6 +762,7 @@ describe('workload checks on damaged answers', () => {
     [
       'validate-product-list-12',
       'identifier',
+      'incorrect shared identifier',
       (v) => {
         (v as unknown[][])[0] = [];
       },
@@ -742,6 +770,7 @@ describe('workload checks on damaged answers', () => {
     [
       'index-product-list-12',
       'status',
+      'wrong product status',
       (v) => {
         (v as { status: string }[])[0].status = 'ready';
       },
@@ -749,6 +778,7 @@ describe('workload checks on damaged answers', () => {
     [
       'search-product-list-12',
       'serial',
+      'serial number finds the wrong product',
       (v) => {
         (v as { one: unknown[] }).one.length = 0;
       },
@@ -756,19 +786,19 @@ describe('workload checks on damaged answers', () => {
     [
       'search-product-list-12',
       'ready',
+      'the ready filter changed',
       (v) => {
         (v as { ready: unknown[] }).ready.length = 0;
       },
     ],
   ];
   const prepared = workloads(SEED, PROFILES.check);
-  it.each(cases)('rejects damaged %s %s', (name, reason, damage) => {
+  it.each(cases)('rejects damaged %s %s', (name, _reason, expected, damage) => {
     const op = prepared.find((item) => item.name === name)!;
     expect(op.check(op.run())).toBeTruthy();
     const answer = structuredClone(op.run());
     damage(answer);
-    const expected = reason === 'release' ? 'the index lost a release' : reason.split(' ')[0];
-    expect(() => op.check(answer)).toThrow(new RegExp(expected, 'i'));
+    expect(() => op.check(answer)).toThrow(new CheckFailed(expected));
   });
 
   it('rejects a duplicate that changed its original', () => {

@@ -423,6 +423,11 @@ AN_ERROR = [{"severity": "error", "message": "fictional"}]
             "the hand-over digest is wrong",
         ),
         (
+            "deliver",
+            _set("/review", "fileSha256", to="0" * 64),
+            "the handed-over product differs",
+        ),
+        (
             "open-aasx",
             _set("/open", "environment", "submodels", 0, "idShort", to="Other"),
             "the reopened model differs from the reviewed one",
@@ -846,6 +851,44 @@ def test_a_failed_round_fails_the_pooled_workload():
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("side", ["--baseline", "--candidate"])
+@pytest.mark.parametrize("copy_file", [False, True])
+def test_repeated_saved_measurement_does_not_count_twice(
+    tmp_path, capsys, side, copy_file
+):
+    one, two, out = (tmp_path / name for name in ("one.json", "two.json", "out.json"))
+    sample = saved({"read": [1.0, 2.0]})
+    one.write_text(json.dumps(sample))
+    two.write_text(json.dumps(saved({"read": [2.0, 1.0]})))
+    duplicate = one
+    if copy_file:
+        duplicate = tmp_path / "copy.json"
+        duplicate.write_text(json.dumps(sample, sort_keys=True, indent=2))
+
+    args = ["compare"]
+    for flag in ("--baseline", "--candidate"):
+        args.extend([flag, str(one), str(duplicate if flag == side else two)])
+    assert bench.main([*args, "--out", str(out)]) == 1
+    assert not out.exists()
+    message = capsys.readouterr().err
+    assert "repeated within a pool" in message and str(tmp_path) not in message
+    # One report on both sides is still a valid self-check.
+    assert (
+        bench.main(
+            [
+                "compare",
+                "--baseline",
+                str(one),
+                "--candidate",
+                str(one),
+                "--out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+
+
 def test_the_command_writes_a_report_and_compares_saved_runs(tmp_path, capsys):
     one, two, out = (
         tmp_path / "one.json",
@@ -854,8 +897,9 @@ def test_the_command_writes_a_report_and_compares_saved_runs(tmp_path, capsys):
     )
     arguments = ["--profile", "check", "--no-memory", "--only", "quick-starts"]
 
-    assert bench.main(["run", *arguments, "--out", str(one)]) == 0
-    assert bench.main(["run", *arguments, "--out", str(two)]) == 0
+    three, four = tmp_path / "three.json", tmp_path / "four.json"
+    for path in (one, two, three, four):
+        assert bench.main(["run", *arguments, "--out", str(path)]) == 0
     code = bench.main(
         [
             "compare",
@@ -863,7 +907,7 @@ def test_the_command_writes_a_report_and_compares_saved_runs(tmp_path, capsys):
             str(one),
             "--candidate",
             str(two),
-            str(two),
+            str(four),
             "--out",
             str(out),
         ]
@@ -880,7 +924,7 @@ def test_the_command_writes_a_report_and_compares_saved_runs(tmp_path, capsys):
     assert "| quick-starts |" in printed
     assert "not measured with the same settings" in printed
 
-    both = ["--baseline", str(one), str(one), "--candidate", str(two), str(two)]
+    both = ["--baseline", str(one), str(three), "--candidate", str(two), str(four)]
     assert bench.main(["compare", *both, "--out", str(out)]) == 0
     assert json.loads(out.read_text(encoding="utf-8"))["matched_settings"] is True
 
@@ -1269,6 +1313,9 @@ def test_results_ignore_the_handover_clock(monkeypatch):
         ("review-batch-3", "duplicate", "the batch archive is incomplete"),
         ("deliver", "product.aasx", "product differs"),
         ("deliver", "buyer.request.json", "request differs"),
+        ("deliver", "schema-type", "request differs"),
+        ("deliver", "missing", "hand-over members differ"),
+        ("deliver", "extra", "hand-over members differ"),
     ],
 )
 def test_zip_checks_look_inside_even_when_the_digest_matches(
@@ -1286,8 +1333,16 @@ def test_zip_checks_look_inside_even_when_the_digest_matches(
             zipfile.ZipFile(buf, "w") as new,
         ):
             package = next(n for n in old.namelist() if n.endswith(".aasx"))
+            if change == "extra":
+                new.writestr("extra.txt", b"unreviewed")
             for entry in old.namelist():
                 body = old.read(entry)
+                if change == "missing" and entry == "checks.json":
+                    continue
+                if change == "schema-type" and entry == "buyer.request.json":
+                    parsed = json.loads(body)
+                    assert parsed["schemaVersion"] == 1
+                    body = json.dumps(parsed | {"schemaVersion": True}).encode()
                 if entry == change == "manifest.json":
                     entry = "other.json"
                 elif entry == "manifest.json" and change == "duplicate":
@@ -1316,6 +1371,36 @@ def test_zip_checks_look_inside_even_when_the_digest_matches(
             works[name]()
     finally:
         service.change = None
+
+
+@pytest.mark.parametrize(
+    "filename", ["product.aasx", "buyer.request.json", "checks.json", "Review.txt"]
+)
+def test_zip_checks_look_for_duplicates_even_when_the_last_entry_matches(
+    prepared, filename
+):
+    _, works = prepared
+    op = works["deliver"]
+    issued = op.work()
+    assert op.check(issued)
+    buf = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(base64.b64decode(issued["data"]))) as old,
+        zipfile.ZipFile(buf, "w") as new,
+    ):
+        new.writestr(filename, b"wrong")
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            for name in old.namelist():
+                new.writestr(name, old.read(name))
+    changed = buf.getvalue()
+    with pytest.raises(bench.CheckFailed, match="hand-over members differ"):
+        op.check(
+            issued
+            | {
+                "data": base64.b64encode(changed).decode(),
+                "sha256": bench.sha256(changed),
+            }
+        )
 
 
 @pytest.mark.parametrize("n,rank", [(15, 15), (25, 24), (45, 43), (50, 48)])

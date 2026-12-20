@@ -40,6 +40,11 @@ the product contains. The optional reader's status is part of the checked
 result, so a warning and a successful read of the same bytes differ.
 The timer refuses an active allocation profiler, and the comparator
 rejects empty result objects even when both reports contain them.
+It also rejects duplicate measurements in either pool. The delivery
+check now rejects repeated ZIP members, including an incorrect first
+copy hidden by a correct last copy. The receiver probe refuses malformed
+authorization variable names before contact and counts bytes discarded
+when a response exceeds its limit.
 
 The [measurement record](docs/reference/benchmarks-interoperability.md)
 includes the raw samples. All 17 service and 12 browser-code workloads
