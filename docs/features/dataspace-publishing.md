@@ -59,7 +59,7 @@ Compose binds BaSyx, the DTR, both EDC ports, development Vault, the dataspace d
 The full dataspace profile uses public images (Tractus-X, BaSyx, Vault, Postgres). Start directly:
 
 ```bash
-docker compose --profile dataspace up -d
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d
 ```
 
 The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. Both are BaSyx 2 (`2.0.0-milestone-17`) and serve the API of AAS Part 2, version 3: shells under `/shells`, submodels under `/submodels`, and shell descriptors under `/shell-descriptors`. They keep their data in memory, so a restart empties them. A shell stored on the server is registered at the registry under `http://basyx-aas-server:4001`.
@@ -275,7 +275,7 @@ For a single `DELETE /api/dataspace/publications/{id}`, check `queued` even on H
 For the whole connection send `DELETE /api/dataspace/connections/{id}` with `{"unpublish_all":true}`. While the result is `disconnecting`, send the same method and path with `{"finalize_only":true}` to check and finish. The latter cannot start a disconnect or queue a job. It returns HTTP 409 if no disconnect has started. Stop on `disconnected`. If a response is lost, check the connection list before retrying.
 
 - `queued_count` counts submissions accepted during this request. `unpublished_count` counts confirmed withdrawals, including earlier ones.
-- `pending_count` counts outstanding jobs. `failed_count` counts items needing a retry, including items left unsent after a dispatch failure. These are snapshots. A worker can finish before the next response.
+- `pending_count` counts outstanding jobs. `failed_count` counts items needing a retry, including items left unsent after a dispatch failure. If a retry is refused, earlier withdrawals that are still pending keep their original jobs. The browser continues checking when no publication needs a new submission. These are snapshots. A worker can finish before the next response.
 - An explicit retry with `unpublish_all` replaces outstanding jobs and skips confirmed records. The API and workers use operation IDs and locked writes to ignore stale or duplicate jobs. Failed jobs keep the identifiers needed for retry.
 - Disconnect removes the associated transfer records and local endpoint tokens. An authenticated user cannot read a transfer, negotiation or audit entry through a missing parent. Audit files are retained for the operator.
 - The separate API option `{"force":true}` discards local records even if publications remain. It performs no withdrawal. The wizard never uses this shortcut. With `unpublish_all` or `finalize_only`, withdrawal confirmation still takes precedence.

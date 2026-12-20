@@ -93,6 +93,57 @@ def test_partial_outage_retries_only_unconfirmed_records(
     assert sent_tasks.call_count == 2
 
 
+def test_refused_disconnect_retry_keeps_outstanding_workers_pending(
+    client, store, connection, sent_tasks
+):
+    """The first refusal must not also mark older pending jobs as failed."""
+    for _ in range(3):
+        published(store, connection)
+    first = disconnect(client, connection).json()
+    assert first["pending_count"] == first["queued_count"] == 3
+    jobs = list(sent_tasks.call_args_list)
+    sent_tasks.reset_mock()
+    sent_tasks.side_effect = OperationalError("temporary outage")
+    retry = disconnect(client, connection).json()
+    poll = disconnect(client, connection, finalize_only=True).json()
+    sent_tasks.assert_called_once()
+    for data in (retry, poll):
+        assert data["status"] == "disconnecting"
+        assert data["queued_count"] == data["unpublished_count"] == 0
+        assert data["pending_count"] == 3 and data["failed_count"] == 0
+    assert "queue" in retry["message"].lower()
+    events, _ = AuditService().list_entries(connection_id=connection)
+    assert events[0].details == {
+        "queued_count": 0,
+        "pending_count": 3,
+        "failed_count": 0,
+    }
+    assert not events[0].success
+    for job in jobs:
+        assert run_job(job)["status"] == "unpublished"
+    assert (
+        disconnect(client, connection, finalize_only=True).json()["status"]
+        == "disconnected"
+    )
+
+
+def test_refused_retry_counts_only_remaining_failures(
+    client, store, connection, sent_tasks
+):
+    for _ in range(3):
+        published(store, connection)
+    sent_tasks.side_effect = [None, OperationalError("refused")]
+    assert disconnect(client, connection).json()["pending_count"] == 1
+    original = sent_tasks.call_args_list[0]
+    sent_tasks.side_effect = OperationalError("still unavailable")
+    retry = disconnect(client, connection).json()
+    assert retry["queued_count"] == 0 and retry["pending_count"] == 1
+    assert retry["failed_count"] == 2 and "retry" in retry["message"].lower()
+    assert run_job(original)["status"] == "unpublished"
+    poll = disconnect(client, connection, finalize_only=True).json()
+    assert poll["unpublished_count"] == 1 and poll["failed_count"] == 2
+
+
 def test_provider_failure_preserves_targets_and_can_retry(
     client, store, connection, sent_tasks
 ):

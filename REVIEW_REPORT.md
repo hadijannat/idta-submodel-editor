@@ -16,7 +16,9 @@ records immediately after dispatch. A late worker found no publication.
 An unreachable broker also left nothing to retry. The API now keeps a
 disconnecting connection until every withdrawal is confirmed. Only the
 explicit local force option bypasses withdrawal. A failed cleanup keeps
-the parent available.
+the parent available. When the broker refuses a retry, the API counts
+previously accepted withdrawals that can still finish as pending. The
+browser can keep checking them without another submission.
 
 **P1 · Resolved.** Requests and workers could overwrite a later operation
 or report unsupported remote work as complete. The storage and task code in

@@ -734,6 +734,21 @@ def _prepare_disconnect(conn_manager, audit_service, connection_id, request, use
         return active_ids, confirmed, pending, active_count - pending
 
 
+def _unsent_withdrawals(manager, active_ids, start):
+    """Count work still valid after rolling back a refused resubmission."""
+    confirmed = pending = failed = 0
+    with manager.state_lock():
+        for index in range(start, len(active_ids)):
+            status = _publication(manager, active_ids[index]).status
+            if status == RegistrationStatus.UNPUBLISHED:
+                confirmed += 1
+            elif status == RegistrationStatus.UNPUBLISHING:
+                pending += 1
+            else:
+                failed += 1
+    return confirmed, pending, failed
+
+
 @router.delete("/connections/{connection_id}", response_model=DisconnectResponse)
 async def disconnect(
     connection_id: str,
@@ -758,13 +773,14 @@ async def disconnect(
             return snapshot
         active_ids, confirmed, pending, failed = snapshot
         queued = 0
+        refused_at: int | None = None
         if not request.finalize_only:
-            failed = 0
+            pending = failed = 0
             from app.services.dataspace.tasks import unpublish_publication_task
 
             for index, key in enumerate(active_ids):
                 async with conn_manager.operation("publication", key):
-                    current = _publication(conn_manager, key)
+                    current = await asyncio.to_thread(_publication, conn_manager, key)
                     if current.status == RegistrationStatus.UNPUBLISHED:
                         confirmed += 1
                         continue
@@ -785,10 +801,17 @@ async def disconnect(
                         raise
                     if not accepted:
                         await asyncio.to_thread(_rollback_publication, conn_manager, current, change)
-                        failed = len(active_ids) - index
+                        refused_at = index
                         break
                     queued += 1
-            pending = queued
+            if refused_at is not None:
+                # A previous withdrawal may still be running for this or
+                # any later record. Its worker keeps the original operation.
+                completed, pending, failed = await asyncio.to_thread(
+                    _unsent_withdrawals, conn_manager, active_ids, refused_at
+                )
+                confirmed += completed
+            pending += queued
             audit_service.log_event(
                 event_type=InternalAuditEventType.CONNECTION_DISCONNECT_REQUESTED,
                 action="Requested withdrawal before disconnect",
@@ -796,8 +819,8 @@ async def disconnect(
                 resource_id=connection_id,
                 resource_type="connection",
                 actor=_get_owner_id(user),
-                details={"queued_count": queued, "failed_count": failed},
-                success=not failed,
+                details={"queued_count": queued, "pending_count": pending, "failed_count": failed},
+                success=refused_at is None,
             )
 
         if failed and not request.finalize_only:
@@ -805,6 +828,10 @@ async def disconnect(
                 f"Unpublishing was not started for {failed} "
                 f"publication{'' if failed == 1 else 's'}: the task queue is unreachable. "
                 "The connection was kept. Retry disconnect."
+            )
+        elif refused_at is not None:
+            message = (
+                "The task queue refused the retry. Checking earlier withdrawals before disconnecting."
             )
         elif failed:
             message = (
