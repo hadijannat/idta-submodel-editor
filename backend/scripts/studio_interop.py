@@ -616,6 +616,16 @@ def check_target(
         raise Refused(
             "Use --authorized-disposable only for a receiver you may write to and discard."
         )
+    return _address_for_tier(url, tier, allow_remote, patch_note)
+
+
+def loopback_target(url: str) -> urllib.parse.SplitResult:
+    return _address_for_tier(url, "stock", False, "")
+
+
+def _address_for_tier(
+    url: str, tier: str, allow_remote: bool, patch_note: str
+) -> urllib.parse.SplitResult:
     if not url.isascii() or any(
         ord(c) <= 32 or ord(c) == 127 or c == "\\" for c in url
     ):

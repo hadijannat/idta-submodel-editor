@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### BaSyx Java attachment recovery · 2026-12-20
+
+Priority P1. [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py) uses GET requests to reconstruct a reviewed AASX from loopback BaSyx Java receivers. Scope covers attachment recovery for Loopline JSON and XML buyer orders. No uploads, writes to receivers or non-loopback addresses are in scope. Evidence includes 43 focused tests. Both Loopline JSON buyer orders succeeded with all four attachments verified, 199/199 records restored and 196/199 matching raw. XML files were retrieved and 193/199 matched exactly, so no output was written and XML moves to the next stage. All original unprofiled negative controls were refused. Output is written once the rebuilt package matches the reference byte for byte.
+
 ### BaSyx Java list order · 2026-12-20
 
 **P1.** Covers the writer [profile](backend/app/services/studio/writer_profiles.py) and Studio [review](frontend/src/studio/Review.tsx). Results were confirmed against a fresh isolated BaSyx Java instance pinned to `eclipsebasyx/aas-environment@sha256:8b4dcb8a5d1652185fb230a052a5cacd4eea58e4c79ab145e21352afe89f00b3`.

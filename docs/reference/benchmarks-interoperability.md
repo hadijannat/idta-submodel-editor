@@ -191,6 +191,42 @@ An unsuccessful comparison exits with 1. `--exact` also fails when the retrieved
 
 If report output fails, discard any partial report. An output error can occur after an upload. Check the disposable receiver before trying again, even if no report file exists.
 
+### Recover a reviewed AASX from local BaSyx Java
+
+This command rebuilds a reviewed package from a local BaSyx Java server. It applies only to a Studio-generated AASX that meets all of these conditions.
+
+- It was previously exported and approved.
+- It was checked against the original trusted buyer requirement.
+- It passes the independent reader.
+
+For receivers that change list order defaults, use the Studio profile described in [Export for BaSyx Java](../features/supplier-studio.md#export-for-basyx-java).
+
+```sh
+PYTHONPATH=backend python -m scripts.studio_readback \
+  --url http://127.0.0.1:8081 \
+  --order original.json \
+  --reference reviewed.aasx \
+  --out recovered.aasx
+```
+
+`--out` must point into an existing folder where no file with that name exists yet. The tool sends only GET requests to the local loopback address. It never uploads data and never contacts external addresses.
+
+#### How recovery works
+
+- The tool reads each record by original ID and each attachment by submodel ID and element path. It never follows returned file locations.
+- The tool reverses server relocation of `File.value` paths in limited cases only.
+- For a relocated file, the server must return the original content and media type. Recovery uses the retrieved bytes and the original package name. The report still shows raw server mismatches in `rawExact` and `rawExactRecords`.
+- The rebuilt package must match the local reference byte for byte and pass inspection again. If it does not, the tool produces no recovered package.
+
+Exit codes · `0` success · `1` mismatch · `2` invalid input, I/O error or refused retrieval. Treat any nonzero exit status as a failed recovery. The emitted `status` and `reason` fields explain the failure.
+
+#### Limitations
+
+- File recovery is checked file by file. The `movedFiles` and `verifiedFiles` counts in the report show the results.
+- There is no remote audit, authentication or atomic server snapshot.
+- The output directory must already exist and the destination must be new.
+- XML packages with a differing order remain blocked at this stage.
+
 ### A receiver you name
 
 **This command writes data and leaves it there.** Use a fresh, isolated receiver you are authorized to discard. The tool does not delete records, lock a server against concurrent writes or prove which product or version is installed. Supply a public, accurate version label.

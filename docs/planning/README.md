@@ -1,5 +1,7 @@
 # Planning Documents
 
+[Track implementation and qualification evidence](09-qualification-evidence.md) for the receiver and dataspace work.
+
 These eight documents define what the editor is meant to be, what "done" means for
 its core, which design decisions the refactoring depends on, how correctness is
 proven, in which order the work ships, and how the interface is built.

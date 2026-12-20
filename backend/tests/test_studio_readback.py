@@ -1,0 +1,292 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Real read-only CLI tests against a pytest-controlled loopback receiver."""
+
+import base64
+import copy
+import json
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+
+import pytest
+from scripts import studio_interop as interop
+from scripts import studio_readback as rb
+from scripts.studio_benchmark import Service, basic_request
+
+TEMP_LOGO = "/tmp/basyx-temp100/1d49440f-26ea-4cb0-a763-fab94818fdee.svg"
+JSON = ["application/json"]
+
+
+@pytest.fixture(scope="module")
+def reviewed():
+    return interop.reviewed_package(Service(), 20261218, "aasx-json")
+
+
+@pytest.fixture
+def server(reviewed, tmp_path):
+    env = copy.deepcopy(reviewed["environment"])
+    parts = {part["path"]: part for part in reviewed["files"]}
+    listing = list(interop._routes(env))
+    records = {
+        (k, r["id"]): r for k, v in env.items() if isinstance(v, list) for r in v
+    }
+    routes, seen, attachment = {}, [], None
+
+    for kind, ident, route in listing:
+        if kind != "submodels":
+            continue
+        for path, element in interop.elements(records[kind, ident]):
+            if element.get("modelType") != "File":
+                continue
+            part = parts.get(element.get("value"))
+            if part is None:
+                continue
+            attachment = (
+                f"{route}/submodel-elements/"
+                f"{urllib.parse.quote(path, safe='')}/attachment"
+            )
+            routes[attachment] = (200, [part["media"]], base64.b64decode(part["data"]))
+            element["value"] = TEMP_LOGO
+    assert attachment, "the reviewed product has no logo attachment"
+    for kind, ident, route in listing:
+        routes[route] = (200, JSON, json.dumps(records[kind, ident]).encode())
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 5  # only do_GET exists; other methods get 501
+
+        def do_GET(self):
+            seen.append(self.path)
+            status, types, body = routes.get(self.path, (404, JSON, b"{}"))
+            self.send_response(status)
+            for value in types:
+                self.send_header("Content-Type", value)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    httpd.daemon_threads = True
+    thread = threading.Thread(target=httpd.serve_forever, args=(0.02,), daemon=True)
+    thread.start()
+
+    order = tmp_path / "order.json"
+    order.write_text(json.dumps(basic_request("aasx-json")))
+    reference = tmp_path / "reviewed.aasx"
+    reference.write_bytes(reviewed["package"])
+    out = tmp_path / "out.aasx"
+    try:
+        yield SimpleNamespace(
+            routes=routes,
+            seen=seen,
+            args=[
+                "--url",
+                f"http://127.0.0.1:{httpd.server_port}",
+                "--order",
+                str(order),
+                "--reference",
+                str(reference),
+                "--out",
+                str(out),
+            ],
+            attachment=attachment,
+            out=out,
+        )
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+
+def _run(server, capsys, args=None):
+    code = rb.main(args or server.args)
+    cap = capsys.readouterr()
+    return code, json.loads(cap.out), cap.out + cap.err
+
+
+def _attachment(server):
+    return next(p for p in server.routes if p.endswith("/attachment"))
+
+
+def _patch(server, change):
+    for path, (status, types, body) in list(server.routes.items()):
+        if types == JSON:
+            record = json.loads(body)
+            if change(record):
+                server.routes[path] = (200, JSON, json.dumps(record).encode())
+                return
+    raise AssertionError("no record patched")
+
+
+def _files(record):
+    if "submodelElements" not in record:
+        return []
+    return [e for _, e in interop.elements(record)]
+
+
+def test_success_exact_once_no_temp(server, reviewed, tmp_path, capsys):
+    code, doc, text = _run(server, capsys)
+    rep = doc["report"]
+    assert code == 0 and doc["status"] == "passed" and rep["passed"]
+    assert rep["restoredExact"] and not rep["rawExact"]
+    assert rep["movedFiles"] == rep["verifiedFiles"] == 1
+    assert (tmp_path / "out.aasx").read_bytes() == reviewed["package"]
+    assert sorted(server.seen) == sorted(server.routes)
+    assert len(server.seen) == len(set(server.seen))
+    assert "basyx-temp" not in text and TEMP_LOGO not in text
+    assert not any("tmp" in p for p in server.seen)
+
+
+def test_rerun_no_clobber(server, reviewed, tmp_path, capsys):
+    assert _run(server, capsys)[0] == 0
+    before = len(server.seen)
+    code, doc, _ = _run(server, capsys)
+    assert code == 2 and doc["status"] != "passed"
+    assert len(server.seen) == before
+    assert (tmp_path / "out.aasx").read_bytes() == reviewed["package"]
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda m, b: (200, ["text/plain"], b),
+        lambda m, b: (200, [m, m], b),
+        lambda m, b: (200, [], b),
+        lambda m, b: (404, JSON, b"{}"),
+        lambda m, b: (302, JSON, b""),
+        lambda m, b: (200, [m], b + b"x"),
+    ],
+)
+def test_attachment_rejected(server, tmp_path, capsys, mutate):
+    key = _attachment(server)
+    _, (media,), body = server.routes[key]
+    server.routes[key] = mutate(media, body)
+    code, doc, _ = _run(server, capsys)
+    assert code in (1, 2) and doc["status"] != "passed"
+    assert not (tmp_path / "out.aasx").exists()
+
+
+def _wrong_id(r):
+    r["id"] += "-x"
+    return True
+
+
+def _changed_value(r):
+    for e in _files(r):
+        if e.get("modelType") == "Property" and isinstance(e.get("value"), str):
+            e["value"] += "x"
+            return True
+
+
+def _missing(server):
+    del server.routes[next(p for p, v in server.routes.items() if v[1] == JSON)]
+
+
+@pytest.mark.parametrize(
+    "case,codes",
+    [
+        (lambda s: _patch(s, _wrong_id), (1, 2)),
+        (_missing, (2,)),
+        (lambda s: _patch(s, _changed_value), (1,)),
+    ],
+)
+def test_record_rejected(server, tmp_path, capsys, case, codes):
+    case(server)
+    code, doc, _ = _run(server, capsys)
+    assert code in codes and doc["status"] != "passed"
+    assert not (tmp_path / "out.aasx").exists()
+
+
+def test_wrong_order_before_network(server, tmp_path, capsys):
+    (tmp_path / "order.json").write_text(json.dumps(basic_request("aasx-xml")))
+    assert _run(server, capsys)[0] == 2 and server.seen == []
+
+
+def test_remote_refused_quietly(server, capsys):
+    args = list(server.args)
+    args[1] = "http://10.1.2.3:8081"
+    code, doc, text = _run(server, capsys, args)
+    assert code == 2 and server.seen == []
+    assert "10.1.2.3" not in text and "Traceback" not in text
+
+
+def test_untrusted_url_not_fetched(server, capsys):
+    url = server.args[1] + "/untrusted"
+
+    def poison(r):
+        for e in _files(r):
+            if e.get("value") == TEMP_LOGO:
+                e["value"] = url
+                return True
+
+    _patch(server, poison)
+    assert _run(server, capsys)[0] in (1, 2)
+    assert "/untrusted" not in server.seen and not server.out.exists()
+
+
+def _leftovers(server):
+    return list(server.out.parent.glob(".partial-*"))
+
+
+def test_refuses_existing_symlink_before_requests(server, capsys, tmp_path):
+    target = tmp_path / "target.aasx"
+    target.write_bytes(b"keep")
+    server.out.symlink_to(target)
+    code, _, text = _run(server, capsys)
+    assert code == 2 and "refused" in text
+    assert server.seen == [] and target.read_bytes() == b"keep"
+
+
+def test_refuses_broken_symlink_before_requests(server, capsys):
+    server.out.symlink_to(server.out.parent / "missing.aasx")
+    code, _, text = _run(server, capsys)
+    assert code == 2 and "refused" in text
+    assert server.seen == [] and not server.out.exists()
+
+
+def test_late_race_no_clobber_no_partial(server, capsys, monkeypatch):
+    real_link = rb.os.link
+
+    def racing_link(src, dst):
+        server.out.write_bytes(b"other")
+        return real_link(src, dst)
+
+    monkeypatch.setattr(rb.os, "link", racing_link)
+    code, _, text = _run(server, capsys)
+    assert code == 2 and "already exists" in text
+    assert server.out.read_bytes() == b"other"
+    assert _leftovers(server) == []
+
+
+def test_fsync_failure_leaves_no_file(server, capsys, monkeypatch):
+    def boom(fd):
+        raise OSError("fsync failed")
+
+    monkeypatch.setattr(rb.os, "fsync", boom)
+    code, _, text = _run(server, capsys)
+    assert code == 2 and "could not be written" in text
+    assert not server.out.exists() and _leftovers(server) == []
+
+
+def test_help_exits_zero(capsys):
+    assert rb.main(["--help"]) == 0
+
+
+def test_invalid_args_do_not_leak_values(capsys):
+    secret = "s3cr3t-token-value"
+    assert rb.main(["--url", secret, "--bogus", secret]) == 2
+    captured = capsys.readouterr()
+    assert secret not in captured.out + captured.err
+
+
+def test_repository_refuses_non_get_before_network(server):
+    url = server.args[server.args.index("--url") + 1]
+    target = rb.interop.loopback_target(url)
+    repo = rb.Repository(target, authorization=None, timeout=5)
+    for method in ("POST", "PUT", "DELETE", "PATCH"):
+        with pytest.raises(rb.StudioError):
+            repo.request(method, "/shells")
+    assert server.seen == []

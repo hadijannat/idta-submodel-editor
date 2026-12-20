@@ -1,0 +1,384 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Verify a local BaSyx repository against a reviewed AASX and the buyer's order.
+
+Use only the identifiers and attachment bindings from the inspected reference.
+The receiver is read-only. Report raw differences even when recovery succeeds.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import os
+import re
+import sys
+import tempfile
+import urllib.parse
+from pathlib import Path
+from typing import NoReturn
+
+from app.services.studio.buyer_schema import MAX_REQUEST
+from app.services.studio.inspection import inspect_receipt
+from app.services.studio.model_codecs import serialize
+from app.services.studio.package import MEDIA_TYPE, Part, pack
+from app.services.studio.product_checks import read_product
+from app.services.studio.safety import MAX_FILE, MAX_TOTAL, StudioError, digest
+from app.services.studio.verifier import _read
+from scripts import studio_interop as interop
+
+
+class ReadbackError(StudioError):
+    """Refusal carrying a fixed, public-safe message."""
+
+
+def _bound(env):
+    """Budget a GET response before comparing it; absent roots count as empty."""
+    if not isinstance(env, dict):
+        raise ReadbackError("The response is not a model environment.")
+    mix = {k: env.get(k, []) for k in interop.ROOTS}
+    for records in mix.values():
+        if not isinstance(records, list) or not all(
+            isinstance(record, dict) and isinstance(record.get("id"), str)
+            for record in records
+        ):
+            raise ReadbackError("The response has a malformed model list.")
+    try:
+        interop._bound_model(mix)
+    except interop.ComparisonLimit:
+        raise
+    except ValueError:
+        raise ReadbackError("The response has a malformed model value.") from None
+
+
+def exact_counts(expected, actual):
+    wanted = interop._records(expected)
+    found = interop._records(actual)
+    exact = sum(
+        1
+        for key, record in wanted.items()
+        if not key.startswith("!invalid:")
+        and key in found
+        and next(interop._differences(record, found[key], ""), None) is None
+    )
+    return exact, len(wanted), (exact == len(wanted) == len(found))
+
+
+class Repository(interop.Receiver):
+    """GET-only read-back receiver that records the latest response's Content-Type."""
+
+    _content_types: list[str] | None = None
+
+    def request(self, method, path, *args, **kwargs):
+        if method != "GET":
+            raise ReadbackError("Read-back permits GET only.")
+        self._content_types = None
+        return super().request(method, path, *args, **kwargs)
+
+    def _read(self, response):
+        self._content_types = list(response.headers.get_all("Content-Type") or [])
+        return super()._read(response)
+
+    def attachment(self, identifier: str, path: str) -> tuple[bytes, str]:
+        code, content = self.request(
+            "GET",
+            f"/submodels/{interop.identifier_step(identifier)}/submodel-elements/"
+            f"{urllib.parse.quote(path, safe='')}/attachment",
+        )
+        if code != 200:
+            raise ReadbackError("Attachment was not returned.")
+        types = self._content_types
+        if not types or len(types) != 1:
+            raise ReadbackError("Attachment needs exactly one Content-Type.")
+        value = types[0]
+        if len(value) > 128 or not MEDIA_TYPE.fullmatch(value):
+            raise ReadbackError("Attachment Content-Type is invalid.")
+        return content, value
+
+
+def retrieve(receiver, expected: dict) -> dict:
+    if not isinstance(receiver, Repository) or not isinstance(expected, dict):
+        raise ReadbackError("Read-back input is invalid.")
+    _bound(expected)
+    present = [kind for kind in interop.ROOTS if kind in expected]
+    environment: dict = {kind: [] for kind in present}
+    try:
+        routes = list(interop._routes(expected))
+    except (KeyError, TypeError, AttributeError, UnicodeError):
+        raise ReadbackError("Expected records are incomplete.") from None
+    seen = set()
+    for kind, identifier, route in routes:
+        if not isinstance(identifier, str) or (kind, identifier) in seen:
+            raise ReadbackError("Expected records are incomplete or duplicated.")
+        seen.add((kind, identifier))
+        status, body = receiver.json(route)
+        if status != 200 or not isinstance(body, dict) or body.get("id") != identifier:
+            raise ReadbackError("Read-back record did not match.")
+        environment[kind].append(body)
+    for kind in present:
+        if len(environment[kind]) != len(expected.get(kind) or []):
+            raise ReadbackError("Read-back is incomplete.")
+    _bound(environment)
+    return environment
+
+
+_SEG = r"[A-Za-z][A-Za-z0-9_]*(?:\[(?:0|[1-9][0-9]*)\])*"
+_PATH = re.compile(rf"{_SEG}(?:\.{_SEG})*", re.ASCII)
+
+
+def _file_nodes(env: dict) -> dict[tuple[str, str], dict]:
+    subs = env.get("submodels", []) if isinstance(env, dict) else None
+    if not isinstance(subs, list):
+        raise ReadbackError("invalid environment")
+    out: dict[tuple[str, str], dict] = {}
+    seen: set[tuple[str, str]] = set()
+    owners: set[str] = set()
+    for sm in subs:
+        owner = sm.get("id") if isinstance(sm, dict) else None
+        if (
+            not isinstance(owner, str)
+            or not owner.strip()
+            or owner in owners
+            or any(ord(char) < 32 or ord(char) == 127 for char in owner)
+        ):
+            raise ReadbackError("Submodel identifiers are invalid or repeated.")
+        owners.add(owner)
+        for path, node in interop.elements(sm):
+            key = (owner, path)
+            if key in seen or not isinstance(path, str) or not _PATH.fullmatch(path):
+                raise ReadbackError("invalid element path")
+            seen.add(key)
+            if node.get("modelType") != "File":
+                continue
+            value = node.get("value")
+            if value is not None and not isinstance(value, str):
+                raise ReadbackError("invalid file value")
+            media = node.get("contentType")
+            if media is not None and (
+                not isinstance(media, str)
+                or not media.strip()
+                or any(ord(c) < 32 or ord(c) == 127 for c in media)
+            ):
+                raise ReadbackError("invalid file media")
+            out[key] = node
+    return out
+
+
+def recover_files(
+    receiver, expected: dict, retrieved: dict, parts: list[Part]
+) -> tuple[dict, list[Part], int]:
+    def fail() -> NoReturn:
+        raise ReadbackError("Recovered files did not match the original package.")
+
+    restored = copy.deepcopy(retrieved)
+    exp, got, res = _file_nodes(expected), _file_nodes(retrieved), _file_nodes(restored)
+    if set(exp) != set(got) or set(got) != set(res):
+        fail()
+
+    by_path = {}
+    for p in parts:
+        if p.role != "file" or not isinstance(p.path, str) or p.path in by_path:
+            fail()
+        by_path[p.path] = p
+
+    pat = re.compile(
+        r"/tmp/basyx-temp[0-9]{1,20}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}"
+        r"-[0-9a-f]{4}-[0-9a-f]{12}\.([A-Za-z0-9]{1,16})"
+    )
+    aliases: dict[str, str]
+    rebuilt, aliases, seen, moved = {}, {}, set(), 0
+
+    for key in exp:
+        ev, rv = exp[key].get("value"), got[key].get("value")
+        if not isinstance(ev, str) or ev not in by_path:
+            if rv != ev:
+                fail()
+            continue
+        part = by_path[ev]
+        if not isinstance(rv, str):
+            fail()
+        if rv != ev:
+            m = pat.fullmatch(rv)
+            last = ev.rsplit("/", 1)[-1]
+            ext = last.rsplit(".", 1)[1] if "." in last else None
+            if not m or m.group(1) != ext:
+                fail()
+        if aliases.setdefault(rv, ev) != ev:
+            fail()
+        if not (
+            got[key].get("contentType") == exp[key].get("contentType") == part.media
+        ):
+            fail()
+        content, media = receiver.attachment(*key)
+        if not isinstance(content, (bytes, bytearray)) or not isinstance(media, str):
+            fail()
+        if (
+            len(content) > MAX_FILE
+            or media.lower() != part.media.lower()
+            or content != part.content
+        ):
+            fail()
+        rebuilt[ev] = Part(part.path, part.media, bytes(content))
+        seen.add(ev)
+        if rv != ev:
+            res[key]["value"] = ev
+            moved += 1
+
+    if seen != set(by_path):
+        fail()
+    return restored, [rebuilt[p.path] for p in parts], moved
+
+
+def wire_order(expected, actual):
+    if type(expected) is not type(actual):
+        raise ReadbackError("The restored model does not match the reference.")
+    if isinstance(expected, dict):
+        if expected.keys() != actual.keys():
+            raise ReadbackError("The restored model does not match the reference.")
+        return {key: wire_order(expected[key], actual[key]) for key in expected}
+    if isinstance(expected, list):
+        if len(expected) != len(actual):
+            raise ReadbackError("The restored model does not match the reference.")
+        return [wire_order(e, a) for e, a in zip(expected, actual)]
+    if expected != actual:
+        raise ReadbackError("The restored model does not match the reference.")
+    return actual
+
+
+def read_back(receiver, reference: bytes, order: bytes) -> tuple[dict, bytes | None]:
+    def verified(data):
+        receipt = inspect_receipt(data, "aasx", order)
+        reader = receipt.get("reader") if isinstance(receipt, dict) else None
+        status = reader.get("status") if isinstance(reader, dict) else None
+        if receipt.get("passed") is not True or status != "passed":
+            raise ReadbackError("The package did not pass inspection.")
+        return receipt
+
+    receipt = verified(reference)
+    product = read_product(reference, "aasx", receipt["target"])
+    expected = product.environment
+    retrieved = retrieve(receiver, expected)
+    restored, parts, moved = recover_files(receiver, expected, retrieved, product.parts)
+
+    raw_count, records, raw_exact = exact_counts(expected, retrieved)
+    restored_count, _, restored_exact = exact_counts(expected, restored)
+    report = {
+        "referenceSha256": digest(reference),
+        "rawExact": raw_exact,
+        "rawExactRecords": raw_count,
+        "restoredExactRecords": restored_count,
+        "orderSha256": digest(order),
+        "restoredExact": restored_exact,
+        "records": records,
+        "movedFiles": int(moved),
+        "verifiedFiles": len(parts),
+        "passed": False,
+    }
+    if not restored_exact:
+        report["reason"] = "The restored model differs from the reference."
+        return report, None
+    encoding = product.format.split("-")[-1]
+    model = serialize(wire_order(expected, restored), encoding, product.target)
+    rebuilt = pack(model, encoding, parts)
+    report["rebuiltSha256"] = digest(rebuilt)
+    if rebuilt != reference:
+        report["reason"] = "The rebuilt package differs from the reference."
+        return report, None
+    verified(rebuilt)
+    report["passed"] = True
+    return report, rebuilt
+
+
+def _emit(status, reason, report=None):
+    doc = {"status": status, "reason": reason}
+    if isinstance(report, dict):
+        doc["report"] = report
+    print(json.dumps(doc, sort_keys=True))
+
+
+def main(argv=None) -> int:
+    class _QuietParser(argparse.ArgumentParser):
+        def error(self, message: str) -> NoReturn:
+            raise SystemExit(2)
+
+    p = _QuietParser(
+        description="Read-only AASX read-back check against a loopback receiver."
+    )
+
+    for flag in ("--url", "--reference", "--order", "--out"):
+        p.add_argument(flag, required=True)
+    try:
+        a = p.parse_args(argv)
+    except SystemExit as exc:
+        if exc.code == 0:
+            return 0
+        _emit("refused", "Invalid arguments.")
+        return 2
+    ref, order, out = Path(a.reference), Path(a.order), Path(a.out)
+    try:
+        if (ref.suffix.lower(), order.suffix.lower(), out.suffix.lower()) != (
+            ".aasx",
+            ".json",
+            ".aasx",
+        ):
+            raise ReadbackError("Unsupported file type.")
+        if out.exists() or out.is_symlink() or not out.parent.is_dir():
+            raise ReadbackError("Choose a new output file in an existing folder.")
+        reference = _read(ref, MAX_TOTAL)
+        request = _read(order, MAX_REQUEST)
+        # Read-only: loopback receivers only, GET-only read-back.
+        target = interop.loopback_target(a.url)
+        receiver = Repository(target, authorization=None, timeout=120)
+        report, data = read_back(receiver, reference, request)
+    except (interop.ComparisonLimit, interop.ResponseLimit):
+        _emit("refused", "A size or request limit was reached.")
+        return 2
+    except interop.Refused:
+        _emit("refused", "The receiver address was refused.")
+        return 2
+    except ReadbackError as exc:
+        _emit("refused", str(exc))
+        return 2
+    except (
+        StudioError,
+        RecursionError,
+        ValueError,
+        TypeError,
+        AttributeError,
+        KeyError,
+    ):
+        _emit("refused", "The receiver or input returned invalid data.")
+        return 2
+    except OSError:
+        _emit("error", "An input or output error occurred.")
+        return 2
+    passed = isinstance(report, dict) and report.get("passed") is True
+    if not passed or not isinstance(data, bytes):
+        _emit("mismatch", "The read-back did not match.", report)
+        return 1
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(dir=out.parent, prefix=".partial-", suffix=".tmp")
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(tmp, out)
+    except FileExistsError:
+        _emit("refused", "The output file already exists.")
+        return 2
+    except (OSError, ValueError, AttributeError):
+        _emit("error", "The output could not be written.")
+        return 2
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    _emit("passed", "The read-back matched.", report)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
