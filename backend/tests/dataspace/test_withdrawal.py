@@ -848,3 +848,227 @@ def test_refused_transfer_jobs_never_report_success(
     entries, _ = AuditService().list_entries(connection_id=connection)
     assert {e.event_type for e in entries} == {AuditEventType.TRANSFER_FAILED}
     assert len(entries) == 2 and not any(e.success for e in entries)
+
+
+@pytest.mark.parametrize("detail", [False, True])
+def test_legacy_credential_cleanup_keeps_event_loop_available(
+    client, store, connection, detail
+):
+    """Removing the legacy credentials map is a serialized write."""
+    from app.services.dataspace.record_lock import RecordLock
+
+    path = store.connections_dir / f"{connection}.json"
+    record = json.loads(path.read_text())
+    record["metadata"]["credentials"] = {"key": "private-fixture"}
+    path.write_text(json.dumps(record))
+    waiting, finished = threading.Event(), threading.Event()
+    acquire = RecordLock._acquire
+
+    def observe(lock, stream, wait):
+        if lock.path.name.startswith(".state-"):
+            waiting.set()
+        return acquire(lock, stream, wait)
+
+    responses = []
+    url = "/api/dataspace/connections" + (f"/{connection}" if detail else "")
+    reader = threading.Thread(target=lambda: responses.append(client.get(url)))
+
+    def check_progress():
+        if client.get("/api/dataspace/environments").status_code == 200:
+            finished.set()
+
+    other = threading.Thread(target=check_progress)
+    try:
+        with store.state_lock(), patch.object(RecordLock, "_acquire", observe):
+            reader.start()
+            assert waiting.wait(5)
+            other.start()
+            assert finished.wait(2)
+            assert not responses
+            record["metadata"]["newer"] = "preserved"
+            path.write_text(json.dumps(record))
+    finally:
+        reader.join(5)
+        if other.ident:
+            other.join(5)
+    assert responses[0].status_code == 200
+    assert "private-fixture" not in responses[0].text
+    saved = json.loads(path.read_text())["metadata"]
+    assert "credentials" not in saved and saved["newer"] == "preserved"
+
+
+@pytest.fixture
+def catalog(client, store):
+    from app.routers.dataspace import get_catalog_service
+    from app.services.dataspace.catalog_service import CatalogService
+
+    service = CatalogService(connection_manager=store)
+    edc = AsyncMock()
+    edc.initiate_negotiation.return_value = {"@id": "test-provider-id"}
+    client.app.dependency_overrides[get_catalog_service] = lambda: service
+    with patch.object(service, "_get_edc_client", return_value=edc):
+        yield edc
+
+
+def negotiate(client, connection):
+    return client.post(
+        "/api/dataspace/catalog/negotiate",
+        json={
+            "connection_id": connection,
+            "asset_id": "urn:test:asset",
+            "offer_id": "urn:test:offer",
+            "provider_address": "https://example.test",
+            "policy": {},
+        },
+    )
+
+
+def test_negotiation_refused_during_disconnect(
+    client, store, connection, sent_tasks, catalog
+):
+    published(store, connection)
+    assert disconnect(client, connection).json()["status"] == "disconnecting"
+    assert negotiate(client, connection).status_code == 409
+    catalog.initiate_negotiation.assert_not_awaited()
+    assert not list(store.negotiations_dir.glob("*.json"))
+
+
+def test_pending_negotiation_finishes_before_cleanup(
+    client, store, connection, catalog
+):
+    from app.services.dataspace.record_lock import RecordLock
+
+    arrived, release, waiting = threading.Event(), threading.Event(), threading.Event()
+    acquire = RecordLock._acquire
+
+    async def delayed(**kwargs):
+        arrived.set()
+        assert await asyncio.to_thread(release.wait, 5)
+        return {"@id": "late-provider-response"}
+
+    def observe(lock, stream, wait):
+        if lock.path.name.startswith(".disconnect-"):
+            waiting.set()
+        return acquire(lock, stream, wait)
+
+    catalog.initiate_negotiation.side_effect = delayed
+    initiated, removed = [], []
+    start = threading.Thread(target=lambda: initiated.append(negotiate(client, connection)))
+    delete = threading.Thread(target=lambda: removed.append(disconnect(client, connection)))
+    start.start()
+    try:
+        assert arrived.wait(5)
+        with patch.object(RecordLock, "_acquire", observe):
+            delete.start()
+            assert waiting.wait(5)
+            assert store.get_connection(connection) is not None
+            assert not removed
+    finally:
+        release.set()
+        start.join(5)
+        if delete.ident:
+            delete.join(5)
+    assert initiated[0].status_code == 201
+    assert removed[0].status_code == 200
+    assert store.get_connection(connection) is None
+    assert not list(store.negotiations_dir.glob("*.json"))
+
+
+def test_late_status_cannot_restore_removed_negotiation(
+    client, store, connection, catalog
+):
+    response = negotiate(client, connection)
+    assert response.status_code == 201
+    negotiation_id = response.json()["negotiation_id"]
+
+    async def deleted_in_flight(*args):
+        assert await asyncio.to_thread(store.delete_connection, connection)
+        return {"state": "FINALIZED", "contractAgreementId": "late-agreement"}
+
+    catalog.get_negotiation.side_effect = deleted_in_flight
+    response = client.get(f"/api/dataspace/catalog/negotiations/{negotiation_id}")
+    assert response.status_code == 404
+    assert store.get_negotiation(negotiation_id) is None
+
+
+def test_onboarding_refusal_and_retry_share_one_saved_record(client, store, sent_tasks):
+    sent_tasks.side_effect = OperationalError("Unavailable")
+    create = client.post("/api/dataspace/connections", json={"environment": "sandbox"})
+    assert create.status_code == 201
+    data = create.json()
+    key = data["connection"]["connection_id"]
+    assert data["queued"] is False
+    assert data["connection"]["status"] == "failed"
+    assert store.get_connection(key).status == ConnectionStatus.ERROR
+    assert store.get_connection(key).error_message == data["message"]
+    path = f"/api/dataspace/connections/{key}/reconnect"
+    retry = client.post(path).json()
+    assert retry["queued"] is False
+    assert retry["connection"]["status"] == "failed"
+    sent_tasks.side_effect = None
+    started = client.post(path).json()
+    assert started["queued"] is True
+    assert started["connection"]["status"] == "configuring_edc"
+    assert started["connection"]["connection_id"] == key
+    assert len(store.list_connections()) == 1
+
+
+def test_stale_and_disabled_onboarding_cannot_claim_success(
+    client, store, sent_tasks
+):
+    created = client.post(
+        "/api/dataspace/connections", json={"environment": "sandbox"}
+    ).json()
+    key = created["connection"]["connection_id"]
+    assert created["queued"]
+    assert created["connection"]["status"] == "configuring_edc"
+    first = sent_tasks.call_args.args[2]
+    assert client.post(f"/api/dataspace/connections/{key}/reconnect").json()["queued"]
+    second = sent_tasks.call_args.args[2]
+    with patch.object(tasks, "get_provider_for_connection") as provider:
+        assert tasks.onboard_to_dataspace.run(key, **first)["skipped"]
+        assert store.get_connection(key).status == ConnectionStatus.CONNECTING
+        with patch(
+            "app.services.settings_service.get_effective_feature_flag",
+            return_value=False,
+        ):
+            assert tasks.onboard_to_dataspace.run(key, **second)["skipped"]
+        assert store.get_connection(key).status == ConnectionStatus.ERROR
+        assert tasks.onboard_to_dataspace.run(key, **second)["skipped"]
+        provider.assert_not_called()
+
+
+def test_health_probe_finishes_before_reporting_connected(
+    client, store, sent_tasks
+):
+    from app.services.dataspace.models import HealthCheckResult
+
+    created = client.post(
+        "/api/dataspace/connections", json={"environment": "sandbox"}
+    ).json()
+    key = created["connection"]["connection_id"]
+    task_args = sent_tasks.call_args.args[2]
+    seen = []
+
+    def probe(*args, **kwargs):
+        seen.append(store.get_connection(key).status)
+        return [HealthCheckResult(component="dtr", healthy=False)]
+
+    with (
+        patch("app.services.dataspace.identity.vault_client.VaultClient") as vault,
+        patch("app.services.dataspace.health.DataspaceHealthChecker.check_connection", probe),
+    ):
+        vault.return_value.is_configured = False
+        result = tasks.onboard_to_dataspace.run(key, **task_args)
+    assert seen == [ConnectionStatus.CONNECTING]
+    assert result["status"] == "degraded"
+    assert store.get_connection(key).status == ConnectionStatus.DEGRADED
+
+def test_negotiation_cannot_be_saved_under_a_removed_or_closing_parent(store, connection):
+    store.update_connection(connection, disconnect_requested=True)
+    with pytest.raises(LookupError):
+        store.create_negotiation(connection, "asset", "provider", "consumer")
+    assert store.delete_connection(connection)
+    with pytest.raises(LookupError):
+        store.create_negotiation(connection, "asset", "provider", "consumer")
+    assert not list(store.negotiations_dir.glob("*.json"))

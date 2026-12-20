@@ -108,9 +108,7 @@ describe('DataspaceConnectorPanel', () => {
   });
 
   it('should show loading state initially', () => {
-    vi.mocked(dataspaceApi.listConnections).mockImplementation(
-      () => new Promise(() => {})
-    );
+    vi.mocked(dataspaceApi.listConnections).mockImplementation(() => new Promise(() => {}));
 
     render(
       <DataspaceConnectorPanel
@@ -390,83 +388,94 @@ describe('DataspaceConnectorPanel', () => {
     expect(screen.queryByText('+ Publish Submodel')).not.toBeInTheDocument();
   });
 
-  it('should handle publish click', async () => {
-    const pendingPublication: dataspaceApi.SubmodelPublication = {
-      publication_id: 'pub-123',
-      connection_id: 'conn-123',
-      template_name: 'DigitalNameplate',
-      submodel_id: 'urn:submodel:123',
-      status: 'pending',
-      aas_endpoint: null,
-      dtr_asset_id: null,
-      edc_offer_id: null,
-      policy_id: null,
-      created_at: '2024-01-01T00:00:00Z',
-      updated_at: '2024-01-01T00:00:00Z',
-    };
-    const publishedPublication = { ...pendingPublication, status: 'published' as const };
+  it.each(['published', 'failed', 'unpublished'] as const)(
+    'claims success only for a confirmed publication (received %s)',
+    async (status) => {
+      const pendingPublication: dataspaceApi.SubmodelPublication = {
+        publication_id: 'pub-123',
+        connection_id: 'conn-123',
+        template_name: 'DigitalNameplate',
+        submodel_id: 'urn:submodel:123',
+        status: 'pending',
+        aas_endpoint: null,
+        dtr_asset_id: null,
+        edc_offer_id: null,
+        policy_id: null,
+        created_at: '2024-01-01T00:00:00Z',
+        updated_at: '2024-01-01T00:00:00Z',
+      };
+      const terminal = { ...pendingPublication, status };
 
-    vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
-      connections: [mockConnection],
-      total: 1,
-    });
-    vi.mocked(dataspaceApi.createPublication).mockResolvedValue({
-      publication: pendingPublication,
-      message: 'Publication initiated',
-    });
-    vi.mocked(dataspaceApi.pollPublicationStatus).mockResolvedValue(publishedPublication);
+      vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
+        connections: [mockConnection],
+        total: 1,
+      });
+      vi.mocked(dataspaceApi.createPublication).mockResolvedValue({
+        publication: pendingPublication,
+        message: 'Publication initiated',
+      });
+      vi.mocked(dataspaceApi.pollPublicationStatus).mockResolvedValue(terminal);
 
-    const onPublished = vi.fn();
-    const user = userEvent.setup();
+      const onPublished = vi.fn();
+      const user = userEvent.setup();
 
-    render(
-      <DataspaceConnectorPanel
-        templateName="DigitalNameplate"
-        templateStatus="published"
-        form={mockForm as never}
-        onPublished={onPublished}
-      />
-    );
+      render(
+        <DataspaceConnectorPanel
+          templateName="DigitalNameplate"
+          templateStatus="published"
+          form={mockForm as never}
+          onPublished={onPublished}
+        />
+      );
 
-    await waitFor(() => {
-      expect(screen.getByText('Publish to Dataspace')).toBeInTheDocument();
-    });
+      await waitFor(() => {
+        expect(screen.getByText('Publish to Dataspace')).toBeInTheDocument();
+      });
 
-    await user.click(screen.getByText('Publish to Dataspace'));
+      await user.click(screen.getByText('Publish to Dataspace'));
 
-    // The publish function is called - since mocks resolve quickly,
-    // the 'publishing' view may transition before we can catch it
-    await waitFor(() => {
-      expect(dataspaceApi.createPublication).toHaveBeenCalled();
-    });
-  });
+      expect(dataspaceApi.createPublication).toHaveBeenCalledOnce();
+      expect(dataspaceApi.pollPublicationStatus).toHaveBeenCalledOnce();
+      expect(onPublished).toHaveBeenCalledTimes(status === 'published' ? 1 : 0);
+    }
+  );
 
-  it('should display connection errors', async () => {
-    // Component only shows connected view for status === 'connected'
-    // Degraded connections without 'connected' status will show onboarding
-    const connectionWithError = {
-      ...mockConnection,
-      status: 'degraded' as const,
-      error_message: 'BaSyx server unavailable',
-    };
-    vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
-      connections: [connectionWithError],
-      total: 1,
-    });
+  it.each(['failed', 'degraded'] as const)(
+    'restores a %s connection after reload and lets the user retry it',
+    async (status) => {
+      const user = userEvent.setup();
+      const connectionWithError = {
+        ...mockConnection,
+        status,
+        error_message: 'BaSyx server unavailable',
+      };
+      vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
+        connections: [connectionWithError],
+        total: 1,
+      });
 
-    render(
-      <DataspaceConnectorPanel
-        templateName="DigitalNameplate"
-        templateStatus="published"
-        form={mockForm as never}
-      />
-    );
+      render(
+        <DataspaceConnectorPanel
+          templateName="DigitalNameplate"
+          templateStatus="published"
+          form={mockForm as never}
+        />
+      );
 
-    // The component will show onboarding since it only activates for status === 'connected'
-    await waitFor(() => {
-      expect(screen.getByText('Dataspace Publishing')).toBeInTheDocument();
-    });
-  });
+      expect(await screen.findByRole('alert')).toHaveTextContent('BaSyx server unavailable');
+      expect(screen.getByRole('button', { name: 'Publish to Dataspace' })).toBeDisabled();
+      vi.mocked(dataspaceApi.reconnectConnection).mockResolvedValue({
+        connection: { ...mockConnection, status: 'configuring_edc' },
+        queued: true,
+        message: 'Retrying',
+      });
+      vi.mocked(dataspaceApi.pollConnectionStatus).mockResolvedValue(mockConnection);
+      await user.click(screen.getByRole('button', { name: 'Retry connection' }));
+      expect(dataspaceApi.reconnectConnection).toHaveBeenCalledWith(mockConnection.connection_id);
+      expect(dataspaceApi.createConnection).not.toHaveBeenCalled();
+      expect(await screen.findByText('Publish to Dataspace')).toBeEnabled();
+    }
+  );
 
   it('should show reconnect button when not connected', async () => {
     vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
@@ -550,9 +559,7 @@ describe('DataspaceConnectorPanel', () => {
   });
 
   it('should handle failed connection check gracefully', async () => {
-    vi.mocked(dataspaceApi.listConnections).mockRejectedValue(
-      new Error('Network error')
-    );
+    vi.mocked(dataspaceApi.listConnections).mockRejectedValue(new Error('Network error'));
 
     render(
       <DataspaceConnectorPanel

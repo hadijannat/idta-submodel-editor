@@ -14,7 +14,7 @@ class LocalEndpoints(unittest.TestCase):
     def bindings(self, **overrides):
         result = subprocess.run(
             [
-                "docker", "compose", "--env-file", os.devnull, "--profile", "dataspace",
+                "docker", "compose", "--env-file", os.devnull, "--profile", "dataspace", "--profile", "mnestix",
                 "--profile", "plc", "config", "--format", "json",
             ],
             cwd=ROOT, check=True, capture_output=True,
@@ -28,7 +28,7 @@ class LocalEndpoints(unittest.TestCase):
 
     def test_local_endpoints_bind_only_to_loopback_by_default(self):
         bindings = self.bindings()
-        for port in (4001, 4002, 4003, 19192, 19291, 8200, 5432, 8090):
+        for port in (3000, 4001, 4002, 4003, 19192, 19291, 8200, 5432, 8090):
             with self.subTest(port=port):
                 self.assertEqual(bindings[port], "127.0.0.1")
 

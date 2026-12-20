@@ -15,7 +15,7 @@ import {
   getEnvironments,
   getEDCModes,
   type DataspaceConnection,
-  type CreateConnectionRequest,
+  type CreateConnectionResponse,
   type HealthCheckResult,
   type EnvironmentInfo,
   type EDCModeInfo,
@@ -103,12 +103,10 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
   const [bpn, setBpn] = useState('');
   const [credentials, setCredentials] = useState<Record<string, string>>({});
 
-  // Polling ref
-  const pollingRef = useRef<boolean>(false);
-
-  // Stop polling
+  const pollingRef = useRef<AbortController | null>(null);
   const stopPolling = useCallback(() => {
-    pollingRef.current = false;
+    pollingRef.current?.abort();
+    pollingRef.current = null;
   }, []);
 
   // Load configuration (environments and EDC modes)
@@ -154,67 +152,73 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
     }
   }, []);
 
-  // Connect to dataspace
-  const connect = useCallback(async () => {
-    setIsConnecting(true);
-    setError(null);
-
-    try {
-      const request: CreateConnectionRequest = {
-        environment: selectedEnvironment,
-        edc_mode: selectedEDCMode,
-        bpn: bpn || undefined,
-        credentials: Object.keys(credentials).length > 0 ? credentials : undefined,
+  // Every attempt owns its poll. Cancelling an older one must not settle a retry.
+  const onboard = useCallback(
+    async (submit: () => Promise<CreateConnectionResponse>) => {
+      stopPolling();
+      disconnectAttempt.current++;
+      const request = new AbortController();
+      pollingRef.current = request;
+      setIsConnecting(true);
+      setError(null);
+      const show = (saved: DataspaceConnection) => {
+        if (request.signal.aborted) return;
+        setConnection(saved);
+        onStatusChange?.(saved);
       };
-
-      const response = await createConnection(request);
-      setConnection(response.connection);
-      onStatusChange?.(response.connection);
-
-      // Start polling for connection progress
-      pollingRef.current = true;
-      pollConnectionStatus(
-        response.connection.connection_id,
-        (conn) => {
-          if (!pollingRef.current) return;
-          setConnection(conn);
-          onStatusChange?.(conn);
-
-          if (conn.status === 'connected') {
-            stopPolling();
-            setIsConnecting(false);
-            onConnected?.(conn);
-          } else if (conn.status === 'failed') {
-            stopPolling();
-            setIsConnecting(false);
-            setError(conn.error_message || 'Connection failed');
-            onError?.(conn.error_message || 'Connection failed');
-          }
-        },
-        2000
-      ).catch((err) => {
-        if (pollingRef.current) {
-          setError(err.message);
-          setIsConnecting(false);
-          onError?.(err.message);
+      try {
+        const response = await submit();
+        if (request.signal.aborted) return;
+        show(response.connection);
+        if (response.queued === false) throw new Error(response.message);
+        const result = await pollConnectionStatus(
+          response.connection.connection_id,
+          show,
+          2000,
+          undefined,
+          request.signal
+        );
+        if (request.signal.aborted) return;
+        setConnection(result);
+        if (result.status !== 'connected') {
+          const message =
+            result.status === 'degraded'
+              ? 'Some health checks failed. Check the registry and connector, then retry.'
+              : 'Connection failed. Check the connector settings and retry.';
+          throw new Error(result.error_message || message);
         }
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to connect';
-      setError(message);
-      setIsConnecting(false);
-      onError?.(message);
-    }
-  }, [
-    selectedEnvironment,
-    selectedEDCMode,
-    bpn,
-    credentials,
-    onStatusChange,
-    onConnected,
-    onError,
-    stopPolling,
-  ]);
+        onConnected?.(result);
+      } catch (err) {
+        if (request.signal.aborted) return;
+        const message = err instanceof Error ? err.message : 'Failed to connect';
+        setError(message);
+        onError?.(message);
+      } finally {
+        if (pollingRef.current === request) {
+          pollingRef.current = null;
+          setIsConnecting(false);
+        }
+      }
+    },
+    [onStatusChange, onConnected, onError, stopPolling]
+  );
+
+  const connect = useCallback(
+    () =>
+      onboard(() =>
+        createConnection({
+          environment: selectedEnvironment,
+          edc_mode: selectedEDCMode,
+          bpn: bpn || undefined,
+          credentials: Object.keys(credentials).length > 0 ? credentials : undefined,
+        })
+      ),
+    [onboard, selectedEnvironment, selectedEDCMode, bpn, credentials]
+  );
+
+  const reconnect = useCallback(async () => {
+    if (connection) await onboard(() => reconnectConnection(connection.connection_id));
+  }, [connection, onboard]);
 
   // Only an explicit user action queues withdrawals. Status checks can
   // finish a previous disconnect but cannot submit or force an operation.
@@ -224,6 +228,7 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
       const attempt = ++disconnectAttempt.current;
       if (!finalizeOnly) attempts.current = 0;
       stopPolling();
+      setIsConnecting(false);
       setError(null);
       setIsDisconnecting(true);
       try {
@@ -269,55 +274,6 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
     return () => window.clearTimeout(timer);
   }, [connection, isDisconnecting, error, disconnect]);
 
-  // Reconnect a failed connection
-  const reconnect = useCallback(async () => {
-    if (!connection) return;
-
-    setIsConnecting(true);
-    setError(null);
-
-    try {
-      const response = await reconnectConnection(connection.connection_id);
-      setConnection(response.connection);
-      onStatusChange?.(response.connection);
-
-      // Start polling
-      pollingRef.current = true;
-      pollConnectionStatus(
-        response.connection.connection_id,
-        (conn) => {
-          if (!pollingRef.current) return;
-          setConnection(conn);
-          onStatusChange?.(conn);
-
-          if (conn.status === 'connected') {
-            stopPolling();
-            setIsConnecting(false);
-            onConnected?.(conn);
-          } else if (conn.status === 'failed') {
-            stopPolling();
-            setIsConnecting(false);
-            setError(conn.error_message || 'Reconnection failed');
-            onError?.(conn.error_message || 'Reconnection failed');
-          }
-        },
-        2000
-      ).catch((err) => {
-        if (pollingRef.current) {
-          setError(err.message);
-          setIsConnecting(false);
-          onError?.(err.message);
-        }
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to reconnect';
-      setError(message);
-      setIsConnecting(false);
-      onError?.(message);
-    }
-  }, [connection, onStatusChange, onConnected, onError, stopPolling]);
-
-  // Refresh connection status
   const refreshStatus = useCallback(async () => {
     if (!connection) return;
 

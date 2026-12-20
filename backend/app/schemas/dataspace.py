@@ -260,6 +260,7 @@ class CreateConnectionResponse(BaseModel):
     """Response after initiating a connection."""
 
     connection: DataspaceConnection = Field(description="Created connection")
+    queued: bool = Field(description="Whether this onboarding request was submitted")
     message: str = Field(description="Status message")
 
 

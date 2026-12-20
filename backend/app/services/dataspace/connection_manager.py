@@ -213,6 +213,7 @@ class ConnectionManager:
         error_message: str | None = _KEEP,
         last_health_check: datetime | None = None,
         expected_updated_at: datetime | None = None,
+        expected_onboarding_id: str | None = _KEEP,
         **kwargs,
     ) -> ConnectionState | None:
         """
@@ -234,6 +235,11 @@ class ConnectionManager:
             return None
 
         if expected_updated_at is not None and connection.updated_at != expected_updated_at:
+            return None
+
+        if expected_onboarding_id is not _KEEP and (
+            connection.onboarding_id != expected_onboarding_id or connection.disconnect_requested
+        ):
             return None
 
         if status is not None:
@@ -485,6 +491,7 @@ class ConnectionManager:
     # Contract negotiation management
     # -------------------------------------------------------------------------
 
+    @_serialized
     def create_negotiation(
         self,
         connection_id: str,
@@ -506,6 +513,10 @@ class ConnectionManager:
         Returns:
             Created negotiation
         """
+        parent = self.get_connection(connection_id)
+        if not parent or parent.disconnect_requested:
+            raise LookupError("Connection unavailable for negotiation")
+
         negotiation_id = uuid.uuid4().hex
         now = datetime.now(timezone.utc)
 
@@ -536,6 +547,17 @@ class ConnectionManager:
         except FileNotFoundError:
             return None
         return ContractNegotiation.from_dict(data)
+
+    @_serialized
+    def refresh_negotiation(self, negotiation: ContractNegotiation) -> bool:
+        """A status read finishing after cleanup must never re-create a child."""
+        existing = self.get_negotiation(negotiation.negotiation_id)
+        if not existing or existing.connection_id != negotiation.connection_id:
+            return False
+        if not self.get_connection(existing.connection_id):
+            return False
+        self._save_negotiation(negotiation)
+        return True
 
     def _save_negotiation(self, negotiation: ContractNegotiation) -> None:
         """Save negotiation to disk."""

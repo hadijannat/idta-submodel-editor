@@ -355,7 +355,7 @@ async def create_connection(
     secrets, EDC configuration, connector registration, and self-description
     publication.
 
-    Returns a job_id that can be polled for progress.
+    Returns a saved connection and whether its onboarding was queued.
     """
     settings = get_settings()
 
@@ -425,28 +425,45 @@ async def create_connection(
                 },
             )
 
-        # Update status to connecting
-        await asyncio.to_thread(
-            conn_manager.update_connection,
-            connection.connection_id,
-            status=InternalConnectionStatus.CONNECTING,
-        )
-
-        # Queue background onboarding task
         from app.services.dataspace.tasks import onboard_to_dataspace
 
-        if await _queue_task(onboard_to_dataspace, connection.connection_id):
-            logger.info("Queued onboarding for connection %s", connection.connection_id)
-            message = "Connection created. Onboarding in progress."
-        else:
-            message = (
-                "Connection created, but onboarding was not started: "
-                "the task queue is unreachable. Use reconnect to try again."
+        key = connection.connection_id
+        operation_id = uuid.uuid4().hex
+        async with conn_manager.operation("reconnect", key):
+            started = await asyncio.to_thread(
+                conn_manager.update_connection, key,
+                status=InternalConnectionStatus.CONNECTING, onboarding_id=operation_id,
             )
+            if started is None:
+                raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Connection not found")
+            try:
+                accepted = await _queue_task(onboard_to_dataspace, key, operation_id=operation_id)
+            except Exception:
+                await asyncio.to_thread(
+                    conn_manager.update_connection, key, expected_onboarding_id=operation_id,
+                    status=InternalConnectionStatus.ERROR, onboarding_id=None,
+                    error_message="Onboarding dispatch failed",
+                )
+                raise
+
+            if accepted:
+                message = "Connection created. Onboarding in progress."
+                connection = started
+            else:
+                message = (
+                    "Connection created, but onboarding was not started: "
+                    "the task queue is unreachable. Use reconnect to try again."
+                )
+                connection = await asyncio.to_thread(
+                    conn_manager.update_connection, key, expected_onboarding_id=operation_id,
+                    status=InternalConnectionStatus.ERROR, onboarding_id=None, error_message=message,
+                )
+                if connection is None:
+                    connection = await asyncio.to_thread(_owned_connection, conn_manager, key, user)
 
         return CreateConnectionResponse(
             connection=_connection_to_response(connection),
-            message=message,
+            queued=accepted, message=message,
         )
 
     except APIError:
@@ -472,7 +489,9 @@ async def list_connections(
     """
     try:
         owner_id = _get_owner_id(user)
-        connections = conn_manager.list_connections(limit=limit, owner_id=owner_id)
+        connections = await asyncio.to_thread(
+            conn_manager.list_connections, limit=limit, owner_id=owner_id
+        )
         return ListConnectionsResponse(
             connections=[_connection_to_response(c) for c in connections],
             total=len(connections),
@@ -497,7 +516,7 @@ async def get_connection(
 
     Returns full connection details including recent health check results.
     """
-    connection = conn_manager.get_connection(connection_id)
+    connection = await asyncio.to_thread(conn_manager.get_connection, connection_id)
     if connection is None:
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -557,7 +576,7 @@ async def get_self_description(
     Returns IDS/Gaia-X style self-description with connector info,
     endpoints, and capabilities.
     """
-    connection = conn_manager.get_connection(connection_id)
+    connection = await asyncio.to_thread(conn_manager.get_connection, connection_id)
     if connection is None:
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -680,7 +699,7 @@ def _prepare_disconnect(conn_manager, audit_service, connection_id, request, use
         if active and withdraw:
             _require_publication_provider(connection)
             if not connection.disconnect_requested:
-                conn_manager.update_connection(connection_id, disconnect_requested=True)
+                conn_manager.update_connection(connection_id, disconnect_requested=True, onboarding_id=None)
         else:
             if not conn_manager.delete_connection(connection_id):
                 raise APIError(
@@ -802,11 +821,12 @@ async def disconnect(
         )
 
 
-def _restore_reconnect(manager, connection_id, started, previous_status, previous_error, previous_metadata):
+def _restore_reconnect(manager, connection_id, started, previous):
     if started is not None:
         manager.update_connection(
-            connection_id, expected_updated_at=started.updated_at, status=previous_status,
-            error_message=previous_error, metadata=previous_metadata,
+            connection_id, expected_updated_at=started.updated_at, status=previous.status,
+            error_message=previous.error_message, metadata=previous.metadata,
+            onboarding_id=previous.onboarding_id,
         )
 
 
@@ -828,34 +848,25 @@ async def reconnect(
             connection = _owned_connection(conn_manager, connection_id, user)
             _require_open(connection)
 
-            # Reset status and re-queue onboarding
-            # Store progress in metadata since ConnectionState has no progress fields
-            previous_status = connection.status
-            previous_error = connection.error_message
-            previous_metadata = dict(connection.metadata)
-            connection.metadata["progress"] = 0.0
-            connection.metadata["progress_message"] = "Reconnecting..."
+            operation_id = uuid.uuid4().hex
             started = conn_manager.update_connection(
-                connection_id,
-                status=InternalConnectionStatus.CONNECTING,
-                error_message=None,
-                metadata=connection.metadata,
+                connection_id, status=InternalConnectionStatus.CONNECTING,
+                error_message=None, onboarding_id=operation_id,
+                metadata={**connection.metadata, "progress": 0.0, "progress_message": "Reconnecting..."},
             )
 
         try:
-            accepted = await _queue_task(onboard_to_dataspace, connection_id)
+            accepted = await _queue_task(onboard_to_dataspace, connection_id, operation_id=operation_id)
         except Exception:
             await asyncio.to_thread(
-                _restore_reconnect, conn_manager, connection_id, started,
-                previous_status, previous_error, previous_metadata,
+                _restore_reconnect, conn_manager, connection_id, started, connection,
             )
             raise
         if accepted:
             message = "Reconnection initiated."
         else:
             await asyncio.to_thread(
-                _restore_reconnect, conn_manager, connection_id, started,
-                previous_status, previous_error, previous_metadata,
+                _restore_reconnect, conn_manager, connection_id, started, connection,
             )
             message = (
                 "Reconnection was not started: the task queue is unreachable. "
@@ -863,7 +874,7 @@ async def reconnect(
             )
 
     # Refresh connection state. It can be deleted while this request waits.
-    connection = conn_manager.get_connection(connection_id)
+    connection = await asyncio.to_thread(conn_manager.get_connection, connection_id)
     if connection is None:
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -873,7 +884,7 @@ async def reconnect(
 
     return CreateConnectionResponse(
         connection=_connection_to_response(connection),
-        message=message,
+        queued=accepted, message=message,
     )
 
 
@@ -1004,7 +1015,9 @@ async def list_publications(
         if owner_id:
             allowed_connection_ids = {
                 conn.connection_id
-                for conn in conn_manager.list_connections(owner_id=owner_id, limit=100)
+                for conn in await asyncio.to_thread(
+                    conn_manager.list_connections, owner_id=owner_id, limit=100
+                )
             }
 
         if connection_id and allowed_connection_ids is not None:
@@ -1118,7 +1131,7 @@ async def get_publication(
             message="Publication not found",
             detail={"publication_id": publication_id},
         )
-    connection = conn_manager.get_connection(registration.connection_id)
+    connection = await asyncio.to_thread(conn_manager.get_connection, registration.connection_id)
     if connection is None:
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -1625,7 +1638,7 @@ async def check_health(
     now = datetime.now(timezone.utc)
 
     if connection_id:
-        connection = conn_manager.get_connection(connection_id)
+        connection = await asyncio.to_thread(conn_manager.get_connection, connection_id)
         if connection is None:
             raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -1655,12 +1668,12 @@ async def check_health(
         )
         overall_healthy = all(r.healthy for r in health_results)
 
-        # Update connection with health check timestamp
-        await asyncio.to_thread(
-            conn_manager.update_connection,
-            connection_id,
-            last_health_check=now,
-        )
+        # A concurrent dispatch must retain its revision for rollback.
+        if not connection.onboarding_id:
+            await asyncio.to_thread(
+                conn_manager.update_connection, connection_id,
+                last_health_check=now, expected_updated_at=connection.updated_at,
+            )
 
         return HealthCheckResponse(
             connection_id=connection_id,
@@ -1796,7 +1809,7 @@ async def search_catalog(
     Requires a provider_address to be specified in the request.
     """
     # Verify connection exists and is owned by user
-    connection = conn_manager.get_connection(request.connection_id)
+    connection = await asyncio.to_thread(conn_manager.get_connection, request.connection_id)
     if connection is None:
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -1896,7 +1909,7 @@ async def list_catalog_providers(
     Returns providers that have been previously added or discovered.
     """
     # Verify connection exists and is owned by user
-    connection = conn_manager.get_connection(connection_id)
+    connection = await asyncio.to_thread(conn_manager.get_connection, connection_id)
     if connection is None:
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -1941,7 +1954,7 @@ async def add_catalog_provider(
     The provider's address is needed to query their catalog.
     """
     # Verify connection exists and is owned by user
-    connection = conn_manager.get_connection(connection_id)
+    connection = await asyncio.to_thread(conn_manager.get_connection, connection_id)
     if connection is None:
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
@@ -1994,31 +2007,27 @@ async def initiate_catalog_negotiation(
     Starts the EDC contract negotiation process. The negotiation_id can be
     used to poll for status updates until the contract is finalized.
     """
-    # Verify connection exists and is owned by user
-    connection = conn_manager.get_connection(request.connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": request.connection_id},
-        )
-    _assert_owner(connection, user)
-
-    if connection.status != InternalConnectionStatus.CONNECTED:
-        raise APIError(
-            code=ErrorCode.RESOURCE_CONFLICT,
-            message="Connection is not active",
-            detail={"current_status": connection.status.value},
-        )
-
     try:
-        negotiation = await catalog_service.initiate_negotiation(
-            connection_id=request.connection_id,
-            provider_address=request.provider_address,
-            offer_id=request.offer_id,
-            asset_id=request.asset_id,
-            policy=request.policy,
-        )
+        # Keep the parent through the provider call and tracking write. A
+        # disconnect for another connection can still proceed independently.
+        async with conn_manager.operation("disconnect", request.connection_id):
+            connection = await asyncio.to_thread(
+                _owned_connection, conn_manager, request.connection_id, user
+            )
+            _require_open(connection)
+            if connection.status != InternalConnectionStatus.CONNECTED:
+                raise APIError(
+                    code=ErrorCode.RESOURCE_CONFLICT,
+                    message="Connection is not active",
+                    detail={"current_status": connection.status.value},
+                )
+            negotiation = await catalog_service.initiate_negotiation(
+                connection_id=request.connection_id,
+                provider_address=request.provider_address,
+                offer_id=request.offer_id,
+                asset_id=request.asset_id,
+                policy=request.policy,
+            )
 
         # Map internal state to API state
         state_map = {
@@ -2082,11 +2091,11 @@ async def get_negotiation_status(
     saved = conn_manager.get_negotiation(negotiation_id)
     if saved is None:
         raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Negotiation not found")
-    _owned_connection(conn_manager, saved.connection_id, user)
+    await asyncio.to_thread(_owned_connection, conn_manager, saved.connection_id, user)
     negotiation = await catalog_service.get_negotiation_status(negotiation_id)
     if negotiation is None or negotiation.connection_id != saved.connection_id:
         raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Negotiation not found")
-    _owned_connection(conn_manager, negotiation.connection_id, user)
+    await asyncio.to_thread(_owned_connection, conn_manager, negotiation.connection_id, user)
 
     # Map internal state to API state
     state_map = {
@@ -2237,7 +2246,9 @@ async def list_transfers(
         if owner_id:
             allowed_connection_ids = {
                 conn.connection_id
-                for conn in conn_manager.list_connections(owner_id=owner_id, limit=100)
+                for conn in await asyncio.to_thread(
+                    conn_manager.list_connections, owner_id=owner_id, limit=100
+                )
             }
 
         if connection_id and allowed_connection_ids is not None:
@@ -2312,7 +2323,7 @@ async def get_transfer(
         )
 
     # Verify ownership
-    _owned_connection(conn_manager, transfer.connection_id, user)
+    await asyncio.to_thread(_owned_connection, conn_manager, transfer.connection_id, user)
 
     return _transfer_to_response(transfer)
 
@@ -2338,7 +2349,7 @@ async def get_transfer_edr(
         )
 
     # Verify ownership
-    _owned_connection(conn_manager, transfer.connection_id, user)
+    await asyncio.to_thread(_owned_connection, conn_manager, transfer.connection_id, user)
 
     # Check if transfer has EDR
     if not transfer.edr_endpoint or not transfer.edr_token:
@@ -2392,7 +2403,7 @@ async def terminate_transfer(
         )
 
     # Verify ownership
-    _owned_connection(conn_manager, transfer.connection_id, user)
+    await asyncio.to_thread(_owned_connection, conn_manager, transfer.connection_id, user)
 
     # Check if transfer can be terminated
     if transfer.is_terminal:
@@ -2476,7 +2487,9 @@ async def list_audit_logs(
         if owner_id:
             allowed_connection_ids = {
                 conn.connection_id
-                for conn in conn_manager.list_connections(owner_id=owner_id, limit=100)
+                for conn in await asyncio.to_thread(
+                    conn_manager.list_connections, owner_id=owner_id, limit=100
+                )
             }
 
         # Verify access to specific connection if provided
@@ -2569,7 +2582,7 @@ async def get_audit_entry(
 
     # Verify ownership if entry has a connection_id
     if entry.connection_id and user is not None:
-        _owned_connection(conn_manager, entry.connection_id, user)
+        await asyncio.to_thread(_owned_connection, conn_manager, entry.connection_id, user)
 
     return AuditEvent(
         entry_id=entry.entry_id,

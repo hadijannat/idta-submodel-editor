@@ -259,7 +259,11 @@ For the whole connection send `DELETE /api/dataspace/connections/{id}` with `{"u
 
 ### Background worker and upgrades
 
-Compose starts `celery-worker` with the `dataspace` or `magic-import` profile. Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. If the broker refuses a submission, a connect can stay in `configuring_edc`. A new publication becomes `failed`. Reconnect or retry the publication with PUT after restoring Redis. A refused update or reconnect preserves the previous state unless a newer operation advanced it. On PUT, check `queued` before using the stored publication status. A refusal returns `queued: false` and retry guidance even if the earlier revision is still published.
+Compose starts `celery-worker` with the `dataspace` or `magic-import` profile. Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. For both connection creation and reconnect, check `queued` before polling. A refused creation saves the connection as `failed`. A degraded result means the health checks did not pass. Use **Retry** in the wizard or **Retry connection** after reopening the panel to reuse the saved ID. A successful submission remains in progress until the worker finishes probing the configured services. A disabled worker records a retryable failure for the current attempt. Stale submissions cannot complete a newer attempt.
+
+While a disconnect is waiting for withdrawals, the API refuses new negotiations. An in-flight negotiation and a disconnect for the same connection run in sequence. A delayed status check cannot recreate a deleted negotiation.
+
+A new publication becomes `failed` if dispatch is refused. Reconnect or retry the publication with PUT after restoring Redis. A refused update or reconnect preserves the previous state unless a newer operation advanced it. On PUT, check `queued` before using the stored publication status. A refusal returns `queued: false` and retry guidance even if the earlier revision is still published.
 
 A refused transfer start or termination returns HTTP 503 and a failed audit event. Retry after restoring the broker. The start record is marked failed. A refused termination leaves the earlier transfer state in place.
 

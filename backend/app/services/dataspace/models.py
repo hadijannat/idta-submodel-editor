@@ -89,6 +89,7 @@ class ConnectionState:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     disconnect_requested: bool = False
+    onboarding_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to dictionary for JSON persistence."""
@@ -107,6 +108,7 @@ class ConnectionState:
             "error_message": self.error_message,
             "metadata": self.metadata,
             "disconnect_requested": self.disconnect_requested,
+            "onboarding_id": self.onboarding_id,
         }
 
     @classmethod
@@ -131,6 +133,7 @@ class ConnectionState:
             error_message=data.get("error_message"),
             metadata=data.get("metadata", {}),
             disconnect_requested=data.get("disconnect_requested", False),
+            onboarding_id=data.get("onboarding_id"),
         )
 
 

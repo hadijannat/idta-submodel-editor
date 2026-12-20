@@ -761,9 +761,10 @@ class TestConnectionManagerNegotiations:
     def test_create_negotiation(self, mock_connection_manager):
         """Test creating a negotiation."""
         manager = mock_connection_manager
+        parent = manager.create_connection(DataspaceType.SANDBOX)
 
         negotiation = manager.create_negotiation(
-            connection_id="test-conn",
+            connection_id=parent.connection_id,
             asset_id="urn:asset:1",
             provider_bpn="BPNL00000001PROV",
             consumer_bpn="BPNL00000001CONS",
@@ -771,7 +772,7 @@ class TestConnectionManagerNegotiations:
         )
 
         assert negotiation.negotiation_id is not None
-        assert negotiation.connection_id == "test-conn"
+        assert negotiation.connection_id == parent.connection_id
         assert negotiation.asset_id == "urn:asset:1"
         assert negotiation.state == ContractState.INITIAL
         assert negotiation.metadata["custom"] == "data"
@@ -779,9 +780,10 @@ class TestConnectionManagerNegotiations:
     def test_get_negotiation(self, mock_connection_manager):
         """Test getting a negotiation."""
         manager = mock_connection_manager
+        parent = manager.create_connection(DataspaceType.SANDBOX)
 
         created = manager.create_negotiation(
-            connection_id="test-conn",
+            connection_id=parent.connection_id,
             asset_id="urn:asset:1",
             provider_bpn="BPNL00000001PROV",
             consumer_bpn="BPNL00000001CONS",

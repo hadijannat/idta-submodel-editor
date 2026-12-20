@@ -67,6 +67,23 @@ were reproduced and covered with regression tests.
   precedence and redaction. Task tests resolve aliases and check dispatch
   ownership, arguments and awaiting without counting syntax occurrences.
 
+**Second follow-up review.** Each case has a regression test.
+
+- **P1 · Resolved.** A negotiation could start while disconnecting and a
+  late response could recreate a deleted record. The API now serializes
+  negotiation initiation with disconnect. The store verifies the parent
+  under lock and refuses to restore deleted children on refresh.
+- **P1 · Resolved.** Scrubbing old credentials could stall the event loop.
+  Reads that may perform a locked migration run in a thread or inside an
+  asynchronously acquired transaction. The list and detail tests hold the
+  lock, make an unrelated request and verify a concurrent edit survives.
+- **P1 · Resolved.** Onboarding could report success before a health probe
+  ended, or leave the wizard busy after a refusal or degraded result.
+  The API reports queue acceptance and the worker checks the attempt ID.
+  UI tests exercise retry with the saved ID, reload, cancellation and
+  success callbacks. The Docker job also checks loopback bindings when
+  Compose changes without workflow changes.
+
 The following entry records the earlier review. This entry supersedes its
 open findings on withdrawal order, competing writes, disabled publication
 jobs, rejected transfer dispatch and placeholder success. The separate Kubernetes integration remains

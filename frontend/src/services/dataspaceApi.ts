@@ -49,11 +49,7 @@ export type ConstraintOperator =
   | 'isAnyOf'
   | 'isNoneOf';
 
-export type Environment =
-  | 'sandbox'
-  | 'catena-x-test'
-  | 'catena-x-prod'
-  | 'manufacturing-x';
+export type Environment = 'sandbox' | 'catena-x-test' | 'catena-x-prod' | 'manufacturing-x';
 export type EDCMode = 'tractus-x' | 'aas-extension';
 
 // ---------------------------------------------------------------------------
@@ -113,6 +109,8 @@ export interface CreateConnectionRequest {
 }
 
 export interface CreateConnectionResponse {
+  /** Absent on a server that predates queue acknowledgement. */
+  queued?: boolean;
   connection: DataspaceConnection;
   message: string;
 }
@@ -282,23 +280,21 @@ export async function createConnection(
 /**
  * List all dataspace connections.
  */
-export async function listConnections(
-  limit: number = 50
-): Promise<ListConnectionsResponse> {
+export async function listConnections(limit: number = 50): Promise<ListConnectionsResponse> {
   const params = new URLSearchParams({ limit: String(limit) });
-  return apiFetch<ListConnectionsResponse>(
-    `/api/dataspace/connections?${params}`
-  );
+  return apiFetch<ListConnectionsResponse>(`/api/dataspace/connections?${params}`);
 }
 
 /**
  * Get a specific connection with health checks.
  */
 export async function getConnection(
-  connectionId: string
+  connectionId: string,
+  signal?: AbortSignal
 ): Promise<ConnectionStatusResponse> {
   return apiFetch<ConnectionStatusResponse>(
-    `/api/dataspace/connections/${encodeURIComponent(connectionId)}`
+    `/api/dataspace/connections/${encodeURIComponent(connectionId)}`,
+    { signal }
   );
 }
 
@@ -329,9 +325,7 @@ export async function deleteConnection(
 /**
  * Reconnect a failed or disconnected connection.
  */
-export async function reconnectConnection(
-  connectionId: string
-): Promise<CreateConnectionResponse> {
+export async function reconnectConnection(connectionId: string): Promise<CreateConnectionResponse> {
   return apiFetch<CreateConnectionResponse>(
     `/api/dataspace/connections/${encodeURIComponent(connectionId)}/reconnect`,
     { method: 'POST' }
@@ -341,9 +335,7 @@ export async function reconnectConnection(
 /**
  * Get connector self-description for a connection.
  */
-export async function getSelfDescription(
-  connectionId: string
-): Promise<SelfDescription> {
+export async function getSelfDescription(connectionId: string): Promise<SelfDescription> {
   return apiFetch<SelfDescription>(
     `/api/dataspace/connections/${encodeURIComponent(connectionId)}/self-description`
   );
@@ -379,9 +371,7 @@ export async function listPublications(
   if (templateName) params.set('template_name', templateName);
   if (status) params.set('status', status);
 
-  return apiFetch<ListPublicationsResponse>(
-    `/api/dataspace/publications?${params}`
-  );
+  return apiFetch<ListPublicationsResponse>(`/api/dataspace/publications?${params}`);
 }
 
 /**
@@ -448,15 +438,9 @@ export async function deletePublication(
 /**
  * Check health of dataspace components.
  */
-export async function checkHealth(
-  connectionId?: string
-): Promise<HealthCheckResponse> {
-  const params = connectionId
-    ? new URLSearchParams({ connection_id: connectionId })
-    : '';
-  return apiFetch<HealthCheckResponse>(
-    `/api/dataspace/health${params ? `?${params}` : ''}`
-  );
+export async function checkHealth(connectionId?: string): Promise<HealthCheckResponse> {
+  const params = connectionId ? new URLSearchParams({ connection_id: connectionId }) : '';
+  return apiFetch<HealthCheckResponse>(`/api/dataspace/health${params ? `?${params}` : ''}`);
 }
 
 /**
@@ -497,18 +481,21 @@ export async function previewPolicy(
 // ---------------------------------------------------------------------------
 
 /**
- * Poll connection status until connected, failed, or timeout.
+ * Poll only while onboarding is in progress.
  */
 export async function pollConnectionStatus(
   connectionId: string,
   onProgress: (connection: DataspaceConnection) => void,
   intervalMs: number = 2000,
-  maxAttempts: number = 150 // 5 minutes with 2s interval
+  maxAttempts: number = 150, // 5 minutes with 2s interval
+  signal?: AbortSignal
 ): Promise<DataspaceConnection> {
   let attempts = 0;
 
   while (attempts < maxAttempts) {
-    const response = await getConnection(connectionId);
+    signal?.throwIfAborted();
+    const response = await getConnection(connectionId, signal);
+    signal?.throwIfAborted();
     const connection = response.connection;
     onProgress(connection);
 
@@ -516,6 +503,8 @@ export async function pollConnectionStatus(
     if (
       connection.status === 'connected' ||
       connection.status === 'degraded' ||
+      connection.status === 'disconnecting' ||
+      connection.status === 'not_connected' ||
       connection.status === 'failed' ||
       connection.status === 'disconnected'
     ) {
@@ -639,9 +628,7 @@ export interface NegotiationResponse {
 /**
  * Search a provider's catalog for available offers.
  */
-export async function searchCatalog(
-  request: SearchCatalogRequest
-): Promise<SearchCatalogResponse> {
+export async function searchCatalog(request: SearchCatalogRequest): Promise<SearchCatalogResponse> {
   return apiFetch<SearchCatalogResponse>('/api/dataspace/catalog/search', {
     method: 'POST',
     body: JSON.stringify(request),
@@ -651,9 +638,7 @@ export async function searchCatalog(
 /**
  * List known catalog providers for a connection.
  */
-export async function listCatalogProviders(
-  connectionId: string
-): Promise<ListProvidersResponse> {
+export async function listCatalogProviders(connectionId: string): Promise<ListProvidersResponse> {
   return apiFetch<ListProvidersResponse>(
     `/api/dataspace/catalog/${encodeURIComponent(connectionId)}/providers`
   );
@@ -695,9 +680,7 @@ export async function initiateCatalogNegotiation(
 /**
  * Get the current status of a contract negotiation.
  */
-export async function getNegotiationStatus(
-  negotiationId: string
-): Promise<NegotiationResponse> {
+export async function getNegotiationStatus(negotiationId: string): Promise<NegotiationResponse> {
   return apiFetch<NegotiationResponse>(
     `/api/dataspace/catalog/negotiations/${encodeURIComponent(negotiationId)}`
   );
@@ -829,26 +812,20 @@ export async function listTransfers(
   if (connectionId) params.set('connection_id', connectionId);
   if (status) params.set('status', status);
 
-  return apiFetch<ListTransfersResponse>(
-    `/api/dataspace/transfers?${params}`
-  );
+  return apiFetch<ListTransfersResponse>(`/api/dataspace/transfers?${params}`);
 }
 
 /**
  * Get details of a specific transfer.
  */
 export async function getTransfer(transferId: string): Promise<Transfer> {
-  return apiFetch<Transfer>(
-    `/api/dataspace/transfers/${encodeURIComponent(transferId)}`
-  );
+  return apiFetch<Transfer>(`/api/dataspace/transfers/${encodeURIComponent(transferId)}`);
 }
 
 /**
  * Get the EDR for accessing transferred data.
  */
-export async function getTransferEDR(
-  transferId: string
-): Promise<TransferEDRResponse> {
+export async function getTransferEDR(transferId: string): Promise<TransferEDRResponse> {
   return apiFetch<TransferEDRResponse>(
     `/api/dataspace/transfers/${encodeURIComponent(transferId)}/edr`
   );
@@ -976,9 +953,7 @@ export interface ListAuditLogsResponse {
 /**
  * List audit log entries with optional filters.
  */
-export async function listAuditLogs(
-  filters?: AuditFilters
-): Promise<ListAuditLogsResponse> {
+export async function listAuditLogs(filters?: AuditFilters): Promise<ListAuditLogsResponse> {
   const params = new URLSearchParams();
   if (filters?.connection_id) params.set('connection_id', filters.connection_id);
   if (filters?.event_type) params.set('event_type', filters.event_type);
@@ -1001,7 +976,5 @@ export async function listAuditLogs(
  * Get a specific audit log entry.
  */
 export async function getAuditEntry(entryId: string): Promise<AuditEvent> {
-  return apiFetch<AuditEvent>(
-    `/api/dataspace/audit/${encodeURIComponent(entryId)}`
-  );
+  return apiFetch<AuditEvent>(`/api/dataspace/audit/${encodeURIComponent(entryId)}`);
 }

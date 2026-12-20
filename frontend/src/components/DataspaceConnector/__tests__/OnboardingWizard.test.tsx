@@ -91,9 +91,7 @@ describe('OnboardingWizard', () => {
   });
 
   it('should show loading state while fetching config', async () => {
-    vi.mocked(dataspaceApi.getEnvironments).mockImplementation(
-      () => new Promise(() => {})
-    );
+    vi.mocked(dataspaceApi.getEnvironments).mockImplementation(() => new Promise(() => {}));
 
     render(<OnboardingWizard />);
 
@@ -240,9 +238,7 @@ describe('OnboardingWizard', () => {
       connection: connectingConnection,
       message: 'Connection initiated',
     });
-    vi.mocked(dataspaceApi.pollConnectionStatus).mockImplementation(
-      () => new Promise(() => {})
-    );
+    vi.mocked(dataspaceApi.pollConnectionStatus).mockImplementation(() => new Promise(() => {}));
 
     const user = userEvent.setup();
     render(<OnboardingWizard />);
@@ -284,9 +280,7 @@ describe('OnboardingWizard', () => {
     await user.click(screen.getByRole('button', { name: 'Connect' }));
 
     await waitFor(() => {
-      expect(
-        screen.getByText('Successfully connected to dataspace!')
-      ).toBeInTheDocument();
+      expect(screen.getByText('Successfully connected to dataspace!')).toBeInTheDocument();
     });
   });
 
@@ -301,12 +295,10 @@ describe('OnboardingWizard', () => {
       connection: { ...mockConnection, status: 'configuring_edc' },
       message: 'Connection initiated',
     });
-    vi.mocked(dataspaceApi.pollConnectionStatus).mockImplementation(
-      async (_id, onProgress) => {
-        onProgress?.(failedConnection);
-        return failedConnection;
-      }
-    );
+    vi.mocked(dataspaceApi.pollConnectionStatus).mockImplementation(async (_id, onProgress) => {
+      onProgress?.(failedConnection);
+      return failedConnection;
+    });
 
     const user = userEvent.setup();
     render(<OnboardingWizard />);
@@ -329,53 +321,67 @@ describe('OnboardingWizard', () => {
     });
   });
 
-  it('should allow retry after connection failure', async () => {
-    const failedConnection = {
-      ...mockConnection,
-      status: 'failed' as const,
-      error_message: 'Connection timeout',
-    };
+  it.each(['failed', 'degraded', 'disconnected'] as const)(
+    'stops on %s and retries the saved connection',
+    async (status) => {
+      const problem = { ...mockConnection, status, error_message: 'Check the registry' };
+      const started = {
+        connection: { ...mockConnection, status: 'configuring_edc' as const },
+        message: 'Started',
+        queued: true,
+      };
+      vi.mocked(dataspaceApi.createConnection).mockResolvedValue(started);
+      vi.mocked(dataspaceApi.reconnectConnection).mockResolvedValue(started);
+      vi.mocked(dataspaceApi.pollConnectionStatus)
+        .mockImplementationOnce(async (_id, progress) => {
+          progress(problem);
+          return problem;
+        })
+        .mockResolvedValueOnce(mockConnection);
 
-    vi.mocked(dataspaceApi.createConnection).mockResolvedValue({
-      connection: { ...mockConnection, status: 'configuring_edc' },
-      message: 'Connection initiated',
-    });
-    vi.mocked(dataspaceApi.pollConnectionStatus)
-      .mockImplementationOnce(async (_id, onProgress) => {
-        onProgress?.(failedConnection);
-        return failedConnection;
-      })
-      .mockImplementationOnce(async (_id, onProgress) => {
-        onProgress?.(mockConnection);
-        return mockConnection;
-      });
-
-    const user = userEvent.setup();
-    render(<OnboardingWizard />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Select Dataspace Environment')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => {
-      expect(screen.getByText('Choose EDC Integration')).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole('button', { name: 'Connect' }));
-
-    // Wait for error state
-    await waitFor(() => {
-      // The UI may show a retry button or an error state
-      // Check that the connection failed by looking at createConnection being called once
+      const onConnected = vi.fn();
+      const user = userEvent.setup();
+      render(<OnboardingWizard onConnected={onConnected} />);
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await user.click(screen.getByRole('button', { name: 'Connect' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('Check the registry');
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+      expect(onConnected).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Retry' }));
       expect(dataspaceApi.createConnection).toHaveBeenCalledTimes(1);
-    });
-
-    // If there's a retry button, click it; otherwise the test passes for the first connection
-    const retryButton = screen.queryByRole('button', { name: /retry/i });
-    if (retryButton) {
-      await user.click(retryButton);
-      expect(dataspaceApi.createConnection).toHaveBeenCalledTimes(2);
+      expect(dataspaceApi.reconnectConnection).toHaveBeenCalledWith(mockConnection.connection_id);
+      expect(onConnected).toHaveBeenCalledExactlyOnceWith(mockConnection);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     }
+  );
+
+  it('shows each queue refusal immediately, reuses the saved ID and polls only after acceptance', async () => {
+    const refusal = {
+      queued: false,
+      connection: { ...mockConnection, status: 'failed' as const },
+      message: 'Broker unavailable',
+    };
+    vi.mocked(dataspaceApi.createConnection).mockResolvedValue(refusal);
+    vi.mocked(dataspaceApi.reconnectConnection)
+      .mockResolvedValueOnce({ ...refusal, message: 'Still offline' })
+      .mockResolvedValueOnce({ ...refusal, queued: true, message: 'Started' });
+    vi.mocked(dataspaceApi.pollConnectionStatus).mockResolvedValue(mockConnection);
+    const onConnected = vi.fn();
+    const user = userEvent.setup();
+    render(<OnboardingWizard onConnected={onConnected} />);
+    await user.click(await screen.findByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Broker unavailable');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Still offline');
+    expect(dataspaceApi.pollConnectionStatus).not.toHaveBeenCalled();
+    expect(onConnected).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(dataspaceApi.createConnection).toHaveBeenCalledTimes(1);
+    expect(dataspaceApi.reconnectConnection).toHaveBeenCalledTimes(2);
+    expect(dataspaceApi.reconnectConnection).toHaveBeenLastCalledWith(mockConnection.connection_id);
+    expect(dataspaceApi.pollConnectionStatus).toHaveBeenCalledTimes(1);
+    expect(onConnected).toHaveBeenCalledExactlyOnceWith(mockConnection);
   });
 
   it('should allow navigation back through steps', async () => {
@@ -455,9 +461,7 @@ describe('OnboardingWizard', () => {
       connection: { ...mockConnection, status: 'configuring_edc' },
       message: 'Connection initiated',
     });
-    vi.mocked(dataspaceApi.pollConnectionStatus).mockImplementation(
-      () => new Promise(() => {})
-    );
+    vi.mocked(dataspaceApi.pollConnectionStatus).mockImplementation(() => new Promise(() => {}));
 
     const user = userEvent.setup();
     render(<OnboardingWizard />);

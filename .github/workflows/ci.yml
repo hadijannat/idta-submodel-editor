@@ -538,6 +538,10 @@ jobs:
       - name: Validate docker compose configuration
         run: docker compose -f docker-compose.yaml config > /dev/null
 
+      - name: Check optional Compose port bindings
+        if: needs.changes.outputs.docker == 'true' && needs.changes.outputs.workflows != 'true'
+        run: python3 -m unittest discover -s .github/scripts -p 'test_dataspace_compose.py'
+
       - name: Build backend image
         if: env.BUILD_BACKEND_IMAGE == 'true'
         run: docker build -t idta-backend:ci ./backend

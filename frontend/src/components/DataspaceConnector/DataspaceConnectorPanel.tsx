@@ -68,6 +68,7 @@ export default function DataspaceConnectorPanel({
     disconnectProgress,
     error: connectionError,
     disconnect,
+    reconnect,
     adoptConnection,
     refreshStatus,
   } = useDataspace({ onDisconnected });
@@ -87,16 +88,20 @@ export default function DataspaceConnectorPanel({
         ? 'retry'
         : 'waiting'
       : 'active';
+  const retryable =
+    !closing &&
+    !isConnecting &&
+    activeConnection &&
+    (activeConnection.status === 'failed' ||
+      activeConnection.status === 'degraded' ||
+      (activeConnection.status !== 'connected' && connectionError));
   const canPublish =
     !closing &&
+    !isConnecting &&
     activeConnection?.environment === 'sandbox' &&
     activeConnection.status === 'connected';
 
-  const {
-    isPublishing,
-    error: publicationError,
-    publish,
-  } = usePublications();
+  const { isPublishing, error: publicationError, publish } = usePublications();
 
   // Check for existing connections on mount
   useEffect(() => {
@@ -107,7 +112,8 @@ export default function DataspaceConnectorPanel({
         if (!active) return;
         const saved =
           response.connections.find((c) => c.status === 'disconnecting') ??
-          response.connections.find((c) => c.status === 'connected');
+          response.connections.find((c) => c.status === 'connected') ??
+          response.connections.find((c) => c.status === 'failed' || c.status === 'degraded');
         if (saved) {
           showConnection(saved);
           return;
@@ -225,9 +231,7 @@ export default function DataspaceConnectorPanel({
               {activeConnection.environment === 'manufacturing-x' && 'Manufacturing-X'}
             </span>
             {activeConnection.bpn && (
-              <span className="dataspace-connector-panel__bpn-badge">
-                {activeConnection.bpn}
-              </span>
+              <span className="dataspace-connector-panel__bpn-badge">{activeConnection.bpn}</span>
             )}
           </div>
           <div className="dataspace-connector-panel__header-actions">
@@ -235,7 +239,7 @@ export default function DataspaceConnectorPanel({
               type="button"
               className="dataspace-connector-panel__btn--icon"
               onClick={() => refreshStatus()}
-              disabled={closing}
+              disabled={closing || isConnecting}
               aria-label="Refresh Status"
               title="Refresh Status"
             >
@@ -254,9 +258,14 @@ export default function DataspaceConnectorPanel({
           </div>
         </div>
 
-        {connectionError && (
+        {(connectionError || retryable) && (
           <div className="dataspace-connector-panel__error" role="alert">
-            {connectionError}
+            {connectionError || activeConnection.error_message || 'Connection needs attention.'}
+            {retryable && (
+              <button type="button" onClick={() => void reconnect()}>
+                Retry connection
+              </button>
+            )}
             {closing && (
               <button type="button" onClick={handleDisconnect} disabled={isDisconnecting}>
                 Retry disconnect
@@ -296,9 +305,7 @@ export default function DataspaceConnectorPanel({
                 </p>
 
                 {publicationError && (
-                  <div className="dataspace-connector-panel__error">
-                    {publicationError}
-                  </div>
+                  <div className="dataspace-connector-panel__error">{publicationError}</div>
                 )}
 
                 <button
@@ -336,24 +343,18 @@ export default function DataspaceConnectorPanel({
 
           {/* Transfers Tab */}
           {activeTab === 'transfers' && (
-            <TransferHistory
-              connectionId={activeConnection.connection_id}
-            />
+            <TransferHistory connectionId={activeConnection.connection_id} />
           )}
 
           {/* Audit Log Tab */}
           {activeTab === 'audit' && (
-            <AuditLogViewer
-              connectionId={activeConnection.connection_id}
-            />
+            <AuditLogViewer connectionId={activeConnection.connection_id} />
           )}
 
           {/* Connector Info Tab */}
           {activeTab === 'info' && (
             <div className="dataspace-connector-panel__info-tab">
-              <SelfDescription
-                connectionId={activeConnection.connection_id}
-              />
+              <SelfDescription connectionId={activeConnection.connection_id} />
 
               {/* Health checks section */}
               {healthChecks.length > 0 && (
@@ -411,10 +412,7 @@ export default function DataspaceConnectorPanel({
       <div className="dataspace-connector-panel__disconnected">
         <span className="dataspace-connector-panel__disconnected-icon">&#9888;</span>
         <h3>Not Connected</h3>
-        <p>
-          No active dataspace connection. Connect to a dataspace to publish your
-          submodel.
-        </p>
+        <p>No active dataspace connection. Connect to a dataspace to publish your submodel.</p>
         <button
           type="button"
           className="dataspace-connector-panel__btn--primary"

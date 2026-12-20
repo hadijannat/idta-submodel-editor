@@ -818,7 +818,7 @@ class TestBackgroundTasks:
         sent_tasks.assert_called_once()
         name, args, kwargs = sent_tasks.call_args.args
         assert (name, tuple(args)) == (task_name, (record_id,))
-        if name in {"dataspace.update_publication", "dataspace.register_asset"}:
+        if name in {"dataspace.update_publication", "dataspace.register_asset", "dataspace.onboard"}:
             assert set(kwargs) == {"operation_id"}
             assert len(bytes.fromhex(kwargs["operation_id"])) == 16
         else:

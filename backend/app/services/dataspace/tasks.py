@@ -100,49 +100,53 @@ def get_provider_for_connection(connection):
 
 
 @shared_task(bind=True, name="dataspace.onboard")
-def onboard_to_dataspace(self, connection_id: str) -> dict:
-    """
-    Main orchestrator task for establishing a dataspace connection.
-
-    Orchestrates the full onboarding flow:
-    1. Load secrets from Vault (if configured)
-    2. Configure EDC connector
-    3. Register with DTR
-    4. Perform health check
-
-    Args:
-        connection_id: The connection ID to onboard
-
-    Returns:
-        Result summary dictionary
-    """
-    skipped = _skipped_while_disabled("dataspace.onboard", connection_id=connection_id)
-    if skipped is not None:
-        return skipped
-
+def onboard_to_dataspace(self, connection_id: str, *, operation_id: str | None = None) -> dict:
+    """A redelivered or superseded request cannot replace a newer outcome."""
     from app.services.dataspace.connection_manager import ConnectionManager
+    from app.services.dataspace.models import ConnectionStatus
+
+    if operation_id is None:
+        skipped = _skipped_while_disabled("dataspace.onboard", connection_id=connection_id)
+        if skipped:
+            return skipped
+
+    manager = ConnectionManager()
+    with manager.operation("reconnect", connection_id).hold():
+        connection = manager.get_connection(connection_id)
+        if connection is None:
+            return {"error": "Connection not found", "connection_id": connection_id}
+        if connection.disconnect_requested or connection.onboarding_id != operation_id:
+            return {"skipped": True, "reason": "superseded", "connection_id": connection_id}
+        if operation_id is not None:
+            skipped = _skipped_while_disabled("dataspace.onboard", connection_id=connection_id)
+            if skipped:
+                manager.update_connection(
+                    connection_id, expected_onboarding_id=operation_id,
+                    status=ConnectionStatus.ERROR, error_message=skipped["error"], onboarding_id=None,
+                )
+                return skipped
+        return _onboard(manager, connection, operation_id)
+
+
+def _onboard(manager, connection, operation_id) -> dict:
+    """Load credentials, connect and report readiness only after the health check."""
     from app.services.dataspace.health import DataspaceHealthChecker
     from app.services.dataspace.identity.vault_client import VaultClient
     from app.services.dataspace.models import ConnectionStatus
     from app.services.dataspace.providers.provider_base import DataspaceConnectionError
 
     settings = get_settings()
-    manager = ConnectionManager()
+    connection_id = connection.connection_id
     start_time = time.time()
-
-    # Load connection
-    connection = manager.get_connection(connection_id)
-    if connection is None:
-        logger.error("Connection %s not found", connection_id)
-        return {"error": "Connection not found", "connection_id": connection_id}
+    obsolete = {"skipped": True, "reason": "superseded", "connection_id": connection_id}
 
     try:
         # Step 1: Update status to connecting
         logger.info("Starting onboarding for connection %s", connection_id)
-        manager.update_connection(
-            connection_id,
-            status=ConnectionStatus.CONNECTING,
-        )
+        if not manager.update_connection(
+            connection_id, status=ConnectionStatus.CONNECTING, expected_onboarding_id=operation_id,
+        ):
+            return obsolete
 
         # Step 2: Load secrets from Vault (if configured)
         vault = VaultClient(
@@ -153,10 +157,10 @@ def onboard_to_dataspace(self, connection_id: str) -> dict:
         secrets: dict[str, Any] = {}
         if vault.is_configured:
             logger.info("Loading secrets from Vault for connection %s", connection_id)
-            manager.update_connection(
-                connection_id,
-                status=ConnectionStatus.AUTHENTICATING,
-            )
+            if not manager.update_connection(
+                connection_id, status=ConnectionStatus.AUTHENTICATING, expected_onboarding_id=operation_id,
+            ):
+                return obsolete
 
             # Try to load generic credentials first, then fall back to EDC/DTR
             generic_creds = run_async(vault.get_credentials(connection_id))
@@ -192,22 +196,12 @@ def onboard_to_dataspace(self, connection_id: str) -> dict:
         # Use the provider to establish connection
         updated_connection = run_async(provider.connect(connection, secrets=secrets or None))
 
-        # Save updated connection state
-        manager.update_connection(
-            connection_id,
-            status=updated_connection.status,
-            dtr_url=updated_connection.dtr_url,
-            edc_url=updated_connection.edc_url,
-            bpn=updated_connection.bpn,
-            last_health_check=updated_connection.last_health_check,
-        )
-
         # Step 4: Perform initial health check
         logger.info("Performing initial health check for connection %s", connection_id)
         health_checker = DataspaceHealthChecker()
         health_results = health_checker.check_connection(updated_connection, secrets=secrets or None)
 
-        all_healthy = all(r.healthy for r in health_results)
+        all_healthy = bool(health_results) and all(r.healthy for r in health_results)
 
         if not all_healthy:
             unhealthy = [r for r in health_results if not r.healthy]
@@ -221,12 +215,14 @@ def onboard_to_dataspace(self, connection_id: str) -> dict:
         processing_time = time.time() - start_time
         final_status = ConnectionStatus.CONNECTED if all_healthy else ConnectionStatus.DEGRADED
 
-        manager.update_connection(
-            connection_id,
-            status=final_status,
+        if not manager.update_connection(
+            connection_id, expected_onboarding_id=operation_id, onboarding_id=None,
+            dtr_url=updated_connection.dtr_url, edc_url=updated_connection.edc_url,
+            bpn=updated_connection.bpn, status=final_status,
             last_health_check=datetime.now(timezone.utc),
             error_message=None if all_healthy else "Some health checks failed",
-        )
+        ):
+            return obsolete
 
         logger.info(
             "Connection %s onboarding completed in %.1fs with status %s",
@@ -246,9 +242,9 @@ def onboard_to_dataspace(self, connection_id: str) -> dict:
     except Exception as e:
         logger.exception("Connection %s onboarding failed", connection_id)
         manager.update_connection(
-            connection_id,
+            connection_id, expected_onboarding_id=operation_id, onboarding_id=None,
             status=ConnectionStatus.ERROR,
-            error_message=str(e),
+            error_message="Onboarding failed. Check the connector settings and retry.",
         )
         return {"error": str(e), "connection_id": connection_id}
 
@@ -621,7 +617,7 @@ def health_check_all() -> dict:
 
             manager.update_connection(
                 connection.connection_id,
-                status=new_status,
+                status=new_status, expected_updated_at=connection.updated_at,
                 last_health_check=datetime.now(timezone.utc),
                 error_message=error_msg,
             )
