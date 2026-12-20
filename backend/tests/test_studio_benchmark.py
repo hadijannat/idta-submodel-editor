@@ -852,17 +852,26 @@ def test_a_failed_round_fails_the_pooled_workload():
 
 
 @pytest.mark.parametrize("side", ["--baseline", "--candidate"])
-@pytest.mark.parametrize("copy_file", [False, True])
+@pytest.mark.parametrize(
+    "duplicate_kind", ["original", "reformatted", "stale", "missing", "metadata"]
+)
 def test_repeated_saved_measurement_does_not_count_twice(
-    tmp_path, capsys, side, copy_file
+    tmp_path, capsys, side, duplicate_kind
 ):
     one, two, out = (tmp_path / name for name in ("one.json", "two.json", "out.json"))
     sample = saved({"read": [1.0, 2.0]})
     one.write_text(json.dumps(sample))
     two.write_text(json.dumps(saved({"read": [2.0, 1.0]})))
     duplicate = one
-    if copy_file:
+    if duplicate_kind != "original":
         duplicate = tmp_path / "copy.json"
+        if duplicate_kind == "stale":
+            sample["workloads"]["read"]["median_ms"] = 900
+        elif duplicate_kind == "missing":
+            del sample["workloads"]["read"]["median_ms"]
+        elif duplicate_kind == "metadata":
+            sample["started"] = "2026-12-20T01:00:00Z"
+            sample["workloads"]["read"]["samples_ms"] = [1, 2]
         duplicate.write_text(json.dumps(sample, sort_keys=True, indent=2))
 
     args = ["compare"]
@@ -889,7 +898,17 @@ def test_repeated_saved_measurement_does_not_count_twice(
     )
 
 
-def test_the_command_writes_a_report_and_compares_saved_runs(tmp_path, capsys):
+def test_one_matching_duration_does_not_make_two_rounds_duplicates(tmp_path):
+    a, b = [tmp_path / name for name in ("a.json", "b.json")]
+    a.write_text(json.dumps(saved({"get": [1.0, 2.0], "post": [4.0, 5.0]})))
+    b.write_text(json.dumps(saved({"get": [1.0, 2.0], "post": [4.0, 6.0]})))
+    paths = [str(a), str(b)]
+    assert bench.main(["compare", "--baseline", *paths, "--candidate", *paths]) == 0
+
+
+def test_the_command_writes_a_report_and_compares_saved_runs(
+    tmp_path, capsys, monkeypatch
+):
     one, two, out = (
         tmp_path / "one.json",
         tmp_path / "two.json",
@@ -898,6 +917,11 @@ def test_the_command_writes_a_report_and_compares_saved_runs(tmp_path, capsys):
     arguments = ["--profile", "check", "--no-memory", "--only", "quick-starts"]
 
     three, four = tmp_path / "three.json", tmp_path / "four.json"
+    # Avoid a coincidental tie between one-sample rounds on a coarse clock.
+    ticks_ms = iter([0, 1, 2, 4, 5, 8, 9, 13])
+    monkeypatch.setattr(
+        bench.time, "perf_counter_ns", lambda: next(ticks_ms) * 1_000_000
+    )
     for path in (one, two, three, four):
         assert bench.main(["run", *arguments, "--out", str(path)]) == 0
     code = bench.main(

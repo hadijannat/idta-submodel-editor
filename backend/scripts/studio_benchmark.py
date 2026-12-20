@@ -1352,13 +1352,21 @@ def _saved(path: Path) -> dict:
     return data
 
 
+def _observations(run: dict) -> tuple:
+    """Identify a saved round by the ordered samples of every named workload."""
+    return tuple(
+        (name, tuple(record["samples_ms"]))
+        for name, record in sorted(run["workloads"].items())
+    )
+
+
 def _command(args: argparse.Namespace) -> int:
     if args.command == "compare":
 
         def pooled(files: list[Path]) -> dict:
             runs = [_saved(f) for f in files]
             expect(
-                len({sha256(canonical(run)) for run in runs}) == len(runs),
+                len({_observations(run) for run in runs}) == len(runs),
                 "a saved measurement was repeated within a pool",
             )
             return merge(runs)

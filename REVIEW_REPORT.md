@@ -46,6 +46,13 @@ copy hidden by a correct last copy. The receiver probe refuses malformed
 authorization variable names before contact and counts bytes discarded
 when a response exceeds its limit.
 
+**P2 · Repeat attempts.** Two copies of the same observations could enter
+a comparison if someone changed a derived median. The command now checks
+the workload names and ordered raw samples. If a receiver check fails,
+including an uncertain upload, the probe reports later requested formats
+as unattempted. Tests verify that it makes no further requests even when
+the receiver would continue to report missing records.
+
 The [measurement record](docs/reference/benchmarks-interoperability.md)
 includes the raw samples. All 17 service and 12 browser-code workloads
 returned the same checked results on both revisions. The application code

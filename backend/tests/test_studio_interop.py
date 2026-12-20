@@ -1596,6 +1596,38 @@ def test_preexisting_ids_prevent_upload(stand_in, reviewed, kind):
     assert interop.failed(report)
 
 
+@pytest.mark.parametrize("failure", ["no answer", "timeout", "budget", "server error"])
+def test_uncertain_upload_stops_later_formats_even_if_all_lookups_return_404(
+    stand_in, monkeypatch, failure
+):
+    server = stand_in()
+    methods = []
+
+    def request(self, method, path, *args):
+        methods.append(method)
+        if method == "GET":
+            return 404, b""
+        assert method == "POST"
+        if failure == "timeout":
+            raise TimeoutError("private diagnostic")
+        if failure == "budget":
+            raise interop.ResponseLimit
+        return (500 if failure == "server error" else 0), b""
+
+    monkeypatch.setattr(interop.Receiver, "request", request)
+    formats = ["aasx-json", "aasx-xml", "aasx-json"]
+    report = receiver_run(server, formats=formats)
+
+    assert methods == ["GET"] * 37 + ["POST"]
+    assert [row["format"] for row in report["results"]] == formats
+    assert interop.failed(report)
+    assert "private diagnostic" not in json.dumps(report)
+    for row in report["results"][1:]:
+        assert row["error"] == "Not attempted after a failed receiver check"
+        assert "upload_status" not in row and "package_sha256" not in row
+    assert interop.summary(report).count("Not attempted") == 2
+
+
 def test_second_format_never_reuses_existing_records(stand_in):
     server = stand_in()
     report = receiver_run(server, formats=["aasx-json", "aasx-xml"])
@@ -1688,8 +1720,30 @@ def test_probe_limits_total_response_bytes(stand_in, monkeypatch):
     report = receiver_run(stand_in())
     [result] = report["results"]
     assert interop.failed(report)
-    assert sum(row.get("bytes", 0) for row in result["requests"]) <= 25
+    assert result["error"] == "Probe response budget exhausted"
     assert len(result["requests"]) == 39
+    # The 37 absence checks have empty bodies. The upload returns b"true".
+    # The first retrieval must stop at the remaining 21 bytes.
+    assert [row["bytes"] for row in result["requests"]] == [0] * 37 + [4, 21]
+    assert result["requests"][-1]["error"] == "Probe stopped"
+
+
+def test_successful_reads_share_the_total_byte_budget(monkeypatch):
+    monkeypatch.setattr(interop, "MAX_TOTAL_RESPONSE", 7)
+    target = interop.check_target("http://127.0.0.1", "stock", **ALLOWED)
+    receiver = interop.Receiver(target, authorization=None, timeout=30)
+    first, second = MagicMock(code=200, length=0), MagicMock(code=200, length=0)
+    first.read1.side_effect = io.BytesIO(b"true").read1
+    second.read1.side_effect = io.BytesIO(b"123").read1
+    receiver.opener.open = Mock(side_effect=[first, second])
+    assert receiver.request("GET", "/shells") == (200, b"true")
+    assert receiver.remaining_bytes == 3
+    assert receiver.request("GET", "/submodels") == (200, b"123")
+    assert receiver.remaining_bytes == 0
+    assert [row["bytes"] for row in receiver.log] == [4, 3]
+    with pytest.raises(interop.ResponseLimit):
+        receiver.request("GET", "/shells")
+    assert receiver.opener.open.call_count == 2
 
 
 @pytest.mark.parametrize("owner", ["shell", "entity"])

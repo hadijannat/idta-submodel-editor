@@ -1072,6 +1072,11 @@ def receiver_report(
     service = service_factory()
     for fmt in formats:
         entry: dict[str, Any] = {"tier": RECEIVER_TIERS[tier], "format": fmt}
+        # A timed-out write may still be pending even if a fresh lookup returns 404.
+        if report["results"] and _entry_failed(report["results"][-1]):
+            entry["error"] = "Not attempted after a failed receiver check"
+            report["results"].append(entry)
+            continue
         receiver = None
         try:
             reviewed = reviewed_package(service, seed, fmt)
@@ -1111,14 +1116,19 @@ def _verdict(comparison: dict[str, Any]) -> str:
     return "accepted, but different"
 
 
-def failed(report: dict[str, Any], *, exact: bool = False) -> bool:
-    """Whether any route lost or changed something. ``exact`` also counts set order."""
+def _entry_failed(entry: dict, *, exact: bool = False) -> bool:
     wanted = "matches" if exact else "equivalent"
-    return not report["results"] or any(
+    return (
         "error" in entry
         or not entry.get("comparison", {}).get(wanted)
         or any(not page["complete"] for page in entry.get("listed", {}).values())
-        for entry in report["results"]
+    )
+
+
+def failed(report: dict[str, Any], *, exact: bool = False) -> bool:
+    """Whether any route lost or changed something. ``exact`` also counts set order."""
+    return not report["results"] or any(
+        _entry_failed(entry, exact=exact) for entry in report["results"]
     )
 
 
