@@ -9,6 +9,16 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### DS1b restricted offer · 2026-12-20
+
+**P1 resolved.** In the first live EDC 0.18.2 test the denied participant wrongly saw the offer. The USE action had no binding, so EDC removed the permission and left an open policy. The fix binds USE and the custom `urn:studio:recipient` operand to the catalog, negotiation and transfer scopes. A pre-validator checks the exact policy before EDC filters it and confirms the buyer identity.
+
+Competing data plane controllers first produced no distributions and then produced both PUSH and PULL. The runtime now uses only embedded signalling v1 and excludes the two conflicting v2 modules. `PullRegistration` replaces the default registration and advertises HttpData-PULL alone. The build pins 233 jars. The supplier public endpoint remains custom.
+
+Files are `offers.py`, `qualify_offers.py`, `LabExtension.java`, `PullRegistration.java` and `transport.py`.
+
+151 pytest checks passed on each of Python 3.11 and 3.14 and 18 Java checks passed. These counts cover the targeted checks for this stage and make no full suite claim. Agreement and byte transfer are still open.
+
 ### Private dictionary releases · 2026-12-20
 
 **P1 · Resolved** Local dictionary changes could replace a source without a recorded rollback point. The SEM4a operator CLI publishes vetted local files into a private release store and supports activation and rollback. 157 semantic checks pass on Python 3.11 and on Python 3.14. Synthetic tests cover both the ECLASS and IEC CDD dictionaries. They exercise publish, list, activate, rollback, tamper detection and rejections that do not leak paths or licence text. A real CLI run with the fictional CSV example rolls back to the earlier version and reports status `ready`. No live ECLASS or IEC CDD releases were published or tested.

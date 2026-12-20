@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 import base64
 import json
+import math
 import pathlib
 import re
 import subprocess
@@ -13,6 +14,32 @@ _KEY = re.compile(r"^[\x21-\x7e]{8,512}$")
 
 class TransportError(RuntimeError):
     pass
+
+
+def _pairs(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError("duplicate key")
+        d[k] = v
+    return d
+
+
+def _const(_):
+    raise ValueError("non-finite constant")
+
+
+def _float(s):
+    f = float(s)
+    if not math.isfinite(f):
+        raise ValueError("numeric overflow")
+    return f
+
+
+def strict_loads(raw):
+    return json.loads(
+        raw, object_pairs_hook=_pairs, parse_constant=_const, parse_float=_float
+    )
 
 
 class Transport:
@@ -29,7 +56,8 @@ class Transport:
                 "url": url,
                 "headers": headers or {},
                 "body": base64.b64encode(body).decode("ascii") if body else "",
-            }
+            },
+            allow_nan=False,
         ).encode()
         try:
             p = subprocess.run(
@@ -47,7 +75,9 @@ class Transport:
                 timeout=30,
                 check=False,
             )
-            out = json.loads(p.stdout)
+            out = strict_loads(p.stdout)
+            if not isinstance(out, dict) or not isinstance(out["headers"], dict):
+                raise TypeError
             status = int(out["status"])
             hdrs = {str(k): str(v) for k, v in out["headers"].items()}
             data = base64.b64decode(out["body"], validate=True)
@@ -58,6 +88,7 @@ class Transport:
             KeyError,
             TypeError,
             AttributeError,
+            RecursionError,
         ):
             raise TransportError("bridge failure") from None
         if p.returncode != 0 or status == 0:
@@ -98,7 +129,12 @@ class Transport:
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
-        body = json.dumps(data).encode() if data is not None else b""
+        try:
+            body = (
+                json.dumps(data, allow_nan=False).encode() if data is not None else b""
+            )
+        except (ValueError, TypeError, RecursionError):
+            raise TransportError("invalid body") from None
         status, _, raw = self.request(
             method, f"http://{role}:8188/management{path}", body, hdrs
         )
@@ -108,6 +144,6 @@ class Transport:
         if not raw.strip():
             return None
         try:
-            return json.loads(raw)
-        except ValueError:
+            return strict_loads(raw)
+        except (ValueError, RecursionError):
             raise TransportError(f"{method} {role}{path}: invalid JSON") from None

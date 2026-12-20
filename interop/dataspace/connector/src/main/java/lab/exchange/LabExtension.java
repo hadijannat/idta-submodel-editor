@@ -18,6 +18,9 @@ import org.eclipse.edc.participant.spi.ParticipantAgent;
 import org.eclipse.edc.participant.spi.ParticipantAgentPolicyContext;
 import org.eclipse.edc.policy.engine.spi.PolicyEngine;
 import org.eclipse.edc.policy.engine.spi.RuleBindingRegistry;
+import org.eclipse.edc.policy.model.AtomicConstraint;
+import org.eclipse.edc.policy.model.LiteralExpression;
+import org.eclipse.edc.policy.model.Policy;
 import org.eclipse.edc.policy.model.Operator;
 import org.eclipse.edc.policy.model.Permission;
 import org.eclipse.edc.protocol.spi.DefaultParticipantIdExtractionFunction;
@@ -42,6 +45,7 @@ public class LabExtension implements ServiceExtension {
     public static final String NAME = "Lab Exchange";
     static final String RECIPIENT = "urn:studio:recipient";
     static final String BUYER = "buyer";
+    static final String ODRL_USE = "http://www.w3.org/ns/odrl/2/use";
     private static final Set<String> HOSTS = Set.of("supplier", "buyer", "denied");
 
     @Inject
@@ -105,12 +109,19 @@ public class LabExtension implements ServiceExtension {
         loadTransferKeys();
         context.registerService(IdentityService.class,
                 new LabIdentity(context.getSetting("edc.participant.id", ""), Path.of("/keys")));
-        register(CatalogPolicyContext.class, CatalogPolicyContext.CATALOG_SCOPE);
-        register(ContractNegotiationPolicyContext.class, ContractNegotiationPolicyContext.NEGOTIATION_SCOPE);
-        register(TransferProcessPolicyContext.class, TransferProcessPolicyContext.TRANSFER_SCOPE);
+        if ("supplier".equals(context.getSetting("edc.participant.id", ""))) {
+            register(CatalogPolicyContext.class, CatalogPolicyContext.CATALOG_SCOPE);
+            register(ContractNegotiationPolicyContext.class, ContractNegotiationPolicyContext.NEGOTIATION_SCOPE);
+            register(TransferProcessPolicyContext.class, TransferProcessPolicyContext.TRANSFER_SCOPE);
+        }
     }
 
     private <C extends ParticipantAgentPolicyContext> void register(Class<C> type, String scope) {
+        ruleBindingRegistry.bind(ODRL_USE, scope);
+        // Pre-validation sees the original policy, before EDC filters unbound actions.
+        policyEngine.registerPreValidator(type, (Policy policy, C ctx) ->
+                exactBuyerPolicy(policy) && ctx.participantAgent() != null
+                        && BUYER.equals(ctx.participantAgent().getIdentity()));
         ruleBindingRegistry.bind(RECIPIENT, scope);
         policyEngine.registerFunction(type, Permission.class, RECIPIENT,
                 (Operator op, Object right, Permission rule, C ctx) -> {
@@ -120,6 +131,22 @@ public class LabExtension implements ServiceExtension {
                     ParticipantAgent agent = ctx.participantAgent();
                     return agent != null && BUYER.equals(agent.getIdentity());
                 });
+    }
+
+    static boolean exactBuyerPolicy(Policy p) {
+        if (p == null || p.getPermissions().size() != 1
+                || !p.getProhibitions().isEmpty() || !p.getObligations().isEmpty()) {
+            return false;
+        }
+        var perm = p.getPermissions().get(0);
+        if (perm.getAction() == null || !ODRL_USE.equals(perm.getAction().getType())
+                || !perm.getDuties().isEmpty() || perm.getConstraints().size() != 1) {
+            return false;
+        }
+        return perm.getConstraints().get(0) instanceof AtomicConstraint ac
+                && ac.getLeftExpression() instanceof LiteralExpression l && RECIPIENT.equals(l.asString())
+                && ac.getOperator() == Operator.EQ
+                && ac.getRightExpression() instanceof LiteralExpression r && BUYER.equals(r.getValue());
     }
 
     @Provider(isDefault = true)

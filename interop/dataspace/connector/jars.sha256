@@ -61,13 +61,8 @@ b694695ff401c375f741e9924cabde37a3294e91b610624075d25313f05dde1f  data-plane-htt
 bde60f4e5c25fd1670f8b95b1c24a5a461ab720553589642d773039b6a09dbd7  data-plane-selector-control-api-0.18.2.jar
 b78d804e10f789954dc236c6ca19536f24a28003c2c6b9a46e066f92155ed7a9  data-plane-selector-core-0.18.2.jar
 5fbda67a2d432501743352167c154ff5674496282249fe62d3d13ed3576b7431  data-plane-selector-spi-0.18.2.jar
-2badbe6b3c1b1da11f6796d6cda1024516fb6402c6362402be0d4fac004536b3  data-plane-self-registration-0.18.2.jar
-b694695ff401c375f741e9924cabde37a3294e91b610624075d25313f05dde1f  data-plane-signaling-0.18.2.jar
 9b4bf26e14a85e23405abd00afab6f3731e1c71b247f0bcb28f3442f5a817268  data-plane-signaling-api-0.18.2.jar
 2f888864c0471f68e02dcf2cbeb034ab2c0c45d9026c1ee5bdb23883283bd566  data-plane-signaling-client-0.18.2.jar
-158ba7da265b47e295baf8b2a28f5562a935aacf4a59cf97481cc2ed5bbb848c  data-plane-signaling-core-0.18.2.jar
-53643911e261adca32a6f6fcdf0e08e70901a4750f895419d2b665d1f6bc8238  data-plane-signaling-oauth2-0.18.2.jar
-f95d39375d43bd1ac53a7c329ce02d1d7dd6f05e9e2a17fa8b00870f368156ae  data-plane-signaling-spi-0.18.2.jar
 f984f0051e807cf3067e2b96f3efdab16f2679d2a35b1ab42e6b5860d1ac0c62  data-plane-signaling-transform-0.18.2.jar
 dbbf73c357861a4ba5b6177a343c5d0ce86e8ce8026f4ec34d858657558c8701  data-plane-spi-0.18.2.jar
 f613332ee9e862391a166abef20a640eb19cb530c4f88e9e8d8c6341325caedd  data-plane-util-0.18.2.jar

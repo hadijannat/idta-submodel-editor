@@ -6,7 +6,7 @@ See the [sandbox guide](../../docs/features/dataspace-publishing.md) and the [of
 
 ## Scope
 
-DS0 checks connectivity with empty catalogues. P-402 is the first planned DS1 exchange. It starts two actual Eclipse EDC 0.18.2 participants, `supplier` and `buyer`, each with a control plane and a data plane. A third participant, `denied`, authenticates with its own identity and must be refused by policy.
+DS0 checks connectivity with empty catalogues. P-402 is the first DS1 exchange fixture. The lab starts two actual Eclipse EDC 0.18.2 participants, `supplier` and `buyer`, each with a control plane and a data plane. A third participant, `denied`, authenticates with its own identity and must be refused by policy.
 
 Each run creates fresh signed local identities and a fresh per-lab allowlist in [keys.py](keys.py). These identities are distinct from Studio OIDC users and from production DCP credentials. They never leave the lab directory.
 
@@ -46,7 +46,7 @@ A narrow direct adapter is the DS0 candidate. Tractus-X Industry Core Hub remain
 | Area | Pin | Result |
 |---|---|---|
 | EDC source | `e1b8a9c03c9c738f826e9c2ad487c10fcac67bdf`, release 0.18.2 | Maven binaries, local extensions |
-| Runtime classpath | 238 jars verified by SHA-256 | Tested |
+| Runtime classpath | 233 jars verified by SHA-256 | Tested |
 | Protocol | DSP 2025-1 | Tested locally |
 | Management API | v3 | Tested locally |
 | JRE and helper images | Digests in [runtime.py](runtime.py) | Tested |
@@ -86,6 +86,18 @@ Run `python interop/dataspace/qualify_storage.py` after preloading the four pinn
 - The initial strict read-back failed. It passed only after the discovery projection deliberately excluded missing administration and labels and descriptions. The complete package retains these fields.
 - The BUYER `Edc-Bpn` header is a lab test header. A real participant must authenticate separately.
 - This gate covers storage and discovery only. The DTR role owns its own PostgreSQL database without superuser rights. MongoDB has no authentication in this disposable private network.
+
+## DS1b restricted offer
+
+DS1b publishes one buyer-restricted offer inside the isolated network on EDC 0.18.2 and verifies who can see it. Run it from `interop/dataspace` with a fresh lab.
+
+```sh
+python qualify_offers.py
+```
+
+The script prints one JSON line and exits non-zero on any failed check. A passing run shows `ok` true, buyer visibility 1, denied visibility 0 and a single `HttpData-PULL` distribution. It also proves lost-ACK reconciliation with one POST per resource, idempotent withdrawal and an empty-policy negative control with no residual catalog entries. Capture stdout to reproduce `ds1b-offer-2.json`.
+
+Limits apply to this stage. The lab is pull-only and serves one offer per revision across the fixed hosts supplier, buyer and denied. The supplier public endpoint remains custom. Contract negotiation, agreement and byte transfer remain outstanding.
 
 ## Named gates
 

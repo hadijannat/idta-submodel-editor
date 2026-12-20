@@ -20,6 +20,17 @@
       <version>${edc.version}</version>
       <type>pom</type>
       <exclusions>
+        <!-- The local embedded plane registers with the v1 selector. Loading both
+             flow controllers leaves it invisible to participant-scoped queries. -->
+        <exclusion>
+          <groupId>org.eclipse.edc</groupId>
+          <artifactId>data-plane-signaling</artifactId>
+        </exclusion>
+        <!-- controlplane-base-bom <exclusions>: lab-only, embedded v1 plane -->
+        <exclusion>
+          <groupId>org.eclipse.edc</groupId>
+          <artifactId>data-plane-signaling-oauth2</artifactId>
+        </exclusion>
         <exclusion>
           <groupId>org.eclipse.jetty.websocket</groupId>
           <artifactId>jetty-websocket</artifactId>
@@ -32,6 +43,10 @@
       <version>${edc.version}</version>
       <type>pom</type>
       <exclusions>
+        <exclusion>
+          <groupId>org.eclipse.edc</groupId>
+          <artifactId>data-plane-self-registration</artifactId>
+        </exclusion>
         <exclusion>
           <groupId>org.eclipse.jetty.websocket</groupId>
           <artifactId>jetty-websocket</artifactId>
