@@ -7,12 +7,13 @@ recovery across application restarts.
 
 from __future__ import annotations
 
+import heapq
 import json
 import logging
 import os
 import threading
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -477,15 +478,19 @@ class ConnectionManager:
         limit: int | None = 100,
         *,
         strict: bool = False,
+        include: Callable[[AssetRegistration], bool] | None = None,
     ) -> list[AssetRegistration]:
-        """
-        List registrations with optional filters, newest first.
+        """Apply ownership and other filters before taking the newest records."""
+        records = self.iter_registrations(connection_id, status, strict=strict)
+        if include is not None:
+            records = filter(include, records)
 
-        ``limit`` set to None returns all of them.
-        """
-        registrations = list(self.iter_registrations(connection_id, status, strict=strict))
-        registrations.sort(key=lambda r: _utc(r.created_at), reverse=True)
-        return registrations[:limit]
+        def created(registration: AssetRegistration) -> datetime:
+            return _utc(registration.created_at)
+
+        if limit is None:
+            return sorted(records, key=created, reverse=True)
+        return heapq.nlargest(limit, records, key=created)
 
     def iter_registrations(
         self,

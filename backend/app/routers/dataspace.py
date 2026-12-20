@@ -941,7 +941,7 @@ async def publish_submodel(
                     "template_status": request.template_status,
                     "template_version": request.template_version,
                     "form_data": request.form_data,
-                    "policy": request.policy.model_dump() if request.policy else None,
+                    "policy": request.policy.model_dump(mode="json") if request.policy else None,
                 },
             )
 
@@ -1025,7 +1025,7 @@ async def list_publications(
             allowed_connection_ids = {
                 conn.connection_id
                 for conn in await asyncio.to_thread(
-                    conn_manager.list_connections, owner_id=owner_id, limit=100
+                    conn_manager.list_connections, owner_id=owner_id, limit=None
                 )
             }
 
@@ -1037,37 +1037,28 @@ async def list_publications(
                     status_code=403,
                 )
 
-        registrations = conn_manager.list_registrations(
+        def matches(reg):
+            return (
+                (allowed_connection_ids is None or reg.connection_id in allowed_connection_ids)
+                and (not template_name or reg.metadata.get("template_name") == template_name)
+                and (not status or _map_registration_status(reg.status) == status)
+            )
+
+        registrations = await asyncio.to_thread(
+            conn_manager.list_registrations,
             connection_id=connection_id,
             limit=limit,
+            include=matches,
         )
-        if allowed_connection_ids is not None:
-            registrations = [
-                reg for reg in registrations
-                if reg.connection_id in allowed_connection_ids
-            ]
-
-        # Apply filters
         publications = []
         for reg in registrations:
-            # Filter by template name
-            if template_name and reg.metadata.get("template_name") != template_name:
-                continue
-
-            # Map internal status to API status
-            pub_status = _map_registration_status(reg.status)
-
-            # Filter by status
-            if status and pub_status != status:
-                continue
-
             publications.append(
                 SubmodelPublication(
                     publication_id=reg.registration_id,
                     connection_id=reg.connection_id,
                     template_name=reg.metadata.get("template_name", "unknown"),
                     submodel_id=reg.submodel_id,
-                    status=pub_status,
+                    status=_map_registration_status(reg.status),
                     aas_endpoint=reg.metadata.get("aas_endpoint"),
                     dtr_asset_id=reg.dtr_asset_id,
                     edc_offer_id=reg.edc_asset_id,
@@ -1082,6 +1073,8 @@ async def list_publications(
             total=len(publications),
         )
 
+    except APIError:
+        raise
     except Exception:
         logger.exception("Failed to list publications")
         raise APIError(
@@ -1191,7 +1184,7 @@ async def update_publication(
                 )
             metadata = {**registration.metadata, "form_data": request.form_data}
             if request.policy:
-                metadata["policy"] = request.policy.model_dump()
+                metadata["policy"] = request.policy.model_dump(mode="json")
             op = uuid.uuid4().hex
             change = conn_manager.update_registration(
                 publication_id,
@@ -1475,7 +1468,7 @@ async def create_policy(
 
         record = policy_store.create(
             policy_id=policy_id,
-            config=policy_config.model_dump(),
+            config=policy_config.model_dump(mode="json"),
             odrl=odrl,
             owner_id=_get_owner_id(user),
         )
@@ -1560,7 +1553,7 @@ async def update_policy(
 
     updated = policy_store.update(
         policy_id=policy_id,
-        config=policy_config.model_dump(),
+        config=policy_config.model_dump(mode="json"),
         odrl=odrl,
     )
     if updated is None:

@@ -1377,11 +1377,16 @@ def _task_imports(tree: ast.AST) -> dict[str, str]:
 
 TASKS_MODULE = "app.services.dataspace.tasks"
 APP_ROOT = Path(dataspace_router.__file__).resolve().parents[1]
-APP_TREES = {
-    path.relative_to(APP_ROOT).as_posix(): ast.parse(path.read_text())
-    for path in sorted(APP_ROOT.rglob("*.py"))
-}
-ROUTER_TREE = APP_TREES["routers/dataspace.py"]
+ROUTER_PATH = Path(dataspace_router.__file__).resolve()
+ROUTER_TREE = ast.parse(ROUTER_PATH.read_text())
+
+
+def _application_task_imports():
+    """Keep only the router tree. Retain the names inspected in other modules."""
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        tree = ROUTER_TREE if path == ROUTER_PATH else ast.parse(path.read_text())
+        for name in sorted(set(_task_imports(tree).values())):
+            yield path.relative_to(APP_ROOT).as_posix(), name
 
 
 class TestTaskImports:
@@ -1391,14 +1396,7 @@ class TestTaskImports:
         """The checks below must not pass because they found nothing."""
         assert _task_imports(ROUTER_TREE)
 
-    @pytest.mark.parametrize(
-        "module, name",
-        [
-            (module, name)
-            for module, tree in APP_TREES.items()
-            for name in sorted(set(_task_imports(tree).values()))
-        ],
-    )
+    @pytest.mark.parametrize("module, name", _application_task_imports())
     def test_imported_task_exists(self, module, name):
         """Test that the imported name is a Celery task of the tasks module."""
         from app.services.dataspace import tasks

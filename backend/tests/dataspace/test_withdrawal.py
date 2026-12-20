@@ -608,6 +608,73 @@ def test_failed_cleanup_scan_preserves_parent(store, connection, kind):
     assert store.delete_connection(connection)
 
 
+def test_policy_dates_survive_publication_refusal_and_retry(
+    client, store, connection, sent_tasks
+):
+    policy = {
+        "valid_from": "2026-01-02T03:04:05Z",
+        "valid_until": "2027-01-02T03:04:05Z",
+    }
+    payload = {
+        "template_name": "Nameplate",
+        "connection_id": connection,
+        "form_data": {"a": 42},
+        "policy": policy,
+    }
+    response = client.post("/api/dataspace/publications", json=payload)
+    assert response.status_code == 201 and response.json()["queued"]
+    key = response.json()["publication"]["publication_id"]
+    assert run_job(sent_tasks.call_args)["status"] == "registered"
+    original = store.get_registration(key).metadata
+    assert policy.items() <= original["policy"].items()
+    updated = {**policy, "valid_until": "2028-07-01T12:00:00+02:00"}
+    payload["policy"] = updated
+    path = f"/api/dataspace/publications/{key}"
+    sent_tasks.side_effect = OperationalError("refused")
+    assert client.put(path, json=payload).json()["queued"] is False
+    assert store.get_registration(key).metadata == original
+    sent_tasks.reset_mock(side_effect=True)
+    assert client.put(path, json=payload).json()["queued"]
+    assert run_job(sent_tasks.call_args)["status"] == "registered"
+    assert updated.items() <= store.get_registration(key).metadata["policy"].items()
+
+
+def test_stored_policy_dates_round_trip(client, mock_settings, tmp_path):
+    mock_settings.dataspace_cache_dir = tmp_path
+    path = "/api/dataspace/policies"
+    policy = {"access_type": "membership", "valid_from": "2026-01-02T03:04:05Z"}
+    with patch(
+        "app.services.dataspace.policy.store.get_settings", return_value=mock_settings
+    ):
+        response = client.post(path, json=policy)
+        assert response.is_success
+        path += "/" + response.json()["policy_id"]
+        assert policy.items() <= client.get(path).json()["config"].items()
+        policy["valid_until"] = "2028-07-01T12:00:00+02:00"
+        assert client.put(path, json=policy).is_success
+        assert policy.items() <= client.get(path).json()["config"].items()
+
+
+def test_list_applies_owner_and_publication_filters_before_limit(
+    client, store, connection
+):
+    other = store.create_connection(DataspaceType.SANDBOX, owner_id="someone")
+    mine = published(store, connection)
+    store.create_registration(connection, "urn:test:newer", "urn:test:pending")
+    published(store, other.connection_id)
+    path = "/api/dataspace/publications"
+    query = {"limit": 1, "status": "published"}
+    result = client.get(path, params=query).json()
+    assert [item["publication_id"] for item in result["publications"]] == [mine]
+    assert result["total"] == 1
+    assert (
+        client.get(path, params={"connection_id": other.connection_id}).status_code
+        == 403
+    )
+    client.app.dependency_overrides[get_current_user] = lambda: {}
+    assert client.get(path).status_code == 403
+
+
 def test_update_distinguishes_queue_refusal_from_a_successful_retry(
     client, store, connection, sent_tasks
 ):

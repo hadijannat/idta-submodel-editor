@@ -377,6 +377,49 @@ def test_stale_and_disabled_onboarding_cannot_claim_success(client, store, sent_
         provider.assert_not_called()
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_redelivered_onboarding_resumes_only_its_own_authentication(
+    client, store, sent_tasks, enabled
+):
+    """Late acknowledgement may redeliver a job after the Vault transition."""
+    from app.services.dataspace.models import HealthCheckResult
+
+    created = client.post(
+        "/api/dataspace/connections", json={"environment": "sandbox"}
+    ).json()
+    key = created["connection"]["connection_id"]
+    task_args = sent_tasks.call_args.args[2]
+    store.update_connection(key, status=ConnectionStatus.AUTHENTICATING)
+    with (
+        patch("app.services.dataspace.identity.vault_client.VaultClient") as vault,
+        patch(
+            "app.services.dataspace.health.DataspaceHealthChecker.check_connection",
+            return_value=[HealthCheckResult(component="dtr", healthy=True)],
+        ) as probe,
+        patch(
+            "app.services.settings_service.get_effective_feature_flag",
+            return_value=enabled,
+        ),
+    ):
+        vault.return_value.is_configured = False
+        for stale in [{}, {"operation_id": "obsolete"}]:
+            assert tasks.onboard_to_dataspace.run(key, **stale)["skipped"]
+            assert store.get_connection(key).status == ConnectionStatus.AUTHENTICATING
+        vault.assert_not_called()
+        result = tasks.onboard_to_dataspace.run(key, **task_args)
+        saved = store.get_connection(key)
+        assert saved.onboarding_id is None
+        if enabled:
+            assert result["status"] == "connected"
+            assert saved.status == ConnectionStatus.CONNECTED
+            probe.assert_called_once()
+        else:
+            assert result["skipped"] and saved.status == ConnectionStatus.ERROR
+            vault.assert_not_called()
+        assert tasks.onboard_to_dataspace.run(key, **task_args)["skipped"]
+        assert probe.call_count == int(enabled)
+
+
 def test_health_probe_finishes_before_reporting_connected(client, store, sent_tasks):
     from app.services.dataspace.models import HealthCheckResult
 
@@ -535,6 +578,9 @@ def test_legacy_job_cannot_repeat_a_finished_onboarding(store, connection):
         result = tasks.onboard_to_dataspace.run(connection)
         handler.assert_not_called()
         assert result["skipped"] and result["reason"] == "superseded"
+        store.update_connection(connection, status=ConnectionStatus.AUTHENTICATING)
+        assert tasks.onboard_to_dataspace.run(connection)["skipped"]
+        handler.assert_not_called()
         store.update_connection(connection, status=ConnectionStatus.CONNECTING)
         tasks.onboard_to_dataspace.run(connection)
         handler.assert_called_once()

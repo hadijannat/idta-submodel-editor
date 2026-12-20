@@ -25,6 +25,13 @@ shared file locks and rejects placeholder providers. Authenticated users
 need a matching owner. Current jobs disabled before execution record a
 retryable failure without contacting the provider.
 
+**P2 · Resolved.** Authentication can resume on redelivery only for the
+same saved operation ID. A disabled worker records a retryable failure.
+Policy dates now survive JSON storage, broker refusal, retry and worker
+completion. The publications list applies owner and query filters before
+limiting results and preserves forbidden responses. The task import guard
+retains only the router syntax tree after collecting imports.
+
 **P2 · Resolved.** The connector discarded failed submissions, including a
 refusal with HTTP 200. The hooks in `frontend/src/components/DataspaceConnector/`
 track the saved connection, check queue acceptance separately from status
