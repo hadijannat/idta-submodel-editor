@@ -124,7 +124,9 @@ def retrieve(receiver, expected: dict) -> dict:
     return environment
 
 
-_SEG = r"[A-Za-z][A-Za-z0-9_]*(?:\[(?:0|[1-9][0-9]*)\])*"
+_NAME = r"[A-Za-z](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?"
+_ID_SHORT = re.compile(_NAME, re.ASCII)
+_SEG = rf"{_NAME}(?:\[(?:0|[1-9][0-9]*)\])*"
 _PATH = re.compile(rf"{_SEG}(?:\.{_SEG})*", re.ASCII)
 
 
@@ -146,8 +148,21 @@ def _file_nodes(env: dict) -> dict[tuple[str, str], dict]:
             raise ReadbackError("Submodel identifiers are invalid or repeated.")
         owners.add(owner)
         for path, node in interop.elements(sm):
-            key = (owner, path)
-            if key in seen or not isinstance(path, str) or not _PATH.fullmatch(path):
+            key, raw = (owner, path), node.get("idShort")
+            if (
+                key in seen
+                or not isinstance(path, str)
+                or not _PATH.fullmatch(path)
+                or (
+                    "idShort" in node
+                    if path.endswith("]")
+                    else not (
+                        isinstance(raw, str)
+                        and len(raw) <= 128
+                        and _ID_SHORT.fullmatch(raw)
+                    )
+                )
+            ):
                 raise ReadbackError("invalid element path")
             seen.add(key)
             if node.get("modelType") != "File":
@@ -233,7 +248,6 @@ def recover_files(
 
 def align_named_children(expected: dict, restored: dict) -> int:
     """Restore uniquely named children within their parent and count changed groups."""
-    name = re.compile(r"[A-Za-z][A-Za-z0-9_]*", re.ASCII)
     count = 0
 
     def keyed(items):
@@ -246,7 +260,8 @@ def align_named_children(expected: dict, restored: dict) -> int:
             short, kind = item.get("idShort"), item.get("modelType")
             if (
                 not isinstance(short, str)
-                or not name.fullmatch(short)
+                or len(short) > 128
+                or not _ID_SHORT.fullmatch(short)
                 or short in out
                 or not isinstance(kind, str)
                 or not kind
