@@ -65,6 +65,7 @@ A separate invocation of the opt-in lab tests passed all 16 receiver checks and 
 | SEM5b1 · IEC identifiers | Implemented in offline tests only | 233 semantic tests within 541 targeted, on Python 3.11 and 3.14. Separate test data for both spellings with the same code | Live licensed validation |
 | SEM5b2 · IEC CDD TSTM | Done for synthetic fixture | 51 new tests, 284 semantic, 592 selected on Python 3.11 and 3.14, full local pytest 5,527 passed and 23 skipped | No authorized real CDD export validated yet |
 | SEM6a · Online source config and budget | Strict private config, sqlite budget and cache, flock concurrency, no HTTP | 48 new tests, 332 semantic in 640 selected on 3.11 and 3.14 | HTTPS and authenticated API checks follow separately |
+| SEM6b · Single-property HTTPS adapters | ECLASS and IEC CDD mTLS GET with pinned release, strict media and framing, deadline, budget and cache | 61 new tests incl real local mTLS end to end for both providers, 393 semantic tests in 701 selected on Python 3.11 and 3.14 | Reviewed 2026-12-20 with no live authoritative use and no route yet |
 
 ## Boundaries
 

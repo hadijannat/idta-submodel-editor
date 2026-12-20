@@ -375,3 +375,38 @@ Budgets count per org and provider in UTC day and UTC minute buckets. Reservatio
 The fingerprint covers `sem6a-online-v1`, the config bytes, the client certificate and the CA. Any change invalidates the cache. Limits are local safety caps and do not reflect provider billing. Operators remain responsible for costs.
 
 Rights are `internal-use` only until `rights_until`. Expired rights block lookups and caching. Status reports counts only and never identifiers.
+
+## Single-property HTTPS adapters
+
+These adapters extend the existing per-organisation `online.json` config docs. An uncached call issues one GET on port 443 for one property at one pinned release.
+
+| Provider | Path |
+|---|---|
+| `eclass` at `www.eclass-cdp.com` | `/jsonapi/v1/properties/{irdi}?release={release}` |
+| `iec_cdd` at the configured gateway | `/v1/iec-cdd/properties/{irdi}?release={release}` |
+
+Identifier and release are percent-encoded with `quote(safe="")`. For example, `0173-1#02-AAA123#001` becomes `0173-1%2302-AAA123%23001`, and `0112/2///61987#ABA123#001` becomes `0112%2F2%2F%2F%2F61987%23ABA123%23001`. Releases containing `LATEST` are refused.
+
+Request headers are `Accept: application/json`, `Accept-Encoding: identity` and `Connection: close`. A response is accepted only with HTTP/1.1 200 and exactly one `Content-Type` of `application/json`, with optional `charset=utf-8`. `Content-Encoding` and `Content-Range` are refused. Framing must be exactly one `Content-Length` or `chunked`. The body is at most 262144 bytes and must be a strict JSON object with no duplicate keys and no NaN.
+
+See the [ECLASS JSON interface](https://app.swaggerhub.com/apis-docs/ECLASS_Standard/ECLASS_Download_JSON/1.4.2) and the [ECLASS Webservice](https://eclass.eu/en/eclass-standard/eclass-webservice).
+
+### mTLS
+
+TLS 1.2 or later is required, with hostname verification and a client certificate and key. Encrypted keys fail without a prompt. ECLASS uses system trust only and refuses a custom CA. IEC CDD targets a site-managed gateway that can use a private CA.
+
+### IEC CDD wire format
+
+Fictional example `{"format":"studio-iec-cdd-property/1","release":"R1","property":{"canonicalId":"0112/2///61987#ABA123#001","kind":"property","preferredName":{"en":"FictionWidth"}}}`.
+
+The top-level keys must be exactly `format`, `release` and `property`. The release must match the configured release. Property keys must be within CORE and EXTRA, and `canonicalIri`, `replacementId` and `propertyIds` are refused. `unitId` must differ from the identifier. `urn:demo:` values are refused.
+
+### Scope
+
+- One monotonic deadline covers handshake, headers and body.
+- DNS resolution may exceed the deadline. This is a known limit.
+- A cache hit sends no GET. Each cache miss is charged one budget slot at reservation.
+- Invalid wire data is charged and never cached.
+- Rights and config are rechecked after fetch and after store.
+- Errors collapse to `unavailable` or `budget`, with no secrets in output.
+- Results are marked `internalUseOnly` and are never embeddable.

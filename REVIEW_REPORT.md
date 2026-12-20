@@ -9,6 +9,39 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM6b · 2026-12-20
+
+#### Scope
+
+Single-property HTTPS adapters for `eclass` and `iec_cdd`. Each lookup is org-scoped and authorised, with one GET per uncached identifier at a pinned release. IEC CDD goes through a site-managed gateway using `studio-iec-cdd-property/1`.
+
+#### Risk
+
+- DNS resolution may block past the deadline.
+- The gateway contract is site-defined.
+- Provider payload drift is caught by projection and validation.
+- Response and exception tests check that credentials stay private.
+
+#### Corrections
+
+- Release mismatch, expired rights and malformed identifiers are refused before any GET and without charge.
+- Invalid wire data is charged and never cached.
+- Config and rights are rechecked after fetch and after store.
+- Reconnects, compression, ranges and ambiguous framing are refused.
+
+#### Evidence
+
+- 61 new tests.
+- Real local mTLS end to end for both providers, using only a test CA and loopback.
+- Delayed handshake and slow body cases end in timeout.
+- A cached lookup preserves the source digest and makes no additional GET.
+- 393 semantic tests in 701 selected, run on Python 3.11 and 3.14.
+- Clean backend run on Python 3.11 with 5,636 passed and 23 skipped.
+
+#### Status
+
+There is no actual live authoritative use yet and no route at this stage.
+
 ### DS1e · 2026-12-20
 
 **Scope.** Signed buyer inspection receipts for P-402 over the EDC lab. This covers the probe container, the outbox and inbox ledgers, refusal codes and withdrawal preservation.
