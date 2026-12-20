@@ -41,7 +41,7 @@ Run from the root of this repository with a fresh output path. Keep the printed 
   f=backend/tests/fixtures/p402
   mkdir -p "$tmp/ctx/cases"
   cp interop/aasx-server/Program.cs interop/aasx-server/Dockerfile.test "$tmp/ctx/"
-  cp "$f/one-json.aasx" "$f/one-xml.aasx" "$tmp/ctx/cases/"
+  cp "$f/one-json.aasx" "$f/one-xml.aasx" "$f/five-json.aasx" "$tmp/ctx/cases/"
 
   docker build --platform linux/arm64 --network=none \
     --build-arg RECEIVER="$tag" \
@@ -58,3 +58,9 @@ P1. Stock JSON fails with 37×404 and does not open. Fixed JSON loads in derivat
 GET by correct ID 37/37, 136/136 and 199/199 for standard, five-guide P402 and Loopline. Tested attachments 2/2 standard and 4/4 Loopline. Raw exact 35/37, 35/136 and 14/199. Five build tests passed on 3.11 and 3.14. C# direct and indirect passed for both file encodings, thumbnail and malformed JSON.
 
 Extended attachments still return invalid media. Unchanged no-db GET always returns 500. RX5 to address model fidelity.
+
+## Save and reopen
+
+RX4a fixes how the local derivative writes AAS files. Earlier builds emitted internal serializer `$id` references on save, which produced malformed AAS JSON. Saves now go through the native AAS serializer instead. Any affected file should be re-exported from the original reviewed input. Never repair such files by only stripping the `$id` references. The tests confirm full structural equality of the P-402 model after one JSON resave, with both SVG attachments preserved exactly. They also confirm that fresh environment-only saves produce JSON and XML with the expected MIME types. This change makes no claim about converting attachments between formats.
+
+The extended run covered 72 guide packages, both P-402 variants and the original Loopline battery. All 75 JSON models matched after save and reopen. To add cases, put synthetic packages with filenames ending in `-json.aasx` in the temporary cases directory before the test build.

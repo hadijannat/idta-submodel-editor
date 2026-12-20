@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### AASX Server JSON save · 2026-12-20
+
+**P1** RX4a fixes how the local derivative writes AAS files. Earlier builds emitted internal serializer `$id` references on save, which produced malformed AAS JSON. Saves now go through the native AAS serializer instead. Any file written by an earlier build should be re-exported from the original reviewed input. Never repair such files by only stripping the `$id` references.
+
+The .NET tests in `interop/aasx-server/Program.cs` compared all fields in 75 saved JSON models, checked both standard pump SVGs and the MIME types of new JSON and XML parts, and confirmed rejection of the old malformed output.
+
 ### AASX Server JSON loader · 2026-12-20
 
 **P1** Rebuilt library for local derivative on linux arm64 at `interop/aasx-server`. Fixed JSON load into SQLite. Stock JSON fails with 37×404 and does not open. Fixed JSON loads in derivative. Stock XML control returns data identical to fixed JSON.

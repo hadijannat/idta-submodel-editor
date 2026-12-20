@@ -38,7 +38,41 @@ def patch(root: Path) -> None:
             b"openPackage = package;",
         )
     )
-    p.write_bytes(b[:i] + ins + b[i:])
+    p.write_bytes(patch_save(b[:i] + ins + b[i:]))
+
+
+def patch_save(b: bytes) -> bytes:
+    tag = b"// build.py patch(save):"
+    if tag in b:
+        raise RuntimeError("save patch already applied")
+    nl = b"\r\n" if b"\r\n" in b else b"\n"
+    ind = b" " * 28
+    reps = (
+        (
+            b"var       jsonString = JsonSerializer.Serialize(_aasEnv, _jsonSerializerOptions);",
+            b"var       jsonString = Jsonization.Serialize.ToJsonObject(_aasEnv).ToJsonString(); "
+            + tag
+            + b" native AAS JSON, no $id",
+        ),
+        (
+            b"new Uri(aas_spec_fn, UriKind.RelativeOrAbsolute),"
+            + nl
+            + ind
+            + b"System.Net.Mime.MediaTypeNames.Text.Xml, CompressionOption.Maximum);",
+            b"new Uri(aas_spec_fn, UriKind.RelativeOrAbsolute),"
+            + nl
+            + ind
+            + b'(prefFmt == SerializationFormat.Json ? "application/json" : '
+            + b"System.Net.Mime.MediaTypeNames.Text.Xml), CompressionOption.Maximum); "
+            + tag
+            + b" JSON vs XML content type",
+        ),
+    )
+    for old, new in reps:
+        if b.count(old) != 1:
+            raise RuntimeError(f"save anchor not unique: {old[:50]!r}")
+        b = b.replace(old, new, 1)
+    return b
 
 
 def main():

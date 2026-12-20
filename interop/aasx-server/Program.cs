@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.IO.Compression;
 using System.Xml.Linq;
+using System.IO.Packaging;
+using System.Net.Mime;
+using System.Text.Json.Nodes;
 using AdminShellNS;
 
 const string Json = "/cases/one-json.aasx", Xml = "/cases/one-xml.aasx";
@@ -38,6 +41,10 @@ try
         }
     }
 
+    CheckLegacyRejected(tmp.FullName);
+    CheckSaved(tmp.FullName);
+    CheckAdditional(tmp.FullName);
+    CheckFresh(tmp.FullName);
     foreach (var indirect in new[] { false, true })
     {
         CheckThumbnail(tmp.FullName, indirect);
@@ -114,4 +121,141 @@ void CheckMalformed(string dir, bool indirect)
         throw new Exception($"unexpected message: {caught.Message}");
 
     using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+}
+
+void CheckSaved(string dir)
+{
+    var src = Path.Combine(dir, "save-src.aasx");
+    var dst = Path.Combine(dir, "saved.aasx");
+    File.Copy(Json, src, true);
+
+    using (var env = new AdminShellPackageEnv(src))
+        if (!env.SaveAs(dst, prefFmt: AdminShellPackageEnv.SerializationFormat.Json))
+            throw new Exception("SaveAs returned false");
+
+    if (!JsonNode.DeepEquals(SpecJson(Json), SpecJson(dst)))
+        throw new Exception("AAS JSON mismatch in saved.aasx");
+
+    using var re = new AdminShellPackageEnv(dst);
+    var aas = re.AasEnv ?? throw new Exception("No AAS environment");
+    if (aas.AssetAdministrationShells?.Count != 1
+        || aas.Submodels?.Count != 1
+        || aas.ConceptDescriptions?.Count != 35)
+        throw new Exception("Unexpected counts in saved.aasx");
+
+    using var zip = ZipFile.OpenRead(Json);
+    foreach (var name in new[] { Logo, Mark })
+    {
+        using var actual = re.GetLocalStreamFromPackage(name, FileMode.Open, FileAccess.Read)
+            ?? throw new Exception($"No stream for {name} in saved.aasx");
+        var entry = zip.GetEntry(name.TrimStart('/'))
+            ?? throw new Exception($"Missing entry {name} in {Json}");
+        using var expected = entry.Open();
+        if (!Bytes(actual).AsSpan().SequenceEqual(Bytes(expected)))
+            throw new Exception($"Content mismatch for {name} in saved.aasx");
+    }
+}
+
+void CheckFresh(string dir)
+{
+    var src = Path.Combine(dir, "fresh-src.aasx");
+    File.Copy(Json, src, true);
+    var orig = SpecJson(src);
+
+    using var source = new AdminShellPackageEnv(src);
+    foreach (var (fmt, ext) in new[] {
+        (AdminShellPackageEnv.SerializationFormat.Xml, ".xml"),
+        (AdminShellPackageEnv.SerializationFormat.Json, ".json") })
+    {
+        var dst = Path.Combine(dir, $"fresh{ext}.aasx");
+        using (var env = new AdminShellPackageEnv(source.AasEnv))
+            if (!env.SaveAs(dst, writeFreshly: true, prefFmt: fmt))
+                throw new Exception($"SaveAs({ext}) returned false");
+
+        using var pkg = Package.Open(dst, FileMode.Open, FileAccess.Read);
+        var spec = Spec(pkg);
+        if (!spec.Uri.OriginalString.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+            throw new Exception($"Spec part {spec.Uri} lacks {ext}");
+        var expectedType = ext == ".json" ? "application/json" : MediaTypeNames.Text.Xml;
+        if (spec.ContentType != expectedType)
+            throw new Exception($"Spec MIME {spec.ContentType} != {expectedType} ({ext})");
+        if (ext == ".json")
+        {
+            using var s = spec.GetStream(FileMode.Open, FileAccess.Read);
+            if (!JsonNode.DeepEquals(orig, JsonNode.Parse(s)))
+                throw new Exception("JSON payload differs from original");
+        }
+    }
+}
+
+PackagePart Spec(Package pkg)
+{
+    var o = pkg.GetRelationshipsByType("http://admin-shell.io/aasx/relationships/aasx-origin").Single();
+    var origin = pkg.GetPart(PackUriHelper.ResolvePartUri(new Uri("/", UriKind.Relative), o.TargetUri));
+    var r = origin.GetRelationshipsByType("http://admin-shell.io/aasx/relationships/aas-spec").Single();
+    return pkg.GetPart(PackUriHelper.ResolvePartUri(origin.Uri, r.TargetUri));
+}
+
+JsonNode? SpecJson(string fn)
+{
+    using var pkg = Package.Open(fn, FileMode.Open, FileAccess.Read);
+    using var s = Spec(pkg).GetStream(FileMode.Open, FileAccess.Read);
+    return JsonNode.Parse(s);
+}
+
+void CheckLegacyRejected(string dir)
+{
+    var path = Path.Combine(dir, "legacy-preserve.aasx");
+    File.Copy(Json, path, true);
+    string legacy;
+    using (var env = new AdminShellPackageEnv(path, false))
+        legacy = System.Text.Json.JsonSerializer.Serialize(env.AasEnv, new System.Text.Json.JsonSerializerOptions
+        {
+            WriteIndented = true,
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            ReferenceHandler = System.Text.Json.Serialization.ReferenceHandler.Preserve
+        });
+    if (!legacy.Contains("\"$id\""))
+        throw new Exception("legacy serializer emitted no $id; control invalid");
+
+    using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+    {
+        zip.GetEntry("aasx/data.json")?.Delete();
+        using var w = new StreamWriter(zip.CreateEntry("aasx/data.json").Open());
+        w.Write(legacy);
+    }
+
+    var msgs = "";
+    try { using var env = new AdminShellPackageEnv(path, false); }
+    catch (Exception ex) { for (Exception? e = ex; e != null; e = e.InnerException) msgs += e.Message + "\n"; }
+
+    if (msgs == "")
+        throw new Exception("legacy $id JSON was accepted");
+    if (!msgs.Contains("Unexpected property: $id"))
+        throw new Exception($"unexpected rejection: {msgs}");
+
+    using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+    File.Delete(path);
+}
+
+void CheckAdditional(string dir)
+{
+    var files = Directory.GetFiles("/cases", "*-json.aasx")
+        .Where(f => Path.GetFileName(f) != "one-json.aasx")
+        .OrderBy(f => f, StringComparer.Ordinal).ToArray();
+    if (files.Length == 0) throw new Exception("No additional fixtures");
+    foreach (var f in files)
+    {
+        var n = Path.GetFileNameWithoutExtension(f);
+        var src = Path.Combine(dir, $"{n}-src.aasx");
+        var dst = Path.Combine(dir, $"{n}-saved.aasx");
+        File.Copy(f, src, true);
+        using (var env = new AdminShellPackageEnv(src))
+            if (!env.SaveAs(dst, prefFmt: AdminShellPackageEnv.SerializationFormat.Json))
+                throw new Exception($"SaveAs returned false for {n}");
+        using (var re = new AdminShellPackageEnv(dst))
+            if (re.AasEnv == null) throw new Exception($"No AAS environment in {n}");
+        if (!JsonNode.DeepEquals(SpecJson(f), SpecJson(dst)))
+            throw new Exception($"AAS JSON mismatch for {n}");
+    }
 }
