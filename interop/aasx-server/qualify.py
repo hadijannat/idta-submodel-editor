@@ -589,3 +589,72 @@ def test_media(image):
     assert "value" not in have["BareBlob"]
     assert have["UntypedFile"]["value"] == "docs/manual.pdf"
     assert base64.b64decode(have["UntypedBlob"]["value"], validate=True) == raw
+
+
+def test_element_semantics(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    sm = next(s for s in env["submodels"] if s.get("submodelElements"))
+    iri = "urn:Example:Sem:Length#1"
+    ext = {
+        "type": "ExternalReference",
+        "keys": [{"type": "GlobalReference", "value": iri}],
+    }
+    cd = {
+        "type": "ModelReference",
+        "keys": [{"type": "ConceptDescription", "value": iri}],
+    }
+    nested = {
+        "type": "ModelReference",
+        "referredSemanticId": ext,
+        "keys": [
+            {"type": "Submodel", "value": sm["id"]},
+            {"type": "Property", "value": "NoSemProp"},
+        ],
+    }
+    cases = {
+        "NoSemProp": {},
+        "ExtSemProp": {"semanticId": ext},
+        "CdSemProp": {"semanticId": cd},
+        "NestedSemProp": {"semanticId": nested},
+        "SupplSemProp": {"semanticId": cd, "supplementalSemanticIds": [nested, ext]},
+    }
+    assert not {x.get("idShort") for x in sm["submodelElements"]} & cases.keys()
+    built = {}
+    for name, extra in cases.items():
+        p = {"modelType": "Property", "idShort": name, "valueType": "xs:string"}
+        p.update(json.loads(json.dumps(extra)))
+        built[name] = p
+        sm["submodelElements"].append(json.loads(json.dumps(p)))
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def props(e):
+        s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
+        return {
+            x["idShort"]: x
+            for x in s.get("submodelElements") or []
+            if x.get("idShort") in cases
+        }
+
+    want, have = props(expected), props(got)
+    assert want.keys() == have.keys() == cases.keys()
+    for name in cases:
+        assert want[name] == have[name], name
+        assert have[name] == built[name], name
+    assert "semanticId" not in have["NoSemProp"]
+    assert "supplementalSemanticIds" not in have["NoSemProp"]
+    assert have["ExtSemProp"]["semanticId"]["keys"][0]["value"] == iri
+    assert have["CdSemProp"]["semanticId"]["keys"][0]["value"] == iri
+    assert [k["type"] for k in have["NestedSemProp"]["semanticId"]["keys"]] == [
+        "Submodel",
+        "Property",
+    ]
+    assert have["NestedSemProp"]["semanticId"]["referredSemanticId"] == ext
+    assert have["SupplSemProp"]["supplementalSemanticIds"] == [nested, ext]

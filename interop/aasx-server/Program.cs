@@ -38,6 +38,30 @@ foreach (var t in new[] { "File", "Blob" })
 }
 Console.WriteLine("File/Blob guard checks passed");
 
+{
+    var m = typeof(AasxServerDB.CrudOperator).GetMethod("CreateSME", BindingFlags.NonPublic | BindingFlags.Static)!;
+    string J(string v) => $"{{\"type\":\"ModelReference\",\"keys\":[{{\"type\":\"ConceptDescription\",\"value\":\"{v}\"}}]}}";
+    object? Run(string? sem)
+    {
+        var o = new Dictionary<string, string>();
+        if (sem != null) o["SemanticReference"] = sem;
+        return m.Invoke(null, new object?[] {
+            new AasxServerDB.Entities.SMESet { Id = 42, SMEType = "Cap", SemanticId = "urn:one" },
+            new List<AasxServerDB.CrudOperator.SmeMerged>(), null,
+            new Dictionary<int, Dictionary<string, string>> { [42] = o } });
+    }
+    foreach (var bad in new[] { null, J("urn:other") })
+    {
+        try { Run(bad); throw new Exception($"Expected InvalidOperationException for '{bad}'"); }
+        catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException) { }
+    }
+    var sid = ((AasCore.Aas3_1.ISubmodelElement)Run(J("urn:one"))!).SemanticId!;
+    if (sid.Type != AasCore.Aas3_1.ReferenceTypes.ModelReference
+        || sid.Keys[0].Type != AasCore.Aas3_1.KeyTypes.ConceptDescription
+        || sid.Keys[0].Value != "urn:one")
+        throw new Exception("Unexpected SemanticId");
+}
+
 const string Json = "/cases/one-json.aasx", Xml = "/cases/one-xml.aasx";
 const string Logo = "/aasx/files/company-logo.svg", Mark = "/aasx/files/test-marking.svg";
 const string ThumbRel = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail";

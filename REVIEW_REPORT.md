@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Element reference fidelity · 2026-12-20
+
+**P1** The isolated AASX Server derivative showed 44 changes in Property semanticId type and key across six pump and battery JSON and XML packages. The fix stores the full semantic reference as metadata beside the lookup key and rejects mismatches. Verification used fresh SQLite startup and read-only GET. All 660 elements matched exact semanticId and supplementalSemanticIds, including absence. Five extra reference cases passed on Python 3.11 and 3.14, including distinct key types with an identical identifier and a multi-key nested reference.
+
 ### Optional File and Blob fields · 2026-12-20
 
 **P1** The previous expanded P402 GET fabricated empty fields twice per encoding, and Blob lost bytes through ASCII. The fix stores the actual optional media and Base64 payload in separate fields, so omitted File and Blob value and contentType stay independent. Verification ran on a local isolated AASX Server derivative with fresh SQLite startup and read only GET. This is model field evidence only.
