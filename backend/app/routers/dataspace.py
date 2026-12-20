@@ -487,8 +487,8 @@ async def list_connections(
 
     Returns all connections with their current status and configuration.
     """
+    owner_id = _get_owner_id(user)
     try:
-        owner_id = _get_owner_id(user)
         connections = await asyncio.to_thread(
             conn_manager.list_connections, limit=limit, owner_id=owner_id
         )

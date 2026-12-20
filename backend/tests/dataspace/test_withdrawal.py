@@ -425,6 +425,7 @@ def test_authenticated_claims_cannot_take_an_ownerless_connection(
 
 def test_incomplete_user_cannot_discard_records(client, store, connection, sent_tasks):
     client.app.dependency_overrides[get_current_user] = lambda: {"name": "unknown"}
+    assert client.get("/api/dataspace/connections").status_code == 403
     assert disconnect(client, connection).status_code == 403
     assert store.get_connection(connection)
     sent_tasks.assert_not_called()
