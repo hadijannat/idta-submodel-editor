@@ -9,6 +9,27 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### DS1e · 2026-12-20
+
+**Scope.** Signed buyer inspection receipts for P-402 over the EDC lab. This covers the probe container, the outbox and inbox ledgers, refusal codes and withdrawal preservation.
+
+**High priority checks**
+
+- Malformed-order init is refused with exit 3 and leaves no owned volume.
+- Guard-cause injection now covers every probe command.
+- The buyer signer is checked against the supplier key in DER and PEM forms.
+- The ledger is verified after withdrawal for identical bytes, one row each and the delivery mark.
+
+**Results**
+
+- 4 real P-402 EDC lab runs (one-xml, one-json, five-xml, five-json) all passed with 29 true flags each.
+- The offline historical consistency re-check passed 46 assertions across 4 distinct signer keys at recorded time.
+- 564 tests passed on each of Python 3.11 and 3.14. These include actual guard-cause injection for every probe command.
+- A real malformed-order init was refused with exit 3.
+- 0 owned volumes were left after the runs.
+
+**Limits.** Pins and controls are ephemeral and come from the same host. No independent external trust anchor is involved.
+
 ### SEM6a · 2026-12-20
 
 **P1 · Init lock loss.** First-run database creation opened and closed `online.sqlite3` directly. Closing any descriptor on that file drops every POSIX record lock the process holds. A concurrent thread could then lose its sqlite lock and overspend the budget.

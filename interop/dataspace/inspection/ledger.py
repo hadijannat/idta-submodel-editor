@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Isolated receipt ledger: durable outbox/inbox over stdlib SQLite. No network."""
+
+import hashlib
+import os
+import sqlite3
+import stat
+from contextlib import contextmanager
+from pathlib import Path
+
+from .claims import require, digest
+from .signature import verify
+
+MAX_RAW = 64 * 1024
+_SCHEMA = """CREATE TABLE IF NOT EXISTS r(
+ rid TEXT PRIMARY KEY, op TEXT NOT NULL UNIQUE, tid TEXT NOT NULL UNIQUE,
+ dg TEXT NOT NULL, raw BLOB NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('pending','acked')))"""
+
+
+def _sha(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def _private_dir(p: Path) -> Path:
+    p = Path(os.path.abspath(p))
+    try:
+        os.mkdir(p, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(p)
+    require(stat.S_ISDIR(st.st_mode), "dir-not-directory")
+    require(st.st_uid == os.geteuid(), "dir-owner")
+    require(stat.S_IMODE(st.st_mode) == 0o700, "dir-mode")
+    return p
+
+
+def _safe_file(p) -> None:
+    if os.path.lexists(p):
+        st = os.lstat(p)
+        require(
+            stat.S_ISREG(st.st_mode)
+            and st.st_uid == os.geteuid()
+            and st.st_nlink == 1
+            and stat.S_IMODE(st.st_mode) & 0o077 == 0,
+            "db-unsafe",
+        )
+
+
+class Ledger:
+    def __init__(self, directory: Path):
+        self.dir = _private_dir(Path(directory))
+        self.db = self.dir / "ledger.sqlite3"
+        if os.path.lexists(self.db):
+            st = os.lstat(self.db)
+            require(stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid(), "db-unsafe")
+        else:
+            os.close(
+                os.open(
+                    self.db, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600
+                )
+            )
+        with self._tx() as c:
+            c.execute(_SCHEMA)
+
+    def _check(self) -> None:
+        require(_private_dir(self.dir) == self.dir, "dir-moved")
+        require(os.path.lexists(self.db), "db-missing")
+        for s in ("", "-wal", "-shm", "-journal"):
+            _safe_file(str(self.db) + s)
+
+    @contextmanager
+    def _tx(self):
+        self._check()
+        c = sqlite3.connect(self.db, isolation_level=None, timeout=10)
+        try:
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("PRAGMA synchronous=FULL")
+            c.execute("BEGIN IMMEDIATE")
+            try:
+                yield c
+                c.execute("COMMIT")
+            except BaseException:
+                c.execute("ROLLBACK")
+                raise
+        finally:
+            c.close()
+
+    def put(
+        self,
+        raw: bytes,
+        expected: dict,
+        pem: bytes,
+        *,
+        trusted: str,
+        forbidden: set,
+        now: int,
+    ) -> str:
+        require(isinstance(raw, bytes) and 0 < len(raw) <= MAX_RAW, "raw-size")
+        dg = _sha(raw)
+        body = verify(
+            raw, expected, pem, trusted=trusted, forbidden=set(forbidden), now=now
+        )
+        with self._tx() as c:
+            row = c.execute(
+                "SELECT rid FROM r WHERE dg=? AND raw=?", (dg, raw)
+            ).fetchone()
+            if row:  # verified exact duplicate: idempotent
+                require(row[0] == body["receiptId"], "conflict")
+                return row[0]
+            rid, op = body["receiptId"], body["operationId"]
+            tr = body["binding"]["transfer"]
+            tid = (
+                tr.get("transferId")
+                if isinstance(tr.get("transferId"), str)
+                else digest(tr)
+            )
+            hit = c.execute(
+                "SELECT 1 FROM r WHERE rid=? OR op=? OR tid=?", (rid, op, tid)
+            ).fetchone()
+            require(hit is None, "conflict")
+            c.execute(
+                "INSERT INTO r VALUES(?,?,?,?,?,'pending')", (rid, op, tid, dg, raw)
+            )
+            return rid
+
+    def get(self, rid: str):
+        with self._tx() as c:
+            row = c.execute("SELECT dg, raw FROM r WHERE rid=?", (rid,)).fetchone()
+        if row is None:
+            return None
+        raw = bytes(row[1])
+        require(_sha(raw) == row[0], "corrupt")
+        return raw
+
+    def marked(self, rid: str) -> bool:
+        with self._tx() as c:
+            row = c.execute("SELECT state FROM r WHERE rid=?", (rid,)).fetchone()
+        return bool(row) and row[0] == "acked"
+
+    def _ack(self, rid: str, observed: bytes) -> None:
+        with self._tx() as c:
+            row = c.execute("SELECT dg, raw FROM r WHERE rid=?", (rid,)).fetchone()
+            require(row is not None, "unknown")
+            require(
+                bytes(row[1]) == observed and _sha(observed) == row[0], "ack-mismatch"
+            )
+            c.execute("UPDATE r SET state='acked' WHERE rid=?", (rid,))
+
+    def count(self) -> int:
+        with self._tx() as c:
+            return c.execute("SELECT COUNT(*) FROM r").fetchone()[0]
+
+
+def deliver(
+    outbox: Ledger,
+    inbox: Ledger,
+    rid: str,
+    expected: dict,
+    pem: bytes,
+    *,
+    trusted: str,
+    forbidden: set,
+    now: int,
+    drop_ack: bool = False,
+) -> str:
+    require(os.path.realpath(outbox.dir) != os.path.realpath(inbox.dir), "same-side")
+    outbox._check()
+    inbox._check()
+    for a, b in ((outbox.dir, inbox.dir), (outbox.db, inbox.db)):
+        sa, sb = os.stat(a), os.stat(b)
+        require((sa.st_dev, sa.st_ino) != (sb.st_dev, sb.st_ino), "same-side")
+    raw = outbox.get(rid)
+    require(raw is not None, "unknown")
+    # always verify signature, linkage, freshness, signer; expired -> no ack
+    body = verify(
+        raw, expected, pem, trusted=trusted, forbidden=set(forbidden), now=now
+    )
+    require(body["receiptId"] == rid, "receipt-id")
+    seen = inbox.get(rid)
+    if seen is not None:  # after timeout / replay: adopt only identical digest
+        require(_sha(seen) == _sha(raw) and seen == raw, "diverged")
+        if not outbox.marked(rid):
+            outbox._ack(rid, seen)
+        return rid
+    # proven absence: identical resend (verify enforces freshness)
+    got = inbox.put(raw, expected, pem, trusted=trusted, forbidden=forbidden, now=now)
+    require(got == rid, "receipt-id")
+    if drop_ack:
+        raise TimeoutError("ack lost after commit")
+    obs = inbox.get(got)
+    require(obs == raw, "ack-mismatch")
+    outbox._ack(rid, obs)
+    return rid

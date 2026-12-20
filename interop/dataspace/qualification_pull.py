@@ -86,7 +86,7 @@ def _tombstone(root, rev, prod):
         os.close(d)
 
 
-def exercise(t, root, secret, rev, prod, verified: bytes):
+def exercise(t, root, secret, rev, prod, verified: bytes, on_receive=None):
     _need(isinstance(secret, pull_checks.Secret), "token")
     _need(isinstance(verified, bytes) and verified, "verified")
     keys, tok = root / "keys", secret.reveal()
@@ -136,6 +136,8 @@ def exercise(t, root, secret, rev, prod, verified: bytes):
         ev["replay"] = _deny(
             delivery.fetch(t, tok, p), 403, base + [p.encode()], "replay"
         )
+        if on_receive is not None:
+            on_receive(body)
         _tombstone(root, rev, prod)
         p = pr()
         ev["tombstoneWithMarker"] = _deny(

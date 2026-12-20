@@ -159,7 +159,31 @@ Each passing run prints one JSON line with `"ok":true`. A run proves the followi
 
 Final inspected aggregate is 4/4 matching original orders on macOS ARM64 and offline Linux amd64 with idta-smt 1.0.0.
 
-A signed receipt follows separately.
+## DS1e signed buyer receipt
+
+Run from `interop/dataspace` with an offline kit directory.
+
+    python qualify_receipt.py --fixture one-xml --kit /path/to/kit --output receipt-one-xml.json
+
+Fixtures are `one-json`, `one-xml`, `five-json` and `five-xml`. The output path must not exist. It is written once with mode 0600.
+
+The kit holds `SHA256SUMS`, `requirements.txt` and a `wheelhouse` with `idta-smt==1.0.0` for linux amd64 cp311. The probe checks the `SHA256SUMS` digest against the external pin `3173cfa8…77227ab` before `sha256sum --check` and a hash-required offline `pip install`.
+
+The buyer probe runs in the digest-pinned Python image with `--network=none`, a read-only root, all capabilities dropped and no-new-privileges. It uses an owned labelled volume that is removed on exit.
+
+### Exit codes
+
+- Probe exit 0 means success and exit 3 means a refusal. The qualification controls require specific reasons (`received-digest` or `pins-mismatch`). Any other exit fails the run.
+- The script prints `{"ok": true, "output": …}` on success. Any failed check stops the run with a named reason.
+
+### Checks
+
+- Candidate pins match the readback snapshot. The buyer key equals its pinned SHA-256 and differs from the supplier key.
+- The received product, revision and policy match the order and agreement.
+- A one-byte product change and a changed order digest are both refused.
+- The Ed25519 envelope is canonical and domain-separated. It binds pins, parties, agreement, transfer and policy within a 600 s lifetime and 30 s skew.
+- The ledger survives a lost ack, adoption after reopen and replay. A wrong binding, altered bytes and a forbidden signer are denied.
+- Exactly one row per ledger is preserved after withdrawal.
 
 ## Named gates
 

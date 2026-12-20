@@ -43,7 +43,7 @@ def nagr(t, role):
     return len(agreements._list(t, role, agreements._AGR))
 
 
-def main(fixture, outdir):
+def main(fixture, outdir, *, on_transfer=None):
     out = Path(outdir) if outdir else None
     need(out is None or not out.exists(), "output dir must be new")
     pr = (FIX / f"{fixture}.aasx").read_bytes()
@@ -123,7 +123,27 @@ def main(fixture, outdir):
                     and jr.get("intent") == {"operation": "transfer", "agreement": a},
                     "journal pin",
                 )
-                pulled, pe = exercise(t, root, sec, rev, prod, back)
+                rc = {}
+
+                def cb(body):
+                    rc["r"] = on_transfer(
+                        agreement=a,
+                        transfer=s1,
+                        received=body,
+                        revision=rev,
+                        product=prod,
+                        root=root,
+                    )
+
+                pulled, pe = exercise(
+                    t,
+                    root,
+                    sec,
+                    rev,
+                    prod,
+                    back,
+                    on_receive=cb if on_transfer is not None else None,
+                )
                 need(pulled == pr, "pulled bytes")
                 ag0 = {r: nagr(t, r) for r in ("buyer", "supplier", "denied")}
                 need(
@@ -207,7 +227,11 @@ def main(fixture, outdir):
         (out / f"{fixture}.aasx").write_bytes(pulled)
         (out / "order.json").write_bytes(order)
     ev["ok"] = True
-    print(json.dumps(ev, sort_keys=True, separators=(",", ":")))
+    if on_transfer is not None:
+        ev["receipt"] = rc.get("r")
+    else:
+        print(json.dumps(ev, sort_keys=True, separators=(",", ":")))
+    return ev
 
 
 if __name__ == "__main__":
