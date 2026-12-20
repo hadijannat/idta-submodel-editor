@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Private dictionary releases · 2026-12-20
+
+**P1 · Resolved** Local dictionary changes could replace a source without a recorded rollback point. The SEM4a operator CLI publishes vetted local files into a private release store and supports activation and rollback. 157 semantic checks pass on Python 3.11 and on Python 3.14. Synthetic tests cover both the ECLASS and IEC CDD dictionaries. They exercise publish, list, activate, rollback, tamper detection and rejections that do not leak paths or licence text. A real CLI run with the fictional CSV example rolls back to the earlier version and reports status `ready`. No live ECLASS or IEC CDD releases were published or tested.
+
 ### DS1a storage and discovery
 
 DS1a passed in strict rerun `ds1a-storage-3` (product and revision `2ff98749…0f4`, order `4d827d55…04da`). Images are identified by exact digest only. After a lost acknowledgement, no later store uploaded again and every read-back was byte-exact. Raw exact records were 36 against 37 restored exact records, with both changed file paths on the nameplate. Both moved files matched as bare UUIDs, and all 3 anonymous volumes were removed. Strict read-back first failed and passed only after the discovery projection deliberately excluded missing administration and labels and descriptions. The BUYER header is a lab test value. It provides no independent evidence of participant authentication. 139 tests passed on each of Python 3.11 and 3.14, and 14 fresh BaSyx tests passed on the old default.

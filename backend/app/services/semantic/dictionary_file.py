@@ -5,7 +5,38 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from pathlib import Path
+
+
+def _reject_duplicates(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        obj[key] = value
+    return obj
+
+
+def _reject_constant(name):
+    raise ValueError(f"non-finite JSON constant: {name}")
+
+
+def _finite_float(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f"JSON number overflows float: {text}")
+    return value
+
+
+def strict_json(raw):
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicates,  # applies to nested objects too
+        parse_constant=_reject_constant,  # NaN, Infinity, -Infinity
+        parse_float=_finite_float,  # e.g. 1e999 -> inf
+    )
+
 
 VALID_KINDS = {"property", "class", "unit", "value"}
 _FIELDS = {
@@ -44,7 +75,7 @@ def _map(value, name: str, idx: int) -> dict | None:
         if not value.lstrip().startswith("{"):
             return {"en": value}
         try:
-            value = json.loads(value)
+            value = strict_json(value)
         except json.JSONDecodeError as exc:
             raise ValueError(f"Entry {idx}: invalid {name} JSON: {exc}") from exc
     if (
@@ -62,7 +93,7 @@ def _synonyms(value, idx: int) -> list[str] | None:
     if isinstance(value, str):
         if value.lstrip().startswith("["):
             try:
-                value = json.loads(value)
+                value = strict_json(value)
             except json.JSONDecodeError as exc:
                 raise ValueError(f"Entry {idx}: invalid synonyms JSON: {exc}") from exc
         else:
@@ -105,11 +136,13 @@ def _normalize(raw, idx: int) -> dict:
     return entry
 
 
-def _read_raw(path: Path) -> list:
+def _read_raw(path: Path, *, strict_wrapper: bool = False) -> list:
     suffix = path.suffix.lower()
     if suffix == ".json":
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        data = strict_json(path.read_text(encoding="utf-8-sig"))
         if isinstance(data, dict) and set(data) >= {"entries"}:
+            if strict_wrapper and set(data) != {"entries"}:
+                raise ValueError("Unexpected fields in dictionary wrapper")
             data = data["entries"]
         if not isinstance(data, list):
             raise ValueError("Unsupported JSON format")
@@ -117,9 +150,21 @@ def _read_raw(path: Path) -> list:
     if suffix == ".csv":
         with path.open("r", encoding="utf-8-sig", newline="") as handle:
             reader = csv.DictReader(handle)
-            if not reader.fieldnames:
-                raise ValueError("CSV has no header")
-            return list(reader)
+            fields = reader.fieldnames
+            if not fields:
+                raise ValueError("CSV has no header row")
+            if any(f is None or not f.strip() for f in fields):
+                raise ValueError("CSV header has empty column name")
+            if len(set(fields)) != len(fields):
+                raise ValueError("CSV header has duplicate column names")
+            rows = []
+            for row in reader:
+                if None in row:
+                    raise ValueError(f"line {reader.line_num}: too many fields")
+                if any(row[f] is None for f in fields):
+                    raise ValueError(f"line {reader.line_num}: too few fields")
+                rows.append(row)
+            return rows
     raise ValueError("Unsupported input format")
 
 
@@ -143,6 +188,6 @@ def validate_entries(entries: list[dict]) -> list[dict]:
     return result
 
 
-def load_entries(path: Path) -> list[dict]:
+def load_entries(path: Path, *, strict_wrapper: bool = False) -> list[dict]:
     """Parse and validate dictionary entries with stable camelCase fields."""
-    return validate_entries(_read_raw(path))
+    return validate_entries(_read_raw(path, strict_wrapper=strict_wrapper))
