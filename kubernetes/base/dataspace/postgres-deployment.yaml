@@ -22,6 +22,7 @@ spec:
         app.kubernetes.io/component: postgres-dataspace
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       containers:
       - name: postgres
         image: postgres:15-alpine

@@ -144,8 +144,11 @@ class CheckTests(unittest.TestCase):
         documents = [
             {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "editor"}},
             service("prod-registry", namespace="editor"),
-            {"kind": "Ingress", "metadata": {"name": "web"},
-             "spec": {"rules": [{"host": "registry.example.com"}]}},
+            {
+                "kind": "Ingress",
+                "metadata": {"name": "web"},
+                "spec": {"rules": [{"host": "registry.example.com"}]},
+            },
             config_map(
                 "prod-config",
                 {
@@ -167,7 +170,9 @@ class CheckTests(unittest.TestCase):
         errors, external, _ = self.check(
             [
                 service("prod-server"),
-                config_map("prod-config", {"REDIS_URL": "redis://redis:6379", "LOCAL": "http://0.0.0.0:8200"}),
+                config_map(
+                    "prod-config", {"REDIS_URL": "redis://redis:6379", "LOCAL": "http://0.0.0.0:8200"}
+                ),
             ]
         )
         self.assertEqual(len(errors), 1)
@@ -214,11 +219,16 @@ class CheckTests(unittest.TestCase):
                     [
                         from_config_map("B", "prod-config", "B"),
                         from_config_map("C", "other-config", "A"),
-                        {"name": "D", "valueFrom": {"secretKeyRef": {"name": "prod-secrets", "key": "OTHER"}}},
+                        {
+                            "name": "D",
+                            "valueFrom": {"secretKeyRef": {"name": "prod-secrets", "key": "OTHER"}},
+                        },
                         {"name": "E", "valueFrom": {"secretKeyRef": {"name": "prod-secrets", "key": "KEY"}}},
                         {
                             "name": "F",
-                            "valueFrom": {"secretKeyRef": {"name": "prod-secrets", "key": "X", "optional": True}},
+                            "valueFrom": {
+                                "secretKeyRef": {"name": "prod-secrets", "key": "X", "optional": True}
+                            },
                         },
                     ],
                 ),
@@ -290,7 +300,9 @@ class SecretValueTests(unittest.TestCase):
 
     def test_host_after_a_user_and_password_is_found(self) -> None:
         self.assertEqual(
-            self.module.hosts("postgresql://app:fictional-password@db:5432/edc and http://user@a.example.com/x"),
+            self.module.hosts(
+                "postgresql://app:fictional-password@db:5432/edc and http://user@a.example.com/x"
+            ),
             ["db", "a.example.com"],
         )
 
@@ -328,10 +340,13 @@ class SecretValueTests(unittest.TestCase):
     def test_string_data_overrides_encoded_data(self) -> None:
         private = secret("private-source", {"URL": "http://prod-registry:4002"})
         private["data"] = {"URL": base64.b64encode(b"http://registry:4002").decode()}
-        errors, external, seen = self.check([
-            service("prod-registry"), private,
-            deployment("server", [from_secret("URL", "private-source", "URL")]),
-        ])
+        errors, external, seen = self.check(
+            [
+                service("prod-registry"),
+                private,
+                deployment("server", [from_secret("URL", "private-source", "URL")]),
+            ]
+        )
         self.assertEqual((errors, external, seen), ([], set(), 2))
 
     def test_invalid_secret_encoding_fails_without_exposing_material(self) -> None:
@@ -407,8 +422,16 @@ class ServiceResolutionTests(unittest.TestCase):
         for url in ("http://web", "http://web:4002/app", "http://WEB:80", "web:4002"):
             with self.subTest(url=url):
                 self.assertFalse(self.errors(web, config_map("cfg", {"URL": url})))
-        for url in ("https://web", "http://web:9000", "web:4999", "http://web:bad",
-                    "http://web:65536", "http://web:", "http://:80", "http://[oops"):
+        for url in (
+            "https://web",
+            "http://web:9000",
+            "web:4999",
+            "http://web:bad",
+            "http://web:65536",
+            "http://web:",
+            "http://:80",
+            "http://[oops",
+        ):
             with self.subTest(url=url):
                 self.assertTrue(self.errors(web, config_map("cfg", {"URL": url})))
 
@@ -433,12 +456,23 @@ class ServiceResolutionTests(unittest.TestCase):
 
     def test_bare_host_port_jdbc_auth_lists_and_unrelated_text(self) -> None:
         db = service("db", 5432)
-        for value in ("db:5432", "jdbc:postgresql://db:5432/shop", "amqp://user:pass@db:5432",
-                      "urn:connector:edc-control-plane", "http://[::1]:8000", "16:9 wide", ""):
+        for value in (
+            "db:5432",
+            "jdbc:postgresql://db:5432/shop",
+            "amqp://user:pass@db:5432",
+            "urn:connector:edc-control-plane",
+            "http://[::1]:8000",
+            "16:9 wide",
+            "",
+        ):
             with self.subTest(value=value):
                 self.assertFalse(self.errors(db, config_map("cfg", {"VALUE": value})))
-        for value in ("db:6543", "jdbc:postgresql://db:6543/shop", "amqp://user:private@db:6543",
-                      "http://localhost:8000,https://wrong:443,https://db:5432"):
+        for value in (
+            "db:6543",
+            "jdbc:postgresql://db:6543/shop",
+            "amqp://user:private@db:6543",
+            "http://localhost:8000,https://wrong:443,https://db:5432",
+        ):
             with self.subTest(value=value):
                 errors = self.errors(db, config_map("cfg", {"VALUE": value}))
                 self.assertEqual(len(errors), 1)
@@ -451,7 +485,10 @@ class ServiceResolutionTests(unittest.TestCase):
         self.assertTrue(self.errors(cfg, external_hosts={"example.org": "a different host"}))
 
     def test_references_and_env_from_are_namespace_local_and_respect_optional(self) -> None:
-        for kind, doc in (("configMap", config_map("cfg", {"A": "1"})), ("secret", secret("cfg", {"A": "1"}))):
+        for kind, doc in (
+            ("configMap", config_map("cfg", {"A": "1"})),
+            ("secret", secret("cfg", {"A": "1"})),
+        ):
             doc["metadata"]["namespace"] = "elsewhere"
             for optional in (True, False):
                 ref = {"name": "cfg", "optional": optional}
@@ -465,7 +502,8 @@ class ServiceResolutionTests(unittest.TestCase):
     def test_unused_secret_and_secret_port_are_checked_without_disclosure(self) -> None:
         env = [{"name": "DB_HOST", "value": "db"}, from_secret("DB_PORT", "hidden", "PRIVATE_PORT")]
         errors = self.errors(
-            service("db", 5432), secret("hidden", {"PRIVATE_PORT": "8765", "UNUSED": "http://missing:8888"}),
+            service("db", 5432),
+            secret("hidden", {"PRIVATE_PORT": "8765", "UNUSED": "http://missing:8888"}),
             deployment("app", env),
         )
         self.assertEqual(len(errors), 2)
@@ -478,8 +516,59 @@ class ServiceResolutionTests(unittest.TestCase):
         source = [{"configMapRef": {"name": "cfg"}, "prefix": "DB_"}]
         self.assertTrue(self.errors(service("db", 5432), host, deployment("app", env, envFrom=source)))
         env.append({"name": "DB_HOST", "value": "other"})
-        self.assertFalse(self.errors(service("db", 5432), service("other", 9999), host,
-                                     deployment("app", env, envFrom=source)))
+        self.assertFalse(
+            self.errors(
+                service("db", 5432), service("other", 9999), host, deployment("app", env, envFrom=source)
+            )
+        )
+
+    def test_identity_placeholders_are_specific_to_their_own_keys(self):
+        for key, host in self.module.SANDBOX_IDENTITY.items():
+            value = "http://" + host
+            self.assertFalse(self.errors(config_map("settings", {key: value})))
+            self.assertTrue(self.errors(config_map("settings", {key: "http://other.invalid"})))
+            self.assertTrue(self.errors(config_map("settings", {"REGISTRY_URL": value})))
+
+    def test_secret_diagnostics_never_print_actual_metadata_or_credentials(self):
+        document = secret("excluded-store", {"HIDDEN_HOST": "secret-target", "HIDDEN_PORT": "1234"})
+        command = "http://$(HIDDEN_HOST):$(HIDDEN_PORT)/"
+        app = deployment("editor", [], args=[command], envFrom=[{"secretRef": {"name": "excluded-store"}}])
+        errors = self.errors(document, app)
+        self.assertEqual(len(errors), 3)
+        for hidden in ("secret-target", "1234", "HIDDEN_HOST", "HIDDEN_PORT", "excluded-store"):
+            self.assertNotIn(hidden, str(errors))
+
+    def test_service_port_and_namespace_checked_after_expansion(self):
+        svc = service("dev-queue", 6379)
+        cfg = config_map("cfg", {"REDIS_HOST": "dev-queue"})
+        for value in ("http://$(REDIS_HOST):9999", "http://$(REDIS_HOST).other:6379"):
+            app = deployment("pod", [from_config_map("REDIS_HOST", "cfg", "REDIS_HOST")], args=[value])
+            self.assertEqual(len(self.errors(svc, cfg, app)), 1)
+
+    def test_broken_key_or_reference_does_not_log_credentials(self):
+        doc = deployment("api", [{"name": "SETTINGS", "value": "http://user:example@$(MISSING):9000"}])
+        self.assertNotIn("example", str(self.errors(doc)))
+        self.assertIn("MISSING", str(self.errors(doc)))
+
+    def test_bad_host_value_does_not_expose_user_information(self):
+        for value in ("a:private@missing", "https://a:private@missing:4999"):
+            with self.subTest(value_type="url" if "://" in value else "host"):
+                errors = self.errors(config_map("settings", {"EDITOR_HOST": value}))
+                self.assertEqual(len(errors), 1)
+                self.assertNotIn("private", str(errors))
+
+    def test_escaped_dollar_pairs_do_not_hide_a_later_unresolved_variable(self):
+        expand = self.module.expand
+        self.assertEqual(expand("$$(DB)", {"DB": "name"}), "$(DB)")
+        self.assertEqual(expand("$$$(DB)", {"DB": "name"}), "$name")
+        self.assertEqual(expand("$$$$(DB)", {"DB": "name"}), "$$(DB)")
+        self.assertEqual(self.module.unfilled("$$$(DB)", {}), ["DB"])
+
+    def test_number_of_rejected_ports_does_not_depend_on_credentials(self):
+        doc = config_map("settings", {"URL": "https://user:password@example.org:0/path"})
+        errors = self.errors(doc, external_hosts={"example.org": "external API"})
+        self.assertEqual(len(errors), 1)
+        self.assertNotIn("password", str(errors))
 
 
 if __name__ == "__main__":

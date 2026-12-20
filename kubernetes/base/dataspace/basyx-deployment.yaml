@@ -20,6 +20,7 @@ spec:
         app.kubernetes.io/component: basyx-aas-server
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       containers:
       - name: aas-server
         image: eclipsebasyx/aas-environment:2.0.0-milestone-17
@@ -110,6 +111,7 @@ spec:
         app.kubernetes.io/component: basyx-registry
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       containers:
       - name: registry
         image: eclipsebasyx/aas-registry-log-mem:2.0.0-milestone-17

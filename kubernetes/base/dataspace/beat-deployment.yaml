@@ -1,7 +1,5 @@
-# Celery beat: queues the tasks that celery_app.py schedules. The worker
-# runs them. Every five minutes that is the health check of all dataspace
-# connections, and once a day the removal of expired Magic Import jobs.
-# Run one beat only: each further one queues every task once more.
+# One scheduler for the five-minute connection check. There is no PDF
+# worker in this component. Never run a second scheduler for the same queue.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,7 +10,7 @@ metadata:
     app.kubernetes.io/part-of: dataspace
 spec:
   replicas: 1
-  # Stops the old pod before the new one starts, so that two never run
+  # Stop the previous ReplicaSet before a normal upgrade.
   strategy:
     type: Recreate
   selector:
@@ -27,6 +25,7 @@ spec:
         app.kubernetes.io/component: beat
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       containers:
       - name: beat
         image: registry.example.com/submodel-editor-backend:1.0.0
@@ -74,8 +73,9 @@ spec:
             secretKeyRef:
               name: submodel-editor-secrets
               key: SECRET_KEY
-        # The queue, built from the Service name in dataspace-config, so it
-        # follows a namePrefix
+        # This component has no Magic Import consumer.
+        - name: MAGIC_IMPORT_ENABLED
+          value: "false"
         - name: REDIS_HOST
           valueFrom:
             configMapKeyRef:

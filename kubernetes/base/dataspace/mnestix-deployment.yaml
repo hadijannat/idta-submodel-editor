@@ -20,6 +20,7 @@ spec:
         app.kubernetes.io/component: mnestix
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       containers:
       - name: mnestix
         # The tag docker-compose.yaml runs.

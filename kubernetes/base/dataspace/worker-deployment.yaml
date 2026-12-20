@@ -23,6 +23,39 @@ spec:
         app.kubernetes.io/component: worker
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
+      # The backend creates the shared runtime directory and migrates a
+      # stored disable switch before serving requests. Do not consume a
+      # retained queue with environment defaults during that migration.
+      initContainers:
+      - name: wait-for-backend
+        image: registry.example.com/submodel-editor-backend:1.0.0
+        imagePullPolicy: Always
+        env:
+        - name: EDITOR_BACKEND_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDITOR_BACKEND_HOST
+        command:
+        - sh
+        - -ec
+        - 'until curl --fail --silent --max-time 5 --output /dev/null "http://$(EDITOR_BACKEND_HOST)/health/readiness"; do sleep 2; done'
+        resources:
+          requests:
+            memory: "16Mi"
+            cpu: "10m"
+          limits:
+            memory: "64Mi"
+            cpu: "100m"
+        securityContext:
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
       containers:
       - name: worker
         image: registry.example.com/submodel-editor-backend:1.0.0
@@ -34,6 +67,7 @@ spec:
         - worker
         - --loglevel=info
         - --concurrency=2
+        - --queues=dataspace
         resources:
           requests:
             memory: "256Mi"
@@ -70,8 +104,18 @@ spec:
               key: SECRET_KEY
         # Queue and dataspace, the same values as the backend
         # (backend-patch.yaml). The addresses are built from the Service names
-        # in dataspace-config, so they follow a namePrefix. The addresses of
-        # the DTR, the EDC and BaSyx come with each connection.
+        # in dataspace-config. The health checker sends the shared API
+        # key only to the same EDC management endpoint as the backend.
+        - name: EDC_CONTROL_PLANE_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: dataspace-config
+              key: EDC_CONTROL_PLANE_HOST
+        - name: EDC_CONTROL_PLANE_URL
+          value: "http://$(EDC_CONTROL_PLANE_HOST):19192"
+        # This component has no Magic Import consumer.
+        - name: MAGIC_IMPORT_ENABLED
+          value: "false"
         - name: REDIS_HOST
           valueFrom:
             configMapKeyRef:
@@ -86,6 +130,10 @@ spec:
           value: "redis://$(REDIS_HOST):6379/0"
         - name: CELERY_RESULT_BACKEND
           value: "redis://$(REDIS_HOST):6379/0"
+        - name: DATASPACE_CACHE_DIR
+          value: "/app/cache/dataspace"
+        - name: FEATURE_FLAGS_DIR
+          value: "/app/cache/dataspace/runtime"
         - name: DATASPACE_ENABLED
           valueFrom:
             configMapKeyRef:
@@ -109,7 +157,8 @@ spec:
           value: "/app/tmp"
         volumeMounts:
         - name: template-cache
-          mountPath: /app/cache
+          mountPath: /app/cache/dataspace
+          subPath: dataspace
         - name: temp-storage
           mountPath: /app/tmp
         # A worker opens no port. Ask the worker itself, as Docker Compose does.

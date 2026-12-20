@@ -37,45 +37,36 @@ MANIFESTS = REPOSITORY / "kubernetes"
 
 LOCAL_HOSTS = {"localhost", "0.0.0.0", "127.0.0.1", "::1", "::"}
 EXTERNAL_HOSTS: dict[str, str] = {}
+# These reserved names deliberately have no live identity service. A typo in
+# another field must still fail, including a reference to one of these hosts.
+SANDBOX_IDENTITY = {
+    "EDC_IAM_STS_OAUTH_TOKEN_URL": "sts.invalid",
+    "EDC_IAM_STS_DIM_URL": "dim.invalid",
+    "TX_IAM_IATP_BDRS_SERVER_URL": "bdrs.invalid",
+}
 DEFAULT_PORTS = {"http": 80, "https": 443, "redis": 6379, "postgresql": 5432, "amqp": 5672}
-ADDRESS = re.compile(r"""[a-zA-Z][a-zA-Z0-9+.\-]*://[^/\s,;?#"'<>]*""")
+ADDRESS = re.compile(r"""(?<![a-zA-Z0-9+.\-])[a-zA-Z][a-zA-Z0-9+.\-]*://[^/\s,;?#"'<>]*""")
 HOST_PORT = re.compile(r"(?P<host>[A-Za-z0-9][A-Za-z0-9.\-]*|\[[0-9A-Fa-f:.]+\]):(?P<port>[0-9]+)")
 HOST_KEY = re.compile(r"(^|_)HOST(?:NAME)?$")
-REFERENCE = re.compile(r"\$\(([A-Za-z_][A-Za-z0-9_.-]*)\)")
-
+# Scan $$ before $(NAME), once from left to right. $$$(HOST) is a dollar
+# followed by a variable. An expanded value is never expanded again.
+REFERENCE = re.compile(r"\$\$|\$\(([A-Za-z_][A-Za-z0-9_.-]*)\)")
+DNS_HOST = re.compile(r"[a-z0-9.-]+")
 Document = dict[str, Any]
 
 
 def expand(value: str, environment: dict[str, str]) -> str:
-    """Fill in ``$(NAME)`` as Kubernetes does for a container.
+    """Resolve earlier variables in one pass, as kubelet does."""
 
-    Only a variable defined earlier in the same container is filled in. A
-    reference to another name stays as it is, and ``$$(NAME)`` is an escaped
-    reference that becomes the text ``$(NAME)``.
-    """
-    parts: list[str] = []
-    position = 0
-    for match in REFERENCE.finditer(value):
-        start = match.start()
-        if start > 0 and value[start - 1] == "$":
-            parts.append(value[position : start - 1])
-            parts.append(match.group(0))
-        else:
-            parts.append(value[position:start])
-            parts.append(environment.get(match.group(1), match.group(0)))
-        position = match.end()
-    parts.append(value[position:])
-    return "".join(parts)
+    def replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        return "$" if name is None else environment.get(name, match.group(0))
+
+    return REFERENCE.sub(replace, value)
 
 
 def referenced(raw: str) -> list[str]:
-    """Names that ``raw`` refers to with ``$(NAME)``, without escaped ones."""
-    names = []
-    for match in REFERENCE.finditer(raw):
-        escaped = match.start() > 0 and raw[match.start() - 1] == "$"
-        if not escaped:
-            names.append(match.group(1))
-    return names
+    return [match.group(1) for match in REFERENCE.finditer(raw) if match.group(1)]
 
 
 def unfilled(raw: str, environment: dict[str, str]) -> list[str]:
@@ -83,7 +74,9 @@ def unfilled(raw: str, environment: dict[str, str]) -> list[str]:
     return [name for name in referenced(raw) if name not in environment]
 
 
-def addresses(value: str, key: str = "", siblings: dict[str, str] | None = None) -> Iterable[tuple[str, int | None]]:
+def addresses(
+    value: str, key: str = "", siblings: dict[str, str] | None = None
+) -> Iterable[tuple[str, int | None]]:
     """Parse URL authorities, bare host:port and related FOO_HOST/FOO_PORT keys.
 
     A malformed authority or port produces a rejected address. Do not print
@@ -167,12 +160,15 @@ def check(
         (namespace(d), d["metadata"]["name"]): {
             p["port"] for p in (d.get("spec") or {}).get("ports") or [] if p.get("protocol", "TCP") == "TCP"
         }
-        for d in documents if d.get("kind") == "Service"
+        for d in documents
+        if d.get("kind") == "Service"
     }
     ingress = {
         rule["host"].lower()
-        for d in documents if d.get("kind") == "Ingress"
-        for rule in (d.get("spec") or {}).get("rules") or [] if rule.get("host")
+        for d in documents
+        if d.get("kind") == "Ingress"
+        for rule in (d.get("spec") or {}).get("rules") or []
+        if rule.get("host")
     }
     errors: list[str] = []
     external: set[str] = set()
@@ -190,13 +186,15 @@ def check(
                 problem = "invalid host or port"
             elif host in LOCAL_HOSTS:
                 continue
+            elif not DNS_HOST.fullmatch(host):
+                problem = "invalid host"
             elif target in services:
                 if port is None or port in services[target]:
                     continue
                 problem = f"Service {target[1]!r} in {target[0]} does not expose TCP port {port}"
             elif host in ingress:
                 continue
-            elif host in allowed and allowed[host].strip():
+            elif host == SANDBOX_IDENTITY.get(key) or (host in allowed and allowed[host].strip()):
                 if not hidden:
                     external.add(host)
                 continue
@@ -271,8 +269,14 @@ def check(
                         key = ref.get("key", "")
                         if key not in values:
                             if not ref.get("optional"):
-                                what = "a key of a Secret" if hidden else f"ConfigMap {ref.get('name')}/{key}"
-                                errors.append(f"{where}, {variable}: reads {what} that this render does not have")
+                                what = (
+                                    "a key of a Secret"
+                                    if hidden
+                                    else f"ConfigMap {config_ref.get('name')}/{config_ref.get('key')}"
+                                )
+                                errors.append(
+                                    f"{where}, {variable}: reads {what} that this render does not have"
+                                )
                             continue
                         value = values[key]
                         if hidden:
@@ -301,7 +305,9 @@ def check(
 
                 # Pair hosts with ports after overrides and single-pass expansion.
                 for key, value in environment.items():
-                    hidden = key in from_secret or (HOST_KEY.search(key) is not None and port_key(key) in from_secret)
+                    hidden = key in from_secret or (
+                        HOST_KEY.search(key) is not None and port_key(key) in from_secret
+                    )
                     inspect(current, f"{where}, {labels[key]}", key, value, environment, hidden)
 
                 for field in ("command", "args"):
@@ -310,7 +316,9 @@ def check(
                         for missing in unfilled(raw, environment):
                             errors.append(f"{where}, {field}: $({missing}) is not defined in this container")
                         hidden = any(refname in from_secret for refname in referenced(raw))
-                        inspect(current, f"{where}, {field}[{index}]", "", expand(raw, environment), {}, hidden)
+                        inspect(
+                            current, f"{where}, {field}[{index}]", "", expand(raw, environment), {}, hidden
+                        )
 
     return errors, external, seen
 
@@ -325,7 +333,8 @@ def render(directory: Path) -> list[Document]:
         text=True,
     )
     if result.returncode != 0:
-        raise RuntimeError(f"kubectl kustomize {directory} failed:\n{result.stderr.strip()}")
+        # A Kustomize diagnostic can quote an entire malformed Secret.
+        raise RuntimeError(f"kubectl kustomize {directory} failed. Inspect the render locally.")
     return [d for d in yaml.safe_load_all(result.stdout) if isinstance(d, dict)]
 
 

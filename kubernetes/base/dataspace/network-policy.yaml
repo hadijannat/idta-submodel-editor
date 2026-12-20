@@ -1,0 +1,73 @@
+# Only same-namespace application pods need these ports. This sandbox uses
+# local test credentials, so it requires an enforcing network plugin and
+# a namespace where untrusted users cannot create or relabel pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dataspace-internal
+  labels:
+    app.kubernetes.io/name: idta-submodel-editor
+    app.kubernetes.io/part-of: dataspace
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: idta-submodel-editor
+      app.kubernetes.io/part-of: dataspace
+  policyTypes:
+    - Ingress
+  ingress:
+    # Only the API, consumer and scheduler use the broker.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: idta-submodel-editor
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [backend, worker, beat]}
+      ports:
+        - {protocol: TCP, port: 6379}
+    # Registry, management, public data and Vault access from the editor.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: idta-submodel-editor
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [backend, worker]}
+      ports:
+        - {protocol: TCP, port: 4003}
+        - {protocol: TCP, port: 19192}
+        - {protocol: TCP, port: 19291}
+        - {protocol: TCP, port: 8200}
+    # Both connector planes and the registry use PostgreSQL.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: idta-submodel-editor
+              app.kubernetes.io/part-of: dataspace
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [dtr, edc-control-plane, edc-data-plane]}
+      ports:
+        - {protocol: TCP, port: 5432}
+    # Connector readiness, registration, token validation and Vault.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: idta-submodel-editor
+              app.kubernetes.io/part-of: dataspace
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [edc-control-plane, edc-data-plane]}
+      ports:
+        - {protocol: TCP, port: 8200}
+        - {protocol: TCP, port: 19191}
+        - {protocol: TCP, port: 19195}
+        - {protocol: TCP, port: 19290}
+        - {protocol: TCP, port: 19292}
+    # BaSyx registration and local browsing.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: idta-submodel-editor
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [backend, worker, basyx-aas-server, mnestix]}
+      ports:
+        - {protocol: TCP, port: 4001}
+        - {protocol: TCP, port: 4002}

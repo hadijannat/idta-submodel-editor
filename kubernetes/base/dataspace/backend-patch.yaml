@@ -12,6 +12,9 @@ spec:
       containers:
       - name: backend
         env:
+        # This component has no Magic Import consumer.
+        - name: MAGIC_IMPORT_ENABLED
+          value: "false"
         - name: REDIS_HOST
           valueFrom:
             configMapKeyRef:
@@ -46,6 +49,10 @@ spec:
           value: "redis://$(REDIS_HOST):6379/0"
         - name: CELERY_RESULT_BACKEND
           value: "redis://$(REDIS_HOST):6379/0"
+        - name: DATASPACE_CACHE_DIR
+          value: "/app/cache/dataspace"
+        - name: FEATURE_FLAGS_DIR
+          value: "/app/cache/dataspace/runtime"
         - name: DATASPACE_ENABLED
           valueFrom:
             configMapKeyRef:

@@ -24,6 +24,7 @@ spec:
         app.kubernetes.io/component: redis
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       containers:
       - name: redis
         image: redis:7-alpine

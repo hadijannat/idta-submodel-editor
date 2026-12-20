@@ -20,6 +20,7 @@ spec:
         app.kubernetes.io/component: edc-data-plane
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       initContainers:
       # The data plane registers itself at the control plane when it starts,
       # and it stops when that fails. This waits until the control plane is

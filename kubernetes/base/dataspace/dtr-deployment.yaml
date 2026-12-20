@@ -20,6 +20,7 @@ spec:
         app.kubernetes.io/component: dtr
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       initContainers:
       # The DTR stops when it starts before Postgres accepts connections. This
       # waits for Postgres, as "depends_on" does in Docker Compose.
@@ -88,8 +89,10 @@ spec:
               key: DTR_DB_PASSWORD
         - name: SPRING_DATASOURCE_DRIVER_CLASS_NAME
           value: "org.postgresql.Driver"
+        # The stock image uses its Liquibase changelog. A second schema
+        # writer attempts incompatible column conversions on PostgreSQL.
         - name: SPRING_JPA_HIBERNATE_DDL_AUTO
-          value: "update"
+          value: "none"
         - name: REGISTRY_IDTYPE_URL
           valueFrom:
             configMapKeyRef:

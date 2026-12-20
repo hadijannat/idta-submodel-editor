@@ -1,25 +1,26 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 
-# Dataspace component - provides AAS infrastructure
-# Include with: kustomize build --enable-alpha-plugins kubernetes/overlays/production
-# Or add to kustomization.yaml under 'components'
+# Optional local sandbox. Add ../../base/dataspace under components in
+# an overlay, or dataspace in the base. Use exactly one inclusion point.
+# The DTR local profile, Vault dev mode, Redis and placeholder credentials
+# require an isolated test namespace and an enforcing network plugin.
 #
 # It also makes the editor use that infrastructure: Redis as task queue, a
 # Celery worker, Celery beat for the scheduled tasks, and the queue, the
 # switch DATASPACE_ENABLED, the keys and the addresses for the backend
 # (backend-patch.yaml). Without the component the manifests have no queue
 # and no worker.
-# - The worker runs the image of the backend and shares its volume claim,
-#   which therefore has to stay ReadWriteMany: the dataspace records are
-#   files on it.
+# - API and worker use the same image and ReadWriteMany claim. The worker
+#   sees only the dataspace subdirectory and its runtime switch.
 # - The worker and beat check the same settings at their start as the
 #   backend. In production none of them starts with the placeholder
 #   SECRET_KEY or with OIDC_ENABLED false.
-# - Beat queues the health check of all connections every five minutes and
-#   the removal of expired Magic Import jobs once a day. Run one beat only.
+# - One Beat queues connection checks every five minutes. Magic Import
+#   needs a separate worker and is disabled in this component.
 
 resources:
+  - network-policy.yaml
   - dataspace-configmap.yaml
   - dataspace-secrets.yaml
   - dataspace-pvc.yaml

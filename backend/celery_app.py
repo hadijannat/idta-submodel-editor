@@ -67,16 +67,16 @@ celery_app.conf.beat_schedule = {
             "expires": 240,  # Task expires after 4 minutes if not started
         },
     },
-    # Cleanup expired Magic Import jobs
-    # Runs daily at 3 AM UTC
-    "magic-import-cleanup-expired": {
+}
+
+# A dataspace-only installation has no consumer for scheduled PDF work.
+# Keep the daily cleanup when the Magic Import worker is enabled.
+if settings.magic_import_enabled:
+    celery_app.conf.beat_schedule["magic-import-cleanup-expired"] = {
         "task": "magic_import.cleanup_expired",
         "schedule": crontab(hour=3, minute=0),
-        "options": {
-            "expires": 3600,  # Task expires after 1 hour
-        },
-    },
-}
+        "options": {"expires": 3600},
+    }
 
 
 @celery_app.task(bind=True, name="celery.health_check")

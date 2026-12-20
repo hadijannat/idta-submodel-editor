@@ -20,6 +20,7 @@ spec:
         app.kubernetes.io/component: edc-control-plane
         app.kubernetes.io/part-of: dataspace
     spec:
+      automountServiceAccountToken: false
       initContainers:
       # The control plane stops when it starts before Postgres accepts
       # connections, and it reads its settings from Vault first: without

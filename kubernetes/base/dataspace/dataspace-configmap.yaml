@@ -25,6 +25,7 @@ data:
   POSTGRES_HOST: "postgres-dataspace"            # port 5432
   MNESTIX_HOST: "mnestix"                        # port 3000
   REDIS_HOST: "redis-dataspace"                  # port 6379
+  EDITOR_BACKEND_HOST: "submodel-editor-backend" # Service port 80
 
   # BaSyx AAS Server
   BASYX_BACKEND: "InMemory"
