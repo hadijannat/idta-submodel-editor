@@ -1,6 +1,6 @@
 # Planning Documents
 
-These seven documents define what the editor is meant to be, what "done" means for
+These eight documents define what the editor is meant to be, what "done" means for
 its core, which design decisions the refactoring depends on, how correctness is
 proven, in which order the work ships, and how the interface is built.
 
@@ -13,11 +13,16 @@ proven, in which order the work ships, and how the interface is built.
 | 5 | [Roadmap and release plan](05-roadmap.md) | Milestones, release cadence and exit criteria |
 | 6 | [Frontend design specification](06-frontend-design-specification.md) | Screens, field behaviour, competitor capability decisions, accessibility and the compliance matrix |
 | 7 | [Implementation plan](07-implementation-plan.md) | Six phases with ordered steps, acceptance criteria and one acceptance gate each, ending in the definition of the finished tool |
+| 8 | [Dataspace qualification](08-dataspace-qualification.md) | Integration boundaries, partner evidence, DS0–DS6, staffing and a bounded TRL 8 decision |
 
 ## Status
 
-All seven are **drafts for maintainer review**. Decisions in document 3 are marked
-*Proposed* until accepted. Dates in document 5 are proposals.
+On **20 December 2026**, the product owner decided to keep dataspace
+integration, Policy Builder and the isolated sandbox. The design and release
+gates remain proposals. No exchange qualification follows from this decision.
+Document 8 supplements the core phases in documents 5 and 7. Earlier audit
+figures describe their stated snapshots. Check the release record for current
+results.
 
 ## Baseline
 
@@ -27,7 +32,7 @@ against the IDTA template repository in its state of 2026-10-29 (66 published an
 with generated required-only data. 70 of them could be exported; 4 could not.
 The 70 exports were checked with `aas-test-engines` 1.0.3.
 
-One fix has landed since: #391 corrects the relationship targets of supplementary
+A subsequent fix, #391, corrects the relationship targets of supplementary
 files in exported AASX packages, the cause of 13 of the 17 AASX failures in the
 baseline. The AASX figures have not been re-measured after #391; the first run of
 the conformance job described in document 4 replaces them.

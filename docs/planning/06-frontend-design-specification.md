@@ -183,6 +183,21 @@ needs the test of requirement VAL-2.
 | FE-EX-6 | "Send to repository": upload to an AAS repository through the Part 2 API, with the target stored in Settings | ADR-006 | EXP-7 |
 | FE-EX-7 | The export panel stays in view; a blocked export states the first three reasons and links to the problems list | Audit: panel not sticky | — |
 
+#### Optional Supplier Studio exchange
+
+| ID | Specification | Source | Doc 2 |
+|---|---|---|---|
+| FE-DS-1 | Start from an immutable, reviewed revision. Show recipient, provider, original buyer request, digests and any mapping loss. Changing them invalidates approval | ADR-006 | DS-R1, DS-R2 |
+| FE-DS-2 | Keep Policy Builder. Preview access separately from usage terms. Explain technical checks and obligations requiring agreement. An independent approver confirms the exact version | ADR-006 | DS-R2 |
+| FE-DS-3 | Show stored, discoverable, offered, agreed, transferred and recipient-verified separately, each with its evidence and timestamp. Pending reconciliation disables repeat submission | ADR-006 | DS-R3, DS-R4 |
+| FE-DS-4 | Withdraw offers, show affected rights and report a fresh denial test. Explain that previously delivered copies remain with the buyer | ADR-006 | DS-R4 |
+| FE-DS-5 | Label simulations on every screen and receipt. Disable unverified actions with an explanation. No real credentials or recipients in sandbox | ADR-006 | DS-R2, DS-R5 |
+
+Test keyboard and screen-reader access, reload during transfer, revoked roles,
+a denied identity, changed terms and a missing receipt. Keep the existing
+Classic sandbox separate. Local authoring makes no connector requests.
+The [exchange plan](08-dataspace-qualification.md) defines the target flow.
+
 ### 3.7 Import, drafts and history
 
 | ID | Specification | Source | Doc 2 |
@@ -244,8 +259,8 @@ needs the test of requirement VAL-2.
 | AI document-to-submodel | FA³ST CreAItor, AAS Manager (handover documentation), Codewerk, twinstudio (classification; mapper coming soon) | Adopt as Experimental | PDF import | Crowded and unproven; keep the review design, publish measured accuracy first |
 | Template editor and template publishing | AASX Package Explorer, twinstudio (coming soon) | Out of scope | — | Non-goal: authoring templates |
 | Repository, registry and discovery browsing | BaSyx, Mnestix, twinsphere | Integrate | FE-EX-6 | Non-goal; we upload to them |
-| Login, roles, access policies | BaSyx (OAuth2, ABAC), twinsphere | Adapt | §6.5 | Login for a self-hosted team instance; no policy management |
-| Dataspace and Catena-X modules | BaSyx (CatenaXplorer), twinsphere (EDC), FA³ST | Out of scope | — | ADR-006; certification and identity are outside a form tool |
+| Login, roles, access policies | BaSyx (OAuth2, ABAC), twinsphere | Adapt | §6.5 | Separate application roles from exchange participants and Policy Builder |
+| Dataspace and Catena-X modules | BaSyx (CatenaXplorer), twinsphere (EDC), FA³ST | Retain and qualify | FE-DS-1 to FE-DS-5 | Optional workflow with operator-provided infrastructure and separate certification |
 | PCF calculation | BaSyx module, AAS Suite, HARTING demonstrator | Adapt | PCF entry aid | Entry help only; no claim of a verified footprint |
 | DPP view or gateway | BaSyx demo, AAS Suite gateway, Mnestix | Adapt | Product card; later: derive the DPP value-only JSON | Platform functions are out of scope |
 | Mobile-optimised viewing, QR entry | Mnestix, twinviewer | Adapt | §6.3, FE-ID-4 | Responsive for review; QR for identity. Filling large forms on a phone is not a goal |

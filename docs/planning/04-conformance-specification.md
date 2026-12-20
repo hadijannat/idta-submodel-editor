@@ -10,6 +10,16 @@ the result is classified, and how it is published. The published table is part
 of the product: it tells a user which templates to trust, and it tells template
 maintainers which upstream files have defects.
 
+## Exchange evidence is separate
+
+A green template row establishes only the checks named in that row. For the
+[optional dataspace profile](08-dataspace-qualification.md), publish a separate
+matrix indexed by signed release, provider, consumer, policy and mapping
+version. Link storage read-back, discovery, agreement, the received bytes and
+the independent buyer result. Missing evidence stays unverified. A generic
+IDTA payload needs a reviewed field and unit mapping plus tests against the
+named ecosystem model. Neither table awards ecosystem certification.
+
 ## Corpus
 
 - Every published and deprecated entry of `admin-shell-io/submodel-templates`,
