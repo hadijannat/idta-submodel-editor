@@ -481,3 +481,77 @@ def test_lookup_auth_no_echo(env):
     r = _post(c, body, t="bad.SECRETX.tok")
     assert r.status_code == 401 and "no-store" in r.headers["cache-control"]
     assert r.json()["message"] == "Authentication required." and "SECRETX" not in r.text
+
+
+STD, PRJ = "0112/2///61360_7#CAA000#001", "0112//2///61360_7#CBA031#001"
+
+
+@pytest.fixture
+def both(tmp_path, capsys):
+    root = tmp_path / "b"
+    root.mkdir(mode=0o700)
+    ents = [
+        _e(STD, "property", {"preferredName": "IEC standard CAA000"}),
+        _e(PRJ, "property", {"preferredName": "P-402 fictional entry"}),
+    ]
+    ents.append(
+        _e(
+            "0112/2///61360_7#CBA031#001",
+            "property",
+            {"preferredName": "Fictional separate entry"},
+        )
+    )
+    base = _pub(root, tmp_path, "org-b", "iec_cdd", ents)
+    capsys.readouterr()
+    cli(["list", *base])
+    rid = json.loads(capsys.readouterr().out)["releases"][0]["release_id"]
+    cli(["activate", *base, "--release-id", rid])
+    capsys.readouterr()
+    return ReleaseStore(root)
+
+
+def _r(store, ident):
+    q = PrivateLookup(op="resolve", provider="iec_cdd", identifier=ident)
+    return lookup(store, "org-b", q)
+
+
+def test_both_spellings_resolve_exactly_and_separately(both):
+    a, b = _r(both, STD)["results"], _r(both, PRJ)["results"]
+    assert [x["canonicalId"] for x in a] == [STD]
+    assert [x["canonicalId"] for x in b] == [PRJ]
+    assert "CAA000" in json.dumps(a[0]["preferredName"])
+    assert "P-402 fictional entry" in json.dumps(b[0]["preferredName"])
+    assert a[0]["preferredName"] != b[0]["preferredName"]
+    assert (
+        _r(both, "0112/2///61360_7#CBA031#001")["results"][0]["preferredName"]
+        == "Fictional separate entry"
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "0112/2///61360_7#CAA000#002",
+        "0112///2///61360_7#CAA000#001",
+        "0112//2///61360_7#CBA031#002",
+        "0112/2///61360_7#CBA031#002",
+        "0112//2///61360_7#CAA000#001",
+        "0112/2///61360_7#CAA000",
+    ],
+)
+def test_no_inferred_equality_or_version(both, bad):
+    with pytest.raises(PrivateLookupError):
+        _r(both, bad)
+
+
+def test_normalize_keeps_exact_version_both_forms():
+    from app.services.semantic.normalize import normalize_identifier as n
+
+    for cid in (STD, PRJ):
+        iri = "https://cdd.iec.ch/cdd/iec61360/iec61360.nsf/" + cid
+        assert n(iri) == (cid, iri)
+        assert n(cid) == (cid, None)
+    legacy = "https://x.example/0112/2///61360_4#AAA001"
+    assert n(legacy) == ("0112/2///61360_4#AAA001", legacy)
+    e = "https://x.example/0173-1#02-AAO677#004"
+    assert n(e)[0] == "0173-1#02-AAO677#004"

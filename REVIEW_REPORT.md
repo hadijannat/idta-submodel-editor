@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM5b1 · 2026-12-20
+
+**P1 resolved.** The importer rejected the IEC TC3 example form `0112/2///61360_7#CAA000#001`. `normalize.py` and `prepare.py` now accept it. They also preserve the two-slash project spelling (`0112//2///61360_7#CBA031#001`), keep the version and treat the two spellings as independent identities. Separate test data covers both spellings with the same code. Coverage is 233 semantic tests within 541 targeted, on Python 3.11 and 3.14. A clean backend run passed 5,476 tests with 23 skips.
+
+Live licensed validation remains open.
+
 ### SEM5a ECLASS GET imports · 2026-12-20
 
 The adapter imports captured ECLASS JSON v1 single GET responses from an operator envelope into a private digest-bound release. Scope follows ECLASS_Download_JSON 1.4.2 and ECLASS_JSON 1.0.9, with the units link through 1.0.7 confirmed identical. The adapter makes no network calls and keeps no raw source copy.

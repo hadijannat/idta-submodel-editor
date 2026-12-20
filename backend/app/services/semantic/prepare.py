@@ -35,7 +35,7 @@ EXTRA = {"deprecated", "allowedValues", "propertyIds", "unitId", "replacementId"
 
 IRDI = {
     "eclass": r"0173-1#\d{2}-[A-Z]{3}\d{3}#\d{3}|urn:demo:eclass:[A-Za-z0-9._\-]+",
-    "iec_cdd": r"0112//2///\d+(?:_\d+)*#[A-Z]{3}\d{3}#\d{3}|urn:demo:iec_cdd:[A-Za-z0-9._\-]+",
+    "iec_cdd": r"0112/{1,2}2///\d+(?:_\d+)*#[A-Z]{3}\d{3}#\d{3}|urn:demo:iec_cdd:[A-Za-z0-9._\-]+",
 }
 
 

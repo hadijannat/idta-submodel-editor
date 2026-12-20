@@ -246,7 +246,9 @@ def test_rejects_strict_input(tmp_path, name, raw):
         ("eclass", "0173-1#02-AAO677#04", False),
         ("eclass", "0173-1#02-aao677#004", False),
         ("eclass", "0173-1#02-AAO677#004 ", False),
-        ("iec_cdd", "0112/2///61360_7#CBA031#001", False),
+        ("iec_cdd", "0112/2///61360_7#CAA000#001", True),
+        ("iec_cdd", "0112///2///61360_7#CAA000#001", False),
+        ("iec_cdd", "0112/2///61360_7#CAA000#01", False),
         ("iec_cdd", "0112//2///61360_7#CBA031#001x", False),
     ],
 )

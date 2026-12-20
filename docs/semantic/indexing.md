@@ -270,3 +270,11 @@ The index records `adapter` as `eclass_get` together with the source SHA-256 and
 ### Diagnostic loss
 
 Fields outside the projection are counted per endpoint as `<endpoint>.<field>.omitted`. Deprecated links, missing targets, open or mismatched lists, empty lists and unreferenced value lists are reported when encountered in supported projections. Counts appear in `projectionLoss` so operators can judge what the index leaves out.
+
+## IEC CDD identifier spelling
+
+The importer now accepts the IEC TC3 example form `0112/2///61360_7#CAA000#001` ([IEC CDD](https://tc3.iec.ch/tc-activity/common-data-dictionary-cdd/)), which it previously rejected. It also preserves the existing project spelling with two slashes, e.g. `0112//2///61360_7#CBA031#001`, as written.
+
+Both spellings keep their version suffix. When they share a code, they remain two independent identities throughout import and resolution. The logic is in `backend/app/services/semantic/normalize.py` and `prepare.py`.
+
+Live validation against licensed CDD data is still pending.
