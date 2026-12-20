@@ -7,6 +7,7 @@ Supports both Magic Import and Dataspace connectivity background tasks.
 
 from celery import Celery
 from celery.schedules import crontab
+from kombu import Queue
 
 from app.config import get_settings
 
@@ -21,6 +22,13 @@ celery_app = Celery(
 
 # Celery configuration
 celery_app.conf.update(
+    # Explicit subscriptions let an unqualified local worker serve both
+    # profiles, while Compose workers subscribe to just their own queue.
+    task_queues=(Queue("celery"), Queue("dataspace"), Queue("magic-import")),
+    task_routes={
+        "dataspace.*": {"queue": "dataspace"},
+        "magic_import.*": {"queue": "magic-import"},
+    },
     # Task settings
     task_serializer="json",
     accept_content=["json"],

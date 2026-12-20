@@ -5,6 +5,7 @@ Tests state persistence, connection lifecycle, and registration management.
 """
 
 import json
+import os
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -375,6 +376,29 @@ class TestConnectionManagerConnections:
         assert updated.status == ConnectionStatus.ERROR
         assert updated.error_message == "Connection timed out"
 
+    def test_update_connection_clears_error_message(self, mock_connection_manager):
+        """Test that None clears a stored error and that leaving it out keeps it."""
+        manager = mock_connection_manager
+        connection = manager.create_connection(dataspace_type=DataspaceType.SANDBOX)
+        connection_id = connection.connection_id
+
+        manager.update_connection(
+            connection_id,
+            status=ConnectionStatus.DEGRADED,
+            error_message="Some health checks failed",
+        )
+        manager.update_connection(connection_id, status=ConnectionStatus.CONNECTING)
+        assert manager.get_connection(connection_id).error_message == "Some health checks failed"
+
+        manager.update_connection(
+            connection_id,
+            status=ConnectionStatus.CONNECTED,
+            error_message=None,
+        )
+        stored = manager.get_connection(connection_id)
+        assert stored.status == ConnectionStatus.CONNECTED
+        assert stored.error_message is None
+
     def test_update_connection_not_found(self, mock_connection_manager):
         """Test updating a non-existent connection."""
         manager = mock_connection_manager
@@ -606,6 +630,101 @@ class TestConnectionManagerRegistrations:
         assert updated.status == RegistrationStatus.FAILED
         assert updated.error_message == "DTR unavailable"
 
+    def test_update_registration_clears_error_message(self, mock_connection_manager):
+        """Test that None clears a stored error and that leaving it out keeps it."""
+        manager = mock_connection_manager
+        registration = manager.create_registration(
+            connection_id="test-conn",
+            aas_id="urn:aas:1",
+            submodel_id="urn:submodel:1",
+        )
+        registration_id = registration.registration_id
+
+        manager.update_registration(
+            registration_id,
+            status=RegistrationStatus.FAILED,
+            error_message="DTR unavailable",
+        )
+        manager.update_registration(registration_id, status=RegistrationStatus.UPDATING)
+        assert manager.get_registration(registration_id).error_message == "DTR unavailable"
+
+        manager.update_registration(
+            registration_id,
+            status=RegistrationStatus.REGISTERED,
+            error_message=None,
+        )
+        stored = manager.get_registration(registration_id)
+        assert stored.status == RegistrationStatus.REGISTERED
+        assert stored.error_message is None
+
+    def test_registration_file_is_replaced_in_one_step(self, mock_connection_manager):
+        """Test that a reader finds the earlier or the new record, never half of one."""
+        manager = mock_connection_manager
+        registration = manager.create_registration(
+            connection_id="test-conn",
+            aas_id="urn:aas:1",
+            submodel_id="urn:submodel:1",
+        )
+        registration_id = registration.registration_id
+        path = manager.registrations_dir / f"{registration_id}.json"
+        seen = {}
+        real_replace = os.replace
+
+        def replace(source, destination):
+            seen["stored"] = json.loads(path.read_text())["status"]
+            seen["new"] = json.loads(source.read_text())["status"]
+            real_replace(source, destination)
+
+        with patch(
+            "app.services.dataspace.connection_manager.os.replace", side_effect=replace
+        ):
+            manager.update_registration(registration_id, status=RegistrationStatus.REGISTERED)
+
+        assert seen == {"stored": "pending", "new": "registered"}
+        assert json.loads(path.read_text())["status"] == "registered"
+        assert [p.name for p in manager.registrations_dir.iterdir()] == [path.name]
+
+    def test_list_registrations_without_a_limit(self, mock_connection_manager):
+        """Test that a limit of None returns every registration."""
+        manager = mock_connection_manager
+        for number in range(101):
+            manager.create_registration(
+                connection_id="test-conn",
+                aas_id="urn:aas:1",
+                submodel_id=f"urn:submodel:{number}",
+            )
+
+        assert len(manager.list_registrations(connection_id="test-conn")) == 100
+        assert len(manager.list_registrations(connection_id="test-conn", limit=None)) == 101
+
+    def test_update_registration_stores_metadata(self, mock_connection_manager):
+        """Test that updated metadata is stored with the registration."""
+        manager = mock_connection_manager
+
+        registration = manager.create_registration(
+            connection_id="test-conn",
+            aas_id="urn:aas:1",
+            submodel_id="urn:submodel:1",
+            metadata={"template_name": "Nameplate", "form_data": {"a": 1}},
+        )
+
+        manager.update_registration(
+            registration.registration_id,
+            metadata={"template_name": "Nameplate", "form_data": {"a": 2}},
+        )
+        # An update that names no metadata keeps what is stored
+        manager.update_registration(
+            registration.registration_id,
+            status=RegistrationStatus.UPDATING,
+        )
+
+        stored = manager.get_registration(registration.registration_id)
+        assert stored.status == RegistrationStatus.UPDATING
+        assert stored.metadata == {
+            "template_name": "Nameplate",
+            "form_data": {"a": 2},
+        }
+
     def test_list_registrations(self, mock_connection_manager):
         """Test listing registrations."""
         manager = mock_connection_manager
@@ -642,9 +761,10 @@ class TestConnectionManagerNegotiations:
     def test_create_negotiation(self, mock_connection_manager):
         """Test creating a negotiation."""
         manager = mock_connection_manager
+        parent = manager.create_connection(DataspaceType.SANDBOX)
 
         negotiation = manager.create_negotiation(
-            connection_id="test-conn",
+            connection_id=parent.connection_id,
             asset_id="urn:asset:1",
             provider_bpn="BPNL00000001PROV",
             consumer_bpn="BPNL00000001CONS",
@@ -652,7 +772,7 @@ class TestConnectionManagerNegotiations:
         )
 
         assert negotiation.negotiation_id is not None
-        assert negotiation.connection_id == "test-conn"
+        assert negotiation.connection_id == parent.connection_id
         assert negotiation.asset_id == "urn:asset:1"
         assert negotiation.state == ContractState.INITIAL
         assert negotiation.metadata["custom"] == "data"
@@ -660,9 +780,10 @@ class TestConnectionManagerNegotiations:
     def test_get_negotiation(self, mock_connection_manager):
         """Test getting a negotiation."""
         manager = mock_connection_manager
+        parent = manager.create_connection(DataspaceType.SANDBOX)
 
         created = manager.create_negotiation(
-            connection_id="test-conn",
+            connection_id=parent.connection_id,
             asset_id="urn:asset:1",
             provider_bpn="BPNL00000001PROV",
             consumer_bpn="BPNL00000001CONS",
@@ -742,3 +863,20 @@ class TestConnectionManagerPersistence:
             assert retrieved is not None
             assert retrieved.registration_id == reg_id
             assert retrieved.aas_id == "urn:aas:persist"
+
+
+def test_replacing_private_state_never_grants_new_readers(mock_connection_manager):
+    if os.name == "nt":
+        return
+    manager = mock_connection_manager
+    previous = os.umask(0o022)
+    try:
+        connection = manager.create_connection(DataspaceType.SANDBOX)
+        path = manager.connections_dir / f"{connection.connection_id}.json"
+        initial = path.stat().st_mode & 0o777
+        path.chmod(0o600)
+        manager.update_connection(connection.connection_id, status=ConnectionStatus.CONNECTED)
+        assert path.stat().st_mode & 0o777 == 0o600
+        assert initial == 0o600
+    finally:
+        os.umask(previous)

@@ -1,0 +1,806 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Drive the routes, saved records, broker boundary and Celery task bodies together."""
+
+import asyncio
+import json
+import subprocess
+import sys
+import threading
+from datetime import datetime
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from kombu.exceptions import OperationalError
+
+from app.dependencies import get_current_user
+from app.services.dataspace import tasks
+from app.services.dataspace.audit_service import AuditService
+from app.services.dataspace.models import (
+    AuditEventType,
+    ConnectionStatus,
+    DataspaceType,
+    RegistrationStatus,
+)
+from app.services.dataspace.providers import SandboxProvider
+
+from .connection_helpers import disconnect, published
+
+
+def run_job(call):
+    name, args, kwargs = call.args
+    return {
+        "dataspace.unpublish_publication": tasks.unpublish_publication_task,
+        "dataspace.register_asset": tasks.register_asset_task,
+        "dataspace.update_publication": tasks.update_publication_task,
+    }[name].run(*args, **kwargs)
+
+
+def test_late_worker_confirms_withdrawal_before_deletion(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    start = disconnect(client, connection).json()
+    assert start["unpublished_count"] == 0
+    assert start["queued_count"] == start["pending_count"] == 1
+    assert start["status"] == "disconnecting"
+    assert store.get_connection(connection).disconnect_requested
+    assert store.get_registration(publication).status == RegistrationStatus.UNPUBLISHING
+    assert not AuditService().list_entries(
+        event_type=AuditEventType.CONNECTION_DISCONNECTED
+    )[1]
+    with patch.object(
+        store, "list_registrations", side_effect=AssertionError("materialized poll")
+    ):
+        poll = disconnect(client, connection, finalize_only=True).json()
+    assert poll["pending_count"] == 1 and poll["queued_count"] == 0
+    assert sent_tasks.call_count == 1
+    assert run_job(sent_tasks.call_args)["status"] == "unpublished"
+    item = store.get_registration(publication)
+    assert item.dtr_asset_id is None and item.edc_asset_id is None
+    final = disconnect(client, connection, finalize_only=True).json()
+    assert final["status"] == "disconnected" and final["unpublished_count"] == 1
+    assert store.get_connection(connection) is None
+    assert store.get_registration(publication) is None
+    events, _ = AuditService().list_entries(connection_id=connection)
+    assert [entry.event_type.value for entry in reversed(events)] == [
+        "connection_disconnect_requested",
+        "publication_unpublished",
+        "connection_disconnected",
+    ]
+
+
+def test_partial_outage_retries_only_unconfirmed_records(
+    client, store, connection, sent_tasks
+):
+    ids = {published(store, connection) for _ in range(3)}
+    sent_tasks.side_effect = [None, OperationalError("unreachable")]
+    data = disconnect(client, connection).json()
+    assert data["queued_count"] == 1 and data["unpublished_count"] == 0
+    assert data["failed_count"] == 2 and sent_tasks.call_count == 2
+    assert all(store.get_registration(key) for key in ids)
+    done = run_job(sent_tasks.call_args_list[0])
+    assert done["status"] == "unpublished"
+    sent_tasks.reset_mock(side_effect=True)
+    data = disconnect(client, connection).json()
+    assert data["queued_count"] == 2 and data["unpublished_count"] == 1
+    assert {call.args[1][0] for call in sent_tasks.call_args_list} == ids - {
+        done["registration_id"]
+    }
+    for call in sent_tasks.call_args_list:
+        assert run_job(call)["status"] == "unpublished"
+    assert disconnect(client, connection).json()["unpublished_count"] == 3
+    assert sent_tasks.call_count == 2
+
+
+def test_refused_disconnect_retry_keeps_outstanding_workers_pending(
+    client, store, connection, sent_tasks
+):
+    """The first refusal must not also mark older pending jobs as failed."""
+    for _ in range(3):
+        published(store, connection)
+    first = disconnect(client, connection).json()
+    assert first["pending_count"] == first["queued_count"] == 3
+    jobs = list(sent_tasks.call_args_list)
+    sent_tasks.reset_mock()
+    sent_tasks.side_effect = OperationalError("temporary outage")
+    retry = disconnect(client, connection).json()
+    poll = disconnect(client, connection, finalize_only=True).json()
+    sent_tasks.assert_called_once()
+    for data in (retry, poll):
+        assert data["status"] == "disconnecting"
+        assert data["queued_count"] == data["unpublished_count"] == 0
+        assert data["pending_count"] == 3 and data["failed_count"] == 0
+    assert "queue" in retry["message"].lower()
+    events, _ = AuditService().list_entries(connection_id=connection)
+    assert events[0].details == {
+        "queued_count": 0,
+        "pending_count": 3,
+        "failed_count": 0,
+    }
+    assert not events[0].success
+    for job in jobs:
+        assert run_job(job)["status"] == "unpublished"
+    assert (
+        disconnect(client, connection, finalize_only=True).json()["status"]
+        == "disconnected"
+    )
+
+
+def test_refused_retry_counts_only_remaining_failures(
+    client, store, connection, sent_tasks
+):
+    for _ in range(3):
+        published(store, connection)
+    sent_tasks.side_effect = [None, OperationalError("refused")]
+    assert disconnect(client, connection).json()["pending_count"] == 1
+    original = sent_tasks.call_args_list[0]
+    sent_tasks.side_effect = OperationalError("still unavailable")
+    retry = disconnect(client, connection).json()
+    assert retry["queued_count"] == 0 and retry["pending_count"] == 1
+    assert retry["failed_count"] == 2 and "retry" in retry["message"].lower()
+    assert run_job(original)["status"] == "unpublished"
+    poll = disconnect(client, connection, finalize_only=True).json()
+    assert poll["unpublished_count"] == 1 and poll["failed_count"] == 2
+
+
+def test_provider_failure_preserves_targets_and_can_retry(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    disconnect(client, connection)
+    with patch.object(
+        SandboxProvider, "unregister_asset", side_effect=RuntimeError("offline")
+    ):
+        assert "error" in run_job(sent_tasks.call_args)
+    poll = disconnect(client, connection, finalize_only=True).json()
+    assert poll["failed_count"] == 1 and poll["unpublished_count"] == 0
+    assert sent_tasks.call_count == 1
+    item = store.get_registration(publication)
+    assert item.status == RegistrationStatus.FAILED
+    assert item.dtr_asset_id == "dtr-test" and item.edc_asset_id == "edc-test"
+    failure, count = AuditService().list_entries(
+        event_type=AuditEventType.PUBLICATION_FAILED
+    )
+    assert count == 1 and not failure[0].success
+    assert disconnect(client, connection).json()["queued_count"] == 1
+    assert run_job(sent_tasks.call_args)["status"] == "unpublished"
+    assert (
+        disconnect(client, connection, finalize_only=True).json()["status"]
+        == "disconnected"
+    )
+
+
+def test_publication_cannot_enter_during_disconnect(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    started, release = threading.Event(), threading.Event()
+
+    def hold(*args, **kwargs):
+        started.set()
+        assert release.wait(5)
+
+    sent_tasks.side_effect = hold
+    thread = threading.Thread(target=disconnect, args=(client, connection))
+    thread.start()
+    try:
+        assert started.wait(5)
+        body = {
+            "connection_id": connection,
+            "template_name": "Nameplate",
+            "form_data": {},
+        }
+        assert client.post("/api/dataspace/publications", json=body).status_code == 409
+        assert (
+            client.post(
+                f"/api/dataspace/connections/{connection}/reconnect"
+            ).status_code
+            == 409
+        )
+    finally:
+        release.set()
+        thread.join(5)
+    assert (
+        client.put(f"/api/dataspace/publications/{publication}", json=body).status_code
+        == 409
+    )
+    assert len(store.list_registrations(connection_id=connection)) == 1
+    assert sent_tasks.call_count == 1
+
+
+def test_other_owner_cannot_queue_or_finish(client, store, connection, sent_tasks):
+    publication = published(store, connection)
+    client.app.dependency_overrides[get_current_user] = lambda: {"sub": "other"}
+    assert disconnect(client, connection).status_code == 403
+    assert disconnect(client, connection, finalize_only=True).status_code == 403
+    assert (
+        client.delete(f"/api/dataspace/publications/{publication}").status_code == 403
+    )
+    sent_tasks.assert_not_called()
+    assert store.get_registration(publication).status == RegistrationStatus.REGISTERED
+
+
+def test_old_update_cannot_republish_after_withdrawal(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    path = f"/api/dataspace/publications/{publication}"
+    body = {"connection_id": connection, "template_name": "Nameplate", "form_data": {}}
+    assert client.put(path, json=body).status_code == 200
+    old_update = sent_tasks.call_args
+    assert client.delete(path).json()["queued"]
+    withdrawal = sent_tasks.call_args
+    assert run_job(withdrawal)["status"] == "unpublished"
+    with patch("app.services.dataspace.tasks.get_provider_for_connection") as provider:
+        assert run_job(old_update)["skipped"]
+        assert run_job(withdrawal)["skipped"]
+        provider.assert_not_called()
+    assert store.get_registration(publication).status == RegistrationStatus.UNPUBLISHED
+    assert client.put(path, json=body).status_code == 409
+
+
+def test_same_status_different_revision_and_disabled_job(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    path = f"/api/dataspace/publications/{publication}"
+    body = {"connection_id": connection, "template_name": "Nameplate", "form_data": {}}
+    assert client.put(path, json=body).status_code == 200
+    old = sent_tasks.call_args
+    assert (
+        client.put(path, json={**body, "form_data": {"new": True}}).status_code == 200
+    )
+    with (
+        patch(
+            "app.services.settings_service.get_effective_feature_flag",
+            return_value=False,
+        ),
+        patch("app.services.dataspace.tasks.get_provider_for_connection") as provider,
+    ):
+        assert run_job(old)["skipped"]
+        assert store.get_registration(publication).status == RegistrationStatus.UPDATING
+        assert run_job(sent_tasks.call_args)["skipped"]
+        provider.assert_not_called()
+    stored = store.get_registration(publication)
+    assert stored.status == RegistrationStatus.FAILED
+    assert "disabled" in stored.error_message and stored.metadata["form_data"] == {
+        "new": True
+    }
+
+
+@pytest.mark.parametrize("env", [DataspaceType.CATENA_X, DataspaceType.MANUFACTURING_X])
+def test_placeholder_never_confirms_remote_withdrawal(client, store, sent_tasks, env):
+    connection = store.create_connection(env, owner_id="supplier").connection_id
+    publication = published(store, connection)
+    store.update_connection(connection, status=ConnectionStatus.CONNECTED)
+    body = {"connection_id": connection, "template_name": "Nameplate", "form_data": {}}
+    path = f"/api/dataspace/publications/{publication}"
+    assert client.post("/api/dataspace/publications", json=body).status_code == 409
+    assert client.put(path, json=body).status_code == 409
+    assert client.delete(path).status_code == 409
+    assert disconnect(client, connection).status_code == 409
+    assert not store.get_connection(connection).disconnect_requested
+    sent_tasks.assert_not_called()
+    assert store.get_registration(publication).status == RegistrationStatus.REGISTERED
+    # A worker must also fail closed on a previously queued command.
+    store.update_registration(
+        publication, status=RegistrationStatus.UNPUBLISHING, operation_id="old"
+    )
+    with patch("app.services.dataspace.tasks.get_provider_for_connection") as provider:
+        assert "error" in tasks.unpublish_publication_task.run(
+            publication, operation_id="old"
+        )
+        provider.assert_not_called()
+    assert store.get_registration(publication).status == RegistrationStatus.FAILED
+
+
+def test_single_withdrawal_needs_provider_acknowledgement(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    path = f"/api/dataspace/publications/{publication}"
+    assert client.delete(path).json()["queued"] is True
+    provider_result = store.get_registration(publication)
+    provider_result.status = RegistrationStatus.REGISTERED
+    with patch.object(
+        SandboxProvider, "unregister_asset", new=AsyncMock(return_value=provider_result)
+    ):
+        assert "error" in run_job(sent_tasks.call_args)
+    assert store.get_registration(publication).status == RegistrationStatus.FAILED
+    assert client.delete(path).json()["queued"] is True
+    assert run_job(sent_tasks.call_args)["status"] == "unpublished"
+
+
+def test_finalize_cannot_start_or_force_a_disconnect(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    assert (
+        disconnect(client, connection, finalize_only=True, force=True).status_code
+        == 409
+    )
+    assert not store.get_connection(connection).disconnect_requested
+    sent_tasks.assert_not_called()
+    assert (
+        disconnect(client, connection, force=True).json()["status"] == "disconnecting"
+    )
+    poll = disconnect(client, connection, finalize_only=True, force=True).json()
+    assert poll["pending_count"] == 1
+    assert store.get_registration(publication)
+    sent_tasks.assert_called_once()
+
+
+def test_explicit_retry_supersedes_lost_job_without_double_withdrawal(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    path = f"/api/dataspace/publications/{publication}"
+    assert client.delete(path).json()["queued"]
+    lost = sent_tasks.call_args
+    sent_tasks.side_effect = OperationalError("temporary outage")
+    denied = client.delete(path).json()
+    assert not denied["queued"] and denied["status"] == "unpublishing"
+    assert not denied["already_withdrawn"]
+    assert (
+        store.get_registration(publication).operation_id == lost.args[2]["operation_id"]
+    )
+    sent_tasks.reset_mock(side_effect=True)
+    assert client.delete(path).json()["queued"]
+    with patch("app.services.dataspace.tasks.get_provider_for_connection") as provider:
+        assert run_job(lost)["skipped"]
+        provider.assert_not_called()
+    assert run_job(sent_tasks.call_args)["status"] == "unpublished"
+    previous = client.delete(path).json()
+    assert previous["already_withdrawn"] and not previous["queued"]
+    sent_tasks.assert_called_once()
+
+
+@pytest.mark.parametrize("target", ["remove_from_registry", "remove_from_edc"])
+def test_partial_withdrawal_is_never_silently_expanded(
+    client, store, connection, sent_tasks, target
+):
+    publication = published(store, connection)
+    path = f"/api/dataspace/publications/{publication}"
+    assert client.request("DELETE", path, json={target: False}).status_code == 422
+    assert store.get_registration(publication).status == RegistrationStatus.REGISTERED
+    sent_tasks.assert_not_called()
+
+
+def test_broker_failure_cannot_restore_an_old_payload_over_newer_work(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+
+    def advance_then_fail(*args, **kwargs):
+        store.update_registration(
+            publication,
+            operation_id="newer",
+            status=RegistrationStatus.UPDATING,
+            metadata={"form_data": {"latest": 1}},
+        )
+        raise OperationalError("offline")
+
+    sent_tasks.side_effect = advance_then_fail
+    path = f"/api/dataspace/publications/{publication}"
+    payload = {
+        "connection_id": connection,
+        "template_name": "Nameplate",
+        "form_data": {},
+    }
+    assert client.put(path, json=payload).status_code == 200
+    assert store.get_registration(publication).operation_id == "newer"
+    assert not client.delete(path).json()["queued"]
+    saved = store.get_registration(publication)
+    assert saved.operation_id == "newer" and saved.status == RegistrationStatus.UPDATING
+    assert saved.metadata["form_data"] == {"latest": 1}
+
+
+def test_disabled_jobs_settle_only_current_operations_without_contact(
+    client, store, connection, sent_tasks
+):
+    body = {"connection_id": connection, "template_name": "Nameplate", "form_data": {}}
+    published_id = client.post("/api/dataspace/publications", json=body).json()[
+        "publication"
+    ]["publication_id"]
+    publication = published(store, connection)
+    assert client.delete(f"/api/dataspace/publications/{publication}").json()["queued"]
+    with (
+        patch(
+            "app.services.settings_service.get_effective_feature_flag",
+            return_value=False,
+        ),
+        patch("app.services.dataspace.tasks.get_provider_for_connection") as provider,
+    ):
+        for job in sent_tasks.call_args_list:
+            assert run_job(job)["skipped"]
+        provider.assert_not_called()
+    for key in (publication, published_id):
+        record = store.get_registration(key)
+        assert record.status == RegistrationStatus.FAILED
+        assert record.operation_id is None
+    assert store.get_registration(publication).dtr_asset_id == "dtr-test"
+
+
+def test_reconnect_outage_never_overwrites_a_newer_error(
+    client, store, connection, sent_tasks
+):
+    def advanced(*args, **kwargs):
+        store.update_connection(
+            connection,
+            status=ConnectionStatus.ERROR,
+            error_message="later failure",
+            metadata={"progress_message": "new attempt"},
+        )
+        raise OperationalError("offline")
+
+    sent_tasks.side_effect = advanced
+    assert (
+        client.post(f"/api/dataspace/connections/{connection}/reconnect").status_code
+        == 200
+    )
+    saved = store.get_connection(connection)
+    assert (
+        saved.status == ConnectionStatus.ERROR
+        and saved.error_message == "later failure"
+    )
+    assert saved.metadata["progress_message"] == "new attempt"
+
+
+def test_mixed_legacy_dates_keep_revision_order(store, connection):
+    publication = published(store, connection)
+    for folder, key in [
+        (store.connections_dir, connection),
+        (store.registrations_dir, publication),
+    ]:
+        path = folder / f"{key}.json"
+        data = json.loads(path.read_text())
+        data["updated_at"] = "2030-01-02T03:04:05"
+        path.write_text(json.dumps(data))
+    for saved in [
+        store.update_connection(connection),
+        store.update_registration(publication),
+    ]:
+        assert saved.updated_at.tzinfo is not None
+        assert saved.updated_at.replace(tzinfo=None) > datetime(2030, 1, 2, 3, 4, 5)
+
+
+def test_authenticated_claims_cannot_take_an_ownerless_connection(
+    client, store, sent_tasks
+):
+    other = store.create_connection(DataspaceType.SANDBOX)
+    assert disconnect(client, other.connection_id).status_code == 403
+    assert store.get_connection(other.connection_id)
+    sent_tasks.assert_not_called()
+
+
+def test_incomplete_user_cannot_discard_records(client, store, connection, sent_tasks):
+    client.app.dependency_overrides[get_current_user] = lambda: {"name": "unknown"}
+    assert client.get("/api/dataspace/connections").status_code == 403
+    assert disconnect(client, connection).status_code == 403
+    assert store.get_connection(connection)
+    sent_tasks.assert_not_called()
+
+
+def test_incomplete_snapshot_cannot_remove_the_parent(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    (store.registrations_dir / f"{publication}.json").write_text("bad record")
+    assert disconnect(client, connection).status_code == 500
+    assert store.get_connection(connection)
+    sent_tasks.assert_not_called()
+
+
+def test_refused_deletion_retains_the_parent_for_a_retry(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    store.update_registration(publication, status=RegistrationStatus.UNPUBLISHED)
+    target = store.registrations_dir / f"{publication}.json"
+    original = Path.unlink
+
+    def denied(path, *args, **kwargs):
+        if path == target:
+            raise PermissionError("locked")
+        return original(path, *args, **kwargs)
+
+    with patch.object(Path, "unlink", denied):
+        assert disconnect(client, connection).status_code == 500
+    assert store.get_connection(connection) and store.get_registration(publication)
+    assert disconnect(client, connection).json()["status"] == "disconnected"
+    sent_tasks.assert_not_called()
+
+
+def test_worker_lock_crosses_processes_and_releases_on_cancellation(store):
+    """A second process uses the same slot even when the JSON file is replaced."""
+    from app.services.dataspace.record_lock import RecordLock
+
+    code = """
+import importlib.util
+import sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('record_lock', sys.argv[1])
+locks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(locks)
+with locks.RecordLock(Path(sys.argv[2]), 'publication', 'one').hold():
+    print('locked', flush=True)
+    sys.stdin.readline()
+"""
+
+    async def verify():
+        worker = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            code,
+            sys.modules[RecordLock.__module__].__file__,
+            str(store.base_dir),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        try:
+            assert await asyncio.wait_for(worker.stdout.readline(), 5) == b"locked\n"
+            contested = store.operation("publication", "one")
+            waiter = asyncio.create_task(contested.__aenter__())
+            # Schedule a full turn. The holder answers only when we release it.
+            await asyncio.sleep(0)
+            assert not waiter.done()
+            async with store.operation("publication", "two"):
+                assert not waiter.done()
+            waiter.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await waiter
+            assert contested.stream.closed
+        finally:
+            worker.stdin.close()
+            try:
+                await asyncio.wait_for(worker.wait(), 5)
+            except TimeoutError:
+                worker.kill()
+                await worker.wait()
+                raise
+        assert worker.returncode == 0
+        async with asyncio.timeout(2):
+            async with store.operation("publication", "one"):
+                pass
+
+    asyncio.run(verify())
+
+
+def test_worker_result_cannot_overwrite_a_newer_revision(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    path = f"/api/dataspace/publications/{publication}"
+    payload = {
+        "connection_id": connection,
+        "template_name": "Nameplate",
+        "form_data": {},
+    }
+    assert client.put(path, json=payload).status_code == 200
+
+    async def later_write(parent, registration, data):
+        store.update_registration(
+            publication,
+            operation_id=None,
+            status=RegistrationStatus.UNPUBLISHED,
+            edc_asset_id=None,
+            dtr_asset_id=None,
+        )
+        registration.status = RegistrationStatus.REGISTERED
+        return registration
+
+    with patch.object(SandboxProvider, "register_asset", side_effect=later_write):
+        assert run_job(sent_tasks.call_args)["skipped"]
+    saved = store.get_registration(publication)
+    assert saved.status == RegistrationStatus.UNPUBLISHED
+    assert saved.dtr_asset_id is None and saved.edc_asset_id is None
+
+
+def test_broker_error_does_not_expose_connection_string(
+    client, store, connection, sent_tasks, caplog
+):
+    publication = published(store, connection)
+    sent_tasks.side_effect = OperationalError(
+        "redis://somebody:private-test-value@example.invalid"
+    )
+    result = client.delete(f"/api/dataspace/publications/{publication}")
+    assert not result.json()["queued"]
+    assert "private-test-value" not in result.text + caplog.text
+
+
+def test_unreadable_scan_never_means_empty(client, store, connection, sent_tasks):
+    import os
+
+    registration = published(store, connection)
+    scan = os.scandir
+    listing = os.listdir
+
+    def block(fn):
+        def read(path):
+            if str(path) == str(store.registrations_dir):
+                raise PermissionError("storage unavailable")
+            return fn(path)
+
+        return read
+
+    with patch("os.scandir", block(scan)), patch("os.listdir", block(listing)):
+        assert disconnect(client, connection).status_code == 500
+    assert not store.get_connection(connection).disconnect_requested
+    assert store.get_registration(registration).status == RegistrationStatus.REGISTERED
+    sent_tasks.assert_not_called()
+    assert disconnect(client, connection).json()["queued_count"] == 1
+    assert run_job(sent_tasks.call_args)["status"] == "unpublished"
+    assert (
+        disconnect(client, connection, finalize_only=True).json()["status"]
+        == "disconnected"
+    )
+
+
+@pytest.mark.parametrize(
+    "kind", ["registrations_dir", "negotiations_dir", "transfers_dir"]
+)
+def test_failed_cleanup_scan_preserves_parent(store, connection, kind):
+    import os
+
+    target = getattr(store, kind)
+    scan, listing = os.scandir, os.listdir
+
+    def block(fn):
+        def read(path):
+            if str(path) == str(target):
+                raise PermissionError("directory denied")
+            return fn(path)
+
+        return read
+
+    with patch("os.scandir", block(scan)), patch("os.listdir", block(listing)):
+        assert not store.delete_connection(connection)
+    assert store.get_connection(connection)
+    assert store.delete_connection(connection)
+
+
+def test_policy_dates_survive_publication_refusal_and_retry(
+    client, store, connection, sent_tasks
+):
+    policy = {
+        "valid_from": "2026-01-02T03:04:05Z",
+        "valid_until": "2027-01-02T03:04:05Z",
+    }
+    payload = {
+        "template_name": "Nameplate",
+        "connection_id": connection,
+        "form_data": {"a": 42},
+        "policy": policy,
+    }
+    response = client.post("/api/dataspace/publications", json=payload)
+    assert response.status_code == 201 and response.json()["queued"]
+    key = response.json()["publication"]["publication_id"]
+    assert run_job(sent_tasks.call_args)["status"] == "registered"
+    original = store.get_registration(key).metadata
+    assert policy.items() <= original["policy"].items()
+    updated = {**policy, "valid_until": "2028-07-01T12:00:00+02:00"}
+    payload["policy"] = updated
+    path = f"/api/dataspace/publications/{key}"
+    sent_tasks.side_effect = OperationalError("refused")
+    assert client.put(path, json=payload).json()["queued"] is False
+    assert store.get_registration(key).metadata == original
+    sent_tasks.reset_mock(side_effect=True)
+    assert client.put(path, json=payload).json()["queued"]
+    assert run_job(sent_tasks.call_args)["status"] == "registered"
+    assert updated.items() <= store.get_registration(key).metadata["policy"].items()
+
+
+def test_stored_policy_dates_round_trip(client, mock_settings, tmp_path):
+    mock_settings.dataspace_cache_dir = tmp_path
+    path = "/api/dataspace/policies"
+    policy = {"access_type": "membership", "valid_from": "2026-01-02T03:04:05Z"}
+    with patch(
+        "app.services.dataspace.policy.store.get_settings", return_value=mock_settings
+    ):
+        response = client.post(path, json=policy)
+        assert response.is_success
+        path += "/" + response.json()["policy_id"]
+        assert policy.items() <= client.get(path).json()["config"].items()
+        policy["valid_until"] = "2028-07-01T12:00:00+02:00"
+        assert client.put(path, json=policy).is_success
+        assert policy.items() <= client.get(path).json()["config"].items()
+
+
+def test_list_applies_owner_and_publication_filters_before_limit(
+    client, store, connection
+):
+    other = store.create_connection(DataspaceType.SANDBOX, owner_id="someone")
+    mine = published(store, connection)
+    store.create_registration(connection, "urn:test:newer", "urn:test:pending")
+    published(store, other.connection_id)
+    path = "/api/dataspace/publications"
+    query = {"limit": 1, "status": "published"}
+    result = client.get(path, params=query).json()
+    assert [item["publication_id"] for item in result["publications"]] == [mine]
+    assert result["total"] == 1
+    assert (
+        client.get(path, params={"connection_id": other.connection_id}).status_code
+        == 403
+    )
+    client.app.dependency_overrides[get_current_user] = lambda: {}
+    assert client.get(path).status_code == 403
+
+
+def test_update_distinguishes_queue_refusal_from_a_successful_retry(
+    client, store, connection, sent_tasks
+):
+    publication = published(store, connection)
+    payload = {
+        "connection_id": connection,
+        "template_name": "Nameplate",
+        "form_data": {"a": 42},
+    }
+    path = f"/api/dataspace/publications/{publication}"
+    sent_tasks.side_effect = OperationalError("refused")
+    refused = client.put(path, json=payload).json()
+    assert not refused["queued"] and "retry" in refused["message"].lower()
+    assert refused["status"] == "published"
+    assert "form_data" not in store.get_registration(publication).metadata
+    sent_tasks.reset_mock(side_effect=True)
+    retry = client.put(path, json=payload).json()
+    assert retry["queued"] and retry["status"] == "updating"
+    assert run_job(sent_tasks.call_args)["status"] == "registered"
+    assert store.get_registration(publication).metadata["form_data"] == {"a": 42}
+
+
+def test_refused_first_dispatch_cannot_be_restored_by_overlapping_edit(
+    client, store, connection, sent_tasks
+):
+    """The first dispatch can still be waiting while its row is visible."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.services.dataspace.record_lock import RecordLock
+
+    body = {"connection_id": connection, "template_name": "Nameplate", "form_data": {}}
+    url = "/api/dataspace/publications"
+    started, release, contender = (
+        threading.Event(),
+        threading.Event(),
+        threading.Event(),
+    )
+    acquire = RecordLock._acquire
+
+    def refuse(task, *args, **kwargs):
+        if task == "dataspace.register_asset":
+            started.set()
+            assert release.wait(5)
+        raise OperationalError("refused")
+
+    def observe(lock, stream, wait):
+        try:
+            acquire(lock, stream, wait)
+        except BlockingIOError:
+            if lock.path.name.startswith(".publication-"):
+                contender.set()
+            raise
+
+    sent_tasks.side_effect = refuse
+    with ThreadPoolExecutor(2) as pool, patch.object(RecordLock, "_acquire", observe):
+        post = pool.submit(client.post, url, json=body)
+        try:
+            assert started.wait(5)
+            [pending] = store.list_registrations()
+            path = f"{url}/{pending.registration_id}"
+            edit = pool.submit(client.put, path, json=body)
+            edit.add_done_callback(lambda _: contender.set())
+            assert contender.wait(5)
+        finally:
+            release.set()
+        first, second = post.result(), edit.result()
+
+    final = store.get_registration(pending.registration_id)
+    assert final.status == RegistrationStatus.FAILED
+    assert (
+        final.operation_id is None and final.error_message == "Publication not queued"
+    )
+    assert first.status_code == 201 and not first.json()["queued"]
+    assert second.status_code == 200 and not second.json()["queued"]
+    sent_tasks.reset_mock(side_effect=True)
+    assert client.put(path, json=body).json()["queued"]
+    assert run_job(sent_tasks.call_args)["status"] == "registered"

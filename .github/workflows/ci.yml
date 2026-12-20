@@ -78,6 +78,27 @@ jobs:
       - name: Test workflow helpers
         run: python -m unittest discover -s .github/scripts -p 'test_*.py'
 
+  kubernetes-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+
+      - name: Install YAML parser
+        run: python -m pip install PyYAML==6.0.3
+
+      - name: Show kubectl version
+        run: kubectl version --client
+
+      # Render the base and overlays with and without optional components.
+      # Catch stale Service names and unresolved Kubernetes references.
+      - name: Render Kubernetes manifests and check addresses
+        run: python .github/scripts/check_kubernetes_addresses.py
+
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -516,6 +537,10 @@ jobs:
       - name: Validate docker compose configuration
         run: docker compose -f docker-compose.yaml config > /dev/null
 
+      - name: Check optional Compose port bindings
+        if: needs.changes.outputs.docker == 'true' && needs.changes.outputs.workflows != 'true'
+        run: python3 -m unittest discover -s .github/scripts -p 'test_dataspace_compose.py'
+
       - name: Build backend image
         if: env.BUILD_BACKEND_IMAGE == 'true'
         run: docker build -t idta-backend:ci ./backend
@@ -534,6 +559,12 @@ jobs:
               python -m pip check
               python -m pytest -q -p no:cacheprovider backend/tests
             '
+
+      - name: Check fresh Magic Import volume permissions as the app user
+        if: env.BUILD_BACKEND_IMAGE == 'true'
+        run: |
+          docker run --rm --network none -v /app/cache -v /app/cache/magic_import \
+            idta-backend:ci sh -ec 'test "$(id -u)" != 0 && mkdir -m700 /app/cache/magic_import/write-probe'
 
       - name: Smoke test backend image startup
         if: env.BUILD_BACKEND_IMAGE == 'true'

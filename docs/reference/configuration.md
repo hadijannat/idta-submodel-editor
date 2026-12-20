@@ -93,6 +93,7 @@ Notes:
 | `OPENAI_BASE_URL` | Custom OpenAI-compatible base URL | unset |
 | `OLLAMA_BASE_URL` | Local Ollama URL | `http://localhost:11434` |
 | `SETTINGS_STORAGE_DIR` | Encrypted settings store path | `./cache/settings` |
+| `FEATURE_FLAGS_DIR` | Optional shared runtime switch directory on the same filesystem | `SETTINGS_STORAGE_DIR`, or `/app/cache/dataspace/runtime` in Compose |
 | `SETTINGS_ENCRYPTION_KEY` | Fernet key for encrypting stored provider secrets | unset (auto-generated at runtime if missing) |
 | `MAGIC_IMPORT_CONFIDENCE_THRESHOLD` | Confidence threshold | `0.80` |
 | `MAGIC_IMPORT_OCR_ENABLED` | Enable OCR fallback | `true` |
@@ -128,7 +129,7 @@ Security/operations note:
 | `BASYX_REGISTRY_URL` | BaSyx Registry URL | `http://basyx-registry:4002` |
 | `EDC_CONTROL_PLANE_URL` | EDC control plane URL | `http://edc-control-plane:19192` |
 | `EDC_DATA_PLANE_URL` | EDC data plane URL | `http://edc-data-plane:19291` |
-| `EDC_API_KEY` | EDC API key | unset |
+| `EDC_API_KEY` | EDC Management API key, also used by the EDC health check | unset (`edc-api-key` in Docker Compose) |
 | `EDC_AAS_EXTENSION_URL` | Alternate AAS extension URL | unset |
 | `DTR_URL` | Digital Twin Registry URL | `http://dtr:4003` |
 | `VAULT_URL` | Vault URL | `http://vault:8200` |
@@ -141,6 +142,10 @@ Security/operations note:
 | `MNESTIX_URL` | Browser-accessible Mnestix base URL | `http://mnestix:3000` |
 | `MNESTIX_HOST_BIND` | Host interface used by the optional Mnestix compose profile | `127.0.0.1` |
 | `MNESTIX_HOST_PORT` | Host port used by the optional Mnestix compose profile | `3001` |
+| `MNESTIX_SECRET_ENC_KEY` | Encryption key of Mnestix in Compose: a base64-encoded 32-byte key | a local placeholder |
+| `MNESTIX_NEXTAUTH_SECRET` | Session secret of Mnestix in Compose | a local placeholder |
+
+In the Kubernetes manifests, Mnestix reads the last two from the keys of the same names in the Secret `dataspace-secrets` (`kubernetes/base/dataspace/dataspace-secrets.yaml`). The file sets the same local placeholders, which anyone can read in the repository. Replace both in every cluster that is not a local test.
 
 ### Feature Flags for Additional Tools
 
@@ -165,9 +170,10 @@ Security/operations note:
 ## Compose Profile Notes
 
 - `docker compose up` starts backend, frontend, and Redis.
-- `--profile magic-import` adds a Celery worker.
-- `--profile dataspace` adds dataspace infrastructure.
-- `--profile dataspace --profile mnestix` additionally starts Mnestix on `127.0.0.1:3001`; set `MNESTIX_ENABLED=true` to expose the AAS Browser in the app UI.
+- `--profile magic-import` adds `celery-worker` for the `magic-import` queue. Disabling Magic Import also stops queued PDF processing and scheduled cleanup at execution time.
+- `--profile dataspace` adds dataspace infrastructure and `dataspace-worker` for the `dataspace` queue. Enable both profiles to consume both. See [worker and cache migration](../features/dataspace-publishing.md#background-worker-and-upgrades) before upgrading an existing deployment.
+- The dataspace profile starts the DTR without sign-in, published on `127.0.0.1:4003` (`DTR_HOST_BIND` sets another address), and the EDC with placeholder identity settings: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. Set them for a real dataspace.
+- `--profile dataspace --profile mnestix` additionally starts Mnestix on `127.0.0.1:3001`; set `MNESTIX_ENABLED=true` to expose the AAS Browser in the app UI. Mnestix starts with placeholders for its encryption key and its session secret; set `MNESTIX_SECRET_ENC_KEY` (a base64-encoded 32-byte key) and `MNESTIX_NEXTAUTH_SECRET` for anything but a local run. `--profile mnestix` alone starts Mnestix with the two BaSyx services.
 - `--profile plc` adds PLC4X bridge plus required BaSyx services.
 - `--profile auth` starts Keycloak. The development Compose file sets `OIDC_ENABLED=false` explicitly. A shell variable alone cannot override that literal. Override the backend service environment in your deployment, verify the resolved service settings and test access with and without a token.
 - Keycloak maps to host `8081` by default and can run alongside the frontend.
@@ -179,3 +185,18 @@ Security/operations note:
 |---|---|---|
 | `KEYCLOAK_HOST_PORT` | Host port mapped to Keycloak container `8080` | `8081` |
 | `VAULT_HOST_PORT` | Host port mapped to Vault container `8200` | `8200` |
+
+### Local dataspace ports
+
+These Compose address overrides default to `127.0.0.1`. The table shows host ports for the optional services. Configure authentication, network controls and non-development credentials before exposing any of them. A public data plane does not require the management API to listen publicly.
+
+| Variable | Host ports | Service |
+|---|---|---|
+| `BASYX_HOST_BIND` | 4001, 4002 | AAS server and registry |
+| `DTR_HOST_BIND` | 4003 | Local registry without authentication |
+| `EDC_MANAGEMENT_HOST_BIND` | 19192 | EDC management |
+| `EDC_PUBLIC_HOST_BIND` | 19291 | EDC data plane |
+| `VAULT_HOST_BIND` | 8200 by default | Development Vault |
+| `DATASPACE_POSTGRES_HOST_BIND` | 5433 | Dataspace PostgreSQL |
+| `MNESTIX_HOST_BIND` | 3001 by default | Mnestix browser |
+| `PLC_BRIDGE_HOST_BIND` | 8090 | PLC bridge |

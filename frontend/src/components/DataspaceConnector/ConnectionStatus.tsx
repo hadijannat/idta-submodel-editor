@@ -27,6 +27,7 @@ const STATUS_CONFIG: Record<
   publishing_self_description: { label: 'Publishing Self-Description', color: 'blue' },
   connected: { label: 'Connected', color: 'green' },
   degraded: { label: 'Degraded', color: 'yellow' },
+  disconnecting: { label: 'Disconnecting', color: 'yellow' },
   disconnected: { label: 'Disconnected', color: 'gray' },
   failed: { label: 'Failed', color: 'red' },
 };

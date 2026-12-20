@@ -88,6 +88,9 @@ class ConnectionState:
     error_message: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    disconnect_requested: bool = False
+    onboarding_id: str | None = None
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize to dictionary for JSON persistence."""
         return {
@@ -104,6 +107,8 @@ class ConnectionState:
             "last_health_check": self.last_health_check.isoformat() if self.last_health_check else None,
             "error_message": self.error_message,
             "metadata": self.metadata,
+            "disconnect_requested": self.disconnect_requested,
+            "onboarding_id": self.onboarding_id,
         }
 
     @classmethod
@@ -127,6 +132,8 @@ class ConnectionState:
             ),
             error_message=data.get("error_message"),
             metadata=data.get("metadata", {}),
+            disconnect_requested=data.get("disconnect_requested", False),
+            onboarding_id=data.get("onboarding_id"),
         )
 
 
@@ -150,6 +157,8 @@ class AssetRegistration:
     error_message: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    operation_id: str | None = None
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize to dictionary for JSON persistence."""
         return {
@@ -164,6 +173,7 @@ class AssetRegistration:
             "updated_at": self.updated_at.isoformat(),
             "error_message": self.error_message,
             "metadata": self.metadata,
+            "operation_id": self.operation_id,
         }
 
     @classmethod
@@ -181,6 +191,7 @@ class AssetRegistration:
             updated_at=datetime.fromisoformat(data["updated_at"]),
             error_message=data.get("error_message"),
             metadata=data.get("metadata", {}),
+            operation_id=data.get("operation_id", None),
         )
 
 
@@ -396,6 +407,7 @@ class AuditEventType(str, Enum):
     # Connection events
     CONNECTION_CREATED = "connection_created"
     CONNECTION_CONNECTED = "connection_connected"
+    CONNECTION_DISCONNECT_REQUESTED = "connection_disconnect_requested"
     CONNECTION_DISCONNECTED = "connection_disconnected"
     CONNECTION_FAILED = "connection_failed"
     CONNECTION_HEALTH_CHECK = "connection_health_check"
@@ -405,6 +417,7 @@ class AuditEventType(str, Enum):
     PUBLICATION_COMPLETED = "publication_completed"
     PUBLICATION_FAILED = "publication_failed"
     PUBLICATION_UPDATED = "publication_updated"
+    PUBLICATION_UNPUBLISH_REQUESTED = "publication_unpublish_requested"
     PUBLICATION_UNPUBLISHED = "publication_unpublished"
 
     # Catalog events

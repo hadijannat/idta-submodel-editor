@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import tempfile
@@ -902,8 +903,14 @@ async def health_check() -> dict:
     try:
         from celery_app import celery_app
 
-        result = celery_app.control.ping(timeout=1.0)
-        status["celery_available"] = bool(result)
+        # A healthy dataspace-only worker cannot process an import.
+        inspector = celery_app.control.inspect(timeout=1.0)
+        workers = await asyncio.to_thread(inspector.active_queues)
+        status["celery_available"] = any(
+            queue["name"] == "magic-import"
+            for queues in (workers or {}).values()
+            for queue in queues
+        )
     except Exception as e:
         logger.debug("Celery health check failed: %s", e)
 

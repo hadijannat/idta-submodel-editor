@@ -27,6 +27,23 @@ from app.services.dataspace.models import (
 
 
 # ---------------------------------------------------------------------------
+# Task Queue Fixtures
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def sent_tasks():
+    """
+    Record the tasks a test queues instead of sending them to a broker.
+
+    Celery still checks the arguments against the task before it sends them,
+    so a route that passes arguments its task does not take fails here too.
+    """
+    with patch("celery.app.base.Celery.send_task") as send_task:
+        yield send_task
+
+
+# ---------------------------------------------------------------------------
 # Temporary Directory Fixtures
 # ---------------------------------------------------------------------------
 
@@ -612,3 +629,47 @@ def mock_catalog_service():
         "state": "REQUESTED",
     })
     return service
+
+
+@pytest.fixture
+def store(mock_settings):
+    """Use a real isolated store across API and task instances."""
+    from app.services.dataspace.connection_manager import ConnectionManager
+
+    with (
+        patch(
+            "app.services.dataspace.connection_manager.get_settings",
+            return_value=mock_settings,
+        ),
+        patch(
+            "app.services.dataspace.audit_service.get_settings",
+            return_value=mock_settings,
+        ),
+        patch(
+            "app.services.settings_service.get_effective_feature_flag",
+            return_value=True,
+        ),
+        patch("app.routers.dataspace.get_settings", return_value=mock_settings),
+    ):
+        yield ConnectionManager()
+
+
+@pytest.fixture
+def client(mock_settings, store):
+    from fastapi.testclient import TestClient
+
+    from app.dependencies import get_current_user
+
+    from .test_router import create_test_app
+
+    app = create_test_app(mock_settings, mock_manager=store)
+    app.dependency_overrides[get_current_user] = lambda: {"sub": "supplier"}
+    with TestClient(app) as client:
+        yield client
+
+
+@pytest.fixture
+def connection(store):
+    connection = store.create_connection(DataspaceType.SANDBOX, owner_id="supplier")
+    store.update_connection(connection.connection_id, status=ConnectionStatus.CONNECTED)
+    return connection.connection_id

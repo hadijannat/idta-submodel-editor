@@ -209,7 +209,7 @@ jobs:
           profile_text="${profile_text//,/ }"
           profile_text=" $profile_text "
           if [[ "$profile_text" == *" dataspace "* || "$profile_text" == *" plc "* ]]; then
-            wait_for_url_optional basyx-registry http://localhost:4002/api/v1/registry "$optional_timeout"
+            wait_for_url_optional basyx-registry http://localhost:4002/shell-descriptors "$optional_timeout"
             wait_for_url_optional basyx-aas-server http://localhost:4001/shells "$optional_timeout"
             wait_for_url_optional dtr http://localhost:4003/actuator/health "$optional_timeout"
           fi

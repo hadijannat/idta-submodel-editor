@@ -150,40 +150,10 @@ export class FormEditorPage {
       .toMatch(expectedStepTitle);
   }
 
-  /**
-   * Wait for Magic Import panel content to be rendered.
-   * Accept either heading-first or panel-first render paths.
-   */
+  /** Wait for the real panel even if multiple loading indicators coexist. */
   async waitForMagicImportPanel(timeout: number = 30000): Promise<void> {
-    const magicImportHeading = this.page.getByRole('heading', {
-      name: /^Magic Import/i,
-    });
-    const magicImportPanel = this.page.locator('.magic-import-panel');
-    const loadingIndicator = this.page.getByText(/Loading Magic Import/i);
-
-    const waitForPanel = async (waitTimeout: number) =>
-      Promise.race([
-        magicImportHeading.waitFor({ state: 'visible', timeout: waitTimeout }),
-        magicImportPanel.waitFor({ state: 'visible', timeout: waitTimeout }),
-      ]);
-
-    const startedAt = Date.now();
-
     try {
-      const firstWindow = Math.min(timeout, 10000);
-      await Promise.race([
-        waitForPanel(firstWindow),
-        loadingIndicator.waitFor({ state: 'visible', timeout: firstWindow }),
-      ]);
-
-      if (
-        !(await magicImportHeading.isVisible().catch(() => false)) &&
-        !(await magicImportPanel.isVisible().catch(() => false))
-      ) {
-        const elapsed = Date.now() - startedAt;
-        const remainingTimeout = Math.max(timeout - elapsed, 1000);
-        await waitForPanel(remainingTimeout);
-      }
+      await this.page.locator('.magic-import-panel').waitFor({ state: 'visible', timeout });
     } catch {
       const activeStepText = (
         await this.stepperSidebar
