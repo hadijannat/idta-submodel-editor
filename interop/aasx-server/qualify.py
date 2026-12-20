@@ -736,3 +736,88 @@ def test_submodel_semantics(image):
     assert have[ids[1]]["supplementalSemanticIds"] == [ext, cd]
     assert "semanticId" not in have[ids[2]]
     assert "supplementalSemanticIds" not in have[ids[2]]
+
+
+def test_child_order(image):
+    # P402 fixture as base; its first submodel's elements are replaced.
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    sm = env["submodels"][0]
+
+    def prop(v=None, name=None, t="xs:string"):
+        p = {"modelType": "Property", "valueType": t}
+        if name:
+            p["idShort"] = name
+        if v is not None:
+            p["value"] = v
+        return p
+
+    items = ["delta", "alpha", None, "delta", "beta", None, None, "alpha"]
+    sm["submodelElements"] = [
+        prop("z", "Zulu"),
+        prop(None, "alpha", "xs:int"),
+        {
+            "modelType": "SubmodelElementCollection",
+            "idShort": "Mike",
+            "value": [
+                prop("1", "yank"),
+                {"modelType": "SubmodelElementCollection", "idShort": "echo"},
+                prop(None, "Bravo", "xs:boolean"),
+                {
+                    "modelType": "SubmodelElementList",
+                    "idShort": "Charlie",
+                    "orderRelevant": True,
+                    "typeValueListElement": "Property",
+                    "valueTypeListElement": "xs:string",
+                    "value": [prop(v) for v in items],
+                },
+                prop("a", "Able"),
+            ],
+        },
+        {
+            "modelType": "Entity",
+            "idShort": "Golf",
+            "entityType": "SelfManagedEntity",
+            "globalAssetId": "urn:example:qualify:golf",
+            "statements": [prop("s", "zz"), prop(None, "aa"), prop("m", "Mm")],
+        },
+        prop("1.5", "Echo", "xs:double"),
+    ]
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def walk(xs, path=()):
+        out = []
+        for i, x in enumerate(xs or []):
+            p, t = path + (i,), x.get("modelType")
+            out.append(
+                (
+                    p,
+                    t,
+                    x.get("idShort"),
+                    x.get("valueType"),
+                    x.get("value", "<absent>") if t == "Property" else None,
+                )
+            )
+            if t == "Entity":
+                out += walk(x.get("statements"), p)
+            elif t in ("SubmodelElementCollection", "SubmodelElementList"):
+                out += walk(x.get("value"), p)
+        return out
+
+    def seq(e):
+        s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
+        return walk(s.get("submodelElements"))
+
+    want = walk(sm["submodelElements"])
+    assert [t[4] for t in want if len(t[0]) == 3 and t[0][:2] == (2, 3)] == [
+        "<absent>" if v is None else v for v in items
+    ]
+    assert seq(expected) == want
+    assert seq(got) == want

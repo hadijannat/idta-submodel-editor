@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SQLite import order · 2026-12-20
+
+**P1** In a local isolated AASX Server derivative, equal timestamps had let mixed children change order. A new import ordinal now preserves sibling order separately from list paths. The direct regression failed before the fix and passed three fresh SQLite launches with read only GET across Python 3.11 and 3.14. Two standard pump products rebuilt byte-for-byte, but four larger products were rejected because omitted collections became empty.
+
 ### Submodel reference fidelity · 2026-12-20
 
 **P1** A prior test converted a ModelReference to a generic reference. A new SQLite column now stores the complete top-level reference, checked against the lookup key. It needs a fresh database, with no migration and no other providers covered. Checks on a local isolated AASX Server derivative used fresh SQLite startup and read-only GET. Four dedicated cases covered omitted, external, multi-key and concept description with supplemental IDs. All 220/220 header fields across 28 submodels from six pump and battery JSON/XML imports were exact.
