@@ -27,6 +27,7 @@ const EVENT_TYPE_GROUPS: { label: string; types: AuditEventType[] }[] = [
     types: [
       'connection_created',
       'connection_connected',
+      'connection_disconnect_requested',
       'connection_disconnected',
       'connection_failed',
       'connection_health_check',
@@ -39,6 +40,7 @@ const EVENT_TYPE_GROUPS: { label: string; types: AuditEventType[] }[] = [
       'publication_completed',
       'publication_failed',
       'publication_updated',
+      'publication_unpublish_requested',
       'publication_unpublished',
     ],
   },

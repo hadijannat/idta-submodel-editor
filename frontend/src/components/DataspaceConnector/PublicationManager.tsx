@@ -14,6 +14,7 @@ import type {
 
 interface PublicationManagerProps {
   connectionId: string;
+  canWithdraw?: boolean;
   onPublish?: () => void;
   onSelectPublication?: (publication: SubmodelPublication) => void;
   className?: string;
@@ -35,6 +36,7 @@ const STATUS_CONFIG: Record<
 
 export default function PublicationManager({
   connectionId,
+  canWithdraw = true,
   onPublish,
   onSelectPublication,
   className = '',
@@ -91,7 +93,11 @@ export default function PublicationManager({
           'Are you sure you want to unpublish this submodel? This will remove it from the dataspace.'
         )
       ) {
-        await unpublish(publicationId);
+        try {
+          await unpublish(publicationId);
+        } catch {
+          // The hook keeps the error visible alongside the affected list.
+        }
       }
     },
     [unpublish]
@@ -201,7 +207,7 @@ export default function PublicationManager({
 
       {/* Error */}
       {error && (
-        <div className="dataspace-publication-manager__error">
+        <div className="dataspace-publication-manager__error" role="alert">
           <span>Error: {error}</span>
           <button onClick={() => loadPublications(connectionId)}>Retry</button>
         </div>
@@ -324,19 +330,20 @@ export default function PublicationManager({
                 >
                   &#x21bb;
                 </button>
-                {publication.status === 'published' && (
-                  <button
-                    type="button"
-                    className="dataspace-publication__action dataspace-publication__action--danger"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleUnpublish(publication.publication_id);
-                    }}
-                    title="Unpublish"
-                  >
-                    &#x2715;
-                  </button>
-                )}
+                {canWithdraw &&
+                  ['published', 'failed', 'unpublishing'].includes(publication.status) && (
+                    <button
+                      type="button"
+                      className="dataspace-publication__action dataspace-publication__action--danger"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleUnpublish(publication.publication_id);
+                      }}
+                      title={publication.status === 'published' ? 'Unpublish' : 'Retry withdrawal'}
+                    >
+                      &#x2715;
+                    </button>
+                  )}
               </div>
             </div>
           ))}

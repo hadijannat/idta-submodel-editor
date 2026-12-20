@@ -175,13 +175,35 @@ def _get_feature_flags_path(
 ) -> Path:
     """Get the path to the feature flags JSON file."""
     resolved_settings = settings if settings is not None else get_settings()
-    storage_dir = getattr(resolved_settings, "settings_storage_dir", None)
+    storage_dir = getattr(resolved_settings, "feature_flags_dir", None)
+    if not isinstance(storage_dir, (str, Path)):
+        storage_dir = getattr(resolved_settings, "settings_storage_dir", None)
     if not storage_dir:
         storage_dir = get_settings().settings_storage_dir
     path = Path(storage_dir)
     if create_dir:
         path.mkdir(parents=True, exist_ok=True)
     return path / "feature_flags.json"
+
+
+def prepare_feature_flags(settings: object) -> None:
+    """Expose just the runtime switch to a restricted worker on the same volume.
+
+    Preserve the old settings file as an upgrade snapshot. The first atomic
+    replacement breaks the link. Concurrent startups cannot overwrite a newer
+    value. Fail startup if an existing override cannot be carried forward.
+    """
+    shared = getattr(settings, "feature_flags_dir", None)
+    if not isinstance(shared, (str, Path)):
+        return
+    target = _get_feature_flags_path(settings, create_dir=True)
+    source = Path(getattr(settings, "settings_storage_dir")) / "feature_flags.json"
+    try:
+        source.stat()
+    except FileNotFoundError:
+        return
+    with contextlib.suppress(FileExistsError):
+        os.link(source, target)
 
 
 def _feature_flags_signature(stat: os.stat_result) -> tuple[int, int, int]:

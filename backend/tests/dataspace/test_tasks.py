@@ -284,6 +284,7 @@ class TestOnboardToDataspace:
         self, sample_connection, sample_health_results, mock_sandbox_provider
     ):
         """Test successful onboarding."""
+        sample_connection.status = ConnectionStatus.CONNECTING
         with (
             patch(
                 "app.services.dataspace.connection_manager.ConnectionManager"
@@ -328,6 +329,7 @@ class TestOnboardToDataspace:
         self, sample_connection, sample_unhealthy_health_results, mock_sandbox_provider
     ):
         """Test onboarding when health check fails."""
+        sample_connection.status = ConnectionStatus.CONNECTING
         with (
             patch(
                 "app.services.dataspace.connection_manager.ConnectionManager"
@@ -675,6 +677,182 @@ class TestRegisterAssetTask:
 
 
 # ---------------------------------------------------------------------------
+# Update Publication Task Tests
+# ---------------------------------------------------------------------------
+
+
+class TestUpdatePublicationTask:
+    """Tests for update_publication_task."""
+
+    @pytest.fixture(autouse=True)
+    def dataspace_switch(self):
+        """Run the task with dataspace switched on, unless a test turns it off."""
+        with patch(
+            "app.services.settings_service.get_effective_feature_flag",
+            return_value=True,
+        ) as switch:
+            yield switch
+
+    @pytest.fixture
+    def updating_registration(self, sample_registration):
+        """A published registration that the update route set to UPDATING."""
+        sample_registration.status = RegistrationStatus.UPDATING
+        return sample_registration
+
+    def test_update_publication_success(
+        self, sample_connection, updating_registration, mock_sandbox_provider
+    ):
+        """Test that an update submits the registration to the provider again."""
+        with (
+            patch(
+                "app.services.dataspace.connection_manager.ConnectionManager"
+            ) as MockManager,
+            patch(
+                "app.services.dataspace.tasks.get_provider_for_connection"
+            ) as mock_get_provider,
+        ):
+            mock_manager_instance = MagicMock()
+            mock_manager_instance.get_registration.return_value = updating_registration
+            mock_manager_instance.get_connection.return_value = sample_connection
+            MockManager.return_value = mock_manager_instance
+
+            mock_get_provider.return_value = mock_sandbox_provider
+
+            from app.services.dataspace.tasks import update_publication_task
+
+            revision = updating_registration.updated_at
+            result = update_publication_task(updating_registration.registration_id)
+
+            assert "error" not in result
+            assert result["status"] == "registered"
+            mock_sandbox_provider.register_asset.assert_awaited_once_with(
+                sample_connection,
+                updating_registration,
+                {
+                    "aas_id": updating_registration.aas_id,
+                    "submodel_id": updating_registration.submodel_id,
+                },
+            )
+            mock_manager_instance.update_registration.assert_called_once_with(
+                updating_registration.registration_id,
+                operation_id=None, expected_updated_at=revision,
+                status=RegistrationStatus.REGISTERED,
+                dtr_asset_id="dtr-asset-generated",
+                edc_asset_id="edc-asset-generated",
+                error_message=None,
+            )
+
+    def test_update_publication_not_found(self):
+        """Test updating a publication that does not exist."""
+        with patch(
+            "app.services.dataspace.connection_manager.ConnectionManager"
+        ) as MockManager:
+            mock_manager_instance = MagicMock()
+            mock_manager_instance.get_registration.return_value = None
+            MockManager.return_value = mock_manager_instance
+
+            from app.services.dataspace.tasks import update_publication_task
+
+            result = update_publication_task("nonexistent-id")
+
+            assert result == {
+                "error": "Registration not found",
+                "registration_id": "nonexistent-id",
+            }
+            mock_manager_instance.update_registration.assert_not_called()
+
+    def test_update_publication_connection_not_found(self, updating_registration):
+        """Test that a missing connection does not leave the publication updating."""
+        with patch(
+            "app.services.dataspace.connection_manager.ConnectionManager"
+        ) as MockManager:
+            mock_manager_instance = MagicMock()
+            mock_manager_instance.get_registration.return_value = updating_registration
+            mock_manager_instance.get_connection.return_value = None
+            MockManager.return_value = mock_manager_instance
+
+            from app.services.dataspace.tasks import update_publication_task
+
+            revision = updating_registration.updated_at
+            result = update_publication_task(updating_registration.registration_id)
+
+            assert "Parent connection test-conn-12345 not found" in result["error"]
+            mock_manager_instance.update_registration.assert_called_once_with(
+                updating_registration.registration_id,
+                operation_id=None, expected_updated_at=revision,
+                status=RegistrationStatus.FAILED,
+                error_message="Parent connection test-conn-12345 not found",
+            )
+
+    def test_update_publication_provider_failure(
+        self, sample_connection, updating_registration
+    ):
+        """Test that a provider error marks the publication as failed."""
+        provider = MagicMock()
+        provider.register_asset = AsyncMock(side_effect=RuntimeError("DTR unavailable"))
+
+        with (
+            patch(
+                "app.services.dataspace.connection_manager.ConnectionManager"
+            ) as MockManager,
+            patch(
+                "app.services.dataspace.tasks.get_provider_for_connection",
+                return_value=provider,
+            ),
+        ):
+            mock_manager_instance = MagicMock()
+            mock_manager_instance.get_registration.return_value = updating_registration
+            mock_manager_instance.get_connection.return_value = sample_connection
+            MockManager.return_value = mock_manager_instance
+
+            from app.services.dataspace.tasks import update_publication_task
+
+            revision = updating_registration.updated_at
+            result = update_publication_task(updating_registration.registration_id)
+
+            assert result["error"] == "DTR unavailable"
+            mock_manager_instance.update_registration.assert_called_once_with(
+                updating_registration.registration_id,
+                operation_id=None, expected_updated_at=revision,
+                status=RegistrationStatus.FAILED,
+                error_message="DTR unavailable",
+            )
+
+    def test_update_publication_skipped_while_dataspace_is_off(
+        self, dataspace_switch, caplog
+    ):
+        """Test that the task does nothing once dataspace is switched off."""
+        dataspace_switch.return_value = False
+
+        with (
+            patch(
+                "app.services.dataspace.connection_manager.ConnectionManager"
+            ) as MockManager,
+            caplog.at_level("INFO", logger="app.services.dataspace.tasks"),
+        ):
+            from app.services.dataspace.tasks import update_publication_task
+
+            result = update_publication_task("reg-12345")
+
+        assert result == {
+            "skipped": True,
+            "error": "Dataspace integration is disabled",
+            "registration_id": "reg-12345",
+        }
+        dataspace_switch.assert_called_once_with("dataspace_enabled")
+        MockManager.assert_not_called()
+        assert [
+            (record.levelname, record.getMessage()) for record in caplog.records
+        ] == [
+            (
+                "WARNING",
+                "Skipped task dataspace.update_publication: dataspace integration "
+                "is disabled ({'registration_id': 'reg-12345'})",
+            )
+        ]
+
+
+# ---------------------------------------------------------------------------
 # Negotiate Contract Task Tests
 # ---------------------------------------------------------------------------
 
@@ -868,7 +1046,7 @@ class TestDataspaceSwitch:
     """A task reads the stored switch when it starts, not when it was queued."""
 
     def test_every_dataspace_task_is_covered(self):
-        assert len(DATASPACE_TASKS) == 12
+        assert len(DATASPACE_TASKS) == 13
 
     @pytest.mark.parametrize("task", DATASPACE_TASKS, ids=lambda task: task.name)
     def test_task_does_nothing_after_switch_off(self, task, caplog):

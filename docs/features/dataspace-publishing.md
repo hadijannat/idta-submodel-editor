@@ -1,6 +1,6 @@
 # Dataspace Publishing (Manufacturing-X / Catena-X)
 
-Connect your submodels to a dataspace with a guided wizard, Vault-backed credential storage, and real health checks. The connector supports sandbox mode for local testing and Catena-X / Manufacturing-X environments for production-aligned deployments.
+The wizard checks the configured endpoints and uses Vault for external credentials. In the sandbox you can practise publishing and withdrawing identifiers. The editor keeps the form and policy locally. A sandbox success does not send an AAS to BaSyx, create a remote offer or prove that a partner received your data. External publication and withdrawal are unavailable until their providers can confirm the requested operation.
 
 ---
 
@@ -12,7 +12,7 @@ Connect your submodels to a dataspace with a guided wizard, Vault-backed credent
 - **EDC Modes** — Tractus-X EDC or AAS Extension mode
 - **Vault-backed secrets** (required for non-sandbox environments)
 - **Health-driven status** (Connected / Degraded / Failed) based on real endpoint checks
-- **Contract Negotiation** — Full EDC contract workflow with asset/policy/agreement management
+- **Contract negotiation** with separate asset, policy and agreement views
 - **Audit Logging** — Track all dataspace operations
 
 ---
@@ -26,41 +26,78 @@ docker compose up -d
 # Enable dataspace in backend + configure Vault token
 DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose up -d backend
 
-# Start Vault (dataspace profile)
-docker compose --profile dataspace up -d vault
+# Start Vault, the DTR, the EDC and the Celery worker (dataspace profile), with the same settings
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d vault dtr edc-control-plane edc-data-plane dataspace-worker
 ```
+
+The DTR and the EDC need the `postgres-dataspace` service. Compose starts it with them.
+
+!!! note "The DTR and the EDC run with local settings"
+    `docker-compose.yaml` starts both for use on your own machine:
+
+    - The DTR runs with the `local` profile of its image, without an identity provider. It accepts every request, so Compose publishes its port on `127.0.0.1` only. `DTR_HOST_BIND` sets another address.
+    - The EDC control plane and data plane (Tractus-X EDC 0.7.3) do not start without identity settings. Compose gives them placeholders: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. With them the EDC serves its management API for health checks. The placeholder addresses do not exist, so the EDC cannot get a token for another connector. Set the five variables in `.env` for a real dataspace.
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 
-A stored switch takes effect in every running backend process and worker without a restart. The processes must share one settings folder (`SETTINGS_STORAGE_DIR`, by default `./cache/settings`), as the backend replicas in the Kubernetes deployment and the backend and worker in the Compose file do. A process with a settings folder of its own does not see a switch that another process stored.
+A stored switch takes effect in every running backend process and worker without a restart. The API and worker must share the switch directory (`FEATURE_FLAGS_DIR`, defaulting to `SETTINGS_STORAGE_DIR`). Compose puts the switch in `/app/cache/dataspace/runtime` so the dataspace worker need not read stored AI credentials. A process with a settings folder of its own does not see a switch that another process stored.
 
 - Every dataspace request checks the stored switch. While dataspace is off, the dataspace API answers `503` with the code `FEATURE_DISABLED`, also in a process that started with dataspace on. Once it is on, the API answers, also in a process that started with dataspace off.
 - The list of tools follows the stored switch. The card and the wizard step change at once in the browser that stored the switch, and in other browsers when they next load the editor.
-- A dataspace task reads the switch when it starts, not when it was queued. A task that starts while dataspace is off does nothing and writes a warning to the worker log. This includes unpublishing and ending a transfer: repeat such a request after you have switched dataspace on again. The periodic health check of all connections is skipped in the same way.
+- Workers check the switch before contacting a provider. If you disable the feature after dispatch, current publication jobs record a retryable failure and preserve the targets. Re-enable the feature and retry. Scheduled checks, older jobs without an operation ID and other task types skip the work. A call already running may complete.
 
 A process notices a change through the settings file, normally on its next request. It also reads the file again when its copy is more than five seconds old, so a shared volume that reports file changes late delays the switch by about that long.
 
 If the tool has become unavailable while its step is open, the step explains why. **Back** returns to **Review & Export**.
+
+### Local network access
+
+Compose binds BaSyx, the DTR, both EDC ports, development Vault, the dataspace database, Mnestix and the PLC bridge to loopback by default. Other containers reach them by service name. See [host binding options](../reference/configuration.md#local-dataspace-ports) for explicit overrides. Keep the local profile isolated. Its development credentials and simulated identity settings are unsuitable for a shared network.
 
 ## Full Dataspace Stack (EDC + DTR + BaSyx)
 
 The full dataspace profile uses public images (Tractus-X, BaSyx, Vault, Postgres). Start directly:
 
 ```bash
-docker compose --profile dataspace up -d
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d
 ```
+
+The BaSyx AAS server answers on port 4001 and the BaSyx registry on port 4002. Both are BaSyx 2 (`2.0.0-milestone-17`) and serve the API of AAS Part 2, version 3: shells under `/shells`, submodels under `/submodels`, and shell descriptors under `/shell-descriptors`. They keep their data in memory, so a restart empties them. A shell stored on the server is registered at the registry under `http://basyx-aas-server:4001`.
+
+The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`) names the same two images with the same settings. It has no volume for BaSyx, so there too a restart of a pod empties it.
+
+The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The backend deployment of the manifests reads none of these keys: it has no dataspace settings and would use its default addresses, which have no prefix.
+
+**Migrating a custom overlay.** If your overlay used the former BaSyx
+`/data` mount, back up any custom contents and verify the replacement
+storage before pruning the old claim. Check every patch and workload that reads
+`dataspace-config` before updating. This version removes the following
+full-address keys from that ConfigMap.
+
+- `BASYX_AAS_SERVER_URL`, `BASYX_REGISTRY_URL`, `DTR_URL`
+- `VAULT_URL`, `EDC_CONTROL_PLANE_URL`, `EDC_PROTOCOL_URL`
+- `EDC_PUBLIC_URL`, `EDC_DSP_CALLBACK_ADDRESS`, `EDC_DATA_PLANE_URL`
+- `EDC_DATA_CONTROL_URL`, `MNESTIX_URL`, `DATASPACE_BASYX_URL`
+- `DATASPACE_REGISTRY_URL`, `DATASPACE_DTR_URL`, `DATASPACE_EDC_MANAGEMENT_URL`
+
+For example, replace the ConfigMap reference to `BASYX_REGISTRY_URL` by
+reading `BASYX_REGISTRY_HOST` first and defining the workload's URL as
+`http://$(BASYX_REGISTRY_HOST):4002` after it in the same container.
+The old `BASYX_AASX_UPLOAD_ENABLED` switch was specific to BaSyx 1.
+Render the overlay and check every expanded address before rollout.
 
 ---
 
 ## Environments
 
-The connector supports multiple dataspace environments:
+The environment selects an onboarding configuration. Only the sandbox simulates publication.
 
 | Environment | Description | Use Case |
 |-------------|-------------|----------|
 | `sandbox` | Local development stack | Development, testing |
 | `catena-x-test` | Catena-X test environment | Integration testing |
-| `catena-x-prod` | Catena-X production | Production deployment |
+| `catena-x-prod` | Catena-X production settings | Onboarding and connectivity checks |
+| `manufacturing-x` | Manufacturing-X settings | Onboarding configuration |
 
 ### Selecting Environment
 
@@ -199,8 +236,8 @@ curl -X POST /api/dataspace/publications \
   -d '{
     "connection_id": "conn_123",
     "template_name": "DigitalNameplate",
-    "form_data": { ... },
-    "policy_id": "policy_456"
+    "form_data": {},
+    "policy": {"access_type": "membership"}
   }'
 ```
 
@@ -213,6 +250,99 @@ curl /api/dataspace/publications/pub_789
 # List all publications
 curl /api/dataspace/publications?connection_id=conn_123
 ```
+
+### 4. Withdraw a publication or disconnect
+
+Choose **Unpublish** to withdraw one registration. When you choose **Disconnect**, the connector asks to withdraw all registrations. Once the server accepts the request, it blocks new publications, updates and reconnects for that connection. Keep the view open, or return to it later. Reopening the connector checks the saved request without submitting another job.
+
+![The connector shows a saved Digital Nameplate while a sandbox withdrawal waits for its worker.](../dataspace/withdrawal-pending.png)
+
+| What you see | What happened | What to do |
+|---|---|---|
+| Unpublishing or Disconnecting | The server is waiting for one or more confirmations. | Check that the worker is running. The browser checks up to 60 times and then offers a retry. |
+| Queue unavailable | The server stopped submitting jobs at the first refusal. | Restore Redis, then retry. The connection and outstanding targets remain available. |
+| Withdrawal failed | A worker could not confirm the requested change. | Check the worker and feature switch, then choose **Retry withdrawal** or **Retry disconnect**. |
+| Disconnected | The normal disconnect flow confirmed all withdrawals before removing the local connection. | You can onboard again. |
+
+For `POST /api/dataspace/publications` and `PUT /api/dataspace/publications/{id}`,
+check `queued` before polling. A refused POST saves a failed publication and
+returns HTTP 201. Retry that record with PUT when the broker is available.
+A refused PUT keeps the earlier form data. Audit listings and totals for a
+signed-in user cover that user's existing connections only.
+
+For a single `DELETE /api/dataspace/publications/{id}`, check `queued` even on HTTP 200. A true value means the broker accepted this submission. Follow `GET /api/dataspace/publications/{id}` until `unpublished` or `failed`. A false value with `already_withdrawn: true` confirms a previous withdrawal. Other false values indicate a refusal. The reported status may still reflect an older job. The sandbox supports only complete withdrawals. Setting either removal flag to false returns HTTP 422.
+
+For the whole connection send `DELETE /api/dataspace/connections/{id}` with `{"unpublish_all":true}`. While the result is `disconnecting`, send the same method and path with `{"finalize_only":true}` to check and finish. The latter cannot start a disconnect or queue a job. It returns HTTP 409 if no disconnect has started. Stop on `disconnected`. If a response is lost, check the connection list before retrying.
+
+- `queued_count` counts submissions accepted during this request. `unpublished_count` counts confirmed withdrawals, including earlier ones.
+- `pending_count` counts outstanding jobs. `failed_count` counts items needing a retry, including items left unsent after a dispatch failure. If a retry is refused, earlier withdrawals that are still pending keep their original jobs. The browser continues checking when no publication needs a new submission. These are snapshots. A worker can finish before the next response.
+- An explicit retry with `unpublish_all` replaces outstanding jobs and skips confirmed records. The API and workers use operation IDs and locked writes to ignore stale or duplicate jobs. Failed jobs keep the identifiers needed for retry.
+- Disconnect removes the associated transfer records and local endpoint tokens. An authenticated user cannot read a transfer, negotiation or audit entry through a missing parent. Audit files are retained for the operator.
+- The separate API option `{"force":true}` discards local records even if publications remain. It performs no withdrawal. The wizard never uses this shortcut. With `unpublish_all` or `finalize_only`, withdrawal confirmation still takes precedence.
+- An external provider with unconfirmed publications returns HTTP 409 without submitting jobs. Keep its records until you can reconcile them with the operator. Authenticated requests require the stored owner. Migrate ownerless records under administrator control before switching an existing sandbox to authenticated use.
+
+### Background worker and upgrades
+
+The `dataspace` profile starts `dataspace-worker` on the `dataspace` queue.
+The `magic-import` profile starts `celery-worker` on the `magic-import` queue.
+Select both profiles to run both workers. Without the appropriate consumer,
+the broker can accept a job that remains pending. Outside Compose, pass
+`--queues=dataspace` to a dedicated dataspace worker. An unqualified local
+worker subscribes to both queues and the legacy default queue.
+
+Compose needs support for named volume subpaths. The backend creates
+`dataspace/runtime` in the existing cache before the worker starts. On an
+upgrade it links the earlier `settings/feature_flags.json` into that directory
+if the new switch is absent. Both paths must be on the same filesystem with
+hard-link support. Later settings changes replace only the new switch. Back up
+the state first and restore it together with the old version on rollback.
+The worker mounts only the dataspace subdirectory of the cache. It receives
+neither the PDF volume nor the Magic Import API keys.
+
+Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. For both connection creation and reconnect, check `queued` before polling. A refused creation saves the connection as `failed`. A degraded result means the health checks did not pass. Use **Retry** in the wizard or **Retry connection** after reopening the panel to reuse the saved ID. Reopening while the worker is still running resumes status reads without resubmitting the job. A successful submission remains in progress until the worker finishes probing the configured services. A disabled worker records a retryable failure for the current attempt. Stale submissions cannot complete a newer attempt.
+
+While a disconnect is waiting for withdrawals, the API refuses new negotiations. An in-flight negotiation and a disconnect for the same connection run in sequence. A delayed status check cannot recreate a deleted negotiation.
+
+A new publication becomes `failed` if dispatch is refused. Reconnect or retry the publication with PUT after restoring Redis. A refused update or reconnect preserves the previous state unless a newer operation advanced it. On PUT, check `queued` before using the stored publication status. A refusal returns `queued: false` and retry guidance even if the earlier revision is still published.
+
+A refused transfer start or termination returns HTTP 503 and a failed audit event. Retry after restoring the broker. The start record is marked failed. A refused termination leaves the earlier transfer state in place. If the start failed while the stop was being submitted, the stop returns HTTP 409 and the log retains the failed result.
+
+All dataspace API and worker processes must see the same switch and dataspace files. The records and lock files live in the `dataspace` directory beside `CACHE_DIR`, by default `./cache/dataspace`. Use a filesystem that supports atomic replacement and advisory file locks across all participating processes. Test locking across nodes before using shared volumes. A writable mount alone cannot guarantee this. Do not remove lock files while any process is running.
+
+Use the same filesystem user ID for the API and worker. New or replaced state records are private to that user on Unix. Before upgrading, stop admitting requests, drain the previous workers and back up the shared state. Check the previous `celery` queue for pending jobs before switching profiles. The two dedicated workers leave that queue untouched. If it holds old work, reconcile it with the matching previous version and authorized providers before continuing. Start matching worker and API versions together. Old workers do not understand new operation IDs. A legacy job without one can only process a matching legacy record. Check pending records after a restart. To roll back, quiesce the service, drain outstanding jobs and restore the matching code and snapshot together. Never run old and new workers against the same queue during the transition.
+
+After the drain and backup, rebuild the API and worker images together.
+The Celery routing file is part of the image, outside the code bind mount.
+
+```bash
+DATASPACE_ENABLED=true VAULT_TOKEN=dev-root-token docker compose --profile dataspace up -d --build
+```
+
+Use the development token only for the isolated local stack above. Add
+`--profile magic-import` before `up` if you use both profiles. The import
+worker and local Redis are trusted services. The import worker still sees
+the common cache. Check the owner of existing PDF volumes on upgrade.
+Rebuilding initializes new volumes as the application user, and does not
+change ownership of existing files. Disconnecting removes local records.
+Revoke credentials in Vault separately according to your access policy.
+
+### Health Checks
+
+A connection becomes `connected` only when every component answers its health check. Otherwise it becomes `degraded`.
+
+- **DTR**: `GET` on `/health`, then `/actuator/health`, then the URL itself. Only a direct HTTP 2xx response counts. The probe never forwards credentials on a redirect.
+- **EDC** (mode `tractus-x`): one asset query, `POST /management/v3/assets/request` on `EDC_CONTROL_PLANE_URL`, with the API key in the `X-Api-Key` header. The Tractus-X EDC has no health path on its management port, so the check uses its management API. The key is the one stored in Vault for the connection, or else `EDC_API_KEY`.
+- **EDC** (mode `aas-extension`): the same three paths as the DTR.
+
+The message of a failed EDC check says whether the EDC rejected the API key, whether no key is set, or which HTTP status the EDC returned.
+
+The health check uses a connection-specific Vault key first. It sends the
+deployment key only when the saved EDC URL matches `EDC_CONTROL_PLANE_URL`
+apart from trailing slashes. If an endpoint changes, check the saved
+connection and reconcile outstanding work before replacing it. A mismatch
+leaves health degraded without sending the deployment key.
+
+In Docker Compose, `EDC_API_KEY` goes to the backend, the Celery worker and the EDC control plane, and it defaults to `edc-api-key`. Change it in `.env` so that all three get the same value.
 
 ---
 
@@ -228,7 +358,7 @@ curl /api/dataspace/publications?connection_id=conn_123
 | `BASYX_REGISTRY_URL` | BaSyx registry URL | http://basyx-registry:4002 |
 | `EDC_CONTROL_PLANE_URL` | EDC control plane URL | http://edc-control-plane:19192 |
 | `EDC_DATA_PLANE_URL` | EDC data plane URL | http://edc-data-plane:19291 |
-| `EDC_API_KEY` | EDC Management API key | - |
+| `EDC_API_KEY` | EDC Management API key, also used by the EDC health check | - (`edc-api-key` in Docker Compose) |
 | `EDC_AAS_EXTENSION_URL` | EDC AAS Extension URL | - |
 | `DTR_URL` | Digital Twin Registry URL | http://dtr:4003 |
 | `VAULT_URL` | Vault URL | http://vault:8200 |
@@ -282,6 +412,8 @@ curl /api/dataspace/publications?connection_id=conn_123
 
 ## Architecture
 
+This diagram shows the surrounding services. The sandbox simulates the publication step locally.
+
 The dataspace connector integrates with:
 
 ```
@@ -315,7 +447,7 @@ The dataspace connector integrates with:
 
 ## AAS Browser Integration
 
-Published submodels can be explored using the embedded Mnestix AAS Browser:
+Mnestix can display submodels that you load separately into BaSyx. A simulated sandbox publication does not populate that server.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -327,6 +459,13 @@ Start the browser explicitly when needed:
 ```bash
 MNESTIX_ENABLED=true docker compose --profile dataspace --profile mnestix up -d
 ```
+
+Mnestix reads the shells and submodels of the BaSyx AAS server and the shell descriptors of the BaSyx registry.
+
+!!! note "Mnestix runs with two local placeholders"
+    Mnestix needs an encryption key and a session secret to start. `docker-compose.yaml` sets a placeholder for each, which anyone can read in the repository. Set `MNESTIX_SECRET_ENC_KEY` (a base64-encoded 32-byte key) and `MNESTIX_NEXTAUTH_SECRET` for anything but a local run.
+
+The dataspace component of the Kubernetes manifests runs the same Mnestix image with the same settings. Its deployment reads the key and the session secret from the keys `MNESTIX_SECRET_ENC_KEY` and `MNESTIX_NEXTAUTH_SECRET` of the Secret `dataspace-secrets`. `kubernetes/base/dataspace/dataspace-secrets.yaml` sets the same two placeholders as Compose. Replace both in every cluster that is not a local test, and keep the real values out of the repository. `openssl rand -base64 32` prints a key of the right form.
 
 Access at http://localhost:3001 on the host by default.
 

@@ -48,10 +48,15 @@ services:
       - MAGIC_IMPORT_CONFIDENCE_THRESHOLD=0.80
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      # Share the switch without giving the dataspace worker the LLM settings.
+      - FEATURE_FLAGS_DIR=/app/cache/dataspace/runtime
       # Dataspace
       - DATASPACE_ENABLED=${DATASPACE_ENABLED:-false}
+      - DATASPACE_DEFAULT_ENVIRONMENT=${DATASPACE_DEFAULT_ENVIRONMENT:-sandbox}
       - VAULT_URL=${VAULT_URL:-http://vault:8200}
       - VAULT_TOKEN=${VAULT_TOKEN:-}
+      # The key the EDC control plane below expects
+      - EDC_API_KEY=${EDC_API_KEY:-edc-api-key}
       # Mnestix (browser-accessible URL for AAS Browser iframe)
       - MNESTIX_ENABLED=${MNESTIX_ENABLED:-false}
       - MNESTIX_URL=${MNESTIX_URL:-http://localhost:3001}
@@ -93,12 +98,12 @@ services:
     networks:
       - idta-network
 
-  # Celery worker for background jobs (Magic Import)
+  # Separate workers prevent a profile from draining jobs for another one.
   celery-worker:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    command: celery -A celery_app worker --loglevel=info --concurrency=2
+    command: celery -A celery_app worker --loglevel=info --concurrency=2 --queues=magic-import
     environment:
       - ENV=development
       - SECRET_KEY=${SECRET_KEY:-development-secret-key-change-in-production}
@@ -119,12 +124,64 @@ services:
       - template_cache:/app/cache
       - temp_storage:/app/tmp
       - magic_import_cache:/app/cache/magic_import
+    healthcheck:
+      # The image checks the HTTP port of the backend, which a worker does
+      # not open. Ask the worker itself.
+      test: ["CMD-SHELL", "celery -A celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
     depends_on:
       - redis
     networks:
       - idta-network
-    profiles:
-      - magic-import  # Only start with: docker compose --profile magic-import up
+    profiles: [magic-import]
+
+  dataspace-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: celery -A celery_app worker --loglevel=info --concurrency=2 --queues=dataspace
+    environment:
+      - ENV=development
+      - SECRET_KEY=${SECRET_KEY:-development-secret-key-change-in-production}
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      # Dataspace (same values as the backend)
+      - DATASPACE_ENABLED=${DATASPACE_ENABLED:-false}
+      - DATASPACE_DEFAULT_ENVIRONMENT=${DATASPACE_DEFAULT_ENVIRONMENT:-sandbox}
+      - VAULT_URL=${VAULT_URL:-http://vault:8200}
+      - VAULT_TOKEN=${VAULT_TOKEN:-}
+      # The key the EDC control plane below expects
+      - EDC_API_KEY=${EDC_API_KEY:-edc-api-key}
+      - MAGIC_IMPORT_ENABLED=false
+      - FEATURE_FLAGS_DIR=/app/cache/dataspace/runtime
+    volumes:
+      - ./backend/app:/app/app
+      - type: volume
+        source: template_cache
+        target: /app/cache/dataspace
+        volume:
+          subpath: dataspace
+          nocopy: true
+    healthcheck:
+      # The image checks the HTTP port of the backend, which a worker does
+      # not open. Ask the worker itself.
+      test: ["CMD-SHELL", "celery -A celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+    # The backend creates the volume subdirectory and carries the old switch forward.
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - idta-network
+    profiles: [dataspace]
 
   # Redis for caching (optional)
   redis:
@@ -165,19 +222,21 @@ services:
   #   MNESTIX_ENABLED=true docker compose --profile dataspace --profile mnestix up
   # ==========================================================================
 
-  # BaSyx AAS Server - Hosts Asset Administration Shell instances
+  # BaSyx AAS Environment (BaSyx 2) - shells, submodels and concept
+  # descriptions with the AAS Part 2 version 3 API, which the PLC bridge and
+  # Mnestix call
   basyx-aas-server:
-    image: eclipsebasyx/aas-server:1.5.1
+    image: eclipsebasyx/aas-environment:2.0.0-milestone-17
     container_name: basyx-aas-server
     ports:
-      - "4001:4001"
+      - "${BASYX_HOST_BIND:-127.0.0.1}:4001:4001"
     environment:
       - SERVER_PORT=4001
-      - BASYX_AASSERVER_BACKEND=InMemory
-      - BASYX_AASSERVER_AASXUPLOAD_ENABLED=true
-      - BASYX_AASSERVER_REGISTRY_PATH=http://basyx-registry:4002/api/v1/registry
-    volumes:
-      - basyx_data:/data
+      - BASYX_BACKEND=InMemory
+      # Registers each shell at the registry, with the address other
+      # containers reach this server at.
+      - BASYX_AASREPOSITORY_FEATURE_REGISTRYINTEGRATION=http://basyx-registry:4002
+      - BASYX_EXTERNALURL=http://basyx-aas-server:4001
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:4001/shells"]
       interval: 30s
@@ -192,18 +251,18 @@ services:
     profiles:
       - dataspace
       - plc
+      - mnestix
 
-  # BaSyx AAS Registry - Service discovery for AAS instances
+  # BaSyx AAS Registry (BaSyx 2, in memory) - Service discovery for AAS instances
   basyx-registry:
-    image: eclipsebasyx/aas-registry:1.5.1
+    image: eclipsebasyx/aas-registry-log-mem:2.0.0-milestone-17
     container_name: basyx-registry
     ports:
-      - "4002:4002"
+      - "${BASYX_HOST_BIND:-127.0.0.1}:4002:4002"
     environment:
       - SERVER_PORT=4002
-      - BASYX_REGISTRY_BACKEND=InMemory
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:4002/api/v1/registry"]
+      test: ["CMD", "curl", "-f", "http://localhost:4002/shell-descriptors"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -213,14 +272,19 @@ services:
     profiles:
       - dataspace
       - plc
+      - mnestix
 
   # Digital Twin Registry (DTR) - Catena-X compliant twin registry
   dtr:
     image: tractusx/sldt-digital-twin-registry:0.4.3
     container_name: dtr
     ports:
-      - "4003:4003"
+      # Only this machine reaches the registry, because it accepts every request
+      - "${DTR_HOST_BIND:-127.0.0.1}:4003:4003"
     environment:
+      # The local profile of the image runs the registry without an identity
+      # provider. Every request is accepted, so this is for local use only.
+      - SPRING_PROFILES_ACTIVE=local
       - SERVER_PORT=4003
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-dataspace:5432/dtr
       - SPRING_DATASOURCE_USERNAME=dtr
@@ -234,7 +298,8 @@ services:
       postgres-dataspace:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:4003/actuator/health"]
+      # The image has wget and no curl
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:4003/actuator/health"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -249,7 +314,7 @@ services:
     image: hashicorp/vault:1.15
     container_name: vault
     ports:
-      - "${VAULT_HOST_PORT:-8200}:8200"
+      - "${VAULT_HOST_BIND:-127.0.0.1}:${VAULT_HOST_PORT:-8200}:8200"
     environment:
       - VAULT_DEV_ROOT_TOKEN_ID=dev-root-token
       - VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200
@@ -274,7 +339,7 @@ services:
     image: postgres:15-alpine
     container_name: postgres-dataspace
     ports:
-      - "5433:5432"
+      - "${DATASPACE_POSTGRES_HOST_BIND:-127.0.0.1}:5433:5432"
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres_password
@@ -298,11 +363,22 @@ services:
     image: tractusx/edc-controlplane-postgresql-hashicorp-vault:0.7.3
     container_name: edc-control-plane
     ports:
-      - "19192:19192"  # Management API
+      - "${EDC_MANAGEMENT_HOST_BIND:-127.0.0.1}:19192:19192"  # Management API
     environment:
       # EDC Identity
       - EDC_PARTICIPANT_ID=${EDC_PARTICIPANT_ID:-BPNL000000000001}
       - EDC_IDS_ID=urn:connector:edc-control-plane
+      - EDC_RUNTIME_ID=edc-control-plane
+      - EDC_HOSTNAME=edc-control-plane
+      # Identity. The control plane and the data plane do not start without
+      # these. The defaults are placeholders: with them the connector starts
+      # and serves its management API, and it cannot identify itself to
+      # another connector. Set them for a real dataspace.
+      - EDC_IAM_ISSUER_ID=${EDC_IAM_ISSUER_ID:-did:web:edc-control-plane}
+      - EDC_IAM_STS_OAUTH_CLIENT_ID=${EDC_IAM_STS_OAUTH_CLIENT_ID:-local-client}
+      - EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS=${EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS:-local-sts-client-secret}
+      - EDC_IAM_STS_DIM_URL=${EDC_IAM_STS_DIM_URL:-http://dim.invalid}
+      - TX_IAM_IATP_BDRS_SERVER_URL=${TX_IAM_IATP_BDRS_SERVER_URL:-http://bdrs.invalid}
       # API ports
       - WEB_HTTP_PORT=19191
       - WEB_HTTP_PATH=/api
@@ -317,11 +393,6 @@ services:
       # DSP Protocol
       - EDC_DSP_CALLBACK_ADDRESS=http://edc-control-plane:19193/protocol
       - EDC_IAM_STS_OAUTH_TOKEN_URL=${EDC_IAM_STS_OAUTH_TOKEN_URL:-http://edc-control-plane:19193/protocol/token}
-      # Data plane
-      - EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_URL=http://edc-data-plane:19291/api/dataplane/control
-      - EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_SOURCETYPES=HttpData
-      - EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_DESTINATIONTYPES=HttpProxy,HttpData
-      - EDC_DATAPLANE_SELECTOR_DEFAULTPLANE_PROPERTIES_PUBLICAPIURL=http://edc-data-plane:19291/public
       # Vault
       - EDC_VAULT_HASHICORP_URL=http://vault:8200
       - EDC_VAULT_HASHICORP_TOKEN=dev-root-token
@@ -330,6 +401,40 @@ services:
       - EDC_DATASOURCE_DEFAULT_URL=jdbc:postgresql://postgres-dataspace:5432/edc
       - EDC_DATASOURCE_DEFAULT_USER=edc
       - EDC_DATASOURCE_DEFAULT_PASSWORD=edc_password
+      # The EDC creates the tables of a store only when the store has a data
+      # source of its own with these four settings.
+      - EDC_DATASOURCE_ASSET_NAME=asset
+      - EDC_DATASOURCE_ASSET_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_ASSET_USER=edc
+      - EDC_DATASOURCE_ASSET_PASSWORD=edc_password
+      - EDC_DATASOURCE_CONTRACTDEFINITION_NAME=contractdefinition
+      - EDC_DATASOURCE_CONTRACTDEFINITION_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_CONTRACTDEFINITION_USER=edc
+      - EDC_DATASOURCE_CONTRACTDEFINITION_PASSWORD=edc_password
+      - EDC_DATASOURCE_CONTRACTNEGOTIATION_NAME=contractnegotiation
+      - EDC_DATASOURCE_CONTRACTNEGOTIATION_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_CONTRACTNEGOTIATION_USER=edc
+      - EDC_DATASOURCE_CONTRACTNEGOTIATION_PASSWORD=edc_password
+      - EDC_DATASOURCE_POLICY_NAME=policy
+      - EDC_DATASOURCE_POLICY_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_POLICY_USER=edc
+      - EDC_DATASOURCE_POLICY_PASSWORD=edc_password
+      - EDC_DATASOURCE_POLICY-MONITOR_NAME=policy-monitor
+      - EDC_DATASOURCE_POLICY-MONITOR_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_POLICY-MONITOR_USER=edc
+      - EDC_DATASOURCE_POLICY-MONITOR_PASSWORD=edc_password
+      - EDC_DATASOURCE_TRANSFERPROCESS_NAME=transferprocess
+      - EDC_DATASOURCE_TRANSFERPROCESS_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_TRANSFERPROCESS_USER=edc
+      - EDC_DATASOURCE_TRANSFERPROCESS_PASSWORD=edc_password
+      - EDC_DATASOURCE_BPN_NAME=bpn
+      - EDC_DATASOURCE_BPN_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_BPN_USER=edc
+      - EDC_DATASOURCE_BPN_PASSWORD=edc_password
+      - EDC_DATASOURCE_EDR_NAME=edr
+      - EDC_DATASOURCE_EDR_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_EDR_USER=edc
+      - EDC_DATASOURCE_EDR_PASSWORD=edc_password
       # API Key
       - EDC_API_AUTH_KEY=${EDC_API_KEY:-edc-api-key}
     depends_on:
@@ -338,7 +443,8 @@ services:
       postgres-dataspace:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:19192/management/v2/health"]
+      # The image has wget and no curl. The EDC serves its checks on the default port.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:19191/api/check/readiness"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -353,8 +459,18 @@ services:
     image: tractusx/edc-dataplane-hashicorp-vault:0.7.3
     container_name: edc-data-plane
     ports:
-      - "19291:19291"  # Public API
+      - "${EDC_PUBLIC_HOST_BIND:-127.0.0.1}:19291:19291"  # Public API
     environment:
+      # EDC Identity
+      - EDC_PARTICIPANT_ID=${EDC_PARTICIPANT_ID:-BPNL000000000001}
+      - EDC_RUNTIME_ID=edc-data-plane
+      - EDC_HOSTNAME=edc-data-plane
+      # Identity, as for the control plane
+      - EDC_IAM_ISSUER_ID=${EDC_IAM_ISSUER_ID:-did:web:edc-control-plane}
+      - EDC_IAM_STS_OAUTH_CLIENT_ID=${EDC_IAM_STS_OAUTH_CLIENT_ID:-local-client}
+      - EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS=${EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS:-local-sts-client-secret}
+      - EDC_IAM_STS_DIM_URL=${EDC_IAM_STS_DIM_URL:-http://dim.invalid}
+      - TX_IAM_IATP_BDRS_SERVER_URL=${TX_IAM_IATP_BDRS_SERVER_URL:-http://bdrs.invalid}
       # Data plane ports
       - WEB_HTTP_PORT=19290
       - WEB_HTTP_PATH=/api
@@ -362,18 +478,32 @@ services:
       - WEB_HTTP_PUBLIC_PATH=/public
       - WEB_HTTP_CONTROL_PORT=19292
       - WEB_HTTP_CONTROL_PATH=/control
-      # Control plane
+      # Control plane. The data plane registers itself there.
+      - EDC_DPF_SELECTOR_URL=http://edc-control-plane:19195/control/v1/dataplanes
       - EDC_CONTROLPLANE_VALIDATION_ENDPOINT=http://edc-control-plane:19195/control/token
       - EDC_IAM_STS_OAUTH_TOKEN_URL=${EDC_IAM_STS_OAUTH_TOKEN_URL:-http://edc-control-plane:19193/protocol/token}
       # Vault
       - EDC_VAULT_HASHICORP_URL=http://vault:8200
       - EDC_VAULT_HASHICORP_TOKEN=dev-root-token
       - EDC_VAULT_HASHICORP_HEALTH_CHECK_ENABLED=false
+      # PostgreSQL
+      - EDC_DATASOURCE_DEFAULT_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_DEFAULT_USER=edc
+      - EDC_DATASOURCE_DEFAULT_PASSWORD=edc_password
+      - EDC_DATASOURCE_DATAPLANE_NAME=dataplane
+      - EDC_DATASOURCE_DATAPLANE_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_DATAPLANE_USER=edc
+      - EDC_DATASOURCE_DATAPLANE_PASSWORD=edc_password
+      - EDC_DATASOURCE_ACCESSTOKENDATA_NAME=accesstokendata
+      - EDC_DATASOURCE_ACCESSTOKENDATA_URL=jdbc:postgresql://postgres-dataspace:5432/edc
+      - EDC_DATASOURCE_ACCESSTOKENDATA_USER=edc
+      - EDC_DATASOURCE_ACCESSTOKENDATA_PASSWORD=edc_password
     depends_on:
       edc-control-plane:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:19291/public/health"]
+      # The image has wget and no curl. The EDC serves its checks on the default port.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:19290/api/check/readiness"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -390,9 +520,17 @@ services:
     ports:
       - "${MNESTIX_HOST_BIND:-127.0.0.1}:${MNESTIX_HOST_PORT:-3001}:3000"
     environment:
+      # Mnestix does not start without a base64-encoded 32-byte key. The
+      # default is a local placeholder ("mnestix-local-development-key-00").
+      # Set MNESTIX_SECRET_ENC_KEY anywhere else.
+      - SECRET_ENC_KEY=${MNESTIX_SECRET_ENC_KEY:-bW5lc3RpeC1sb2NhbC1kZXZlbG9wbWVudC1rZXktMDA=}
+      # Without a session secret Mnestix shows no shells, also with sign-in
+      # off. Local placeholder; set MNESTIX_NEXTAUTH_SECRET anywhere else.
+      - NEXTAUTH_SECRET=${MNESTIX_NEXTAUTH_SECRET:-mnestix-local-development-session-secret}
       - AAS_REPO_API_URL=http://basyx-aas-server:4001
+      - SUBMODEL_REPO_API_URL=http://basyx-aas-server:4001
       - REGISTRY_API_URL=http://basyx-registry:4002
-      - SUBMODEL_REGISTRY_API_URL=http://basyx-registry:4002
+      - SUBMODEL_REGISTRY_API_URL=
       - DISCOVERY_API_URL=
       - AAS_LIST_FEATURE_FLAG=true
       - COMPARISON_FEATURE_FLAG=true
@@ -402,7 +540,8 @@ services:
       basyx-aas-server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      # The image has no curl; wget is part of its BusyBox.
+      test: ["CMD", "busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -424,7 +563,7 @@ services:
       dockerfile: Dockerfile
     container_name: plc4x-bridge
     ports:
-      - "8090:8090"
+      - "${PLC_BRIDGE_HOST_BIND:-127.0.0.1}:8090:8090"
     environment:
       # PLC Connection
       - PLC_CONNECTION_STRING=${PLC_CONNECTION_STRING:-simulated://127.0.0.1}
@@ -470,8 +609,6 @@ volumes:
   vault_data:
     driver: local
   postgres_dataspace_data:
-    driver: local
-  basyx_data:
     driver: local
 
 networks:

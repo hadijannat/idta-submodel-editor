@@ -8,6 +8,7 @@ and domain model transformations.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -236,7 +237,7 @@ class CatalogService:
         if connection_id in self._edc_clients:
             return self._edc_clients[connection_id]
 
-        connection = self.conn_manager.get_connection(connection_id)
+        connection = await asyncio.to_thread(self.conn_manager.get_connection, connection_id)
         if connection is None:
             raise CatalogServiceError(f"Connection not found: {connection_id}")
 
@@ -478,7 +479,10 @@ class CatalogService:
         )
 
         client = await self._get_edc_client(connection_id)
-        connection = self.conn_manager.get_connection(connection_id)
+        connection = await asyncio.to_thread(self.conn_manager.get_connection, connection_id)
+
+        if not connection or connection.disconnect_requested:
+            raise CatalogServiceError("Connection unavailable for negotiation")
 
         # Build offer structure for EDC
         offer = {
@@ -503,17 +507,21 @@ class CatalogService:
             raise CatalogServiceError("EDC did not return negotiation ID")
 
         # Create tracking record
-        negotiation = self.conn_manager.create_negotiation(
-            connection_id=connection_id,
-            asset_id=asset_id,
-            provider_bpn=provider_bpn or "unknown",
-            consumer_bpn=connection.bpn or "unknown",
-            metadata={
-                "edc_negotiation_id": edc_negotiation_id,
-                "offer_id": offer_id,
-                "provider_address": provider_address,
-            },
-        )
+        try:
+            negotiation = await asyncio.to_thread(
+                self.conn_manager.create_negotiation,
+                connection_id=connection_id,
+                asset_id=asset_id,
+                provider_bpn=provider_bpn or "unknown",
+                consumer_bpn=connection.bpn or "unknown",
+                metadata={
+                    "edc_negotiation_id": edc_negotiation_id,
+                    "offer_id": offer_id,
+                    "provider_address": provider_address,
+                },
+            )
+        except LookupError as exc:
+            raise CatalogServiceError("Connection closed during negotiation") from exc
 
         logger.info(
             "Created negotiation %s (EDC: %s)",
@@ -574,7 +582,10 @@ class CatalogService:
                     negotiation.agreement_id = agreement_id
                 negotiation.updated_at = datetime.now(timezone.utc)
 
-                self.conn_manager._save_negotiation(negotiation)
+                if not await asyncio.to_thread(
+                    self.conn_manager.refresh_negotiation, negotiation
+                ):
+                    return None
 
         except Exception as e:
             logger.warning("Failed to fetch EDC negotiation state: %s", e)

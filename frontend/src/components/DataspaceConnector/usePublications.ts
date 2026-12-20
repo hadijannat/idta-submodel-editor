@@ -15,7 +15,6 @@ import {
   type SubmodelPublication,
   type PublishSubmodelRequest,
   type PolicyConfig,
-  type PublicationStatus,
 } from '../../services/dataspaceApi';
 
 interface UsePublicationsOptions {
@@ -142,6 +141,10 @@ export function usePublications(
         setPublications((prev) => [publication, ...prev]);
         setActivePublication(publication);
 
+        if (response.queued === false) {
+          throw new Error(response.message);
+        }
+
         // Start polling for publication progress
         pollingRef.current = true;
         const finalPublication = await pollPublicationStatus(
@@ -182,35 +185,67 @@ export function usePublications(
     [onPublished, onError, stopPolling]
   );
 
-  // Unpublish a submodel
+  // Independent cancellations let several rows be withdrawn concurrently.
+  const withdrawals = useRef(new Map<string, AbortController>());
+  const stopWithdrawals = useCallback(() => {
+    withdrawals.current.forEach((request) => request.abort());
+    withdrawals.current.clear();
+  }, []);
+
   const unpublish = useCallback(
     async (publicationId: string) => {
+      withdrawals.current.get(publicationId)?.abort();
+      const request = new AbortController();
+      withdrawals.current.set(publicationId, request);
       setError(null);
-
-      try {
-        await deletePublication(publicationId);
-
-        // Update in list
+      const show = (change: Partial<SubmodelPublication>, confirmed = false) => {
+        if (request.signal.aborted) return;
         setPublications((prev) =>
-          prev.map((p) =>
-            p.publication_id === publicationId
-              ? { ...p, status: 'unpublished' as PublicationStatus }
-              : p
-          )
+          prev.map((p) => (p.publication_id === publicationId ? { ...p, ...change } : p))
         );
-
-        // Clear active if it was the unpublished one
-        if (activePublication?.publication_id === publicationId) {
-          setActivePublication(null);
+        setActivePublication((active) => {
+          if (active?.publication_id !== publicationId) return active;
+          return confirmed ? null : { ...active, ...change };
+        });
+      };
+      try {
+        const response = await deletePublication(publicationId);
+        if (request.signal.aborted) return;
+        const { status, queued, already_withdrawn: already } = response;
+        const rejected = queued === false && !already;
+        show({ status }, status === 'unpublished' && !rejected);
+        if (rejected || (status !== 'unpublishing' && status !== 'unpublished')) {
+          setError(response.message);
+          onError?.(response.message);
+          return;
+        }
+        if (status === 'unpublished') return;
+        const result = await pollPublicationStatus(
+          publicationId,
+          (p) => show(p, p.status === 'unpublished'),
+          2000,
+          60,
+          request.signal
+        );
+        if (request.signal.aborted) return;
+        show(result, result.status === 'unpublished');
+        if (result.status !== 'unpublished') {
+          const message = 'Withdrawal was not confirmed. Check the publication and retry.';
+          setError(message);
+          onError?.(message);
         }
       } catch (err) {
+        if (request.signal.aborted) return;
         const message = err instanceof Error ? err.message : 'Failed to unpublish';
         setError(message);
         onError?.(message);
         throw err;
+      } finally {
+        if (withdrawals.current.get(publicationId) === request)
+          withdrawals.current.delete(publicationId);
       }
     },
-    [activePublication, onError]
+    [onError]
   );
 
   // Refresh a publication's status
@@ -240,19 +275,21 @@ export function usePublications(
   // Reset state
   const reset = useCallback(() => {
     stopPolling();
+    stopWithdrawals();
     setPublications([]);
     setActivePublication(null);
     setIsLoading(false);
     setIsPublishing(false);
     setError(null);
-  }, [stopPolling]);
+  }, [stopPolling, stopWithdrawals]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       pollingRef.current = false;
+      stopWithdrawals();
     };
-  }, []);
+  }, [defaultConnectionId, stopWithdrawals]);
 
   return {
     // State

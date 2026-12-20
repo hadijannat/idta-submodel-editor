@@ -11,6 +11,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import type { SubmodelFormData } from '../../types/aas-elements';
+import type { DataspaceConnection } from '../../services/dataspaceApi';
 import { useDataspace } from './useDataspace';
 import EnvironmentSelector from './EnvironmentSelector';
 import EDCModeSelector from './EDCModeSelector';
@@ -18,16 +19,13 @@ import ConnectionStatus from './ConnectionStatus';
 
 interface OnboardingWizardProps {
   form?: UseFormReturn<SubmodelFormData>;
-  onConnected?: () => void;
+  onConnected?: (saved: DataspaceConnection) => void;
   onCancel?: () => void;
 }
 
 type WizardStep = 'environment' | 'edc-mode' | 'credentials' | 'connecting';
 
-export default function OnboardingWizard({
-  onConnected,
-  onCancel,
-}: OnboardingWizardProps) {
+export default function OnboardingWizard({ onConnected, onCancel }: OnboardingWizardProps) {
   const [step, setStep] = useState<WizardStep>('environment');
 
   const {
@@ -46,13 +44,12 @@ export default function OnboardingWizard({
     setBpn,
     setCredentials,
     connect,
+    reconnect,
     disconnect,
     loadConfig,
     reset,
   } = useDataspace({
-    onConnected: () => {
-      onConnected?.();
-    },
+    onConnected,
   });
 
   // Load configuration on mount
@@ -89,14 +86,15 @@ export default function OnboardingWizard({
     } else if (step === 'credentials') {
       setStep('edc-mode');
     } else if (step === 'connecting') {
-      disconnect();
+      if (connection) void disconnect();
+      else reset();
       if (requiresBpn || requiresCredentials) {
         setStep('credentials');
       } else {
         setStep('edc-mode');
       }
     }
-  }, [step, requiresBpn, requiresCredentials, disconnect]);
+  }, [step, requiresBpn, requiresCredentials, connection, disconnect, reset]);
 
   // Handle cancel
   const handleCancel = useCallback(() => {
@@ -135,9 +133,7 @@ export default function OnboardingWizard({
         <div
           className={`dataspace-wizard__step ${
             step === 'environment' ? 'dataspace-wizard__step--active' : ''
-          } ${
-            step !== 'environment' ? 'dataspace-wizard__step--completed' : ''
-          }`}
+          } ${step !== 'environment' ? 'dataspace-wizard__step--completed' : ''}`}
         >
           <span className="dataspace-wizard__step-number">1</span>
           <span className="dataspace-wizard__step-label">Environment</span>
@@ -147,9 +143,7 @@ export default function OnboardingWizard({
           className={`dataspace-wizard__step ${
             step === 'edc-mode' ? 'dataspace-wizard__step--active' : ''
           } ${
-            step !== 'environment' && step !== 'edc-mode'
-              ? 'dataspace-wizard__step--completed'
-              : ''
+            step !== 'environment' && step !== 'edc-mode' ? 'dataspace-wizard__step--completed' : ''
           }`}
         >
           <span className="dataspace-wizard__step-number">2</span>
@@ -161,9 +155,7 @@ export default function OnboardingWizard({
             <div
               className={`dataspace-wizard__step ${
                 step === 'credentials' ? 'dataspace-wizard__step--active' : ''
-              } ${
-                step === 'connecting' ? 'dataspace-wizard__step--completed' : ''
-              }`}
+              } ${step === 'connecting' ? 'dataspace-wizard__step--completed' : ''}`}
             >
               <span className="dataspace-wizard__step-number">3</span>
               <span className="dataspace-wizard__step-label">Credentials</span>
@@ -175,7 +167,7 @@ export default function OnboardingWizard({
           className={`dataspace-wizard__step ${
             step === 'connecting' ? 'dataspace-wizard__step--active' : ''
           } ${
-            connection?.status === 'connected'
+            !isConnecting && !error && connection?.status === 'connected'
               ? 'dataspace-wizard__step--completed'
               : ''
           }`}
@@ -193,8 +185,8 @@ export default function OnboardingWizard({
           <div className="dataspace-wizard__panel">
             <h3>Select Dataspace Environment</h3>
             <p className="dataspace-wizard__description">
-              Choose the dataspace environment you want to connect to. The sandbox
-              is recommended for testing and development.
+              Choose the dataspace environment you want to connect to. The sandbox is recommended
+              for testing and development.
             </p>
             <EnvironmentSelector
               environments={environments}
@@ -208,8 +200,7 @@ export default function OnboardingWizard({
           <div className="dataspace-wizard__panel">
             <h3>Choose EDC Integration</h3>
             <p className="dataspace-wizard__description">
-              Select how the Eclipse Data Connector should integrate with your AAS
-              infrastructure.
+              Select how the Eclipse Data Connector should integrate with your AAS infrastructure.
             </p>
             <EDCModeSelector
               modes={edcModes}
@@ -269,9 +260,7 @@ export default function OnboardingWizard({
                     id="clientSecret"
                     type="password"
                     value={credentials.client_secret || ''}
-                    onChange={(e) =>
-                      handleCredentialChange('client_secret', e.target.value)
-                    }
+                    onChange={(e) => handleCredentialChange('client_secret', e.target.value)}
                     placeholder="Enter client secret"
                     className="dataspace-wizard__input"
                   />
@@ -305,8 +294,7 @@ export default function OnboardingWizard({
                   <div className="dataspace-wizard__detail">
                     <span className="dataspace-wizard__detail-label">EDC Mode:</span>
                     <span className="dataspace-wizard__detail-value">
-                      {edcModes.find((m) => m.id === selectedEDCMode)?.name ||
-                        selectedEDCMode}
+                      {edcModes.find((m) => m.id === selectedEDCMode)?.name || selectedEDCMode}
                     </span>
                   </div>
                   {bpn && (
@@ -320,13 +308,13 @@ export default function OnboardingWizard({
             )}
 
             {error && (
-              <div className="dataspace-wizard__error">
+              <div className="dataspace-wizard__error" role="alert">
                 <span className="dataspace-wizard__error-icon">!</span>
                 <span className="dataspace-wizard__error-text">{error}</span>
               </div>
             )}
 
-            {connection?.status === 'connected' && (
+            {!isConnecting && !error && connection?.status === 'connected' && (
               <div className="dataspace-wizard__success">
                 <span className="dataspace-wizard__success-icon">&#10003;</span>
                 <span className="dataspace-wizard__success-text">
@@ -350,7 +338,7 @@ export default function OnboardingWizard({
           </button>
         )}
 
-        {step === 'connecting' && isConnecting && (
+        {step === 'connecting' && (isConnecting || error) && (
           <button
             type="button"
             className="dataspace-wizard__btn dataspace-wizard__btn--secondary"
@@ -379,28 +367,27 @@ export default function OnboardingWizard({
             onClick={handleNext}
             disabled={step === 'credentials' && !credentialsValid}
           >
-            {step === 'credentials' ||
-            (step === 'edc-mode' && !requiresBpn && !requiresCredentials)
+            {step === 'credentials' || (step === 'edc-mode' && !requiresBpn && !requiresCredentials)
               ? 'Connect'
               : 'Next'}
           </button>
         )}
 
-        {step === 'connecting' && connection?.status === 'connected' && (
+        {step === 'connecting' && !isConnecting && !error && connection?.status === 'connected' && (
           <button
             type="button"
             className="dataspace-wizard__btn dataspace-wizard__btn--primary"
-            onClick={onConnected}
+            onClick={() => onConnected?.(connection)}
           >
             Continue
           </button>
         )}
 
-        {step === 'connecting' && connection?.status === 'failed' && (
+        {step === 'connecting' && !isConnecting && error && (
           <button
             type="button"
             className="dataspace-wizard__btn dataspace-wizard__btn--primary"
-            onClick={() => connect()}
+            onClick={() => (connection ? reconnect() : connect())}
           >
             Retry
           </button>

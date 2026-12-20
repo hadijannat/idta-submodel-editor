@@ -20,9 +20,10 @@ public class BasyxConfig {
     private AasServerConfig aasServer = new AasServerConfig();
 
     /**
-     * Submodel endpoint template.
+     * Submodel endpoint template. {submodelId} and {shellId} are replaced by
+     * the Base64URL-encoded identifiers of a mapping.
      */
-    private String submodelEndpoint = "/shells/{shellId}/submodels/{submodelId}/submodel-elements";
+    private String submodelEndpoint = "/submodels/{submodelId}/submodel-elements";
 
     @Data
     public static class AasServerConfig {

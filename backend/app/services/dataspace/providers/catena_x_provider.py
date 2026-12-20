@@ -104,7 +104,7 @@ class CatenaXProvider(DataspaceProvider):
             from app.services.dataspace.health import DataspaceHealthChecker
 
             checker = DataspaceHealthChecker()
-            health_results = checker.check_connection(connection)
+            health_results = checker.check_connection(connection, secrets=secrets)
             all_healthy = all(r.healthy for r in health_results)
             if not all_healthy:
                 unhealthy = [r.component for r in health_results if not r.healthy]

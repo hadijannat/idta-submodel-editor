@@ -89,6 +89,7 @@ async def lifespan(app: FastAPI):
     settings.semantic_index_dir.mkdir(parents=True, exist_ok=True)
     settings.mapper_cache_dir.mkdir(parents=True, exist_ok=True)
     settings.magic_import_cache_dir.mkdir(parents=True, exist_ok=True)
+    settings_service.prepare_feature_flags(settings)
 
     # Create dataspace cache directory if feature is enabled. A switch stored
     # later needs no directory from here: the dataspace stores create theirs.

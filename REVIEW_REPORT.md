@@ -9,6 +9,516 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Dataspace withdrawal and retries · 2026-12-20
+
+**P1 · Resolved.** In `backend/app/routers/dataspace.py`, disconnect deleted
+records immediately after dispatch. A late worker found no publication.
+An unreachable broker also left nothing to retry. The API now keeps a
+disconnecting connection until every withdrawal is confirmed. Only the
+explicit local force option bypasses withdrawal. A failed cleanup keeps
+the parent available. When the broker refuses a retry, the API counts
+previously accepted withdrawals that can still finish as pending. The
+browser can keep checking them without another submission.
+
+**P1 · Resolved.** Requests and workers could overwrite a later operation
+or report unsupported remote work as complete. The storage and task code in
+`backend/app/services/dataspace/` checks operation IDs and revisions, uses
+shared file locks and rejects placeholder providers. Authenticated users
+need a matching owner. Current jobs disabled before execution record a
+retryable failure without contacting the provider.
+
+**P1 · Resolved.** An EDC health probe could send the deployment key to an
+old URL after an endpoint change. Both modes now check the configured base
+before any request with that key. The wizard also isolates the next
+connection from an earlier cancellation, including late delete responses.
+
+**P2 · Resolved.** Authentication can resume on redelivery only for the
+same saved operation ID. A disabled worker records a retryable failure.
+Policy dates now survive JSON storage, broker refusal, retry and worker
+completion. The publications list applies owner and query filters before
+limiting results and preserves forbidden responses. The task import guard
+retains only the router syntax tree after collecting imports.
+
+**P2 · Resolved.** The connector discarded failed submissions, including a
+refusal with HTTP 200. The hooks in `frontend/src/components/DataspaceConnector/`
+track the saved connection, check queue acceptance separately from status
+and offer retries. Request and confirmation have distinct audit events.
+
+**Evidence.** `backend/tests/dataspace/test_withdrawal.py` exercises the HTTP
+routes, persisted records and task bodies, including rollback, a second
+process, a disabled worker and incomplete storage. The connector tests cover
+saved state, refusal, cancellation and pending, failed and confirmed jobs.
+A local Chromium session with a real API, Redis and Celery kept one job
+over a reload with the worker offline. Starting the worker allowed the
+client to finish the disconnect. The registration was a synthetic sandbox
+example. The HTTP 200 refusal in the browser was injected. No partner
+exchange or multi-node filesystem has been verified.
+
+**Follow-up review.** On the first local candidate, the following failures
+were reproduced and covered with regression tests.
+
+- **P1 · Resolved.** Directory enumeration could hide a permissions error.
+  `connection_manager.py` now propagates failed scans, removes transfer records
+  before the parent and preserves the parent if cleanup fails. Transfer,
+  negotiation and audit detail handlers check ownership of the parent.
+- **P1 · Resolved.** An AAS extension probe could redirect an API key.
+  `health.py` accepts direct 2xx replies. Both management and extension tests
+  exercise redirects. The optional Compose services bind to loopback by
+  default. `.github/scripts/test_dataspace_compose.py` renders defaults and
+  an explicit management binding without starting services.
+- **P1 · Resolved.** A slow probe or lock wait could block unrelated API
+  requests. Both routes run synchronous health probes in threads. Long
+  storage operations and rollback run off the event loop. Tests issue
+  concurrent requests while the other operation is still waiting.
+- **P1 · Resolved.** A refused PUT could return the old published status.
+  The response now reports the submission separately. The TypeScript
+  client rejects a refused update even on HTTP 200. Tests cover refusal
+  followed by retry and check that only the second payload is saved.
+  A refused transfer start or termination now returns HTTP 503 and a failed
+  audit event. Tests check that a refused stop preserves the prior state.
+- **P2 · Resolved.** The Kubernetes address checker decodes Secret data
+  before checking references. Tests cover encoded and literal values,
+  precedence and redaction. Task tests resolve aliases and check dispatch
+  ownership, arguments and awaiting without counting syntax occurrences.
+
+**Second follow-up review.** Each case has a regression test.
+
+- **P1 · Resolved.** A negotiation could start while disconnecting and a
+  late response could recreate a deleted record. The API now serializes
+  negotiation initiation with disconnect. The store verifies the parent
+  under lock and refuses to restore deleted children on refresh.
+- **P1 · Resolved.** Scrubbing old credentials could stall the event loop.
+  Reads that may perform a locked migration run in a thread or inside an
+  asynchronously acquired transaction. The list and detail tests hold the
+  lock, make an unrelated request and verify a concurrent edit survives.
+- **P1 · Resolved.** Onboarding could report success before a health probe
+  ended, or leave the wizard busy after a refusal or degraded result.
+  The API reports queue acceptance and the worker checks the attempt ID.
+  UI tests exercise retry with the saved ID, reload, cancellation and
+  success callbacks. The Docker job also checks loopback bindings when
+  Compose changes without workflow changes.
+
+**Final verification findings.**
+
+- **P1 · Resolved.** A transport error could quote a malformed API key
+  in a health response. Health probes and worker results now use safe
+  messages. New state files and atomic replacements use private permissions.
+  Tests verify response, log, persisted error and file mode behavior.
+- **P1 · Resolved.** A late health result could overwrite newer onboarding.
+  Both scheduled and targeted probes check revisions and skip active jobs.
+  The panel resumes polling the saved ID after reload. Lifecycle and
+  withdrawal tests share an isolated store and HTTP client.
+- **P2 · Resolved.** Disconnect polls now count registrations one at a time.
+  They retain the locked, complete check, with no form collection or sort.
+  The scan still reads the full directory. Large shared stores need a
+  representative filesystem benchmark.
+- **P2 · Resolved.** Missing command and argument variables now fail the
+  rendered manifest check. In the local Compose profile, Mnestix listened
+  on IPv4 while BusyBox tried IPv6 for localhost. Its probe now uses the
+  IPv4 loopback address. The Java bridge uses Spring's JSON mapper for
+  the BaSyx scalar body. HTTP tests include Unicode and control characters.
+
+- **P1 · Resolved.** A refused edit could restore a pending publication
+  while the first submission also failed. The POST handler now reserves
+  the publication lock before exposing the new row. The regression test
+  overlaps two refusals and then completes a retry.
+- **P1 · Resolved.** An empty audit filter could expose other connections.
+  The API rejects it and applies the owner's scope before counting or paging.
+- **P2 · Resolved.** A delayed sandbox transfer task could reverse a terminal
+  result. Start and stop now share a record lock, preserve the first result
+  and avoid duplicate terminal audit events.
+
+- **P1 · Resolved.** A dataspace startup could consume stored Magic Import
+  work from the default Celery queue. The API and Beat now route each family
+  to a dedicated queue. Each Compose worker subscribes to its queue only.
+  The dataspace worker mounts the dataspace cache subdirectory without
+  stored AI credentials or PDF files. A disabled Magic Import job cannot
+  open a PDF, resolve provider credentials or remove expired imports.
+- **P2 · Resolved.** If the initial transfer dispatch failed while a stop
+  was in flight, the API could still record a successful stop. A regression
+  test overlaps the submissions and verifies the failure is the only event.
+
+- **P1 · Resolved.** A first-run PDF volume was owned by root. The image
+  seeds the directory for the application user. The Docker job checks a
+  write into a fresh nested volume without elevated privileges.
+- **P2 · Resolved.** A stored connection could accept a second spelling
+  of its ID, so a child would escape a disconnect scan. The store now
+  requires the exact persisted ID. Old onboarding jobs without a revision
+  can resume only a connection still in the connecting state.
+
+The following entry records the earlier review. This entry supersedes its
+open findings on withdrawal order, competing writes, disabled publication
+jobs, rejected transfer dispatch and placeholder success. The separate Kubernetes integration remains
+outside this change.
+
+### Dataspace background tasks · 2026-12-18
+
+**P1 · Dataspace.** Creating or reconnecting a connection, publishing a
+submodel and updating a publication queued tasks under names that
+`backend/app/services/dataspace/tasks.py` does not define. The import error
+was caught and logged as "Celery unavailable". The request returned 201 or
+200, and the record stayed connecting, pending or updating. A local backend
+with Redis and a running worker reproduced it on all four routes: the
+worker received no task.
+The routes now queue `onboard_to_dataspace`, `register_asset_task` and a new
+`update_publication_task`. `publish_submodel` was not used for publishing. It
+takes a connection ID and a configuration, creates a second registration,
+and calls a fetcher method that does not exist, so it fails on every call.
+The update route dropped the new form data. It now stores it with the
+registration.
+The eight places in the router that queue a dataspace task use one function.
+It tolerates only a task queue that cannot be reached. The request then
+still succeeds, and the answer to connecting, reconnecting and publishing
+says that the work was not started. A wrong task name or wrong arguments
+fail the request. With Redis as result store, as in Docker Compose, Celery
+reports an unreachable Redis as a `RuntimeError` after about 19 seconds. The
+function recognises it by its cause.
+Tests fail if a module imports a name that the tasks module does not define
+as a task, or if a route passes arguments its task does not take. Of the new
+tests, 37 fail on the earlier code. With the same local backend, Redis and
+worker, the four routes now end as connected and published.
+**P2 · Open · Dataspace.** Nine findings are left as they are.
+The tasks give the provider only the identifiers of a publication. The
+stored form data is not turned into a submodel or sent, the sandbox provider
+simulates the registration, and the Catena-X provider is a placeholder. The
+status published therefore means that the provider call returned.
+A provider has no operation to update an asset, so an update registers the
+publication again. The sandbox provider then issues new asset IDs.
+Docker Compose started its only Celery worker with the `magic-import`
+profile. It now starts it with the `dataspace` profile as well, and the
+worker gets `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend
+does. The Kubernetes manifests have no worker. Without a worker the tasks
+wait in Redis.
+While Redis is unreachable, each request that queues a task waits about 19
+seconds. Unpublishing and transfers queue in the same way.
+A task that starts while dataspace is switched off returns without a change,
+so a publication whose update was queued stays updating. The tasks of the
+switch change do the same with their records.
+An update task and an unpublish task of the same publication can finish in
+either order, and the later write wins. The stored files have no lock, so
+tasks and several backend processes write without one. The update route also
+accepts a publication in any status.
+Disconnecting with `unpublish_all` queues the unpublish tasks and deletes
+the connection and its publications in the same request. A task that starts
+after that finds no record and unpublishes nothing. The earlier code has the
+same order.
+The two transfer routes still answer as if the task was queued when the
+queue is unreachable.
+The dataspace component of the Kubernetes manifests is not switched on in
+the base or in an overlay. Its addresses did not follow the `namePrefix` of
+an overlay, and its Mnestix deployment named
+`mnestix/mnestix-browser:3.2.1`, a tag the image registry does not list.
+Both are fixed. The last two findings of this entry describe the changes.
+Five other parts of the component do not work, with or without a prefix.
+The two EDC deployments name images on `ghcr.io` that the registry refuses
+without sign-in. Compose takes the same images from Docker Hub. Started
+with those, both EDC containers stop on a missing
+`edc.iam.sts.oauth.token.url`. The DTR reaches Postgres and is refused: the
+init script of Postgres creates its user with the password `dtr_password`,
+and `dataspace-secrets` holds another. The backend deployment has no
+dataspace setting, so it would use its default addresses, which have no
+prefix. And the component adds its label `app.kubernetes.io/part-of:
+dataspace` to every resource of the overlay, also to the selectors of the
+backend and frontend deployments. A selector cannot be changed, so
+switching the component on where these deployments exist is refused. The
+cluster refused it for the backend.
+**P2 · Dataspace.** The EDC health checks asked for paths the EDC does not
+serve. The EDC containers were started from the Compose file with further
+fictional settings from a file outside the repository. The control plane
+answered 404 to `/health`, `/actuator/health` and `/` on its management
+port, with and without the API key, so the backend counted a running EDC as
+unhealthy. The backend now sends one asset query to the management API with
+the API key from Vault, or else `EDC_API_KEY`. Against that container it
+reports healthy with the right key, and it names a missing or a rejected
+key. The earlier code reports HTTP 404 in all three cases. With a local
+backend and worker, that EDC and a stub for the DTR, a sandbox connection
+ends as connected with the key and as degraded without it. Compose now gives
+`EDC_API_KEY` to the backend and the worker, with the default of the EDC.
+The Compose health checks of both EDC containers ran `curl`, which the
+images do not contain, against paths that answer 404 and 401. They now run
+`wget` against the readiness path on the default port, and both containers
+become healthy. The two EDC addresses in the end-to-end helper answered 404.
+The new ones answer 401, which the helper counts as running.
+**P1 · Dataspace.** The reconnect route did not check the owner of the
+connection. With sign-in on, a signed-in user could reconnect the connection
+of another user. On the earlier code that reset its status. With the task
+queued, it also ran onboarding with the credentials stored for that
+connection. The route now answers 403, as the other connection routes do.
+**P2 · Dataspace.** Four more findings of the review are fixed.
+Queueing ran inside the event loop. With nothing listening on the Redis
+port, a health request sent two seconds after a connection request waited
+17.1 seconds. Queueing now runs in a thread, and the same health request is
+answered in 4 milliseconds. The connection request still waits 19 seconds.
+A test fails if a route does not await the call, which would queue nothing.
+The connection manager ignored an error message of None, so an earlier error
+stayed. A connection that was degraded and then reconnected showed connected
+beside "Some health checks failed". None now clears the stored error of a
+connection or a registration, and leaving the argument out keeps it. The
+same run now ends as connected without an error, and a successful update
+clears the error of a failed one.
+The EDC check counted a redirect as healthy. It now counts only an answered
+query, and it does not follow a redirect, which would carry the API key to
+another address.
+The connect step of the Catena-X provider ran the health checks without the
+credentials of the connection, so the EDC check had only `EDC_API_KEY`. It
+now passes them on.
+**P2 · Dataspace.** With the queue unreachable, three routes still looked
+successful. A published publication was used, and Redis was stopped.
+The update route left the publication updating with the new form data, and
+its response has no message. It now puts the earlier status and form data
+back, so the response shows the publication as it was.
+The unpublish route left the publication unpublishing and answered
+"unpublish initiated". It now puts the earlier status back, says that
+unpublishing was not started, and records the audit event as failed.
+Disconnecting with `unpublish_all` counted every active publication as
+unpublished. It now counts the tasks it queued and says for how many
+publications unpublishing was not started. The connection is still removed.
+Since queueing runs in a thread, a record can be deleted while a request
+waits. Reconnecting and updating then answered 500. They now answer 404.
+**P2 · Dataspace.** Putting the earlier status back could store the wrong
+one. With Redis stopped, a second update was sent two seconds after the
+first. The second request read the status the first had stored, which was
+updating, and put that back after the first had put back published. The
+publication stayed updating with the form data of the first request. The
+update and unpublish routes now hold one lock for each publication from
+reading it until the status is put back, so the second request waits for
+the first. The same run now ends as published with the earlier form data,
+and the second request waits 36 seconds, not 19.
+A task queued earlier can end while a request waits. The routes then put
+back the status from before that task ended. They now read the publication
+again and keep a status that is no longer the one they stored.
+The lock orders the requests of one backend process. Docker Compose starts
+one. The Kubernetes manifests start three backend replicas, and requests
+that reach different replicas are not ordered.
+A reconnect that was not queued left the connection connecting, with its
+earlier error cleared. The route now puts the earlier status and error
+back in the same way. A new connection and a new publication have no
+earlier status. They keep configuring and pending, and the response says
+that the work was not started.
+**P2 · Dataspace.** Four more findings of the review are fixed.
+After an unpublish that was not queued, the editor still showed the
+publication as unpublished, because it ignored the answer. It now keeps the
+status the backend returns and shows the message.
+Disconnecting read the newest 100 publications of a connection. An active
+publication beyond those got no unpublish task, did not count for the
+refusal without `force`, and was deleted with the connection. The route now
+reads all of them.
+The connection manager wrote a record by emptying its file and writing it
+again. The backend and the worker read these files while the other writes
+them, and a reader that found half a record failed. With the tasks queued,
+the two now run at the same time. Connections and publications are written
+to a second file that replaces the first in one step.
+An unpublish that was not queued, for a publication deleted during the
+wait, advised to try again. It now answers 404.
+**P2 · Dataspace.** The DTR and the EDC of Docker Compose did not start, so
+a sandbox connection could not become connected, and publishing needs a
+connected connection. The services were started with Docker from the
+Compose file alone.
+The DTR stopped on a missing `JwtDecoder`. It now runs with the `local`
+profile of its image, which needs no identity provider and accepts every
+request. Its port is therefore published on `127.0.0.1` only. Its health
+check ran `curl`, which the image does not contain, and now runs `wget`.
+The EDC control plane and data plane (Tractus-X EDC 0.7.3) stopped on five
+missing identity settings, one after the other. They now get placeholders
+that can be set from the environment. With the placeholders the EDC serves
+its management API and cannot get a token for another connector. The
+control plane created no database tables, because each store needs a data
+source of its own, and the data plane had no database and no address of
+the control plane to register at. Both are set now, and four deprecated
+settings that named a data plane address that does not exist are removed.
+From empty volumes, Vault, Postgres, the DTR and both EDC containers become
+healthy in 33 seconds, and again after a restart on the same volumes.
+Neither EDC log has a line of level SEVERE, and the control plane lists the
+data plane as available. With a local backend and worker against these
+containers, a sandbox connection ends as connected and a publication as
+published.
+**P2 · Dataspace.** The BaSyx services of Docker Compose did not start.
+The registry (`eclipsebasyx/aas-registry:1.5.1`) listened on port 4000 under
+`/registry`, and Compose checked port 4002. It never became healthy, the
+AAS server was not started, and `docker compose --profile dataspace up -d`
+ended with an error. Both images ignore the names Compose set
+(`SERVER_PORT`, `BASYX_...`).
+With the names of BaSyx 1.5.1 both containers became healthy. The PLC bridge
+and Mnestix still could not use them: the bridge and the policy builder of
+the backend use the paths of AAS Part 2 version 3, Mnestix 2 reads that API,
+and a 1.5.1 server stores the earlier metamodel. Compose therefore runs
+BaSyx 2 now: `aas-environment` and `aas-registry-log-mem`, both
+`2.0.0-milestone-17`, on the same ports and service names. The registry
+path in its health check, in the end-to-end helper and in the CI wait
+changed from `/api/v1/registry` to `/shell-descriptors`. A fictional shell
+stored on the server appears in the registry with
+`http://basyx-aas-server:4001`, and another container can open that address.
+**P2 · PLC bridge.** The bridge could not write a value to either BaSyx
+generation. It sent `PATCH
+/shells/{id}/submodels/{id}/submodel-elements/{path}/$value` with the body
+`{"value": 22.5}`. BaSyx 1.5.1 and BaSyx 2 answer 404 on that path, and
+BaSyx 2 answers 500 to that body on the path it does serve. The bridge now
+writes to `/submodels/{id}/submodel-elements/{path}/$value` and sends the
+value as a JSON string, which BaSyx 2 answers with 204. The path comes from
+`basyx.submodel-endpoint`, which the code read from the settings and did
+not use. Four of the six new tests fail on the earlier code.
+With BaSyx 2 from the Compose file, a simulated PLC and two mappings, the
+values on the server changed within two seconds: 14 writes, none failed. The
+same ran with the built bridge in its runtime image on the Compose network.
+A mapping to a missing element is reported as not found.
+**P2 · Dataspace.** Mnestix did not start. With BaSyx healthy, Compose got
+as far as starting it, and the container (`mnestix/mnestix-browser:2.1.1`)
+exited with `SECRET_ENC_KEY is required`. With a key it started, showed no
+shell and logged `NO_SECRET` from `next-auth`. Its health check ran `curl`,
+which the image does not contain. Compose now sets
+a placeholder for the key and for the secret, each replaceable from the
+environment (`MNESTIX_SECRET_ENC_KEY`, `MNESTIX_NEXTAUTH_SECRET`), names the
+BaSyx server as submodel repository, and checks health with the `wget` of
+the image. Both placeholders are readable in the repository, and the docs
+say so. In a browser, Mnestix lists the fictional shell and shows its
+submodel with the value of a property.
+`docker compose --profile mnestix config` failed, because Mnestix depends
+on the AAS server and that was not in the profile. Both BaSyx services are
+now in it, and `config` is valid for each of the five profiles and without
+one. From empty volumes, the nine services of the `dataspace` and `mnestix`
+profiles that run from public images become healthy in 44 seconds, and the
+BaSyx services through the `plc` profile in 27 seconds.
+The Celery worker of Compose inherited the health check of the backend
+image, which asks an HTTP port the worker does not open, so a working
+worker would be reported as unhealthy. Compose now asks the worker with
+`celery inspect ping`. Against a local worker and the Redis of Compose the
+command exits with 0, and with 69 when no worker runs. It was not run inside
+the worker container, because the image could not be built.
+**P2 · Dataspace.** The BaSyx part of the Kubernetes manifests could not
+start. The AAS server named `eclipsebasyx/aas-server:2.0.0-SNAPSHOT`, a tag
+the image registry does not list, and both probes of the registry asked for
+`/api/v1/registry`, which the BaSyx 2 registry answers with 500. The
+manifests now name the two images Compose runs (`aas-environment` and
+`aas-registry-log-mem`, both `2.0.0-milestone-17`) with the same settings,
+three of them read from `dataspace-config`, and probe the registry on
+`/shell-descriptors`.
+The server mounted a claim of 5Gi at `/data`. The image has no such
+directory and keeps its data in memory: after a restart the server had no
+shell and the registry no descriptor. The mount and the claim are removed,
+and so is the unused volume of the same kind in Compose. The docs say that
+a restart empties both.
+With the CPU limit of the manifest the registry needed 45 to 62 seconds to
+answer in five local runs, and its liveness probe alone restarts a
+container that does not answer by second 50. The registry has a startup
+probe now.
+No cluster was run. `kind` created its node, and the container runtime
+inside the node could not start a pod in the sandbox. Instead, `kubectl
+kustomize` renders the base, both overlays and, in a copy, the production
+overlay with the component switched on, and every rendered resource is
+valid for the schemas of Kubernetes 1.31. Both containers were started with
+Docker from the rendered deployments, with the image, the settings and the
+CPU and memory limits of the manifest, and the probes were replayed with
+their timing: the server passed its startup probe after 30 seconds and the
+registry after 45, and no probe would have restarted a container. A
+fictional shell stored on the server appears in the registry with
+`http://basyx-aas-server:4001`.
+**P2 · Dataspace.** The Mnestix deployment of the Kubernetes manifests
+could not start. It named `mnestix/mnestix-browser:3.2.1`, and `docker
+manifest inspect` answers "no such manifest" for that tag and lists `2.1.1`.
+It set neither `SECRET_ENC_KEY` nor `NEXTAUTH_SECRET`, it set no
+`SUBMODEL_REPO_API_URL`, and it named the AAS registry as submodel registry.
+The deployment now names `2.1.1` with the settings of Compose: the BaSyx
+server as AAS repository and submodel repository, the BaSyx registry as AAS
+registry, and no submodel registry. It reads the key and the session secret
+from two new keys of the Secret `dataspace-secrets`
+(`MNESTIX_SECRET_ENC_KEY`, `MNESTIX_NEXTAUTH_SECRET`). The file sets the two
+placeholders of Compose. Both are readable in the repository, and the docs
+say that every cluster other than a local test must replace them.
+The probes are unchanged. They are `httpGet` probes on `/`, which need no
+tool in the image. Mnestix answers `/` with a redirect to `/en`, and the
+probe counts that as a success.
+A cluster was run for this finding. `kind` had not started a pod because the
+sandbox does not let a process lower its OOM score, which containerd does
+for every pod. With `restrict_oom_score_adj` set for containerd in the
+`kind` configuration, the node became ready. The three images were loaded
+into the node. From the rendered base with the component switched on, the
+BaSyx and Mnestix deployments and services, `dataspace-config` and
+`dataspace-secrets` were applied.
+With the earlier settings and only the tag corrected, the Mnestix pod
+restarted three times in 90 seconds with `SECRET_ENC_KEY is required`.
+With the changed manifests the three pods became ready within 71
+seconds in two runs from an empty namespace, without a restart, and the
+CPU and memory limits of the manifests applied to the containers. In five
+further starts Mnestix listened after 11 to 12 seconds and was ready after
+18 to 23. Its liveness probe allows 60, so it has no startup probe.
+In a browser, Mnestix lists a fictional shell stored on the BaSyx server and
+shows its submodel with the values of two properties. It did the same after
+both values of the Secret had been replaced in the cluster with generated
+ones.
+Two counter-checks ran in the same cluster. Without `NEXTAUTH_SECRET`,
+Mnestix lists no shell and logs `NO_SECRET`. With the earlier addresses, it
+lists the shell and shows its submodel as a link it cannot resolve.
+`kubectl kustomize` renders the base and both overlays, and in copies each
+of the three with the component switched on. Every rendered resource is
+valid for the schemas of Kubernetes 1.31, and each setting of the rendered
+Mnestix deployment names a key that the rendered ConfigMap or Secret has.
+**P2 · Dataspace.** With the dataspace component switched on in an
+overlay, no address of the component followed the `namePrefix`. kustomize
+renames a Service and each field that holds its name. It does not rename a
+name inside a longer text such as `http://basyx-registry:4002`. The rendered
+production and development overlays each held 29 such addresses: 16 in
+`dataspace-config` and 13 in the settings of five deployments. In a `kind`
+cluster with the production overlay all pods ran, storing a shell on the
+BaSyx server answered 500 ("Unable to link the element ... with the
+Registry"), and Mnestix listed nothing.
+`dataspace-config` now holds one key for each Service of the component with
+the name alone (`BASYX_REGISTRY_HOST` and seven more). A rule in
+`kubernetes/base/dataspace/name-reference.yaml` tells kustomize that these
+keys name Services, so it renames the values with the Services, for any
+prefix or suffix. The five deployments read the keys and build their
+addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. Kubernetes
+fills in the name when it starts the container. The 15 keys that held a
+whole address are removed. Four of them were read by a deployment, and
+eleven by nothing in the manifests.
+`.github/scripts/check_kubernetes_addresses.py` renders the base and both
+overlays, as they are and with the component switched on in a copy. It
+expands the settings of each rendered deployment as Kubernetes does and
+compares every host with the rendered Services. It reports 29 wrong
+addresses for each overlay before the change and none after. The CI job
+`kubernetes-manifests` runs it on every pull request. The
+renders without the component are unchanged byte for byte, and every
+rendered resource is valid for the schemas of Kubernetes 1.31.
+In the cluster, with the production overlay, a shell stored on the server
+is registered under `http://prod-basyx-aas-server:4001`, and Mnestix lists
+it and shows its submodel with the values of two properties. The same ran
+with the development overlay (`dev-`) and with the base without a prefix.
+The settings of the five deployments were also given to test pods, so that
+Kubernetes filled them in: each of the 13 addresses named a Service with
+the prefix and resolved to it. Postgres and Vault ran under their new
+names, and the DTR reached Postgres there. The DTR and the EDC do not run,
+for the reasons in the open finding above. For this run the EDC images
+came from Docker Hub.
+**P2 · CI.** The script that checks the Kubernetes addresses could show a
+value of a Secret in the CI log. It reported a wrong address with the whole
+setting, with every `$(NAME)` filled in, also from a Secret, and it listed a
+host found in a Secret among the hosts outside the manifests. CodeQL
+reported the line that prints the messages. The Secrets of the repository
+hold placeholders, and the script renders only files of the repository, so
+no log held more than the repository does.
+A setting that reads a Secret is now reported by its deployment, container
+and variable, a setting built from one is shown as the manifest writes it,
+and a host from such a value is not listed. The script also took the user
+name of an address such as `postgresql://user:password@host` for its host,
+so it did not check that host. It now does. The four new tests fail on the
+earlier script, and the script reports the same counts for the manifests as
+before.
+With the values gone, CodeQL still reported the line. Run locally, its
+query follows the name of a Secret and of its key from the `secretKeyRef`
+of a deployment into the messages. Those names are no secret. The messages
+no longer hold them either, and the query then reports nothing for the
+scripts in `.github/scripts`.
+Not checked: the DTR and the EDC of the Kubernetes component beyond the
+start that fails, and the backend against the component.
+Also not checked: the
+Catena-X provider, the `aas-extension` mode, which keeps the earlier paths,
+and the end-to-end helper, which was not run. The backend, worker and PLC
+bridge images of Docker Compose were not built: in the sandbox the image
+builds cannot verify the certificate of the package index. The bridge was
+built with Maven outside Docker. The rest of the PLC bridge page of the docs
+was not compared with the code. `docker compose config` lists the worker
+for the `dataspace` and `magic-import` profiles and not without a profile,
+and gives the worker and the backend the same four values.
+
 ### Benchmarks and interoperability checks · 2026-12-20
 
 **P3 · Supplier Studio evidence.** Earlier measurements were manual. A

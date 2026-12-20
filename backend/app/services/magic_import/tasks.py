@@ -22,8 +22,6 @@ import logging
 import re
 import time
 
-from celery import shared_task
-
 from app.config import get_settings
 from app.metrics import (
     magic_import_job_duration_seconds,
@@ -39,11 +37,12 @@ from app.schemas.magic_import import (
     ValidationResult,
     Snippet,
 )
+from celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 
 
-@shared_task(bind=True, name="magic_import.process_job")
+@celery_app.task(bind=True, name="magic_import.process_job")
 def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> dict:
     """
     Main orchestrator task for Magic Import processing.
@@ -59,6 +58,18 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         Result summary dictionary
     """
     from app.services.magic_import.job_manager import JobManager
+
+    # An operator can disable processing while a job is still in Redis.
+    # Check before loading credentials, looking up a PDF or starting inference.
+    settings = get_settings()
+    job_manager = JobManager()
+    if not settings.magic_import_enabled:
+        reason = "Magic Import is disabled"
+        existing = job_manager.get_job(job_id)
+        if existing and existing.status not in (JobStatus.DONE, JobStatus.FAILED):
+            job_manager.update_job_status(job_id, JobStatus.FAILED, error_message=reason)
+        return {"skipped": True, "error": reason, "job_id": job_id}
+
     from app.services.magic_import.pdf_indexer import PDFIndexer
     from app.services.magic_import.ocr import OCRProcessor
     from app.services.magic_import.schema_resolver import SchemaResolver
@@ -69,7 +80,6 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
     from app.services.magic_import.table_extractor import TableExtractor
     from app.services.magic_import.rules_engine import RulesEngine
 
-    settings = get_settings()
     from app.services import settings_service
     llm_settings = (
         settings_service.load_llm_settings()
@@ -88,7 +98,6 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
     )
     active_provider = settings_service.get_effective_provider()
     active_model = settings_service.get_effective_model(active_provider)
-    job_manager = JobManager()
     start_time = time.time()
 
     # Load job
@@ -828,11 +837,13 @@ def _compute_mismatch_diagnostics(
     return mismatch_suspected, reasons
 
 
-@shared_task(name="magic_import.cleanup_expired")
+@celery_app.task(name="magic_import.cleanup_expired")
 def cleanup_expired_jobs() -> dict:
     """Periodic task to clean up expired jobs."""
     from app.services.magic_import.job_manager import JobManager
 
+    if not get_settings().magic_import_enabled:
+        return {"skipped": True, "deleted_count": 0}
     job_manager = JobManager()
     deleted = job_manager.cleanup_expired_jobs()
     return {"deleted_count": deleted}

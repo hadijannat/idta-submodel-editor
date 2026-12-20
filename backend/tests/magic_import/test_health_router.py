@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 import types
 
+import pytest
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -18,7 +20,16 @@ def _build_app() -> FastAPI:
     return app
 
 
-def test_magic_import_health_sets_celery_available_true_on_ping(monkeypatch):
+@pytest.mark.parametrize(
+    ("queues", "available"),
+    [
+        ({"worker": [{"name": "magic-import"}]}, True),
+        ({"dataspace": [{"name": "dataspace"}]}, False),
+        ({"both": [{"name": "dataspace"}, {"name": "magic-import"}]}, True),
+        (None, False),
+    ],
+)
+def test_magic_import_health_checks_for_a_consumer(monkeypatch, queues, available):
     settings = Settings(
         magic_import_enabled=True,
         magic_import_llm_provider="openai",
@@ -28,11 +39,13 @@ def test_magic_import_health_sets_celery_available_true_on_ping(monkeypatch):
 
     class _Control:
         @staticmethod
-        def ping(timeout: float):
+        def inspect(timeout: float):
             assert timeout == 1.0
-            return [{"worker": "pong"}]
+            return types.SimpleNamespace(active_queues=lambda: queues)
 
-    fake_module = types.SimpleNamespace(celery_app=types.SimpleNamespace(control=_Control()))
+    fake_module = types.SimpleNamespace(
+        celery_app=types.SimpleNamespace(control=_Control())
+    )
     monkeypatch.setitem(sys.modules, "celery_app", fake_module)
     monkeypatch.setattr("app.routers.magic_import.get_settings", lambda: settings)
 
@@ -42,11 +55,13 @@ def test_magic_import_health_sets_celery_available_true_on_ping(monkeypatch):
     assert response.status_code == 200
     payload = response.json()
     assert payload["enabled"] is True
-    assert payload["celery_available"] is True
+    assert payload["celery_available"] is available
     assert payload["llm_provider"] == "openai"
 
 
-def test_magic_import_health_sets_celery_available_false_on_ping_exception(monkeypatch):
+def test_magic_import_health_sets_celery_available_false_on_inspection_exception(
+    monkeypatch,
+):
     settings = Settings(
         magic_import_enabled=True,
         magic_import_llm_provider="openai",
@@ -56,11 +71,13 @@ def test_magic_import_health_sets_celery_available_false_on_ping_exception(monke
 
     class _Control:
         @staticmethod
-        def ping(timeout: float):
+        def inspect(timeout: float):
             assert timeout == 1.0
-            raise RuntimeError("ping failed")
+            raise RuntimeError("inspection failed")
 
-    fake_module = types.SimpleNamespace(celery_app=types.SimpleNamespace(control=_Control()))
+    fake_module = types.SimpleNamespace(
+        celery_app=types.SimpleNamespace(control=_Control())
+    )
     monkeypatch.setitem(sys.modules, "celery_app", fake_module)
     monkeypatch.setattr("app.routers.magic_import.get_settings", lambda: settings)
 

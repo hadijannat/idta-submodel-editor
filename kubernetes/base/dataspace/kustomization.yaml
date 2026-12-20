@@ -24,5 +24,9 @@ resources:
   - mnestix-deployment.yaml
   - mnestix-service.yaml
 
+# Lets the Service names in dataspace-config follow a namePrefix.
+configurations:
+  - name-reference.yaml
+
 commonLabels:
   app.kubernetes.io/part-of: dataspace

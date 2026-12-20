@@ -374,3 +374,21 @@ class TestStoredFlagIsReplacedWhole:
         stored = list(settings.settings_storage_dir.iterdir())
         assert [path.name for path in stored] == ["feature_flags.json"]
         assert settings_service.load_feature_flags(settings).dataspace_enabled is True
+
+
+def test_worker_sees_only_switch_and_preserves_earlier_value(tmp_path):
+    api = _settings(tmp_path, dataspace_enabled=True)
+    settings_service.save_feature_flags(FeatureFlags(dataspace_enabled=False), api)
+    (api.settings_storage_dir / "llm_settings.json").write_text("private")
+    shared = api.dataspace_cache_dir / "runtime"
+    api = api.model_copy(update={"feature_flags_dir": shared})
+    worker = api.model_copy(update={"settings_storage_dir": tmp_path / "worker-private"})
+    with running_backend(api) as client:
+        _assert_closed(client)
+        assert not settings_service.get_effective_feature_flag("dataspace_enabled", worker)
+        assert [f.name for f in shared.iterdir()] == ["feature_flags.json"]
+        assert client.put("/api/settings/features", json={"dataspace_enabled": True}).status_code == 200
+        assert settings_service.get_effective_feature_flag("dataspace_enabled", worker)
+    with running_backend(api) as client:
+        _assert_open(client)
+    assert (api.settings_storage_dir / "llm_settings.json").read_text() == "private"

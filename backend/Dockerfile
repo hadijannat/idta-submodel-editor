@@ -44,7 +44,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Create non-root user
 RUN useradd --create-home --shell /bin/bash appuser && \
-    mkdir -p /app/cache /app/tmp && \
+    mkdir -p /app/cache/magic_import /app/tmp && \
     chown -R appuser:appuser /app
 
 # Copy application code
