@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, cleanup } from '@testing-library/react';
+import { act, render, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import OnboardingWizard from '../OnboardingWizard';
 import * as dataspaceApi from '../../../services/dataspaceApi';
@@ -257,6 +257,100 @@ describe('OnboardingWizard', () => {
       expect(screen.getByText('Connecting to Dataspace')).toBeInTheDocument();
     });
   });
+
+  it.each(['cancel', 'unmount'])(
+    'handles %s while the server is still assigning a new connection ID',
+    async (action) => {
+      const connected = vi.fn();
+      const user = userEvent.setup();
+      let reply!: (result: dataspaceApi.CreateConnectionResponse) => void;
+      vi.mocked(dataspaceApi.createConnection).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            reply = resolve;
+          })
+      );
+      vi.mocked(dataspaceApi.deleteConnection).mockResolvedValue({
+        connection_id: mockConnection.connection_id,
+        status: 'disconnected',
+        unpublished_count: 0,
+        message: 'Cancelled',
+      });
+      const { unmount } = render(<OnboardingWizard onConnected={connected} />);
+      await user.click(await screen.findByRole('button', { name: 'Next' }));
+      await user.click(await screen.findByRole('button', { name: 'Connect' }));
+      if (action === 'cancel')
+        await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+      unmount();
+      await act(async () => reply({ connection: mockConnection, message: 'Created' }));
+      expect(dataspaceApi.pollConnectionStatus).not.toHaveBeenCalled();
+      expect(connected).not.toHaveBeenCalled();
+      if (action === 'cancel') {
+        expect(dataspaceApi.deleteConnection).toHaveBeenCalledExactlyOnceWith(
+          mockConnection.connection_id,
+          { force: false, unpublish_all: false }
+        );
+      } else {
+        expect(dataspaceApi.deleteConnection).not.toHaveBeenCalled();
+      }
+    }
+  );
+
+  it.each(['first', 'last'])(
+    'cancels the second connection when the first deletion finishes %s',
+    async (order) => {
+      const connected = vi.fn();
+      const user = userEvent.setup();
+      const polls = new Map<string, () => void>();
+      const removals = new Map<string, () => void>();
+      const poll = vi.mocked(dataspaceApi.pollConnectionStatus);
+      const remove = vi.mocked(dataspaceApi.deleteConnection);
+      for (const id of ['a', 'b']) {
+        const saved = { ...mockConnection, connection_id: id };
+        vi.mocked(dataspaceApi.createConnection).mockResolvedValueOnce({
+          connection: { ...saved, status: 'configuring_edc' },
+          message: 'Started',
+        });
+        poll.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              polls.set(id, () => resolve(saved));
+            })
+        );
+        remove.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              removals.set(id, () =>
+                resolve({
+                  connection_id: id,
+                  status: 'disconnected',
+                  unpublished_count: 0,
+                  message: 'Cancelled',
+                })
+              );
+            })
+        );
+      }
+      render(<OnboardingWizard onConnected={connected} />);
+      const click = async (name: string) => user.click(await screen.findByRole('button', { name }));
+      await click('Next');
+      await click('Connect');
+      await click('Cancel');
+      await click('Connect');
+      if (order === 'first') await act(async () => removals.get('a')!());
+      await click('Cancel');
+      expect(remove.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
+      expect(poll.mock.calls.map((args) => args[4]?.aborted)).toEqual([true, true]);
+      await act(async () => {
+        removals.get('b')!();
+        if (order === 'last') removals.get('a')!();
+        polls.get('b')!();
+        polls.get('a')!();
+      });
+      expect(connected).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled();
+    }
+  );
 
   it('should show success message when connected', async () => {
     vi.mocked(dataspaceApi.createConnection).mockResolvedValue({

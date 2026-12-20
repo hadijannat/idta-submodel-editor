@@ -94,9 +94,9 @@ def edc():
 
 
 @pytest.fixture
-def settings_key():
+def settings_key(edc):
     """Set the EDC API key of the settings for one test (None by default)."""
-    settings = SimpleNamespace(edc_api_key=None)
+    settings = SimpleNamespace(edc_api_key=None, edc_control_plane_url=edc.url + "/")
     with patch("app.services.dataspace.health.get_settings", return_value=settings):
         yield settings
 
@@ -140,6 +140,34 @@ class TestEdcCheck:
 
         assert result.healthy is True
         assert edc.requests[0]["path"] == "/management/v3/assets/request"
+
+    @pytest.mark.parametrize("edc_mode", ["tractus-x", "aas-extension"])
+    @pytest.mark.parametrize("change", ["server", "scheme", "path", "unset"])
+    def test_rotated_endpoint_never_receives_current_key(
+        self, edc, settings_key, edc_mode, change, caplog
+    ):
+        settings_key.edc_api_key = EDC_KEY
+        settings_key.edc_control_plane_url = {
+            "server": "http://current.invalid",
+            "scheme": edc.url.replace("http:", "https:"),
+            "path": edc.url + "/new-base",
+            "unset": "",
+        }[change]
+        edc.get_status = 204
+        result = _check_edc(_connection(edc.url, edc_mode=edc_mode))
+        assert not result.healthy and not edc.requests
+        assert EDC_KEY not in str(result.to_dict()) + caplog.text
+
+    @pytest.mark.parametrize("edc_mode", ["tractus-x", "aas-extension"])
+    def test_connection_key_is_independent_of_current_deployment(
+        self, edc, settings_key, edc_mode
+    ):
+        settings_key.edc_control_plane_url = "https://current.invalid"
+        settings_key.edc_api_key = "current-fictional-key"
+        edc.get_status = 204
+        result = _check_edc(_connection(edc.url, edc_mode=edc_mode), {"edc_api_key": EDC_KEY})
+        assert result.healthy
+        assert [r["api_key"] for r in edc.requests] == [EDC_KEY]
 
     def test_api_key_from_the_settings(self, edc, settings_key):
         settings_key.edc_api_key = EDC_KEY

@@ -68,7 +68,9 @@ The dataspace component of the Kubernetes manifests (`kubernetes/base/dataspace`
 
 The component can be switched on in an overlay that renames its resources with a `namePrefix`. The `*_HOST` keys of `dataspace-config` hold the names of its Services. kustomize renames these values together with the Services (`kubernetes/base/dataspace/name-reference.yaml`), and the deployments build their addresses from them, as in `http://$(BASYX_REGISTRY_HOST):4002`. A Service name written into another value is not renamed. The backend deployment of the manifests reads none of these keys: it has no dataspace settings and would use its default addresses, which have no prefix.
 
-**Migrating a custom overlay.** Check every patch and workload that reads
+**Migrating a custom overlay.** If your overlay used the former BaSyx
+`/data` mount, back up any custom contents and verify the replacement
+storage before pruning the old claim. Check every patch and workload that reads
 `dataspace-config` before updating. This version removes the following
 full-address keys from that ConfigMap.
 
@@ -333,6 +335,12 @@ A connection becomes `connected` only when every component answers its health ch
 - **EDC** (mode `aas-extension`): the same three paths as the DTR.
 
 The message of a failed EDC check says whether the EDC rejected the API key, whether no key is set, or which HTTP status the EDC returned.
+
+The health check uses a connection-specific Vault key first. It sends the
+deployment key only when the saved EDC URL matches `EDC_CONTROL_PLANE_URL`
+apart from trailing slashes. If an endpoint changes, check the saved
+connection and reconcile outstanding work before replacing it. A mismatch
+leaves health degraded without sending the deployment key.
 
 In Docker Compose, `EDC_API_KEY` goes to the backend, the Celery worker and the EDC control plane, and it defaults to `edc-api-key`. Change it in `.env` so that all three get the same value.
 

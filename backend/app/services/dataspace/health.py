@@ -131,7 +131,23 @@ class DataspaceHealthChecker:
         start_time = time.time()
 
         try:
-            api_key = (secrets or {}).get("edc_api_key") or get_settings().edc_api_key
+            api_key = (secrets or {}).get("edc_api_key")
+            if not api_key:
+                settings = get_settings()
+                api_key = settings.edc_api_key
+                # Connections survive endpoint rotation. Never send the current
+                # deployment key to a different authority, scheme or path.
+                if api_key and (
+                    not settings.edc_control_plane_url
+                    or connection.edc_url.rstrip("/") != settings.edc_control_plane_url.rstrip("/")
+                ):
+                    return HealthCheckResult(
+                        component="edc",
+                        healthy=False,
+                        latency_ms=(time.time() - start_time) * 1000,
+                        message="EDC endpoint changed. Verify the saved connection.",
+                        checked_at=datetime.now(timezone.utc),
+                    )
 
             # HTTPX errors can contain the header verbatim. Reject malformed
             # credentials before constructing any request. Never echo a key.

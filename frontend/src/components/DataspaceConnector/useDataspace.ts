@@ -71,6 +71,10 @@ interface UseDataspaceReturn {
   reset: () => void;
 }
 
+// Closing the view preserves work. A user cancelling a new POST also
+// wants to remove the empty connection if its ID arrives after Cancel.
+const CANCEL_CREATION = Symbol('cancel creation');
+
 export function isOnboarding(connection: DataspaceConnection) {
   return [
     'configuring_edc',
@@ -105,8 +109,8 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
   const [credentials, setCredentials] = useState<Record<string, string>>({});
 
   const pollingRef = useRef<AbortController | null>(null);
-  const stopPolling = useCallback(() => {
-    pollingRef.current?.abort();
+  const stopPolling = useCallback((reason?: symbol) => {
+    pollingRef.current?.abort(reason);
     pollingRef.current = null;
   }, []);
 
@@ -155,9 +159,12 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
 
   // Every attempt owns its poll. Cancelling an older one must not settle a retry.
   const onboard = useCallback(
-    async (submit: () => Promise<CreateConnectionResponse>) => {
+    async (submit: () => Promise<CreateConnectionResponse>, creating = false) => {
       stopPolling();
       disconnectAttempt.current++;
+      attempts.current = 0;
+      setIsDisconnecting(false);
+      setDisconnectProgress(null);
       const request = new AbortController();
       pollingRef.current = request;
       setIsConnecting(true);
@@ -169,7 +176,21 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
       };
       try {
         const response = await submit();
-        if (request.signal.aborted) return;
+        if (request.signal.aborted) {
+          if (creating && request.signal.reason === CANCEL_CREATION) {
+            // Never withdraw data or force removal. Refusal leaves the saved
+            // record available on reload for manual reconciliation.
+            try {
+              await deleteConnection(response.connection.connection_id, {
+                force: false,
+                unpublish_all: false,
+              });
+            } catch {
+              console.warn('Cancellation could not be confirmed. Refresh the connection list.');
+            }
+          }
+          return;
+        }
         show(response.connection);
         if (response.queued === false) throw new Error(response.message);
         const result = await pollConnectionStatus(
@@ -221,18 +242,22 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
     [stopPolling, onboard]
   );
 
-  const connect = useCallback(
-    () =>
-      onboard(() =>
+  const connect = useCallback(() => {
+    // A previous cancellation may still be awaiting DELETE. Until the new
+    // POST replies, neither Cancel nor Retry should target the previous ID.
+    setConnection(null);
+    setHealthChecks([]);
+    return onboard(
+      () =>
         createConnection({
           environment: selectedEnvironment,
           edc_mode: selectedEDCMode,
           bpn: bpn || undefined,
           credentials: Object.keys(credentials).length > 0 ? credentials : undefined,
-        })
-      ),
-    [onboard, selectedEnvironment, selectedEDCMode, bpn, credentials]
-  );
+        }),
+      true
+    );
+  }, [onboard, selectedEnvironment, selectedEDCMode, bpn, credentials]);
 
   const reconnect = useCallback(async () => {
     if (connection) await onboard(() => reconnectConnection(connection.connection_id));
@@ -311,7 +336,7 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
 
   // Reset state
   const reset = useCallback(() => {
-    stopPolling();
+    stopPolling(CANCEL_CREATION);
     disconnectAttempt.current++;
     setDisconnectProgress(null);
     setIsDisconnecting(false);

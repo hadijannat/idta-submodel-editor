@@ -25,6 +25,11 @@ shared file locks and rejects placeholder providers. Authenticated users
 need a matching owner. Current jobs disabled before execution record a
 retryable failure without contacting the provider.
 
+**P1 · Resolved.** An EDC health probe could send the deployment key to an
+old URL after an endpoint change. Both modes now check the configured base
+before any request with that key. The wizard also isolates the next
+connection from an earlier cancellation, including late delete responses.
+
 **P2 · Resolved.** Authentication can resume on redelivery only for the
 same saved operation ID. A disabled worker records a retryable failure.
 Policy dates now survive JSON storage, broker refusal, retry and worker

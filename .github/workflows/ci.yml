@@ -94,9 +94,8 @@ jobs:
       - name: Show kubectl version
         run: kubectl version --client
 
-      # Renders the base and every overlay, as they are and with the optional
-      # components switched on, and fails on an address that names no Service
-      # of the render.
+      # Render the base and overlays with and without optional components.
+      # Catch stale Service names and unresolved Kubernetes references.
       - name: Render Kubernetes manifests and check addresses
         run: python .github/scripts/check_kubernetes_addresses.py
 
