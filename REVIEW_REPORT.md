@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Receiver verification · 2026-12-20
+
+**P1** The modified AASX Server returned all 17,967 records unchanged across 295 local SQLite imports. These included 200 distinct binaries and 22 attachment comparisons. All rebuilt packages matched the original bytes. Standalone idta-smt 1.0.0 offline inspections matched on macOS and on disconnected Linux. BaSyx Java reached 151/151 exact after checked recovery, including 89 before recovery. The backend suite passed 5,235 tests with 23 skipped on Python 3.11. Studio passed 1,937 on Python 3.14.
+
+**P2** Both receiver paths cross-check 130 P-402 concept descriptions and two selected IRDIs, including reference types. No live dictionary service or partner system took part. These results therefore show local consistency only and make no claim about external resolution or partner acceptance. See `interop/aasx-server/qualify_corpus.py` and [the qualification evidence](docs/planning/09-qualification-evidence.md).
+
 ### Missing submodel kind · 2026-12-20
 
 **P1** Prior code filled a missing kind with Template, the first enum member. A new checked parser preserves absence, explicit Template and Instance. On a local isolated AASX Server derivative with fresh SQLite startup and read only GET, HTTP regression on 3.11 and 3.14 confirmed the fix. A separate SQLite snapshot integrity check confirmed one NULL and both exact unquoted enum values. All 220/220 header fields across 28 pump and battery submodels were exact.

@@ -14,7 +14,7 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX4 · AASX Server JSON import | Verified locally on Linux x64 under emulation | GET by correct ID 37/37, 136/136 and 199/199 for standard, five-guide P402 and Loopline. Tested attachments 2/2 standard and 4/4 Loopline. Raw exact 35/37, 35/136 and 14/199. | Extended attachments still return invalid media. Unchanged no-db GET always returns 500. RX5 to address model fidelity. |
 | RX4a · AASX Server JSON save | Verified locally on Linux x64 under emulation | All 75 JSON models survived save and reopen with full structural equality, including 72 guide cases, both P-402 variants and Loopline. Both SVGs matched. Fresh JSON and XML media types verified | Re-export malformed legacy saves from the original reviewed input |
 | RX5.0 · SQLite runtime | Verified locally | Active x64 library 3.55.0 on three launches, both native hashes pinned. All 372 returned records unchanged and 75 save tests passed | No native arm64 runtime qualification |
-| RX5 · XML values and semantics | In progress | Same loss in SQLite after JSON and XML import | Preserve the full model on API read-back |
+| RX5 · XML values and semantics | Verified locally | Fresh SQLite 3.55.0 startup of an AASX Server derivative, 295 imports of 200 distinct binaries, 17,967 records matched, exact rebuilt bytes | Fresh SQLite only. Production and external partners remain unverified. |
 | RX5a · Preserve administration | Verified locally | 744/744 administration values across the two pumps and Loopline, JSON and XML. Dedicated 37-record control includes empty objects and creator-only metadata. Fully exact per format 36/37, 131/136 and 191/199 | Fresh imports only. Remaining differences within submodels |
 | RX5b · List fields in SQLite | Verified | Admin regression passes. Omitted, true and false `orderRelevant` and absent `valueTypeListElement` now round-trip across 76 lists in 6 packages in JSON and XML. Four fields yield 304 of 304 exact comparisons. Before the patch one control invented True and the others invented `xs:anyURI` | Other submodel differences remain |
 | RX5c · Range bounds | Verified locally | Original 02060@1.0.2 returned 400 for the submodel in both encodings. Both repaired imports returned 42/42 IDs. All 492 ranges in 34 packages matched. Eleven direct cases including open, empty and high-precision bounds passed on 3.11 and 3.14. | Whole-model output still differs from the source. |
@@ -38,6 +38,14 @@ The results below cover the stated fixtures and builds. They do not award an eco
 The initial extended BaSyx run recovered 133 of 144 guide packages after the test harness learned to handle absent concept descriptions. The 11 remaining cases are tracked under RX3a through RX3c. The single-guide P-402 pump recovered all 37 records in both encodings. RX3d tracks the separate five-guide pump.
 
 The local BaSyx recovery check passed on 20 December 2026. We inspected all 151 synthetic order and package combinations offline on macOS and Linux against their original buyer terms, and every rebuilt file matched the reviewed bytes. [The results](../reference/studio-basyx-recovery-2026-12-20.csv) keep raw and restored counts separate. The pass covers local recovery only and is not evidence of general interoperability. The separate shared-logo check recovered four references and three files in each encoding.
+
+Each import started the modified AASX Server with a fresh SQLite 3.55.0 database. The run made 295 imports covering 200 distinct binaries in isolated receivers. All 17,967 records matched before recovery, 22 file checks passed, and the original and rebuilt packages were byte-identical. The standalone buyer checked all 295 results on macOS and on Linux with networking disabled.
+
+Coverage spans 72 guide releases in JSON and XML through both the default and BaSyx explicit-order writers, plus four P-402 packages and three Loopline orders. Eight releases lack some required definitions. The original checks refused those exports. For 16 cases per writer, a separate synthetic buyer required only the reader check. These local results leave AASX Package Explorer, PostgreSQL, external partners and production deployments unverified.
+
+A separate invocation of the opt-in lab tests passed all 16 receiver checks and all 291 corpus cases without skips.
+
+[Download all AASX Server results](../reference/studio-aasx-server-2026-12-20.csv)
 
 ## Boundaries
 

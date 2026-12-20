@@ -259,7 +259,23 @@ The full run adds 144 cases across 72 guides, including 16 cases for eight guide
 - File recovery is checked file by file. The `movedFiles` and `verifiedFiles` counts in the report show the results.
 - There is no remote audit, authentication or atomic server snapshot.
 - The output directory must already exist and the destination must be new.
-- XML packages with a differing order remain blocked at this stage.
+- XML differences outside the uniquely matched named groups described above block recovery. List positions must match exactly.
+
+### Check the pinned AASX Server derivative
+
+This check runs a local derivative of the [upstream Eclipse AASX Server](https://github.com/eclipse-aaspe/server/tree/b092dbed87d6dcb38a77d9b972d49f270e3bc0a9). The results apply only to the modified build. See `interop/aasx-server/README.md` for build and test instructions. With SQLite, the check covers startup and full GET only.
+
+The standard P-402, expanded P-402 and Loopline returned 37, 136 and 199 records respectively in each of JSON and XML. All 744 matched before any recovery, including child order and semantic key types. The run also passed 18 attachment checks. Four P-402 and two Loopline binaries were rebuilt and inspected. A separate check inspected the same Loopline JSON package under the AAS 3.0 buyer order.
+
+BaSyx qualification produced 151 results. Of these, 89 matched before recovery and 62 required strict restoration. Neither suite makes claims about external deployments. AASX Package Explorer remains untested.
+
+#### Full AASX Server run
+
+Each import started the modified AASX Server with a fresh SQLite 3.55.0 database. The run made 295 imports covering 200 distinct binaries in isolated receivers. All 17,967 records matched before recovery, 22 file checks passed, and the original and rebuilt packages were byte-identical. The standalone buyer checked all 295 results on macOS and on Linux with networking disabled.
+
+Coverage spans 72 guide releases in JSON and XML through both the default and BaSyx explicit-order writers, plus four P-402 packages and three Loopline orders. Eight releases lack some required definitions. The original checks refused those exports. For 16 cases per writer, a separate synthetic buyer required only the reader check. These local results leave AASX Package Explorer, PostgreSQL, external partners and production deployments unverified.
+
+[Per-package results and both digests](studio-aasx-server-2026-12-20.csv)
 
 ### A receiver you name
 

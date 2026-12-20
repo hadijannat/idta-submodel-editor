@@ -227,6 +227,23 @@ def test_admin(image):
     assert "administration" not in got["conceptDescriptions"][0]
 
 
+def _pump():
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    return json.loads(src), serialization, parts
+
+
+def _round_trip(image, env, serialization, parts):
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+    return expected, got
+
+
 def test_lists(image):
     src, serialization, parts, _ = unpack((FIXTURES / "five-json.aasx").read_bytes())
     env = json.loads(src)
@@ -245,14 +262,7 @@ def test_lists(image):
     next(x for (_, p), x in found.items() if x is not marks and ("." in p or "[" in p))[
         "orderRelevant"
     ] = False
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
     want = lists(expected)
     have = {
         (sm["id"], p): x
@@ -288,8 +298,7 @@ def test_lists(image):
 
 
 def test_ranges(image):
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     sm = next(s for s in env["submodels"] if s.get("submodelElements"))
     cases = {
         "PulseRange": (
@@ -325,14 +334,7 @@ def test_ranges(image):
         r = {"modelType": "Range", "idShort": name, "valueType": vt}
         r.update({k: v for k, v in (("min", lo), ("max", hi)) if v is not None})
         sm["submodelElements"].append(r)
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def ranges(e):
         s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
@@ -351,8 +353,7 @@ def test_ranges(image):
 
 
 def test_properties(image):
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     sm = next(s for s in env["submodels"] if s.get("submodelElements"))
     ext = {
         "type": "ExternalReference",
@@ -390,14 +391,7 @@ def test_properties(image):
             p["valueId"] = vid
         built[name] = p
         sm["submodelElements"].append(dict(p))
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def props(e):
         s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
@@ -420,8 +414,7 @@ def test_properties(image):
 
 
 def test_translations(image):
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     sm = next(s for s in env["submodels"] if s.get("submodelElements"))
     ext = {
         "type": "ExternalReference",
@@ -465,14 +458,7 @@ def test_translations(image):
             p["valueId"] = vid
         built[name] = p
         sm["submodelElements"].append(json.loads(json.dumps(p)))
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def mlps(e):
         s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
@@ -508,8 +494,7 @@ def test_media(image):
     import socket
     from unittest import mock
 
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     sm = next(s for s in env["submodels"] if s.get("submodelElements"))
     url = "https://example.invalid/manual.pdf"
     raw = bytes(range(256)) + b"\x00a\x00\x00b\x00"
@@ -592,8 +577,7 @@ def test_media(image):
 
 
 def test_element_semantics(image):
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     sm = next(s for s in env["submodels"] if s.get("submodelElements"))
     iri = "urn:Example:Sem:Length#1"
     ext = {
@@ -626,14 +610,7 @@ def test_element_semantics(image):
         p.update(json.loads(json.dumps(extra)))
         built[name] = p
         sm["submodelElements"].append(json.loads(json.dumps(p)))
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def props(e):
         s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
@@ -661,8 +638,7 @@ def test_element_semantics(image):
 
 
 def test_submodel_semantics(image):
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     cds = env.get("conceptDescriptions") or []
     assert cds and env["submodels"] and env["assetAdministrationShells"]
     iri = cds[0]["id"]
@@ -710,14 +686,7 @@ def test_submodel_semantics(image):
             {"type": "ModelReference", "keys": [{"type": "Submodel", "value": sid}]}
         )
         cases[sid] = json.loads(json.dumps(extra))
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def sems(e):
         return {s["id"]: sem(s) for s in e.get("submodels") or [] if s["id"] in cases}
@@ -740,8 +709,7 @@ def test_submodel_semantics(image):
 
 def test_child_order(image):
     # P402 fixture as base; its first submodel's elements are replaced.
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     sm = env["submodels"][0]
 
     def prop(v=None, name=None, t="xs:string"):
@@ -783,14 +751,7 @@ def test_child_order(image):
         },
         prop("1.5", "Echo", "xs:double"),
     ]
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def walk(xs, path=()):
         out = []
@@ -824,8 +785,7 @@ def test_child_order(image):
 
 
 def test_absent_children(image):
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     assert env["submodels"] and env["assetAdministrationShells"]
     sm = env["submodels"][0]
     shell = env["assetAdministrationShells"][0]
@@ -877,14 +837,7 @@ def test_absent_children(image):
     shell.setdefault("submodels", []).append(
         {"type": "ModelReference", "keys": [{"type": "Submodel", "value": sid}]}
     )
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def view(e):
         subs = {s["id"]: s for s in e.get("submodels") or []}
@@ -956,8 +909,7 @@ def test_p402_read_back_exact(image, monkeypatch, name, fmt, records, files):
 
 
 def test_entity_ids(image):
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     sm = env["submodels"][0]
     U, C = "urn:example:qualify:entity", "urn:example:qualify:child"
 
@@ -992,14 +944,7 @@ def test_entity_ids(image):
             ],
         ),
     ]
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def walk(xs, path=()):
         out = []
@@ -1051,8 +996,7 @@ def test_entity_ids(image):
 
 
 def test_submodel_kind(image):
-    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
-    env = json.loads(src)
+    env, serialization, parts = _pump()
     shell = env["assetAdministrationShells"][0]
     sm = env["submodels"][0]
     sm["kind"] = "Instance"
@@ -1069,14 +1013,7 @@ def test_submodel_kind(image):
             {"type": "ModelReference", "keys": [{"type": "Submodel", "value": sid}]}
         )
         cases[sid] = kind
-    package = pack(
-        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
-    )
-    expected = rb.read_product(package, "aasx", "3.1").environment
-    with receiver(image, package) as target:
-        got = rb.retrieve(
-            rb.Repository(target, authorization=None, timeout=90), expected
-        )
+    expected, got = _round_trip(image, env, serialization, parts)
 
     def subs(e):
         return {s["id"]: s for s in e.get("submodels") or [] if s["id"] in cases}
