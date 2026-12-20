@@ -77,6 +77,7 @@ def patch_save(b: bytes) -> bytes:
 
 
 DB_SHA256 = {
+    "Entities/SMESet.cs": "301a0b264298ba49e5291e186552dc5fad87856082bb158b6a8846cdc4f0d329",
     "VisitorAASX.cs": "0121b1a90ada53c529c091ef60e51ded464077edb2824b63f4bd32d9ee7c9f8e",
     "CrudOperator.cs": "bac60035e7468d8ad493c83a3b129e13af425e67c84d538897f8f4269edfbec8",
     "Serializer.cs": "80bc3f1db269fdc64f90f348ecd8ba55849d1b0e65d1207b18acab1aa039a7da",
@@ -93,6 +94,9 @@ def patch_database(root: Path) -> None:
         got = hashlib.sha256((db / name).read_bytes()).hexdigest()
         if got != want:
             raise RuntimeError(f"{name}: sha256 {got} != {want}")
+        # Apply the text patches to LF-normalized copies only after checking the original bytes.
+        source = db / name
+        source.write_bytes(source.read_bytes().replace(b"\r\n", b"\n"))
     patches = sorted((Path(__file__).resolve().parent / "patches").glob("*.patch"))
     if not patches:
         raise RuntimeError("no patches found")

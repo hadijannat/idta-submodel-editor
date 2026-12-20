@@ -1,0 +1,203 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 5e29683..64af113 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -1751,2 +1751,16 @@ namespace AasxServerDB
+             }
++            if (SMEType == "Range")
++            {
++                var rangeList = new List<string[]>();
++                for (var i = 0; i < valueList.Count; i++)
++                {
++                    var s = valueList[i];
++                    if (s.SValue != null)
++                        rangeList.Add([s.SValue, s.Annotation ?? string.Empty]);
++                    else if (i < list.Count)
++                        rangeList.Add(list[i]);
++                }
++                list = rangeList;
++            }
++
+             if (list.Count > 0 || (!SMEType.IsNullOrEmpty() && SMEType.Equals("MLP")))
+@@ -1787,32 +1801,6 @@ namespace AasxServerDB
+         public static List<string[]>? GetValue(SMESet smeSet, List<SmeMerged> tree)
+-        {
+-            var TValue = smeSet.TValue;
+-            var SMEType = smeSet.SMEType;
+-            var Id = smeSet.Id;
+-
+-            if (TValue == null)
+-                return [[string.Empty, string.Empty]];
+-
+-            var list = new List<string[]>();
+-            switch (TValue)
+-            {
+-                case "S":
+-                    list = tree.Where(s => s.valueSet?.SMEId == Id).ToList()
+-                        .ConvertAll<string[]>(s => [s.valueSet.SValue ?? string.Empty, s.valueSet.Annotation ?? string.Empty]);
+-                    break;
+-                case "N":
+-                    list = tree.Where(s => s.valueSet?.SMEId == Id).ToList()
+-                        .ConvertAll<string[]>(s => [s.valueSet.NValue == null ? string.Empty : ConvertNvalueToString(s.valueSet.NValue, s.valueSet.Annotation), s.valueSet.Annotation ?? string.Empty]);
+-                    break;
+-                case "DT":
+-                    list = tree.Where(s => s.valueSet?.SMEId == Id).ToList()
+-                        .ConvertAll<string[]>(s => [s.valueSet.DTValue == null ? string.Empty : ConvertDTValueToString(s.valueSet.DTValue.Value, s.valueSet.Annotation), s.valueSet.Annotation ?? string.Empty]);
+-                    break;
+-
+-            }
+-            if (list.Count > 0 || (!SMEType.IsNullOrEmpty() && SMEType.Equals("MLP")))
+-                return list;
+-
+-            return [[string.Empty, string.Empty]];
+-        }
++            => GetValue(smeSet, tree
++                .Where(s => s.valueSet?.SMEId == smeSet.Id)
++                .Select(s => s.valueSet!)
++                .ToList());
+
+@@ -1916,7 +1904,12 @@ namespace AasxServerDB
+                 case "Range":
++                {
++                    var valueTypeRaw = oValue["ValueType"];
++                    if (string.IsNullOrEmpty(valueTypeRaw))
++                        throw new InvalidOperationException("Range requires a non-empty ValueType.");
+                     sme = new AasCore.Aas3_1.Range(
+-                        valueType: Serializer.DeserializeElement<DataTypeDefXsd>(oValue["ValueType"], true),
+-                        min: value.Find(val => val[1].Equals("Min")).FirstOrDefault(string.Empty),
+-                        max: value.Find(val => val[1].Equals("Max")).FirstOrDefault(string.Empty));
++                        valueType: Serializer.DeserializeElement<DataTypeDefXsd>(valueTypeRaw, true),
++                        min: value?.SingleOrDefault(val => val[1] == "Min")?[0],
++                        max: value?.SingleOrDefault(val => val[1] == "Max")?[0]);
+                     break;
++                }
+                 case "Blob":
+diff --git a/src/AasxServerDB/Entities/SMESet.cs b/src/AasxServerDB/Entities/SMESet.cs
+index 7597d12..1fd7e24 100644
+--- a/src/AasxServerDB/Entities/SMESet.cs
++++ b/src/AasxServerDB/Entities/SMESet.cs
+@@ -77,2 +77,6 @@ namespace AasxServerDB.Entities
+             {
++                // Modified for the Supplier Studio receiver lab. Keep lexical bounds.
++                if (SMEType == "Range")
++                    return CrudOperator.GetValue(this, db.ValueSets.Where(s => s.SMEId == Id).ToList())
++                        ?? [[string.Empty, string.Empty]];
+                 var list = new List<string[]>();
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index 0985a88..d499053 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -783,2 +783,33 @@ namespace AasxServerDB
+         }
++        private static ValueSet LexicalValue(DataTypeDefXsd type, string text, string annotation)
++        {
++            // raw lexical form is authoritative, preserved exactly (including empty string)
++            var vs = new ValueSet { SValue = text, Annotation = annotation };
++            var t = text.Trim();
++            if (type == DataTypeDefXsd.HexBinary)
++                return vs; // SValue only
++            var table = DataTypeToTable[type];
++
++            if (type == DataTypeDefXsd.Boolean)
++            {
++                vs.NValue = t is "true" or "1" ? 1 : t is "false" or "0" ? 0 : (double?)null;
++            }
++            else if (table == "N" || type == DataTypeDefXsd.Decimal)
++            {
++                if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n))
++                    vs.NValue = n;
++            }
++            else if (table == "DT")
++            {
++                var fmt = type == DataTypeDefXsd.Date ? "yyyy-MM-ddK"
++                        : type == DataTypeDefXsd.Time ? "HH:mm:ss.FFFFFFFK"
++                        : "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK";
++                if (DateTime.TryParseExact(t, fmt, CultureInfo.InvariantCulture,
++                        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal | DateTimeStyles.NoCurrentDateDefault,
++                        out var dt))
++                    vs.DTValue = dt;
++            }
++            return vs;
++        }
++
+         private void SetValues(ISubmodelElement sme, SMESet smeDB)
+@@ -851,70 +882,8 @@ namespace AasxServerDB
+                 smeDB.OValueSets.Add(new OValueSet { Attribute = "ValueType", Value = Serializer.SerializeElement(range.ValueType) });
++                smeDB.TValue = range.ValueType == DataTypeDefXsd.HexBinary ? "S" : DataTypeToTable[range.ValueType];
+
+-                if (range.Min.IsNullOrEmpty() && range.Max.IsNullOrEmpty())
+-                    return;
+-
+-                var hasValueMin = GetValueAndDataType(range.Min ?? string.Empty, range.ValueType, out var tableDataTypeMin, out var sValueMin, out var nValueMin, out var dtValueMin);
+-                var hasValueMax = GetValueAndDataType(range.Max ?? string.Empty, range.ValueType, out var tableDataTypeMax, out var sValueMax, out var nValueMax, out var dtValueMax);
+-
+-                // determine which data types apply
+-                var tableDataType = "S";
+-                if (!hasValueMin && !hasValueMax) // no value is given
+-                    return;
+-                else if (hasValueMin && !hasValueMax) // only min is given
+-                {
+-                    tableDataType = tableDataTypeMin;
+-                }
+-                else if (!hasValueMin && hasValueMax) // only max is given
+-                {
+-                    tableDataType = tableDataTypeMax;
+-                }
+-                else if (hasValueMin && hasValueMax) // both values are given
+-                {
+-                    if (tableDataTypeMin == tableDataTypeMax) // dataType did not change
+-                    {
+-                        tableDataType = tableDataTypeMin;
+-                    }
+-                    else if (!tableDataTypeMin.Equals("S") && !tableDataTypeMax.Equals("S")) // both a number
+-                    {
+-                        tableDataType = "N";
+-                    }
+-                    else // default: save in string
+-                    {
+-                        tableDataType = "S";
+-                        if (!tableDataTypeMin.Equals("S"))
+-                            sValueMin = nValueMin.ToString();
+-                        if (!tableDataTypeMax.Equals("S"))
+-                            sValueMax = nValueMax.ToString();
+-                    }
+-                }
+-
+-                smeDB.TValue = tableDataType.ToString();
+-                if (tableDataType.Equals("S"))
+-                {
+-                    if (hasValueMin)
+-                    {
+-                        smeDB.ValueSets.Add(new ValueSet { SValue = sValueMin, Annotation = "Min" });
+-                        //smeDB?.SMSet?.ValueSets.Add(new ValueSet { SValue = sValueMin, Annotation = "Min" });
+-
+-                    }
+-                    if (hasValueMax)
+-                    {
+-                        smeDB.ValueSets.Add(new ValueSet { SValue = sValueMax, Annotation = "Max" });
+-                        //smeDB?.SMSet?.ValueSets.Add(new ValueSet { SValue = sValueMax, Annotation = "Max" });
+-                    }
+-                }
+-                //else if (tableDataType.Equals("I"))
+-                //{
+-                //    if (hasValueMin)
+-                //        smeDB.IValueSets.Add(new IValueSet { Value = iValueMin, Annotation = "Min" });
+-                //    if (hasValueMax)
+-                //        smeDB.IValueSets.Add(new IValueSet { Value = iValueMax, Annotation = "Max" });
+-                //}
+-                else if (tableDataType.Equals("N"))
+-                {
+-                    if (hasValueMin)
+-                        smeDB.ValueSets.Add(new ValueSet{ NValue = nValueMin, Annotation = "Min" });
+-                    if (hasValueMax)
+-                        smeDB.ValueSets.Add(new ValueSet { NValue = nValueMax, Annotation = "Max" });
+-                }
++                if (range.Min != null)
++                    smeDB.ValueSets.Add(LexicalValue(range.ValueType, range.Min, "Min"));
++                if (range.Max != null)
++                    smeDB.ValueSets.Add(LexicalValue(range.ValueType, range.Max, "Max"));
+             }

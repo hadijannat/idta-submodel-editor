@@ -84,3 +84,14 @@ PYTHONPATH=$PWD/backend STUDIO_AASX_TEST_IMAGE="$(cat ./image.id)" python -m pyt
 ```
 
 The test uses synthetic inputs only. It verifies the image revision against the local Docker context and then starts a temporary server bound to 127.0.0.1. The server runs with SQLite, `--start-index 0`, dropped capabilities and version pin 3.55.0. After startup the test removes `reviewed.aasx` and retrieves each expected record by ID through the API. Nothing is deployed. The administration control covers 37 records.
+
+## Range values
+
+Query filters are unmodified. Filters read ValueSet.SValue, which keeps the original lexical value of each Range bound, including empty strings. The auxiliary NValue and DTValue columns are filled only for values that parse as finite numbers or valid dates and times. HexBinary bounds keep SValue only. The patch does not claim that SQL queries are equivalent to lexical comparison, and it performs no value conversion. It covers values loaded by the startup import only.
+
+
+### Third-party code
+
+Files in `patches/*.patch` contain excerpts from [Eclipse AASX Server](https://github.com/eclipse-aaspe/server/tree/b092dbed87d6dcb38a77d9b972d49f270e3bc0a9/src/AasxServerDB) (`src/AasxServerDB`, commit `b092dbed87d6dcb38a77d9b972d49f270e3bc0a9`), Copyright (c) 2019–2025 Contributors to the Eclipse Foundation, licensed under the [Apache License 2.0](../../LICENSES/Apache-2.0.txt). The patches include changes made for the Supplier Studio lab.
+
+Our original Python and C# tests and Dockerfiles in this directory are licensed under MPL 2.0.

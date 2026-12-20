@@ -285,3 +285,66 @@ def test_lists(image):
         w.get("idShort") == "Language" and w.get("valueTypeListElement") == "xs:string"
         for w in want.values()
     )
+
+
+def test_ranges(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    sm = next(s for s in env["submodels"] if s.get("submodelElements"))
+    cases = {
+        "PulseRange": (
+            "xs:dateTime",
+            "2026-03-16T08:30:00+00:00",
+            "2026-03-17T08:30:00+00:00",
+        ),
+        "OffsetRange": (
+            "xs:dateTime",
+            "2026-03-16T08:30:00Z",
+            "2026-03-16T14:00:00+05:30",
+        ),
+        "DecimalRange": (
+            "xs:decimal",
+            "-0.000000000000000000000000000001",
+            "12345678901234567890.123456789012345678901",
+        ),
+        "HugeRange": (
+            "xs:integer",
+            "-9007199254740993",
+            "123456789012345678901234567890",
+        ),
+        "SignedRange": ("xs:integer", "-007", "+0042"),
+        "BinaryBounds": ("xs:hexBinary", "000A", "ffFF"),
+        "NoMinRange": ("xs:int", None, "10"),
+        "NoMaxRange": ("xs:int", "-1", None),
+        "OpenRange": ("xs:double", None, None),
+        "EmptyRange": ("xs:string", "", None),
+        "MissingRange": ("xs:string", None, None),
+    }
+    assert not {x.get("idShort") for x in sm["submodelElements"]} & cases.keys()
+    for name, (vt, lo, hi) in cases.items():
+        r = {"modelType": "Range", "idShort": name, "valueType": vt}
+        r.update({k: v for k, v in (("min", lo), ("max", hi)) if v is not None})
+        sm["submodelElements"].append(r)
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def ranges(e):
+        s = next(s for s in e.get("submodels") or [] if s["id"] == sm["id"])
+        return {
+            x["idShort"]: x
+            for x in s.get("submodelElements") or []
+            if x.get("idShort") in cases
+        }
+
+    want, have = ranges(expected), ranges(got)
+    assert want.keys() == have.keys() == cases.keys()
+    for name in cases:
+        assert want[name] == have[name], name
+    assert have["EmptyRange"]["min"] == "" and "max" not in have["EmptyRange"]
+    assert not {"min", "max"} & (have["MissingRange"].keys() | have["OpenRange"].keys())

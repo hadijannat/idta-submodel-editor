@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SQLite range precision · 2026-12-20
+
+**P1** Range elements in 02060@1.0.2 caused the original server to return 400 for the submodel in both encodings. `interop/aasx-server/patches/03-range-values.patch` stores each Range bound as its original lexical SValue and rebuilds min and max from those values on read. Both encodings returned 42/42 IDs after the fix. We verified all 492 ranges in 34 packages and 11 boundary cases. A separate SQLite snapshot passed its integrity check and held both exact timestamps in the value table. Whole-model output still differs from the source, so the fix is verified only locally.
+
 ### SQLite list fields · 2026-12-20
 
 **P1** RX5b verified. Patch `interop/aasx-server/patches/02-list-presence.patch` passes admin regression and preserves explicit true and false `orderRelevant` plus absent `valueTypeListElement` in local AASX Server SQLite profile. All 304 exact comparisons match across 76 lists, 6 packages, JSON and XML. Earlier reads supplied defaults of `true` or `xs:anyURI`. Other submodel differences remain.
