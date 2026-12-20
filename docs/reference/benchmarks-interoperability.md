@@ -217,3 +217,60 @@ Reports include the seed, software and machine specifications, digest, supplied 
 ### Scope of the evidence
 
 The offline tests use an in-memory stand-in on an ephemeral loopback port. They simulate missing and changed fields, altered attachments, ambiguous responses, incomplete lists, pre-existing records, proxy settings and redirects. A stand-in tests the probe itself. No stock, patched or live server was measured for this page. The [earlier receiver observations](../features/supplier-studio.md#what-two-receiving-systems-returned) used separate tooling.
+
+## Results of 20 December 2026
+
+This run checked the measurement tools. The application code was identical in the baseline (`8a99ffea2810`) and the benchmark revision (`79147dfd9186`). All 29 workloads returned the same checked results on both sides. All median differences stayed inside the noise band. This establishes a local reference for future changes. It provides no evidence of a speedup.
+
+The host was an Apple M4 Max with 14 logical CPUs and 36 GiB of memory running Darwin 27.2.0 on arm64. The runtimes were CPython 3.11.13 and Node 25.7.0. The seed was `20261218`. The service used FastAPI 0.141.1 and HTTPX 0.28.1.
+
+The [raw timing samples](studio-benchmark-2026-12-20.csv) contain 3,285 checked repetitions, including the two standalone runs. None failed. Each row represents one workload in one run. Blank cells after the last sample are unused. The tables give milliseconds from the matched runs only. The standalone service run reached 246.5 MiB in process memory. Its largest traced Python allocation peak was 25.4 MiB for the 50-product batch. The two memory measures cover different scopes.
+
+### Studio service
+
+Each side ran three times in alternating order. Two warm-ups preceded 15 measured repetitions of each workload in each run, giving 45 samples per side. The 50-product review took about 1.11 seconds at the median. For the three single-product reviews, the size fields distinguish the buyer requirement and attachment count. All three reviews invoked BaSyx. Measure the tail again under the intended load before setting a response-time target.
+
+| Workload | Base median | Base p95 | Candidate median | Candidate p95 | Median comparison |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `health` | 1.005 | 1.110 | 0.999 | 1.084 | within noise |
+| `quick-starts` | 1.506 | 1.741 | 1.512 | 1.727 | within noise |
+| `catalogue` | 1.013 | 1.053 | 1.019 | 1.087 | within noise |
+| `requirement-fields` | 1.535 | 1.599 | 1.557 | 1.621 | within noise |
+| `review-product` | 20.877 | 41.232 | 20.740 | 42.997 | within noise |
+| `review-product-reader` | 21.101 | 41.736 | 20.919 | 43.565 | within noise |
+| `review-product-xml` | 26.968 | 50.233 | 26.597 | 49.661 | within noise |
+| `requirements-validate-8` | 1.765 | 2.138 | 1.738 | 1.858 | within noise |
+| `requirements-evaluate-8` | 22.086 | 44.266 | 21.828 | 43.020 | within noise |
+| `requirements-validate-24` | 1.899 | 2.254 | 1.855 | 2.390 | within noise |
+| `requirements-evaluate-24` | 22.348 | 43.539 | 22.136 | 44.013 | within noise |
+| `review-batch-10` | 225.448 | 239.343 | 223.936 | 228.999 | within noise |
+| `review-batch-50` | 1115.467 | 1161.521 | 1113.966 | 1249.776 | within noise |
+| `deliver` | 21.538 | 46.315 | 21.287 | 44.178 | within noise |
+| `open-aasx` | 7.295 | 7.740 | 7.247 | 7.457 | within noise |
+| `open-delivery` | 7.536 | 29.236 | 7.354 | 7.613 | within noise |
+| `inspect` | 16.727 | 40.095 | 16.431 | 37.595 | within noise |
+
+### Browser code in Node
+
+Each side ran twice in AB, BA order. Three warm-ups preceded 25 measured repetitions per workload in each run, giving 50 samples per side. The catalogue contained 235 release rows and 77 guide choices. The larger list contained 1,000 products. Rendering and user interaction need separate browser measurements.
+
+| Workload | Base median | Base p95 | Candidate median | Candidate p95 | Median comparison |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `edit-create-product` | 1.555 | 1.604 | 1.572 | 1.615 | within noise |
+| `edit-duplicate-product` | 0.707 | 0.745 | 0.716 | 0.753 | within noise |
+| `edit-compare-versions` | 1.358 | 1.417 | 1.354 | 1.664 | within noise |
+| `index-catalogue` | 0.898 | 0.958 | 0.888 | 1.046 | within noise |
+| `search-catalogue` | 0.354 | 0.449 | 0.351 | 0.442 | within noise |
+| `search-guides` | 0.777 | 0.882 | 0.773 | 0.876 | within noise |
+| `validate-product-list-100` | 0.561 | 0.597 | 0.566 | 0.589 | within noise |
+| `index-product-list-100` | 0.797 | 0.933 | 0.809 | 0.948 | within noise |
+| `search-product-list-100` | 0.023 | 0.030 | 0.023 | 0.028 | within noise |
+| `validate-product-list-1000` | 4.649 | 5.941 | 4.748 | 5.802 | within noise |
+| `index-product-list-1000` | 6.613 | 6.934 | 6.664 | 6.879 | within noise |
+| `search-product-list-1000` | 0.151 | 0.168 | 0.152 | 0.172 | within noise |
+
+### Package read-back
+
+For each AASX encoding, Studio and BaSyx Python 2.1.0 read the same package bytes. Studio returned all 37 model records exactly. In both formats BaSyx returned 36 exact records and one equivalent submodel. It omitted the explicit `kind` value `Instance`. The strict `--exact` run exited with 1 on this difference, as intended.
+
+Both readers preserved the 38 identifiers, 189 reference positions, 61 semantic positions and one embedded file digest in this synthetic product. This evidence covers the local readers only.
