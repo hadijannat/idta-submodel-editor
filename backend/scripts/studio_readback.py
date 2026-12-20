@@ -467,7 +467,12 @@ def main(argv=None) -> int:
         target = interop.loopback_target(a.url)
         receiver = Repository(target, authorization=None, timeout=120)
         report, data = read_back(receiver, reference, request)
-    except (interop.ComparisonLimit, interop.ResponseLimit):
+    except (
+        interop.ComparisonLimit,
+        interop.ResponseLimit,
+        OverflowError,
+        MemoryError,
+    ):
         _emit("refused", "A size or request limit was reached.")
         return 2
     except interop.Refused:
@@ -495,8 +500,10 @@ def main(argv=None) -> int:
         return 1
     tmp = None
     try:
-        fd, tmp = tempfile.mkstemp(dir=out.parent, prefix=".partial-", suffix=".tmp")
-        with os.fdopen(fd, "wb") as stream:
+        with tempfile.NamedTemporaryFile(
+            delete=False, mode="wb", dir=out.parent, prefix=".partial-", suffix=".tmp"
+        ) as stream:
+            tmp = stream.name
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
@@ -504,7 +511,7 @@ def main(argv=None) -> int:
     except FileExistsError:
         _emit("refused", "The output file already exists.")
         return 2
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, OverflowError, MemoryError):
         _emit("error", "The output could not be written.")
         return 2
     finally:

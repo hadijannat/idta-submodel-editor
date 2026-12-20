@@ -341,3 +341,24 @@ def test_repository_refuses_non_get_before_network(server):
         with pytest.raises(rb.StudioError):
             repo.request(method, "/shells")
     assert server.seen == []
+
+
+def test_tempfile_oserror_fixed_code(server, capsys, monkeypatch):
+    def boom(*a, **k):
+        raise OSError("SECRET /private/tmp/x")
+
+    monkeypatch.setattr(rb.tempfile, "NamedTemporaryFile", boom)
+    code, _, text = _run(server, capsys)
+    assert code == 2 and "SECRET" not in text
+    assert not server.out.exists() and _leftovers(server) == []
+
+
+@pytest.mark.parametrize("exc", [OverflowError, MemoryError])
+def test_read_back_internal_error_fixed_code(server, capsys, monkeypatch, exc):
+    def boom(*a, **k):
+        raise exc("SECRET token=abc")
+
+    monkeypatch.setattr(rb, "read_back", boom)
+    code, _, text = _run(server, capsys)
+    assert code == 2 and "SECRET" not in text and "token" not in text
+    assert not server.out.exists() and _leftovers(server) == []

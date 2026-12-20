@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Local receiver output · 2026-12-20
+
+**P2** `backend/scripts/studio_readback.py` now writes through `NamedTemporaryFile` and performs an atomic hard link that refuses existing destinations. The error message excludes the exception text. Three new failure cases cover temporary file creation errors, memory exhaustion and integer overflow. Each case exits with status 2 and leaves no partial output on disk.
+
 ### Local BaSyx receiver qualification · 2026-12-20
 
 **Priority P1**
