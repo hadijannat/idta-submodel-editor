@@ -9,6 +9,22 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM4b private reads · 2026-12-20
+
+SEM4b adds authenticated private lookup over releases published with the SEM4a CLI. The routes live in `backend/app/routers/private_semantic.py` and the lookup logic in `backend/app/services/semantic/private_service.py`. Body limits come from `backend/app/routers/semantic_body.py` and store checks from `backend/app/services/semantic/releases.py`.
+
+**Resolved P1 cross-org exposure.** The org comes only from the validated `org` claim. Query parameters return 400. `X-Org` headers and `org` body fields are ignored or rejected. A release ID from another org returns 404 and is never echoed. `test_two_orgs_isolated_no_store`, `test_cross_org_controls_ignored` and `test_lookup_wrong_org_release_denied` cover this.
+
+**Resolved P1 auth bypass.** The routes return 404 unless OIDC, semantic lookup and releases are all enabled and a root is set. A relative path yields 503. Missing `sub`, `exp` or `semantic:private:read` returns 403. Wrong issuer, audience, signature or expiry returns 401. `test_claim_failures`, `test_disabled_fails_closed` and `test_oidc_disabled_404` cover this.
+
+**Resolved P2 history leakage.** Older releases are listed or pinned only with `semantic:private:history`. They are served with status `readonly`. `test_history_permission` and `test_lookup_exact_pin_requires_history` cover this.
+
+**Resolved P2 data and error leakage.** Errors are generic, logs stay clean and responses carry `no-store, private` with `Vary: Authorization`. SQLite opens with `mode=ro&immutable=1` after digest, count and FTS checks. Malformed details are dropped, and deprecated entries are left out of suggestions. `test_failed_lookup_logs_clean`, `test_lookup_auth_no_echo`, `test_lookup_invalid_requests` and `test_class_properties_exclude_deprecated` cover this.
+
+**Evidence.** `backend/tests/semantic/test_private_auth.py` uses real RS256 tokens with a pinned JWKS and no network. 192 semantic tests pass on Python 3.11 and on Python 3.14, as part of 500 targeted tests per version. A fresh checkout of the backend with the six SEM4b changes passed 5,435 tests and skipped 23 optional cases on Python 3.11.
+
+**Open.** No authoritative ECLASS or IEC CDD release has been loaded. No external IDP has been tested. All tokens are signed locally.
+
 ### DS1b restricted offer · 2026-12-20
 
 **P1 resolved.** In the first live EDC 0.18.2 test the denied participant wrongly saw the offer. The USE action had no binding, so EDC removed the permission and left an open policy. The fix binds USE and the custom `urn:studio:recipient` operand to the catalog, negotiation and transfer scopes. A pre-validator checks the exact policy before EDC filters it and confirms the buyer identity.

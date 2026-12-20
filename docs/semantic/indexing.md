@@ -156,3 +156,70 @@ echo "Store kept at $R (nothing deleted)"
 ### Retention and deletion limits
 
 The raw source copy is deleted after parsing. Only the SQLite index and `release.json` are retained. The CLI has no delete or prune command. Operators remove old release directories manually under their licence terms. Removing the active release makes `status` fail closed as `missing`, and backups or copies elsewhere are out of scope.
+
+## Private release lookup
+
+Private lookup serves one organisation's validated dictionary release over authenticated routes. It is offline and read-only. The data is never fetched from ECLASS or IEC CDD, and results are not an authoritative dictionary source.
+
+### Settings
+
+Configure the following settings. Both routes return 404 if any enable flag is off or the root is unset.
+
+```bash
+SEMANTIC_ENABLED=true
+SEMANTIC_RELEASES_ENABLED=true
+SEMANTIC_RELEASE_ROOT=/srv/semantic-releases
+OIDC_ENABLED=true
+OIDC_ISSUER_URL=https://idp.example.com
+OIDC_AUDIENCE=semantic-api
+```
+
+`SEMANTIC_RELEASE_ROOT` must be absolute. A relative root returns 503. Releases are published and activated with the SEM4a operator CLI.
+
+### Token claims and permissions
+
+The bearer token must pass issuer, audience and signature checks against the configured OIDC JWKS. It must also carry these claims.
+
+- `sub` as a non-empty string
+- `org` as a valid organisation ID, which alone selects the store scope
+- `exp` as an integer in the future
+- `permissions` as a list of strings that includes `semantic:private:read`
+
+Adding `semantic:private:history` lets the caller list older unexpired releases and pin one by `releaseId`. Bad or missing tokens return 401. Claim failures return 403. Query parameters, `X-Org` headers and `org` body fields never change the scope.
+
+### Endpoints
+
+- `GET /api/semantic/private/releases` lists the active release per provider, plus `history` with the history permission.
+- `POST /api/semantic/private/lookup` accepts `application/json` up to 16 KiB.
+
+Resolve against the active release.
+
+```json
+{"op": "resolve", "provider": "eclass", "identifier": "0173-1#02-AAO677#004"}
+```
+
+Search a pinned older release, which needs the history permission.
+
+```json
+{"op": "search", "provider": "iec_cdd", "query": "length", "lang": "de-DE", "limit": 20, "releaseId": "<releaseId>"}
+```
+
+List the live properties of a class, or the classes that use a property.
+
+```json
+{"op": "suggest", "provider": "eclass", "identifier": "urn:demo:eclass:C1", "limit": 10, "offset": 0}
+```
+
+### Constraints
+
+- `op` is `search`, `resolve`, `preview` or `suggest`. `provider` is `eclass` or `iec_cdd`.
+- `search` needs `query` (1–256 chars). Other ops need an exact, whitespace-trimmed `identifier` (1–2048 chars).
+- `lang` matches `xx` or `xx-XX`. `limit` is 1–100 and `offset` is 0–10000.
+- Unknown fields, duplicate keys and non-object bodies return 422.
+- Deprecated classes and properties are left out of suggestions. IDs from the other provider are not found.
+- Errors are generic and never echo input, claims or paths. Every response carries `Cache-Control: no-store, private` and `Vary: Authorization`.
+- Results report `releaseId`, `version`, both SHA-256 digests, `expiresAt`, `status` and `internalUseOnly: true` with `embeddable: false`.
+
+### Public and private lookup
+
+Public and project routes use separate providers and never consult the private release store. Private routes read only the active or pinned release of the token's organisation. That data is licensed for internal use and must not be embedded in exported models.

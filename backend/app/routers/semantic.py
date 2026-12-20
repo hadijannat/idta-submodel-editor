@@ -5,11 +5,13 @@ from typing import Annotated
 import json
 from typing import Literal
 
-from fastapi import HTTPException, Request, Response
+from fastapi import Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
+from app.routers import private_semantic
+from app.routers.semantic_body import _fail, _NO_STORE, _strict_json, _read_limited
 from app.services.semantic.project_index import ProjectIndex
 
 
@@ -160,26 +162,6 @@ async def batch_resolve(
 _JSON_LIMIT = 8 * 1024 * 1024
 _RAW_LIMIT = 32 * 1024 * 1024
 _MAX_CONCEPTS = 5000
-_NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-
-
-def _no_dup(pairs: list) -> dict:
-    out: dict = {}
-    for k, v in pairs:
-        if k in out:
-            raise ValueError("duplicate key")
-        out[k] = v
-    return out
-
-
-def _no_const(_: str):
-    raise ValueError("non-finite number")
-
-
-def _strict_json(raw: bytes):
-    return json.loads(
-        raw.decode("utf-8"), object_pairs_hook=_no_dup, parse_constant=_no_const
-    )
 
 
 class _LookupParams(BaseModel):
@@ -205,31 +187,9 @@ class _FileParams(_LookupParams):
     target: Literal["3.1", "3.0"] = "3.1"
 
 
-def _fail(status: int, message: str) -> HTTPException:
-    # Generic messages only: never echo input, paths or parser details.
-    return HTTPException(status, message, headers=_NO_STORE)
-
-
 def _require_enabled() -> None:
     if not get_settings().semantic_enabled:
         raise _fail(404, "Not found.")
-
-
-async def _read_limited(request: Request, limit: int) -> bytes:
-    size = request.headers.get("content-length")
-    if size is not None:
-        if not size.isascii() or not size.isdecimal() or len(size) > 20:
-            raise _fail(400, "Invalid request length.")
-        if int(size) > limit:
-            raise _fail(413, "The request exceeds the size limit.")
-    buf = bytearray()
-    async for chunk in request.stream():
-        buf += chunk
-        if len(buf) > limit:
-            raise _fail(413, "The request exceeds the size limit.")
-    if not buf:
-        raise _fail(400, "The request body is empty.")
-    return bytes(buf)
 
 
 async def _lookup(environment: dict, p: _LookupParams) -> Response:
@@ -291,3 +251,6 @@ async def project_file(request: Request) -> Response:
     except (ValueError, KeyError, TypeError, RecursionError):
         raise _fail(422, "The file could not be read as a supported model.") from None
     return await _lookup(product.environment, params)
+
+
+router.include_router(private_semantic.router)
