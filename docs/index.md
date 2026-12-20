@@ -41,6 +41,7 @@ Prepare an Asset Administration Shell (AAS) for a buyer, starting with the files
 - [Element Types](reference/element-types.md)
 - [Template Coverage Audit](reference/template-coverage-audit.md)
 - [Product workflow in the code](reference/product-workflow.md)
+- [Benchmarks and interoperability checks](reference/benchmarks-interoperability.md)
 - [Review Playbook](reference/review-playbook.md)
 
 ## Operational Notes

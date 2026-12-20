@@ -54,6 +54,7 @@ nav:
       - Element Types: reference/element-types.md
       - Template Coverage Audit: reference/template-coverage-audit.md
       - Product workflow in the code: reference/product-workflow.md
+      - Benchmarks and interoperability checks: reference/benchmarks-interoperability.md
       - Licensing and distribution: reference/licensing.md
       - Review Playbook: reference/review-playbook.md
   - Planning:
