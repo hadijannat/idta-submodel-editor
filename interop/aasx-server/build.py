@@ -77,6 +77,7 @@ def patch_save(b: bytes) -> bytes:
 
 
 DB_SHA256 = {
+    "Entities/SMSet.cs": "1d1f64b320087e94a881de581a14ce6589186c711125b7f82fbc88957a533cb7",
     "Entities/SMESet.cs": "301a0b264298ba49e5291e186552dc5fad87856082bb158b6a8846cdc4f0d329",
     "VisitorAASX.cs": "0121b1a90ada53c529c091ef60e51ded464077edb2824b63f4bd32d9ee7c9f8e",
     "CrudOperator.cs": "bac60035e7468d8ad493c83a3b129e13af425e67c84d538897f8f4269edfbec8",

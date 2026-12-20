@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Submodel reference fidelity · 2026-12-20
+
+**P1** A prior test converted a ModelReference to a generic reference. A new SQLite column now stores the complete top-level reference, checked against the lookup key. It needs a fresh database, with no migration and no other providers covered. Checks on a local isolated AASX Server derivative used fresh SQLite startup and read-only GET. Four dedicated cases covered omitted, external, multi-key and concept description with supplemental IDs. All 220/220 header fields across 28 submodels from six pump and battery JSON/XML imports were exact.
+
 ### Element reference fidelity · 2026-12-20
 
 **P1** The isolated AASX Server derivative showed 44 changes in Property semanticId type and key across six pump and battery JSON and XML packages. The fix stores the full semantic reference as metadata beside the lookup key and rejects mismatches. Verification used fresh SQLite startup and read-only GET. All 660 elements matched exact semanticId and supplementalSemanticIds, including absence. Five extra reference cases passed on Python 3.11 and 3.14, including distinct key types with an identical identifier and a multi-key nested reference.

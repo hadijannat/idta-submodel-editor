@@ -1,0 +1,37 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 6d88ae2..27d0e36 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -845,2 +845,7 @@ namespace AasxServerDB
+
++            var smSemRef = smDB.SemanticReference.IsNullOrEmpty() ? null : Serializer.DeserializeElement<IReference>(smDB.SemanticReference)
++                ?? throw new InvalidOperationException($"Invalid SemanticReference for SM {smDB.Id}.");
++            if (smSemRef?.GetAsIdentifier() != (smDB.SemanticId.IsNullOrEmpty() ? null : smDB.SemanticId))
++                throw new InvalidOperationException($"SemanticReference/SemanticId mismatch or missing metadata for SM {smDB.Id}.");
++
+             var submodel = new Submodel(
+@@ -853,3 +858,3 @@ namespace AasxServerDB
+                 kind: Serializer.DeserializeElement<ModellingKind>(smDB.Kind),
+-                semanticId: !smDB.SemanticId.IsNullOrEmpty() ? new Reference(ReferenceTypes.ExternalReference, new List<IKey>() { new Key(KeyTypes.GlobalReference, smDB.SemanticId) }) : null,
++                semanticId: smSemRef,
+                 supplementalSemanticIds: Serializer.DeserializeList<IReference>(smDB.SupplementalSemanticIds),
+diff --git a/src/AasxServerDB/Entities/SMSet.cs b/src/AasxServerDB/Entities/SMSet.cs
+index 034e2d3..fe321c8 100644
+--- a/src/AasxServerDB/Entities/SMSet.cs
++++ b/src/AasxServerDB/Entities/SMSet.cs
+@@ -57,2 +57,3 @@ namespace AasxServerDB.Entities
+         public string? SemanticId                 { get; set; } // change to save the rest of the reference
++        public string? SemanticReference { get; set; }
+         public string? SupplementalSemanticIds    { get; set; }
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index 616c852..28c4a2c 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -481,2 +481,3 @@ namespace AasxServerDB
+             _smDB.SemanticId = that.SemanticId?.GetAsIdentifier();
++            _smDB.SemanticReference = Serializer.SerializeElement(that.SemanticId);
+             _smDB.SupplementalSemanticIds = Serializer.SerializeList(that.SupplementalSemanticIds);

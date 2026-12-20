@@ -658,3 +658,81 @@ def test_element_semantics(image):
     ]
     assert have["NestedSemProp"]["semanticId"]["referredSemanticId"] == ext
     assert have["SupplSemProp"]["supplementalSemanticIds"] == [nested, ext]
+
+
+def test_submodel_semantics(image):
+    src, serialization, parts, _ = unpack((FIXTURES / "one-json.aasx").read_bytes())
+    env = json.loads(src)
+    cds = env.get("conceptDescriptions") or []
+    assert cds and env["submodels"] and env["assetAdministrationShells"]
+    iri = cds[0]["id"]
+    cd = {
+        "type": "ModelReference",
+        "keys": [{"type": "ConceptDescription", "value": iri}],
+    }
+    ext = {
+        "type": "ExternalReference",
+        "keys": [{"type": "GlobalReference", "value": iri}],
+    }
+    sm = env["submodels"][0]
+    sm["semanticId"] = json.loads(json.dumps(cd))
+    ids = [f"urn:example:aasx-sm-test:sm:{i}" for i in range(3)]
+    nested = {
+        "type": "ModelReference",
+        "referredSemanticId": ext,
+        "keys": [
+            {"type": "Submodel", "value": ids[0]},
+            {"type": "Property", "value": "P"},
+        ],
+    }
+
+    def sem(s):
+        return {k: s[k] for k in ("semanticId", "supplementalSemanticIds") if k in s}
+
+    cases = {sm["id"]: json.loads(json.dumps(sem(sm)))}
+    shell = env["assetAdministrationShells"][0]
+    extras = (
+        {"semanticId": ext},
+        {"semanticId": nested, "supplementalSemanticIds": [ext, cd]},
+        {},
+    )
+    for i, extra in enumerate(extras):
+        sid = ids[i]
+        assert sid not in cases
+        s = {"modelType": "Submodel", "id": sid, "idShort": f"Sm{i}"}
+        s.update(json.loads(json.dumps(extra)))
+        if i == 0:
+            s["submodelElements"] = [
+                {"modelType": "Property", "idShort": "P", "valueType": "xs:string"}
+            ]
+        env["submodels"].append(s)
+        shell.setdefault("submodels", []).append(
+            {"type": "ModelReference", "keys": [{"type": "Submodel", "value": sid}]}
+        )
+        cases[sid] = json.loads(json.dumps(extra))
+    package = pack(
+        json.dumps(env, ensure_ascii=False).encode("utf-8"), serialization, parts
+    )
+    expected = rb.read_product(package, "aasx", "3.1").environment
+    with receiver(image, package) as target:
+        got = rb.retrieve(
+            rb.Repository(target, authorization=None, timeout=90), expected
+        )
+
+    def sems(e):
+        return {s["id"]: sem(s) for s in e.get("submodels") or [] if s["id"] in cases}
+
+    want, have = sems(expected), sems(got)
+    assert want.keys() == have.keys() == cases.keys()
+    for sid in cases:
+        assert want[sid] == have[sid] == cases[sid], sid
+    assert have[sm["id"]]["semanticId"] == cd
+    assert have[ids[0]] == {"semanticId": ext}
+    assert have[ids[1]]["semanticId"]["referredSemanticId"] == ext
+    assert [k["type"] for k in have[ids[1]]["semanticId"]["keys"]] == [
+        "Submodel",
+        "Property",
+    ]
+    assert have[ids[1]]["supplementalSemanticIds"] == [ext, cd]
+    assert "semanticId" not in have[ids[2]]
+    assert "supplementalSemanticIds" not in have[ids[2]]

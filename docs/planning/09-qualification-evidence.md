@@ -22,6 +22,7 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX5e · Translations | Verified locally | 68 of 68 MultiLanguageProperty values and valueIds exact, 5 extra cases passed on Python 3.11 and 3.14 | Full model comparison remains open. |
 | RX5f · File and Blob values | Verified locally | 22/22 File nodes in 6 packages exact, 12 direct combinations including binary bytes 0–255 and embedded nulls on Python 3.11 and 3.14, six malformed rows rejected by .NET harness | Separate attachment transfer and full model checks follow. |
 | RX5g · Element semantic references | Verified locally | 660 elements in five classes matched and 5 extra reference cases passed on Python 3.11 and 3.14 | Top-level submodel and child ordering still under review. |
+| RX5g2 · Submodel semantic references | Verified locally | 4 dedicated cases covered and 220/220 header fields exact across 28 submodels | Fresh SQLite only. Child ordering remains open. |
 | DS0 · Operators, rights and trust boundaries | Pending | None | Not started |
 | DS1 · Two-connector representative lab | Pending | None | Starts after DS0 |
 | DS2 · Studio approval and policy flow | Pending | None | Starts after DS1 |
