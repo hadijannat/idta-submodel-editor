@@ -358,6 +358,11 @@ AN_ERROR = [{"severity": "error", "message": "fictional"}]
             _set("/review", "roundtrip", to=None),
             "the package was not reopened",
         ),
+        (
+            "review-product",
+            _set("/review", "roundtrip", to="false"),
+            "the package was not reopened",
+        ),
         *(
             (
                 "review-product-reader",
@@ -369,6 +374,9 @@ AN_ERROR = [{"severity": "error", "message": "fictional"}]
                 ("modelMatches", False),
                 ("identifiersMatch", False),
                 ("attachmentsMatch", False),
+                ("modelMatches", 1),
+                ("identifiersMatch", "false"),
+                ("attachmentsMatch", 1),
             )
         ),
         (
@@ -379,7 +387,12 @@ AN_ERROR = [{"severity": "error", "message": "fictional"}]
         (
             "requirements-validate-4",
             _drop("/requirements/validate", "guides", 0, "rules", 0),
-            "the request lost field rules",
+            "the validated buyer request differs",
+        ),
+        (
+            "requirements-validate-4",
+            _set("/requirements/validate", "schemaVersion", to=2.0),
+            "the validated buyer request differs",
         ),
         (
             "requirements-evaluate-4",
@@ -389,6 +402,11 @@ AN_ERROR = [{"severity": "error", "message": "fictional"}]
         (
             "requirements-evaluate-4",
             _set("/review", "requirements", 0, "rules", 0, "passed", to=False),
+            "a field rule that the product meets was not met",
+        ),
+        (
+            "requirements-evaluate-4",
+            _set("/review", "requirements", 0, "rules", 0, "passed", to="false"),
             "a field rule that the product meets was not met",
         ),
         (
@@ -407,6 +425,11 @@ AN_ERROR = [{"severity": "error", "message": "fictional"}]
             "attachments differ",
         ),
         ("review-batch-3", _set("/review", "count", to=2), "the batch lost products"),
+        (
+            "review-batch-3",
+            _set("/review", "products", 0, "report", "buyer", "schemaVersion", to=True),
+            "the batch manifest differs",
+        ),
         (
             "review-batch-3",
             _set("/review", "products", 1, "report", "ready", to=False),
@@ -460,6 +483,11 @@ AN_ERROR = [{"severity": "error", "message": "fictional"}]
             "the hand-over terms differ",
         ),
         (
+            "open-delivery",
+            _set("/open", "delivery", "buyer", "schemaVersion", to=True),
+            "the hand-over terms differ",
+        ),
+        (
             "inspect",
             _set("/inspect", "passed", to=False),
             "incoming inspection did not pass",
@@ -500,6 +528,14 @@ def _a_broken_rule_passes(path: str, sent: dict, answer: dict) -> dict:
     return answer
 
 
+def _broken_rule_has_no_boolean_result(path: str, sent: dict, answer: dict) -> dict:
+    if path == "/review" and sent.get("label") == "Fictional motor 0003":
+        for rule in answer["requirements"][0]["rules"]:
+            if rule["passed"] is False:
+                rule["passed"] = 0
+    return answer
+
+
 def _other_terms_pass(path: str, sent: dict, answer: dict) -> dict:
     if path == "/inspect" and b"aasx-xml" in sent["original"][1]:
         answer["passed"] = True
@@ -516,6 +552,10 @@ def _handed_over_is_not_ready(path: str, sent: dict, answer: dict) -> dict:
     ("change", "message"),
     [
         (_a_broken_rule_passes, "a product that breaks a field rule was accepted"),
+        (
+            _broken_rule_has_no_boolean_result,
+            "a product that breaks a field rule was accepted",
+        ),
         (
             _other_terms_pass,
             "incoming inspection passed a hand-over against other terms",

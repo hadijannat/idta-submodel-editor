@@ -1251,11 +1251,21 @@ def main(argv: list[str] | None = None) -> int:
             print("Unable to prepare receiver check.", file=sys.stderr)
             return 1
     text = json.dumps(report, indent=1) + "\n"
-    if args.out:
-        Path(args.out).write_text(text, encoding="utf-8")
-    else:
-        sys.stdout.write(text)
     print(summary(report), file=sys.stderr)
+    try:
+        if args.out:
+            Path(args.out).write_text(text, encoding="utf-8")
+        else:
+            sys.stdout.write(text)
+            sys.stdout.flush()
+    except OSError:
+        # A local output error cannot undo a receiver write.
+        print(
+            "Could not write the report. Discard any partial output.", file=sys.stderr
+        )
+        if args.command == "receiver":
+            print("Inspect the disposable receiver before retrying.", file=sys.stderr)
+        return 1
     return 1 if failed(report, exact=args.exact) else 0
 
 

@@ -67,11 +67,11 @@ The service uses a single in-process HTTP client and event loop. Times include r
 | `quick-starts`, `catalogue`, `requirement-fields` | Read the pinned quick starts, the catalogue and the buyer fields of 02006 | Non-empty, same bytes on every repetition |
 | `review-product` | Review a JSON AASX without an attachment. The buyer allows an independent reader warning | Ready, digest matches the package bytes and Studio reopens the package |
 | `review-product-reader`, `review-product-xml` | Review a second product with one attachment in JSON and XML AASX. The buyer requires the independent reader to pass | Ready, digest matches the package bytes and the reader confirms the model, identifiers and attachment |
-| `requirements-validate-N` | Validate a buyer request with N field rules | All N rules are kept |
+| `requirements-validate-N` | Validate a buyer request with N field rules | The complete request matches, including the schema version and all N rules |
 | `requirements-evaluate-N` | Review a product against N field rules | All N pass. A second product that breaks a rule is refused before timing starts |
 | `review-batch-N` | Review N products as one batch | N products ready, the ZIP holds N packages and a manifest, digests match |
 | `deliver` | Issue the hand-over for a reviewed product | The ZIP has exactly the four expected members, the reviewed bytes, a matching product digest and the buyer's request |
-| `open-aasx`, `open-delivery` | Open a package and a hand-over again | The model and the embedded file equal what was reviewed |
+| `open-aasx`, `open-delivery` | Open a package and a hand-over again | The model and the embedded file equal what was reviewed. The hand-over also retains the buyer's terms, including JSON types |
 | `inspect` | Incoming inspection against the buyer's own copy of the request | Passed and matched. The same hand-over against other terms is refused before timing starts |
 
 Studio invokes BaSyx on all three single-product AASX reviews after its own round trip succeeds. In the workload sizes, `reader_required` records whether a reader failure blocks delivery and `files` counts embedded files. When the reader is optional, the checked result includes its `reader_status`. A warning is allowed. A change from `passed` to `different` or `unreadable` makes the comparison inconclusive even if the package bytes are identical. The two JSON workloads differ in product, attachment count and buyer policy. Subtracting their timings cannot isolate the cost of the independent reader.
@@ -186,6 +186,8 @@ The comparison uses the decoded values directly. A nested reference contributes 
 This is a model comparison. ZIP encoding, timestamps, packaging metadata and unreferenced archive parts fall outside its scope. BaSyx Python exposes `ConceptDescription.isCaseOf` as a set. On that route only, the tool sorts its members on both sides before either comparison, preserving duplicates and key order within references. It cannot certify the original order of that set. The equivalent view also accounts for other set-valued associations and defaults such as an omitted `Submodel.kind` of `Instance`. A changed reference key, reordered ordinary element list or changed attachment still fails.
 
 An unsuccessful comparison exits with 1. `--exact` also fails when the retrieved model is equivalent but differs in its exact view. A refused command exits with 2. Use `--out` for JSON or read it from standard output. The table goes to standard error.
+
+If report output fails, discard any partial report. An output error can occur after an upload. Check the disposable receiver before trying again, even if no report file exists.
 
 ### A receiver you name
 

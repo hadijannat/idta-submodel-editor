@@ -363,14 +363,14 @@ def _review(service: Service, product: dict, request: dict) -> Operation:
             second = report["reader"]
             expect(
                 second.get("status") == "passed"
-                and second.get("modelMatches")
-                and second.get("identifiersMatch")
-                and second.get("attachmentsMatch"),
+                and second.get("modelMatches") is True
+                and second.get("identifiersMatch") is True
+                and second.get("attachmentsMatch") is True,
                 "the independent reader did not confirm the package",
             )
             facts["identifiables"] = second.get("identifiables")
         else:
-            expect(report.get("roundtrip"), "the package was not reopened")
+            expect(report.get("roundtrip") is True, "the package was not reopened")
             # Warnings are allowed, but do not compare a warning with a clean read.
             status = report.get("reader", {}).get("status")
             expect(
@@ -399,8 +399,9 @@ def _batch(service: Service, rows: list[dict]) -> Operation:
         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
             names = bundle.namelist()
             expect("manifest.json" in names, "missing batch manifest")
+            manifest = json.loads(bundle.read("manifest.json"))
             expect(
-                json.loads(bundle.read("manifest.json"))["products"] == products,
+                canonical(manifest["products"]) == canonical(products),
                 "the batch manifest differs",
             )
             expected = {p["file"] for p in products}
@@ -516,13 +517,12 @@ def workloads(
 
     def validate(count: int) -> Operation:
         terms = request(count)
+        expected = canonical(terms)
 
         def check(stored: dict) -> dict:
-            expect(
-                stored["guides"][0]["rules"] == terms["guides"][0]["rules"],
-                "the request lost field rules",
-            )
-            return {"sha256": sha256(canonical(stored))}
+            actual = canonical(stored)
+            expect(actual == expected, "the validated buyer request differs")
+            return {"sha256": sha256(actual)}
 
         return Operation(lambda: service.post("/requirements/validate", terms), check)
 
@@ -533,7 +533,7 @@ def workloads(
         refused = service.post("/review", other)
         expect(
             refused.get("ready") is False
-            and any(not r["passed"] for r in refused["requirements"][0]["rules"]),
+            and any(r["passed"] is False for r in refused["requirements"][0]["rules"]),
             "a product that breaks a field rule was accepted",
         )
 
@@ -542,7 +542,7 @@ def workloads(
             outcome = report["requirements"][0]["rules"]
             expect(
                 len(outcome) == count
-                and all(r["passed"] for r in outcome)
+                and all(r["passed"] is True for r in outcome)
                 and [r["field"] for r in outcome]
                 == [r["field"] for r in terms["guides"][0]["rules"]],
                 "a field rule that the product meets was not met",
@@ -607,10 +607,12 @@ def workloads(
             else {"purpose": "open"}
         )
         original = product(2)
+        model = canonical(original["environment"])
 
         def check(opened: dict) -> dict:
+            reopened = canonical(opened["environment"])
             expect(
-                opened["environment"] == original["environment"],
+                reopened == model,
                 "the model in the hand-over differs from the reviewed one"
                 if delivery
                 else "the reopened model differs from the reviewed one",
@@ -621,11 +623,13 @@ def workloads(
                 "reopened hand-over" if delivery else "reopened package",
             )
             if delivery:
+                # Dict equality alone treats schemaVersion true and 1 as equal.
                 expect(
-                    opened["delivery"]["buyer"] == reader, "the hand-over terms differ"
+                    canonical(opened["delivery"]["buyer"]) == canonical(reader),
+                    "the hand-over terms differ",
                 )
             return {
-                "sha256": sha256(canonical(opened["environment"])),
+                "sha256": sha256(reopened),
                 "fileSha256": opened["files"][0]["sha256"],
             }
 

@@ -53,6 +53,14 @@ including an uncertain upload, the probe reports later requested formats
 as unattempted. Tests verify that it makes no further requests even when
 the receiver would continue to report missing records.
 
+**P3 · Type-sensitive checks and report output.** A reopened buyer could
+return a boolean in place of schema version 1. The check now compares
+canonical JSON for buyer terms, the model and batch records, and requires
+boolean results for field rules and reader checks. A failed report write
+now preserves the comparison summary and warns receiver operators before
+they retry. Tests use altered replies and a missing output directory after
+one upload to a loopback stand-in.
+
 The [measurement record](docs/reference/benchmarks-interoperability.md)
 includes the raw samples. All 17 service and 12 browser-code workloads
 returned the same checked results on both revisions. The application code

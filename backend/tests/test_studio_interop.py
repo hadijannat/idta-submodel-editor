@@ -1960,6 +1960,27 @@ def test_probe_command_reports_one_format_and_safe_auth_state(
     assert_private(report)
 
 
+@pytest.mark.parametrize("command", ["local", "receiver"])
+def test_missing_report_directory_keeps_summary_and_warns_after_upload(
+    command, stand_in, tmp_path, capsys
+):
+    server = stand_in() if command == "receiver" else None
+    args = cli_args(server) if server else ["local", "--format", "aasx-json"]
+    out = tmp_path / "private-directory" / "report.json"
+    code = interop.main([*args, "--out", str(out)])
+    output = capsys.readouterr()
+
+    assert code == 1 and not out.exists() and not output.out
+    assert "private-directory" not in output.err
+    assert "aasx-json" in output.err and "matches exactly" in output.err
+    assert "Could not write" in output.err
+    if server:
+        assert sum(method == "POST" for method, *_ in server.seen) == 1
+        assert "Inspect the disposable receiver before retrying" in output.err
+    else:
+        assert "receiver" not in output.err
+
+
 def test_log_survives_a_failure_after_upload_without_exception_text(
     stand_in, monkeypatch, tmp_path, capsys
 ):
