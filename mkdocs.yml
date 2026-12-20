@@ -56,6 +56,7 @@ nav:
       - Product workflow in the code: reference/product-workflow.md
       - Benchmarks and interoperability checks: reference/benchmarks-interoperability.md
       - Licensing and distribution: reference/licensing.md
+      - Releasing: reference/releasing.md
       - Review Playbook: reference/review-playbook.md
   - Planning:
       - Overview: planning/README.md

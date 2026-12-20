@@ -12,4 +12,6 @@ Architecture:
 - Hydrator Service: UI-to-AAS reconstitution preserving metadata
 """
 
+# Written from the repository's VERSION file by .github/scripts/release_version.py;
+# CI fails when it differs. Change VERSION, not this line.
 __version__ = "1.0.0"

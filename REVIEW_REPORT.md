@@ -9,6 +9,37 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Signed release pipeline · 2026-12-20
+
+**P1 · Local verification passed.** The
+[release workflow](.github/workflows/release.yml) builds by digest. The
+[guard](.github/scripts/release_guard.py) checks the upstream protected tag,
+commit on main, version, notes and remote state. Both target digests must
+match the signed download. Retries reuse identical digests and refuse
+conflicts. The [recipient](.github/scripts/verify_release.py) verifies the
+complete file set, both signatures, source revision and the evidence
+inside each signed image. All external workflow actions have commit pins.
+
+**Verification.** All 45 release tests passed, including annotated tags,
+drafts, network errors, partial retries, missing files and changed evidence.
+Two Linux AMD64 rehearsal builds used a private registry, BuildKit 0.34.2,
+Cosign 3.1.6 test keys and Crane 0.22.1. One pushed by digest through a
+separate container builder. A fresh copy of the eight assets verified
+with the local test key. Wrong keys, changed bytes, missing files, swapped
+inventories and a different source failed. The production verifier refused
+the offline signature. A public Sigstore bundle verified only with the
+expected identity and issuer, and failed with an unrelated workflow SHA.
+Starting the baseline, a temporary candidate and the baseline again by
+digest restored both the health version and frontend JavaScript hash.
+
+**P1 · Production evidence outstanding.** GitHub event and release lookups
+were simulated in the rehearsal. Repository settings on the review date
+reported no rulesets and disabled release immutability. Follow the
+[maintainer and rollback checks](docs/reference/releasing.md) before the
+first release. A real protected candidate tag, GitHub OIDC identity, GHCR
+access from another account and a site recovery exercise remain open.
+No tag was pushed and no release was created.
+
 ### Eight-guide battery delivery · 2026-12-20
 
 **P1 · Covered for the fictional example.** The seven battery guides

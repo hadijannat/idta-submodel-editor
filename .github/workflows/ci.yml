@@ -78,6 +78,16 @@ jobs:
       - name: Test workflow helpers
         run: python -m unittest discover -s .github/scripts -p 'test_*.py'
 
+  release-metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that every copy of the version matches VERSION
+        run: python3 .github/scripts/release_version.py check
+
   kubernetes-manifests:
     runs-on: ubuntu-latest
     steps:
@@ -169,7 +179,7 @@ jobs:
             --cov-report=term-missing
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: backend-coverage
           path: coverage.xml
@@ -221,7 +231,7 @@ jobs:
 
       - name: Upload mypy report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: backend-mypy-report
           path: backend-mypy-report.txt
@@ -251,7 +261,7 @@ jobs:
 
       - name: Upload ruff report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: backend-ruff-report
           path: backend-ruff-report.txt
@@ -317,7 +327,7 @@ jobs:
         working-directory: frontend
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: frontend-coverage
           path: frontend/coverage/
@@ -410,7 +420,7 @@ jobs:
         working-directory: frontend
 
       - name: Upload built frontend
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: frontend-dist
           path: frontend/dist

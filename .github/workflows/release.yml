@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Release
+
+# Pushing a tag vMAJOR.MINOR.PATCH (or vMAJOR.MINOR.PATCH-rc.N) on a commit of
+# main publishes signed container images with SBOM and build provenance and a
+# GitHub release with checksums. See docs/reference/releasing.md.
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Built from the Go module proxy; go verifies it against the checksum database.
+  COSIGN_VERSION: v3.1.6
+  CRANE_VERSION: v0.22.1
+  BUILDKIT_IMAGE: moby/buildkit@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe # v0.34.2
+  SCANNER_IMAGE: docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 # stable-1
+
+jobs:
+  prepare:
+    if: github.repository == 'hadijannat/idta-submodel-editor' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      image_prefix: ${{ steps.meta.outputs.image_prefix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check tag, version copies and changelog
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/release_guard.py
+          python3 -m unittest discover -s .github/scripts -p 'test_release*.py'
+
+          version="$(cat VERSION)"
+          prerelease=false
+          if [[ "$version" == *-rc.* ]]; then prerelease=true; fi
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "image_prefix=ghcr.io/${GITHUB_REPOSITORY,,}"
+          } >> "$GITHUB_OUTPUT"
+
+  images:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      backend: ${{ steps.push.outputs.backend }}
+      frontend: ${{ steps.push.outputs.frontend }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      IMAGE_PREFIX: ${{ needs.prepare.outputs.image_prefix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        run: |
+          set -euo pipefail
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/sigstore/cosign/v3/cmd/cosign@${COSIGN_VERSION}"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Create a builder that records SBOM and provenance
+        run: docker buildx create --name release --driver docker-container --driver-opt "image=$BUILDKIT_IMAGE" --use --bootstrap
+
+      - name: Log in to GitHub Container Registry
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build, push and sign images
+        id: push
+        run: |
+          set -euo pipefail
+          created="$(git log -1 --format=%cI)"
+          for component in backend frontend; do
+            image="${IMAGE_PREFIX}-${component}"
+            docker buildx build "./${component}" \
+              --platform linux/amd64 \
+              --label "org.opencontainers.image.title=IDTA Submodel Editor ${component}" \
+              --label "org.opencontainers.image.version=${VERSION}" \
+              --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+              --label "org.opencontainers.image.licenses=MPL-2.0" \
+              --label "org.opencontainers.image.created=${created}" \
+              --attest "type=sbom,generator=$SCANNER_IMAGE" \
+              --provenance=mode=max,version=v1 \
+              --metadata-file "${RUNNER_TEMP}/${component}.json" \
+              --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true"
+            digest="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "${RUNNER_TEMP}/${component}.json")"
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::No image digest for ${component}: '${digest}'"
+              exit 1
+            fi
+            cosign sign --yes "${image}@${digest}"
+            echo "${component}=${digest}" >> "$GITHUB_OUTPUT"
+          done
+
+  bundle:
+    needs: [prepare, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      artifact_name: ${{ steps.assets.outputs.name }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      BACKEND_DIGEST: ${{ needs.images.outputs.backend }}
+      FRONTEND_DIGEST: ${{ needs.images.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Cosign and Crane
+        run: |
+          set -euo pipefail
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/sigstore/cosign/v3/cmd/cosign@${COSIGN_VERSION}"
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/google/go-containerregistry/cmd/crane@$CRANE_VERSION"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Log in to GitHub Container Registry
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Verify images, collect evidence and sign the complete manifest
+        id: assets
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/collect_release.py
+          cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
+          echo "name=release-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.assets.outputs.name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [prepare, images, bundle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+      BACKEND_DIGEST: ${{ needs.images.outputs.backend }}
+      FRONTEND_DIGEST: ${{ needs.images.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.bundle.outputs.artifact_name }}
+          path: dist
+
+      - name: Install Cosign and Crane
+        run: |
+          set -euo pipefail
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/sigstore/cosign/v3/cmd/cosign@${COSIGN_VERSION}"
+          GOBIN="$RUNNER_TEMP/bin" go install "github.com/google/go-containerregistry/cmd/crane@$CRANE_VERSION"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Log in to GitHub Container Registry
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Verify like a recipient on a fresh runner without signing permission
+        run: python3 .github/scripts/verify_release.py dist --tag "$TAG" --commit "$GITHUB_SHA"
+
+      - name: Write release notes
+        run: |
+          set -euo pipefail
+          {
+            python3 .github/scripts/release_version.py notes
+            printf '\n## Container images\n\n'
+            while read -r ref; do printf -- "- \`%s\`\n" "$ref"; done < dist/images.txt
+            printf '\n## Verification\n\n'
+            printf 'Confirm the tag and commit independently. From your trusted checkout, download all eight named assets into an empty directory and follow the [recipient instructions](https://github.com/%s/blob/%s/docs/reference/releasing.md).\n\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+            printf '    python3 .github/scripts/verify_release.py dist --tag %s --commit %s\n' "$TAG" "$GITHUB_SHA"
+          } > "$RUNNER_TEMP/notes.md"
+
+      - name: Recheck authority, assign version tags and publish the verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/release_guard.py --promote
+          flags=()
+          if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "IDTA Submodel Editor ${VERSION}" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "${flags[@]}"
