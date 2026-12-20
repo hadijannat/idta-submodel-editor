@@ -892,7 +892,7 @@ class _Handler(BaseHTTPRequestHandler):
             and "moved=1" not in query
         ):
             self.send_response(302)
-            self.send_header("Location", f"{self.server.url}{path}?moved=1")
+            self.send_header("Location", self.server.url + "/shells?moved=1")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return None
@@ -922,6 +922,9 @@ class _Handler(BaseHTTPRequestHandler):
                 r for name, r in self.server.held.items() if name.startswith(kind + ":")
             ]
             page = {"result": records[start : start + size], "paging_metadata": {}}
+            if self.server.fault in ("NaN", "Infinity", "-Infinity"):
+                # All the requested IDs are present, but the page is not JSON.
+                page["extra"] = float(self.server.fault)
             if start + size < len(records):
                 page["paging_metadata"]["cursor"] = str(start + size)
             return self._json(page)
@@ -1096,6 +1099,20 @@ def test_a_redirect_is_reported_and_not_followed(stand_in, reviewed, status):
     assert_preflight(server, reviewed)
     assert [method for method, _, _ in server.seen[37:]] == ["POST"]
     assert len(receiver.log) == 38
+
+
+def test_read_redirect_destination_is_independent_of_the_requested_path(stand_in):
+    server = stand_in("redirect-reads")
+    server.held["submodels:urn:example:held"] = {"id": "urn:example:held"}
+    for path in ("/submodels", "/concept-descriptions?limit=10"):
+        client = http.client.HTTPConnection(*server.server_address, timeout=2)
+        try:
+            client.request("GET", path)
+            response = client.getresponse()
+            assert response.status == 302
+            assert response.getheader("Location") == server.url + "/shells?moved=1"
+        finally:
+            client.close()
 
 
 def test_a_redirected_read_is_a_record_that_did_not_come_back(stand_in, reviewed):
@@ -1671,6 +1688,16 @@ def test_ambiguous_lookup_does_not_count_as_read_back(stand_in, fault):
         assert any(
             row.get("error") and row["status"] == 200 for row in result["requests"]
         )
+
+
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+def test_non_json_listing_fails_even_with_all_expected_ids(stand_in, constant):
+    report = receiver_run(stand_in(constant))
+    [result] = report["results"]
+    assert result["comparison"]["matches"]
+    assert interop.failed(report)
+    assert result["verdict"] == "accepted, listings incomplete"
+    assert all(not page["complete"] for page in result["listed"].values())
 
 
 @pytest.mark.parametrize("fault", ["missing-list", "duplicate-list"])

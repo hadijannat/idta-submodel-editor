@@ -67,6 +67,15 @@ valid alternative is now accepted on its own before testing that changing
 one field prevents a comparison or combining two rounds. Invalid reports
 are checked separately.
 
+**P2 · Receiver test redirects and JSON.** CodeQL identified a request
+path copied into a redirect header in `backend/tests/test_studio_interop.py`.
+The loopback stand-in now uses one fixed local destination. Two different
+read paths must yield that same destination. The existing test also checks
+that the client never follows the redirect. In `backend/scripts/studio_interop.py`,
+the receiver reader now rejects nonstandard JSON constants in every page.
+All three constants previously let an invalid page pass with matching IDs.
+The new tests exercise the full probe with otherwise identical records.
+
 The [measurement record](docs/reference/benchmarks-interoperability.md)
 includes the raw samples. All 17 service and 12 browser-code workloads
 returned the same checked results on both revisions. The application code

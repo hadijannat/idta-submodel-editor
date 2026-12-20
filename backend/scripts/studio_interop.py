@@ -46,7 +46,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from scripts.studio_benchmark import (
     Service,
@@ -714,6 +714,11 @@ def _bound_model(environment: dict) -> None:
             visit(record, 1, len(kind) + 1 + len(record["id"]))
 
 
+def _reject_constant(_token: str) -> NoReturn:
+    # json.loads accepts NaN and signed infinities as an extension by default.
+    raise ValueError("Invalid JSON number")
+
+
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = dict(pairs)
     if len(result) != len(pairs):
@@ -846,7 +851,11 @@ class Receiver:
         if self.remaining_json < 0:
             raise ResponseLimit
         try:
-            return status, json.loads(content, object_pairs_hook=_unique_object)
+            return status, json.loads(
+                content,
+                object_pairs_hook=_unique_object,
+                parse_constant=_reject_constant,
+            )
         except (ValueError, RecursionError):
             return status, None
 

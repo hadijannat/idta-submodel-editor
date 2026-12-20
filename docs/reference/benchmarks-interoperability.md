@@ -113,6 +113,8 @@ PYTHONPATH=backend python backend/scripts/studio_benchmark.py compare \
     --baseline "$reports/browser.json" --candidate "$reports/browser.json" --out "$reports/check.json"
 ```
 
+Run the browser-code comparison in full repository checkouts. It reads the pinned resources in the sibling backend directory. Keep Vitest coverage and profiling off on both sides. The saved Node reports cannot distinguish these settings.
+
 ### Compare two checkouts
 
 ```bash
@@ -202,6 +204,8 @@ PYTHONPATH=backend python backend/scripts/studio_interop.py receiver \
 1. The probe checks every reviewed shell, submodel and concept description by ID. Only HTTP 404 on **every** lookup permits an upload. An existing record or uncertain absence stops that attempt as `not comparable` and causes a failing exit. Use a receiver where 404 means the ID is absent.
 2. It posts the fictional package to `/upload` in form field `file`. A 2xx response permits read-back. If the upload response is lost, a write may still be pending. Inspect or reset the disposable target before starting another run.
 3. It reads each record by ID, checks the returned ID, walks paginated listings and fetches the referenced file through the submodel's attachment route. Blobs are read inline. Only the reviewed product is compared. Other listed IDs are counted separately. Incomplete listings, wrong IDs, missing bytes and changed data cannot pass just because the upload succeeded.
+
+The receiver reader rejects duplicate JSON keys and nonstandard numeric constants such as `NaN` and `Infinity`, including in otherwise unused listing metadata. A malformed page leaves the listing incomplete even if every individual record matches.
 
 The receiver default is a single JSON package. To check XML, use `--format aasx-xml` against another fresh instance. The two formats share concept description IDs even if a different seed is used. Repeating `--format` against the same receiver can therefore stop at the second preflight. If a probe fails, including a lost upload response or a deadline, the command marks later formats as unattempted and makes no more requests. This uses the normal equivalence check. The stricter `--exact` option affects the exit status after the probes.
 
