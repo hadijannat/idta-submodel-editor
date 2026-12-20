@@ -29,3 +29,6 @@ nameReference:
   - kind: ConfigMap
     version: v1
     path: data/MNESTIX_HOST
+  - kind: ConfigMap
+    version: v1
+    path: data/REDIS_HOST
