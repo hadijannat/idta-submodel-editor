@@ -29,6 +29,7 @@ Run it from anywhere in the repository. It needs ``kubectl`` and PyYAML.
 
 from __future__ import annotations
 
+import base64
 import re
 import shutil
 import subprocess
@@ -131,16 +132,29 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
     the number of addresses looked at.
     """
     services = service_names(documents)
+    errors: list[str] = []
     stored: dict[tuple[str, str], dict[str, str]] = {}
     for document in documents:
-        if document.get("kind") in ("ConfigMap", "Secret"):
-            values = {**(document.get("data") or {}), **(document.get("stringData") or {})}
-            stored[(document["kind"], document["metadata"]["name"])] = values
+        kind = document.get("kind")
+        if kind not in ("ConfigMap", "Secret"):
+            continue
+        values = dict(document.get("data") or {})
+        if kind == "Secret":
+            for key, encoded in values.items():
+                try:
+                    # Binary data can be mounted in a Secret alongside text.
+                    # Never interpolate a key, value or decoder error into CI logs.
+                    raw = base64.b64decode(encoded, validate=True)
+                    values[key] = raw.decode("utf-8", errors="replace")
+                except (TypeError, ValueError):
+                    errors.append("A Secret contains invalid base64 data")
+                    values[key] = ""
+            values.update(document.get("stringData") or {})
+        stored[(kind, document["metadata"]["name"])] = values
 
     namespaces = {d["metadata"]["name"] for d in documents if d.get("kind") == "Namespace"}
     namespaces |= {d["metadata"]["namespace"] for d in documents if d["metadata"].get("namespace")}
 
-    errors: list[str] = []
     external: set[str] = set()
     seen = 0
 
@@ -191,6 +205,14 @@ def check(documents: list[Document], plain_services: set[str]) -> tuple[list[str
                             from_secret.add(variable)
                         else:
                             from_secret.discard(variable)
+                # Check values imported directly by envFrom as well as references
+                # expanded below. An explicit env entry overrides the inherited value.
+                explicit = {item.get("name") for item in container.get("env") or []}
+                for variable in from_secret - explicit:
+                    value = environment[variable]
+                    found = hosts(value) + ([value] if variable.endswith("_HOST") and value else [])
+                    for host in found:
+                        judge(host, f"{where}, envFrom read from a Secret", hidden=True)
                 for entry in container.get("env") or []:
                     variable = entry.get("name", "")
                     source = entry.get("valueFrom") or {}

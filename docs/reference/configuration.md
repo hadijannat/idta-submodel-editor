@@ -184,3 +184,18 @@ In the Kubernetes manifests, Mnestix reads the last two from the keys of the sam
 |---|---|---|
 | `KEYCLOAK_HOST_PORT` | Host port mapped to Keycloak container `8080` | `8081` |
 | `VAULT_HOST_PORT` | Host port mapped to Vault container `8200` | `8200` |
+
+### Local dataspace ports
+
+These Compose address overrides default to `127.0.0.1`. The table shows host ports for the optional services. Configure authentication, network controls and non-development credentials before exposing any of them. A public data plane does not require the management API to listen publicly.
+
+| Variable | Host ports | Service |
+|---|---|---|
+| `BASYX_HOST_BIND` | 4001, 4002 | AAS server and registry |
+| `DTR_HOST_BIND` | 4003 | Local registry without authentication |
+| `EDC_MANAGEMENT_HOST_BIND` | 19192 | EDC management |
+| `EDC_PUBLIC_HOST_BIND` | 19291 | EDC data plane |
+| `VAULT_HOST_BIND` | 8200 by default | Development Vault |
+| `DATASPACE_POSTGRES_HOST_BIND` | 5433 | Dataspace PostgreSQL |
+| `MNESTIX_HOST_BIND` | 3001 by default | Mnestix browser |
+| `PLC_BRIDGE_HOST_BIND` | 8090 | PLC bridge |

@@ -310,10 +310,10 @@ class DataspaceHealthChecker:
         for url in candidates:
             start_time = time.time()
             try:
-                with httpx.Client(timeout=5.0, follow_redirects=True) as client:
+                with httpx.Client(timeout=5.0, follow_redirects=False) as client:
                     response = client.get(url, headers=headers)
                 latency_ms = (time.time() - start_time) * 1000
-                if response.status_code < 400:
+                if 200 <= response.status_code < 300:
                     return True, f"OK ({response.status_code})", latency_ms
                 last_error = f"HTTP {response.status_code}"
             except httpx.HTTPError as e:

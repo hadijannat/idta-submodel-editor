@@ -40,9 +40,36 @@ client to finish the disconnect. The registration was a synthetic sandbox
 example. The HTTP 200 refusal in the browser was injected. No partner
 exchange or multi-node filesystem has been verified.
 
+**Follow-up review.** On the first local candidate, the following failures
+were reproduced and covered with regression tests.
+
+- **P1 · Resolved.** Directory enumeration could hide a permissions error.
+  `connection_manager.py` now propagates failed scans, removes transfer records
+  before the parent and preserves the parent if cleanup fails. Transfer,
+  negotiation and audit detail handlers check ownership of the parent.
+- **P1 · Resolved.** An AAS extension probe could redirect an API key.
+  `health.py` accepts direct 2xx replies. Both management and extension tests
+  exercise redirects. The optional Compose services bind to loopback by
+  default. `.github/scripts/test_dataspace_compose.py` renders defaults and
+  an explicit management binding without starting services.
+- **P1 · Resolved.** A slow probe or lock wait could block unrelated API
+  requests. Both routes run synchronous health probes in threads. Long
+  storage operations and rollback run off the event loop. Tests issue
+  concurrent requests while the other operation is still waiting.
+- **P1 · Resolved.** A refused PUT could return the old published status.
+  The response now reports the submission separately. The TypeScript
+  client rejects a refused update even on HTTP 200. Tests cover refusal
+  followed by retry and check that only the second payload is saved.
+  A refused transfer start or termination now returns HTTP 503 and a failed
+  audit event. Tests check that a refused stop preserves the prior state.
+- **P2 · Resolved.** The Kubernetes address checker decodes Secret data
+  before checking references. Tests cover encoded and literal values,
+  precedence and redaction. Task tests resolve aliases and check dispatch
+  ownership, arguments and awaiting without counting syntax occurrences.
+
 The following entry records the earlier review. This entry supersedes its
 open findings on withdrawal order, competing writes, disabled publication
-jobs and placeholder success. The separate Kubernetes integration remains
+jobs, rejected transfer dispatch and placeholder success. The separate Kubernetes integration remains
 outside this change.
 
 ### Dataspace background tasks · 2026-12-18

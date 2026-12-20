@@ -50,6 +50,10 @@ A process notices a change through the settings file, normally on its next reque
 
 If the tool has become unavailable while its step is open, the step explains why. **Back** returns to **Review & Export**.
 
+### Local network access
+
+Compose binds BaSyx, the DTR, both EDC ports, development Vault, the dataspace database, Mnestix and the PLC bridge to loopback by default. Other containers reach them by service name. See [host binding options](../reference/configuration.md#local-dataspace-ports) for explicit overrides. Keep the local profile isolated. Its development credentials and simulated identity settings are unsuitable for a shared network.
+
 ## Full Dataspace Stack (EDC + DTR + BaSyx)
 
 The full dataspace profile uses public images (Tractus-X, BaSyx, Vault, Postgres). Start directly:
@@ -249,12 +253,15 @@ For the whole connection send `DELETE /api/dataspace/connections/{id}` with `{"u
 - `queued_count` counts submissions accepted during this request. `unpublished_count` counts confirmed withdrawals, including earlier ones.
 - `pending_count` counts outstanding jobs. `failed_count` counts items needing a retry, including items left unsent after a dispatch failure. These are snapshots. A worker can finish before the next response.
 - An explicit retry with `unpublish_all` replaces outstanding jobs and skips confirmed records. The API and workers use operation IDs and locked writes to ignore stale or duplicate jobs. Failed jobs keep the identifiers needed for retry.
+- Disconnect removes the associated transfer records and local endpoint tokens. An authenticated user cannot read a transfer, negotiation or audit entry through a missing parent. Audit files are retained for the operator.
 - The separate API option `{"force":true}` discards local records even if publications remain. It performs no withdrawal. The wizard never uses this shortcut. With `unpublish_all` or `finalize_only`, withdrawal confirmation still takes precedence.
 - An external provider with unconfirmed publications returns HTTP 409 without submitting jobs. Keep its records until you can reconcile them with the operator. Authenticated requests require the stored owner. Migrate ownerless records under administrator control before switching an existing sandbox to authenticated use.
 
 ### Background worker and upgrades
 
-Compose starts `celery-worker` with the `dataspace` or `magic-import` profile. Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. If the broker refuses a submission, a connect can stay in `configuring_edc`. A new publication becomes `failed`. Reconnect or retry the publication with PUT after restoring Redis. A refused update or reconnect preserves the previous state unless a newer operation advanced it.
+Compose starts `celery-worker` with the `dataspace` or `magic-import` profile. Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. If the broker refuses a submission, a connect can stay in `configuring_edc`. A new publication becomes `failed`. Reconnect or retry the publication with PUT after restoring Redis. A refused update or reconnect preserves the previous state unless a newer operation advanced it. On PUT, check `queued` before using the stored publication status. A refusal returns `queued: false` and retry guidance even if the earlier revision is still published.
+
+A refused transfer start or termination returns HTTP 503 and a failed audit event. Retry after restoring the broker. The start record is marked failed. A refused termination leaves the earlier transfer state in place.
 
 All API and worker processes must see the same settings and dataspace files. The records and lock files live in the `dataspace` directory beside `CACHE_DIR`, by default `./cache/dataspace`. Use a filesystem that supports atomic replacement and advisory file locks across all participating processes. Test locking across nodes before using shared volumes. A writable mount alone cannot guarantee this. Do not remove lock files while any process is running.
 
@@ -264,7 +271,7 @@ Before upgrading, stop admitting requests, drain the previous workers and back u
 
 A connection becomes `connected` only when every component answers its health check. Otherwise it becomes `degraded`.
 
-- **DTR**: `GET` on `/health`, then `/actuator/health`, then the URL itself. The first answer below 400 counts.
+- **DTR**: `GET` on `/health`, then `/actuator/health`, then the URL itself. Only a direct HTTP 2xx response counts. The probe never forwards credentials on a redirect.
 - **EDC** (mode `tractus-x`): one asset query, `POST /management/v3/assets/request` on `EDC_CONTROL_PLANE_URL`, with the API key in the `X-Api-Key` header. The Tractus-X EDC has no health path on its management port, so the check uses its management API. The key is the one stored in Vault for the connection, or else `EDC_API_KEY`.
 - **EDC** (mode `aas-extension`): the same three paths as the DTR.
 

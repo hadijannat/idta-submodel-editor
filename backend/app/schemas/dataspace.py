@@ -411,6 +411,13 @@ class ListPublicationsResponse(BaseModel):
     total: int = Field(description="Total number of matching publications")
 
 
+class UpdatePublicationResponse(SubmodelPublication):
+    """The stored state and the result of dispatching this specific update."""
+
+    queued: bool = Field(description="Whether this update was submitted")
+    message: str = Field(description="Submission result and retry guidance")
+
+
 class UnpublishRequest(BaseModel):
     """Request to unpublish a submodel."""
 

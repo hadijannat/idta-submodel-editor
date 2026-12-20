@@ -29,7 +29,6 @@ from app.services.dataspace.models import (
     TransferProcess,
     TransferState,
 )
-
 from app.services.dataspace.record_lock import RecordLock
 
 if TYPE_CHECKING:
@@ -64,6 +63,14 @@ def _write_json(path: Path, data: dict) -> None:
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _records(directory: Path):
+    # glob() can suppress directory permission and I/O errors. An unreadable
+    # directory must never look like proof that a connection has no children.
+    for path in directory.iterdir():
+        if path.suffix == ".json":
+            yield path
 
 
 def _serialized(method):
@@ -254,7 +261,7 @@ class ConnectionManager:
     @_serialized
     def delete_connection(self, connection_id: str) -> bool:
         """
-        Delete a connection and all associated registrations/negotiations.
+        Delete a connection and its registrations, negotiations and transfers.
 
         Args:
             connection_id: Connection to delete
@@ -268,8 +275,8 @@ class ConnectionManager:
         # Keep the parent until all owned children are gone. A partial filesystem
         # failure leaves a discoverable connection that the caller can retry.
         try:
-            for directory in (self.registrations_dir, self.negotiations_dir):
-                for path in directory.glob("*.json"):
+            for directory in (self.registrations_dir, self.negotiations_dir, self.transfers_dir):
+                for path in _records(directory):
                     data = json.loads(path.read_text())
                     if data.get("connection_id") == connection_id:
                         path.unlink()
@@ -448,7 +455,7 @@ class ConnectionManager:
         """
         registrations: list[AssetRegistration] = []
 
-        for reg_path in self.registrations_dir.glob("*.json"):
+        for reg_path in _records(self.registrations_dir):
             try:
                 data = json.loads(reg_path.read_text())
                 if connection_id is not None and data["connection_id"] != connection_id:
@@ -524,16 +531,16 @@ class ConnectionManager:
     def get_negotiation(self, negotiation_id: str) -> ContractNegotiation | None:
         """Get a negotiation by ID."""
         neg_path = self.negotiations_dir / f"{negotiation_id}.json"
-        if not neg_path.exists():
+        try:
+            data = json.loads(neg_path.read_text())
+        except FileNotFoundError:
             return None
-
-        data = json.loads(neg_path.read_text())
         return ContractNegotiation.from_dict(data)
 
     def _save_negotiation(self, negotiation: ContractNegotiation) -> None:
         """Save negotiation to disk."""
         neg_path = self.negotiations_dir / f"{negotiation.negotiation_id}.json"
-        neg_path.write_text(json.dumps(negotiation.to_dict(), indent=2))
+        _write_json(neg_path, negotiation.to_dict())
 
     # -------------------------------------------------------------------------
     # Transfer management
@@ -596,12 +603,13 @@ class ConnectionManager:
     def get_transfer(self, transfer_id: str) -> TransferProcess | None:
         """Get a transfer by ID."""
         transfer_path = self.transfers_dir / f"{transfer_id}.json"
-        if not transfer_path.exists():
+        try:
+            data = json.loads(transfer_path.read_text())
+        except FileNotFoundError:
             return None
-
-        data = json.loads(transfer_path.read_text())
         return TransferProcess.from_dict(data)
 
+    @_serialized
     def update_transfer(
         self,
         transfer_id: str,
@@ -723,4 +731,4 @@ class ConnectionManager:
     def _save_transfer(self, transfer: TransferProcess) -> None:
         """Save transfer to disk."""
         transfer_path = self.transfers_dir / f"{transfer.transfer_id}.json"
-        transfer_path.write_text(json.dumps(transfer.to_dict(), indent=2))
+        _write_json(transfer_path, transfer.to_dict())

@@ -32,7 +32,9 @@ class RecordLock:
     def _acquire(self, stream: BinaryIO, wait: bool) -> None:
         if os.name == "nt":
             stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(
+                stream.fileno(), msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1
+            )
         else:
             flags = fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB
             fcntl.flock(stream, flags)

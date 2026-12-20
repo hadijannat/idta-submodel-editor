@@ -33,6 +33,7 @@ class _EdcStub(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _EdcStubHandler)
         self.requests: list[dict] = []
         self.query_status = 200
+        self.get_status = 404
 
     @property
     def url(self) -> str:
@@ -63,7 +64,8 @@ class _EdcStubHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self._record()
-        self._reply(404, {"message": "Not Found"})
+        status = 200 if self.path == "/elsewhere" else self.server.get_status
+        self._reply(status, {"message": "health"})
 
     def do_POST(self) -> None:
         request = self._record()
@@ -185,6 +187,20 @@ class TestEdcCheck:
         assert [request["path"] for request in edc.requests] == [
             "/management/v3/assets/request"
         ]
+
+    def test_extension_refuses_redirects_with_credentials(self, edc, settings_key):
+        settings_key.edc_api_key = EDC_KEY
+        edc.get_status = 307
+        result = _check_edc(_connection(edc.url, edc_mode="aas-extension"))
+        assert not result.healthy and result.message == "HTTP 307"
+        assert edc.requests and all(r["api_key"] == EDC_KEY for r in edc.requests)
+        assert "/elsewhere" not in {r["path"] for r in edc.requests}
+
+    def test_extension_accepts_a_direct_success(self, edc, settings_key):
+        settings_key.edc_api_key = EDC_KEY
+        edc.get_status = 204
+        result = _check_edc(_connection(edc.url, edc_mode="aas-extension"))
+        assert result.healthy and [r["path"] for r in edc.requests] == ["/health"]
 
     def test_edc_unreachable(self, edc, settings_key):
         url = edc.url

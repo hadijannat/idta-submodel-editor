@@ -404,13 +404,17 @@ export async function updatePublication(
   publicationId: string,
   request: PublishSubmodelRequest
 ): Promise<SubmodelPublication> {
-  return apiFetch<SubmodelPublication>(
+  const result = await apiFetch<SubmodelPublication & { queued: boolean; message: string }>(
     `/api/dataspace/publications/${encodeURIComponent(publicationId)}`,
     {
       method: 'PUT',
       body: JSON.stringify(request),
     }
   );
+  if (!result.queued) {
+    throw new Error(result.message || 'Update was not confirmed. Check the publication and retry.');
+  }
+  return result;
 }
 
 /**

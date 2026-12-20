@@ -49,6 +49,7 @@ from app.schemas.dataspace import (
     SubmodelPublication,
     UnpublishRequest,
     UnpublishResponse,
+    UpdatePublicationResponse,
     HealthCheckResponse,
     HealthCheckResult,
     # Catalog types
@@ -410,12 +411,13 @@ async def create_connection(
             )
             stored = await vault.store_credentials(connection.connection_id, request.credentials)
             if not stored:
-                conn_manager.delete_connection(connection.connection_id)
+                await asyncio.to_thread(conn_manager.delete_connection, connection.connection_id)
                 raise APIError(
                     code=ErrorCode.UPSTREAM_ERROR,
                     message="Failed to store credentials in Vault",
                 )
-            conn_manager.update_connection(
+            await asyncio.to_thread(
+                conn_manager.update_connection,
                 connection.connection_id,
                 metadata={
                     **(connection.metadata or {}),
@@ -424,7 +426,8 @@ async def create_connection(
             )
 
         # Update status to connecting
-        conn_manager.update_connection(
+        await asyncio.to_thread(
+            conn_manager.update_connection,
             connection.connection_id,
             status=InternalConnectionStatus.CONNECTING,
         )
@@ -521,7 +524,9 @@ async def get_connection(
         if dtr_creds:
             secrets.setdefault("dtr_token", dtr_creds.get("token"))
 
-    health_results = health_checker.check_connection(connection, secrets=secrets or None)
+    health_results = await asyncio.to_thread(
+        health_checker.check_connection, connection, secrets=secrets or None
+    )
     api_health_results = [
         HealthCheckResult(
             component=r.component,
@@ -754,10 +759,10 @@ async def disconnect(
                             unpublish_publication_task, key, operation_id=op,
                         )
                     except Exception:
-                        _rollback_publication(conn_manager, current, change)
+                        await asyncio.to_thread(_rollback_publication, conn_manager, current, change)
                         raise
                     if not accepted:
-                        _rollback_publication(conn_manager, current, change)
+                        await asyncio.to_thread(_rollback_publication, conn_manager, current, change)
                         failed = len(active) - index
                         break
                     queued += 1
@@ -840,12 +845,18 @@ async def reconnect(
         try:
             accepted = await _queue_task(onboard_to_dataspace, connection_id)
         except Exception:
-            _restore_reconnect(conn_manager, connection_id, started, previous_status, previous_error, previous_metadata)
+            await asyncio.to_thread(
+                _restore_reconnect, conn_manager, connection_id, started,
+                previous_status, previous_error, previous_metadata,
+            )
             raise
         if accepted:
             message = "Reconnection initiated."
         else:
-            _restore_reconnect(conn_manager, connection_id, started, previous_status, previous_error, previous_metadata)
+            await asyncio.to_thread(
+                _restore_reconnect, conn_manager, connection_id, started,
+                previous_status, previous_error, previous_metadata,
+            )
             message = (
                 "Reconnection was not started: the task queue is unreachable. "
                 "Try again later."
@@ -933,7 +944,8 @@ async def publish_submodel(
             register_asset_task, registration.registration_id, operation_id=operation_id
         )
     except Exception:
-        conn_manager.update_registration(
+        await asyncio.to_thread(
+            conn_manager.update_registration,
             registration.registration_id, status=RegistrationStatus.FAILED,
             error_message="Publication dispatch failed", operation_id=None,
             expected_updated_at=registration.updated_at,
@@ -943,7 +955,8 @@ async def publish_submodel(
         logger.info("Queued publication for registration %s", registration.registration_id)
         message = "Publication initiated. Processing in background."
     else:
-        conn_manager.update_registration(
+        await asyncio.to_thread(
+            conn_manager.update_registration,
             registration.registration_id, status=RegistrationStatus.FAILED,
             error_message="Publication not queued", operation_id=None,
             expected_updated_at=registration.updated_at,
@@ -1129,13 +1142,13 @@ async def get_publication(
     )
 
 
-@router.put("/publications/{publication_id}", response_model=SubmodelPublication)
+@router.put("/publications/{publication_id}", response_model=UpdatePublicationResponse)
 async def update_publication(
     publication_id: str,
     request: PublishSubmodelRequest,
     conn_manager: Annotated[ConnectionManager, Depends(get_connection_manager)],
     user: Annotated[dict | None, Depends(get_current_user)] = None,
-) -> SubmodelPublication:
+) -> UpdatePublicationResponse:
     """
     Update a published submodel's data.
 
@@ -1168,13 +1181,19 @@ async def update_publication(
         try:
             accepted = await _queue_task(update_publication_task, publication_id, operation_id=op)
         except Exception:
-            _rollback_publication(conn_manager, registration, change)
+            await asyncio.to_thread(_rollback_publication, conn_manager, registration, change)
             raise
         if not accepted:
-            _rollback_publication(conn_manager, registration, change)
+            await asyncio.to_thread(_rollback_publication, conn_manager, registration, change)
 
     registration = _publication(conn_manager, publication_id)
-    return SubmodelPublication(
+    return UpdatePublicationResponse(
+        queued=accepted,
+        message=(
+            "Publication update submitted."
+            if accepted
+            else "Update not started: the task queue is unreachable. Retry the update."
+        ),
         publication_id=registration.registration_id,
         connection_id=registration.connection_id,
         template_name=registration.metadata.get("template_name", "unknown"),
@@ -1233,10 +1252,10 @@ async def unpublish(
                 unpublish_publication_task, publication_id, operation_id=op,
             )
         except Exception:
-            _rollback_publication(conn_manager, registration, change)
+            await asyncio.to_thread(_rollback_publication, conn_manager, registration, change)
             raise
         if not queued:
-            _rollback_publication(conn_manager, registration, change)
+            await asyncio.to_thread(_rollback_publication, conn_manager, registration, change)
             status_now = _publication(conn_manager, publication_id).status
 
     if not queued:
@@ -1631,11 +1650,14 @@ async def check_health(
             if dtr_creds:
                 secrets.setdefault("dtr_token", dtr_creds.get("token"))
 
-        health_results = health_checker.check_connection(connection, secrets=secrets or None)
+        health_results = await asyncio.to_thread(
+            health_checker.check_connection, connection, secrets=secrets or None
+        )
         overall_healthy = all(r.healthy for r in health_results)
 
         # Update connection with health check timestamp
-        conn_manager.update_connection(
+        await asyncio.to_thread(
+            conn_manager.update_connection,
             connection_id,
             last_health_check=now,
         )
@@ -1643,7 +1665,7 @@ async def check_health(
         return HealthCheckResponse(
             connection_id=connection_id,
             overall_healthy=overall_healthy,
-            status=_map_internal_status(connection.status),
+            status=_connection_to_response(connection).status,
             checks=[
                 HealthCheckResult(
                     component=r.component,
@@ -2056,18 +2078,15 @@ async def get_negotiation_status(
 
     Polls the EDC for the latest negotiation state.
     """
+    # Authorize the stored record before asking a provider for its state.
+    saved = conn_manager.get_negotiation(negotiation_id)
+    if saved is None:
+        raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Negotiation not found")
+    _owned_connection(conn_manager, saved.connection_id, user)
     negotiation = await catalog_service.get_negotiation_status(negotiation_id)
-    if negotiation is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Negotiation not found",
-            detail={"negotiation_id": negotiation_id},
-        )
-
-    # Verify ownership
-    connection = conn_manager.get_connection(negotiation.connection_id)
-    if connection:
-        _assert_owner(connection, user)
+    if negotiation is None or negotiation.connection_id != saved.connection_id:
+        raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Negotiation not found")
+    _owned_connection(conn_manager, negotiation.connection_id, user)
 
     # Map internal state to API state
     state_map = {
@@ -2098,6 +2117,22 @@ async def get_negotiation_status(
 # ---------------------------------------------------------------------------
 
 
+def _transfer_refused(audit, transfer, user, action: str) -> None:
+    audit.log_event(
+        event_type=InternalAuditEventType.TRANSFER_FAILED,
+        action=f"Transfer {action} was not queued",
+        connection_id=transfer.connection_id,
+        resource_id=transfer.transfer_id,
+        resource_type="transfer",
+        actor=_get_owner_id(user),
+        success=False,
+    )
+    raise APIError(
+        code=ErrorCode.UPSTREAM_UNAVAILABLE,
+        message=f"Transfer {action} was not queued. Check the worker queue and retry.",
+    )
+
+
 @router.post("/transfers", response_model=TransferResponse, status_code=201)
 async def initiate_transfer(
     request: InitiateTransferRequest,
@@ -2111,24 +2146,15 @@ async def initiate_transfer(
     Starts the EDC transfer process using a finalized contract agreement.
     The transfer uses the specified transfer type (HttpData-PULL or HttpData-PUSH).
     """
-    # Verify connection exists and is owned by user
-    connection = conn_manager.get_connection(request.connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": request.connection_id},
-        )
-    _assert_owner(connection, user)
-
-    if connection.status != InternalConnectionStatus.CONNECTED:
-        raise APIError(
-            code=ErrorCode.RESOURCE_CONFLICT,
-            message="Connection is not active",
-            detail={"current_status": connection.status.value},
-        )
-
-    try:
+    async with conn_manager.async_state_lock():
+        connection = _owned_connection(conn_manager, request.connection_id, user)
+        _require_open(connection)
+        if connection.status != InternalConnectionStatus.CONNECTED:
+            raise APIError(
+                code=ErrorCode.RESOURCE_CONFLICT,
+                message="Connection is not active",
+                detail={"current_status": connection.status.value},
+            )
         # Create transfer record
         transfer = conn_manager.create_transfer(
             connection_id=request.connection_id,
@@ -2143,6 +2169,7 @@ async def initiate_transfer(
             },
         )
 
+    try:
         # Queue background transfer task
         from app.services.dataspace.tasks import initiate_transfer_task
 
@@ -2152,6 +2179,13 @@ async def initiate_transfer(
             request.provider_address,
         ):
             logger.info("Queued transfer %s for asset %s", transfer.transfer_id, request.asset_id)
+        else:
+            await asyncio.to_thread(
+                conn_manager.update_transfer, transfer.transfer_id,
+                state=InternalTransferState.ERROR, error_message="Transfer was not queued",
+                completed_at=datetime.now(timezone.utc),
+            )
+            _transfer_refused(audit_service, transfer, user, "start")
 
         response = TransferResponse(
             transfer=_transfer_to_response(transfer),
@@ -2174,11 +2208,13 @@ async def initiate_transfer(
 
         return response
 
-    except Exception as e:
+    except APIError:
+        raise
+    except Exception:
         logger.exception("Failed to initiate transfer")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
-            message=f"Failed to initiate transfer: {e}",
+            message="Failed to initiate transfer",
         )
 
 
@@ -2276,9 +2312,7 @@ async def get_transfer(
         )
 
     # Verify ownership
-    connection = conn_manager.get_connection(transfer.connection_id)
-    if connection:
-        _assert_owner(connection, user)
+    _owned_connection(conn_manager, transfer.connection_id, user)
 
     return _transfer_to_response(transfer)
 
@@ -2304,9 +2338,7 @@ async def get_transfer_edr(
         )
 
     # Verify ownership
-    connection = conn_manager.get_connection(transfer.connection_id)
-    if connection:
-        _assert_owner(connection, user)
+    _owned_connection(conn_manager, transfer.connection_id, user)
 
     # Check if transfer has EDR
     if not transfer.edr_endpoint or not transfer.edr_token:
@@ -2360,9 +2392,7 @@ async def terminate_transfer(
         )
 
     # Verify ownership
-    connection = conn_manager.get_connection(transfer.connection_id)
-    if connection:
-        _assert_owner(connection, user)
+    _owned_connection(conn_manager, transfer.connection_id, user)
 
     # Check if transfer can be terminated
     if transfer.is_terminal:
@@ -2378,14 +2408,19 @@ async def terminate_transfer(
 
         if await _queue_task(terminate_transfer_task, transfer_id):
             logger.info("Queued termination for transfer %s", transfer_id)
+        else:
+            _transfer_refused(audit_service, transfer, user, "termination")
 
         # Update local state
-        transfer = conn_manager.update_transfer(
+        transfer = await asyncio.to_thread(
+            conn_manager.update_transfer,
             transfer_id,
             state=InternalTransferState.TERMINATED,
             completed_at=datetime.now(timezone.utc),
         )
 
+        if transfer is None:
+            raise APIError(code=ErrorCode.RESOURCE_NOT_FOUND, message="Transfer not found")
         response = _transfer_to_response(transfer)
 
         audit_service.log_event(
@@ -2401,11 +2436,11 @@ async def terminate_transfer(
 
     except APIError:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception("Failed to terminate transfer")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
-            message=f"Failed to terminate transfer: {e}",
+            message="Failed to terminate transfer",
         )
 
 
@@ -2533,10 +2568,8 @@ async def get_audit_entry(
         )
 
     # Verify ownership if entry has a connection_id
-    if entry.connection_id:
-        connection = conn_manager.get_connection(entry.connection_id)
-        if connection:
-            _assert_owner(connection, user)
+    if entry.connection_id and user is not None:
+        _owned_connection(conn_manager, entry.connection_id, user)
 
     return AuditEvent(
         entry_id=entry.entry_id,

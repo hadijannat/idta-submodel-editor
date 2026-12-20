@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import importlib.util
 import unittest
 from pathlib import Path
@@ -290,6 +291,41 @@ class SecretValueTests(unittest.TestCase):
         self.assertIn("'registry'", errors[0])
         self.assertNotIn("fictional-password", errors[0])
         self.assertEqual(external, set())
+
+    def test_encoded_secret_is_checked_and_redacted_for_both_env_sources(self) -> None:
+        raw = "postgresql://app:fictional-password@registry:5432/db"
+        encoded = base64.b64encode(raw.encode()).decode()
+        private = secret("private-source", {})
+        private["data"] = {"PRIVATE_NAME": encoded, "BINARY": "/w=="}
+        for source in (
+            deployment("server", [from_secret("DB_URL", "private-source", "PRIVATE_NAME")]),
+            deployment("server", [], envFrom=[{"secretRef": {"name": "private-source"}}]),
+        ):
+            with self.subTest(source=source):
+                errors, external, seen = self.check([service("prod-registry"), private, source])
+                self.assertEqual((len(errors), seen), (1, 1))
+                self.assertFalse(external)
+                for hidden in [encoded, "fictional-password", "private-source", "PRIVATE_NAME"]:
+                    self.assertNotIn(hidden, str(errors))
+
+    def test_string_data_overrides_encoded_data(self) -> None:
+        private = secret("private-source", {"URL": "http://prod-registry:4002"})
+        private["data"] = {"URL": base64.b64encode(b"http://registry:4002").decode()}
+        errors, external, seen = self.check([
+            service("prod-registry"), private,
+            deployment("server", [from_secret("URL", "private-source", "URL")]),
+        ])
+        self.assertEqual((errors, external, seen), ([], set(), 1))
+
+    def test_invalid_secret_encoding_fails_without_exposing_material(self) -> None:
+        private = secret("private-source", {})
+        private["data"] = {"PRIVATE_NAME": "invalid+encoded-value"}
+        errors, external, _ = self.check([private])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("base64", errors[0])
+        for hidden in ("private-source", "PRIVATE_NAME", "invalid+encoded-value"):
+            self.assertNotIn(hidden, str(errors))
+        self.assertFalse(external)
 
     def test_value_built_from_a_secret_is_shown_as_written(self) -> None:
         documents = [

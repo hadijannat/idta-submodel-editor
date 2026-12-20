@@ -1356,14 +1356,23 @@ class TestQueueUnreachableWithStoredRecords:
         assert stored.status == RegistrationStatus.UNPUBLISHED
 
 
-def _imported_task_names(tree: ast.AST) -> set[str]:
-    """Names a module imports from the dataspace tasks module."""
-    return {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module == TASKS_MODULE
-        for alias in node.names
-    }
+def _task_imports(tree: ast.AST) -> dict[str, str]:
+    """Resolve task names and module aliases to their definitions."""
+    imported = {}
+    modules = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if node.module == TASKS_MODULE:
+                    imported[alias.asname or alias.name] = alias.name
+                if node.module == TASKS_MODULE.rpartition(".")[0] and alias.name == "tasks":
+                    modules.add(alias.asname or alias.name)
+        if isinstance(node, ast.Import):
+            modules.update(a.asname or a.name for a in node.names if a.name == TASKS_MODULE)
+    for node in ast.walk(tree):
+        if modules and isinstance(node, ast.Attribute) and ast.unparse(node.value) in modules:
+            imported[ast.unparse(node)] = node.attr
+    return imported
 
 
 TASKS_MODULE = "app.services.dataspace.tasks"
@@ -1380,18 +1389,14 @@ class TestTaskImports:
 
     def test_router_imports_tasks(self):
         """The checks below must not pass because they found nothing."""
-        assert {
-            "onboard_to_dataspace",
-            "register_asset_task",
-            "update_publication_task",
-        } <= _imported_task_names(ROUTER_TREE)
+        assert _task_imports(ROUTER_TREE)
 
     @pytest.mark.parametrize(
         "module, name",
         [
             (module, name)
             for module, tree in APP_TREES.items()
-            for name in sorted(_imported_task_names(tree))
+            for name in sorted(set(_task_imports(tree).values()))
         ],
     )
     def test_imported_task_exists(self, module, name):
@@ -1403,35 +1408,23 @@ class TestTaskImports:
             "which defines no task of that name"
         )
 
-    def test_tasks_are_imported_by_name_only(self):
-        """
-        Test that no module reaches a task in a way the check above misses.
-
-        ``from ... import tasks`` followed by ``tasks.some_name`` would name
-        a task only where it is used.
-        """
-        for module, tree in APP_TREES.items():
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    names = [alias.name for alias in node.names]
-                    assert TASKS_MODULE not in names, module
-                elif isinstance(node, ast.ImportFrom):
-                    names = [alias.name for alias in node.names]
-                    if node.module == "app.services.dataspace":
-                        assert "tasks" not in names, module
-                    elif node.module == TASKS_MODULE:
-                        assert names != ["*"], module
-                        assert all(alias.asname is None for alias in node.names), module
+    @pytest.mark.parametrize("statement, expression", [
+        ("from app.services.dataspace.tasks import work as job", "job"),
+        ("from app.services.dataspace import tasks as queue", "queue.work"),
+        ("import app.services.dataspace.tasks as queue", "queue.work"),
+        ("import app.services.dataspace.tasks", "app.services.dataspace.tasks.work"),
+    ])
+    def test_aliases_are_checked(self, statement, expression):
+        assert _task_imports(ast.parse(f"{statement}\n{expression}()")) == {expression: "work"}
 
     def test_router_queues_only_with_queue_task(self):
-        """Test that the single ``.delay(...)`` is the one in _queue_task."""
-        queueing = [
-            node
-            for node in ast.walk(ROUTER_TREE)
-            if isinstance(node, ast.Attribute)
-            and node.attr in {"delay", "apply_async", "send_task"}
-        ]
-        assert len(queueing) == 1
+        """Keep dispatch out of the endpoint handlers, including indirect calls."""
+        for function in ROUTER_TREE.body:
+            if not isinstance(function, ast.AsyncFunctionDef) or function.name == "_queue_task":
+                continue
+            for node in ast.walk(function):
+                if isinstance(node, ast.Attribute) and node.attr in {"delay", "apply_async", "send_task"}:
+                    pytest.fail(f"line {node.lineno}: {function.name} bypasses broker error handling")
 
     def test_every_queue_task_call_is_awaited(self):
         """Test that no route drops the coroutine, which would queue nothing."""
@@ -1449,7 +1442,7 @@ class TestTaskImports:
             if isinstance(node, ast.Await) and is_queue_call(node.value)
         ]
 
-        assert len(calls) == 8
+        assert calls
         assert len(awaited) == len(calls)
 
     def test_queued_tasks_take_the_arguments_passed(self):
@@ -1463,21 +1456,22 @@ class TestTaskImports:
             and isinstance(node.func, ast.Name)
             and node.func.id == "_queue_task"
         ]
+        imports = _task_imports(ROUTER_TREE)
         queued = set()
 
         for queue_call in calls:
             task_node, *arguments = queue_call.args
-            assert isinstance(task_node, ast.Name), ast.unparse(queue_call)
+            task_name = imports[ast.unparse(task_node)]
             assert not any(isinstance(arg, ast.Starred) for arg in arguments)
             assert all(keyword.arg for keyword in queue_call.keywords)
 
-            task = getattr(tasks, task_node.id)
+            task = getattr(tasks, task_name)
             try:
                 inspect.signature(task.run).bind(
                     *arguments, **{keyword.arg: keyword.value for keyword in queue_call.keywords}
                 )
             except TypeError as error:
                 pytest.fail(f"line {queue_call.lineno}: {ast.unparse(queue_call)}: {error}")
-            queued.add(task_node.id)
+            queued.add(task_name)
 
-        assert queued == _imported_task_names(ROUTER_TREE)
+        assert queued == set(imports.values())

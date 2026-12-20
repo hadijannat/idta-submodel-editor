@@ -189,7 +189,7 @@ services:
     image: eclipsebasyx/aas-environment:2.0.0-milestone-17
     container_name: basyx-aas-server
     ports:
-      - "4001:4001"
+      - "${BASYX_HOST_BIND:-127.0.0.1}:4001:4001"
     environment:
       - SERVER_PORT=4001
       - BASYX_BACKEND=InMemory
@@ -218,7 +218,7 @@ services:
     image: eclipsebasyx/aas-registry-log-mem:2.0.0-milestone-17
     container_name: basyx-registry
     ports:
-      - "4002:4002"
+      - "${BASYX_HOST_BIND:-127.0.0.1}:4002:4002"
     environment:
       - SERVER_PORT=4002
     healthcheck:
@@ -274,7 +274,7 @@ services:
     image: hashicorp/vault:1.15
     container_name: vault
     ports:
-      - "${VAULT_HOST_PORT:-8200}:8200"
+      - "${VAULT_HOST_BIND:-127.0.0.1}:${VAULT_HOST_PORT:-8200}:8200"
     environment:
       - VAULT_DEV_ROOT_TOKEN_ID=dev-root-token
       - VAULT_DEV_LISTEN_ADDRESS=0.0.0.0:8200
@@ -299,7 +299,7 @@ services:
     image: postgres:15-alpine
     container_name: postgres-dataspace
     ports:
-      - "5433:5432"
+      - "${DATASPACE_POSTGRES_HOST_BIND:-127.0.0.1}:5433:5432"
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres_password
@@ -323,7 +323,7 @@ services:
     image: tractusx/edc-controlplane-postgresql-hashicorp-vault:0.7.3
     container_name: edc-control-plane
     ports:
-      - "19192:19192"  # Management API
+      - "${EDC_MANAGEMENT_HOST_BIND:-127.0.0.1}:19192:19192"  # Management API
     environment:
       # EDC Identity
       - EDC_PARTICIPANT_ID=${EDC_PARTICIPANT_ID:-BPNL000000000001}
@@ -419,7 +419,7 @@ services:
     image: tractusx/edc-dataplane-hashicorp-vault:0.7.3
     container_name: edc-data-plane
     ports:
-      - "19291:19291"  # Public API
+      - "${EDC_PUBLIC_HOST_BIND:-127.0.0.1}:19291:19291"  # Public API
     environment:
       # EDC Identity
       - EDC_PARTICIPANT_ID=${EDC_PARTICIPANT_ID:-BPNL000000000001}
@@ -523,7 +523,7 @@ services:
       dockerfile: Dockerfile
     container_name: plc4x-bridge
     ports:
-      - "8090:8090"
+      - "${PLC_BRIDGE_HOST_BIND:-127.0.0.1}:8090:8090"
     environment:
       # PLC Connection
       - PLC_CONNECTION_STRING=${PLC_CONNECTION_STRING:-simulated://127.0.0.1}
