@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import shlex
 import shutil
 import tempfile
 import unittest
@@ -49,6 +50,19 @@ class RenderedComponentTests(unittest.TestCase):
                 addresses.switch_components_on(target, [copy / "base" / "dataspace"])
                 enabled = resources(addresses.render(target))
             cls.renders[directory.name] = (without, enabled)
+
+    def assert_wait(self, init, probe, host):
+        """Check the complete retry command without executing shell from a manifest."""
+        command = init["command"]
+        self.assertIn(command[:-1], (["sh", "-c"], ["sh", "-ec"]))
+        self.assertFalse(init.get("args"))
+        # Bind the actual host reference and ignore differences in shell quoting.
+        names = [entry["name"] for entry in init["env"]]
+        self.assertIn(host, names)
+        expanded = addresses.expand(command[-1], {host: "test-service"})
+        tokens = shlex.shlex(expanded, posix=True, punctuation_chars=True)
+        tokens.whitespace_split = True
+        self.assertEqual(list(tokens), ["until", *shlex.split(probe), ";", "do", "sleep", "2", ";", "done"])
 
     def test_prefixed_resources_and_config_values_stay_in_sync(self):
         for target, prefix in (("base", ""), ("development", "dev-"), ("production", "prod-")):
@@ -149,7 +163,11 @@ class RenderedComponentTests(unittest.TestCase):
                 init = pod(worker)["initContainers"]
                 self.assertEqual([c["name"] for c in init], ["wait-for-backend"])
                 self.assertEqual(init[0]["image"], container(api)["image"])
-                self.assertIn("http://$(EDITOR_BACKEND_HOST)/health/readiness", init[0]["command"][-1])
+                self.assert_wait(
+                    init[0],
+                    "curl --fail --silent --max-time 5 --output /dev/null http://test-service/health/readiness",
+                    "EDITOR_BACKEND_HOST",
+                )
                 process = container(worker)
                 argv = process["command"] + process.get("args", [])
                 queues = [arg for arg in argv if arg.startswith(("-Q", "--queues"))]
@@ -210,7 +228,10 @@ class RenderedComponentTests(unittest.TestCase):
                 self.assertTrue(
                     {"GITHUB_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"}.isdisjoint(environment(worker))
                 )
-                args = container(deployments["redis"])["args"]
+                broker = container(deployments["redis"])
+                self.assertEqual(broker["readinessProbe"]["exec"]["command"], ["redis-cli", "-e", "ping"])
+                self.assertEqual(broker["livenessProbe"]["exec"]["command"], ["redis-cli", "ping"])
+                args = broker["args"]
                 self.assertEqual(args[args.index("--appendonly") + 1], "yes")
                 self.assertIn("persistentVolumeClaim", pod(deployments["redis"])["volumes"][0])
                 self.assertEqual(deployments["redis"]["spec"]["strategy"]["type"], "Recreate")
@@ -229,9 +250,12 @@ class RenderedComponentTests(unittest.TestCase):
                     environment(dtr)["REGISTRY_IDM_OWNINGTENANTID"]["valueFrom"]["secretKeyRef"]["key"],
                     "EDC_PARTICIPANT_ID",
                 )
-                postgres = 'pg_isready -h "$(POSTGRES_HOST)" -p 5432'
-                vault = "http://$(VAULT_HOST):8200/v1/sys/health"
-                control = "http://$(EDC_CONTROL_PLANE_HOST):19191/api/check/readiness"
+                postgres = ("pg_isready -h test-service -p 5432", "POSTGRES_HOST")
+                vault = ("wget -q -T 5 -O /dev/null http://test-service:8200/v1/sys/health", "VAULT_HOST")
+                control = (
+                    "wget -q -T 5 -O /dev/null http://test-service:19191/api/check/readiness",
+                    "EDC_CONTROL_PLANE_HOST",
+                )
                 for component, port, waits in (
                     ("edc-control-plane", 19191, [postgres, vault]),
                     ("edc-data-plane", 19290, [control]),
@@ -240,10 +264,8 @@ class RenderedComponentTests(unittest.TestCase):
                     dep = components[component]
                     init = pod(dep)["initContainers"]
                     self.assertEqual(len(init), len(waits))
-                    for dependency, check in zip(init, waits, strict=True):
-                        script = dependency["command"][-1]
-                        self.assertIn(check, script)
-                        self.assertIn("until ", script)
+                    for dependency, (check, host) in zip(init, waits, strict=True):
+                        self.assert_wait(dependency, check, host)
                     for stage in ("startup", "readiness", "liveness"):
                         probe = container(dep)[stage + "Probe"]["httpGet"]
                         self.assertEqual(probe["port"], port)

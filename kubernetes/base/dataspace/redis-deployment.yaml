@@ -57,10 +57,13 @@ spec:
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
+        # Refuse traffic while Redis reports LOADING during append-only
+        # recovery. The liveness probe above only checks that Redis responds.
         readinessProbe:
           exec:
             command:
             - redis-cli
+            - -e
             - ping
           initialDelaySeconds: 5
           periodSeconds: 5
