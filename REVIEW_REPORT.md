@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### P-402 qualifier recovery · 2026-12-20
+
+**P1** · [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py)
+
+The expanded five-guide pump uses a new synthetic product reviewed with the original nameplate and four extra guides with 3 attachments and 20 default fields. Raw counts were 134/136 for JSON and 132/136 for XML. Restored counts reached 136/136 in both formats. The standard P-402 single model restored 37/37 in both formats.
+
 ### BaSyx Java internal hyphens · 2026-12-20
 
 **P1** · [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py)

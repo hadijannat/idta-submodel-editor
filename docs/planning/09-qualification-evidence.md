@@ -9,8 +9,8 @@ The results below cover the stated fixtures and builds. They do not award an eco
 | RX3 · XML named children | Verified on Loopline | Commit `530eec7` · 7 aligned groups · XML 193 raw / 199 restored · JSON 196 raw / 199 restored · 4 attachments verified · buyer CLI 3 matched · 3 negatives refused | [Read-back procedure](../reference/benchmarks-interoperability.md#xml-read-back-recovery) · 2026-12-20 |
 | RX3a · XML entity statements | Verified | Commit `ef2b59e` · 6/6 packages, 337 focused tests on 3.11, 373 on 3.14 | Unnamed statements and duplicate idShort values remain unsupported |
 | RX3b · Large guide budgets | Verified | Commit `c52b441` · 14 tests, 6 live passes | The single-record limit still applies |
-| RX3c · Valid internal hyphens | Verified | JSON and XML pass 02062@1.0 | BaSyx Java only. Trailing hyphens still rejected |
-| RX3d P-402 expanded to 5 quick starts | Pending | Expansion receives 20 inserted ConceptQualifier defaults. Only 135/136 records restored in JSON and XML | Verify the default before restoring the original representation in both formats |
+| RX3c · Valid internal hyphens | Verified | Commit `545cf7c` · JSON and XML pass 02062@1.0 | BaSyx Java only. Trailing hyphens still rejected |
+| RX3d · P-402 qualifier defaults | Verified | 136/136 expanded and 37/37 standard in JSON and XML | `restoredQualifierDefaults` reported with raw preserved |
 | RX4 · AASX Server JSON import | Pending | None | Not started |
 | RX5 · XML values and semantics | Pending | None | Not started |
 | DS0 · Operators, rights and trust boundaries | Pending | None | Not started |

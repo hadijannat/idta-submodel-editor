@@ -319,6 +319,47 @@ def align_named_children(expected: dict, restored: dict) -> int:
     return count
 
 
+def restore_qualifier_defaults(expected: dict, restored: dict) -> int:
+    count = 0
+
+    def walk(e, r):
+        nonlocal count
+        if isinstance(e, dict) and isinstance(r, dict):
+            if e.keys() != r.keys():
+                return
+            for key in e:
+                q, rq = e[key], r[key]
+                if (
+                    key == "qualifiers"
+                    and isinstance(q, list)
+                    and isinstance(rq, list)
+                    and len(q) == len(rq)
+                ):
+                    for a, b in zip(q, rq):
+                        if (
+                            isinstance(a, dict)
+                            and isinstance(b, dict)
+                            and "kind" not in a
+                            and type(b.get("kind")) is str
+                            and b["kind"] == "ConceptQualifier"
+                        ):
+                            rest = {k: v for k, v in b.items() if k != "kind"}
+                            if (
+                                a == rest
+                                and next(interop._differences(a, rest, "$"), None)
+                                is None
+                            ):
+                                del b["kind"]
+                                count += 1
+                walk(q, rq)
+        elif isinstance(e, list) and isinstance(r, list) and len(e) == len(r):
+            for a, b in zip(e, r):
+                walk(a, b)
+
+    walk(expected, restored)
+    return count
+
+
 def wire_order(expected, actual):
     if type(expected) is not type(actual):
         raise ReadbackError("The restored model does not match the reference.")
@@ -354,12 +395,14 @@ def read_back(receiver, reference: bytes, order: bytes) -> tuple[dict, bytes | N
     aligned = (
         align_named_children(expected, restored) if product.format == "aasx-xml" else 0
     )
+    qualifier_defaults = restore_qualifier_defaults(expected, restored)
     restored_count, _, restored_exact = exact_counts(expected, restored)
     report = {
         "referenceSha256": digest(reference),
         "rawExact": raw_exact,
         "rawExactRecords": raw_count,
         "restoredExactRecords": restored_count,
+        "restoredQualifierDefaults": qualifier_defaults,
         "orderSha256": digest(order),
         "restoredExact": restored_exact,
         "records": records,
