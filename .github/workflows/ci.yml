@@ -78,6 +78,19 @@ jobs:
       - name: Test workflow helpers
         run: python -m unittest discover -s .github/scripts -p 'test_*.py'
 
+  release-metadata:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check that every copy of the version matches VERSION
+        run: python3 .github/scripts/release_version.py check
+
+      - name: Test the version tool
+        run: python3 -m unittest discover -s .github/scripts -p 'test_release_version.py'
+
   backend:
     runs-on: ubuntu-latest
     steps:

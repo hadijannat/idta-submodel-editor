@@ -25,6 +25,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from prometheus_fastapi_instrumentator import Instrumentator
 
+from app import __version__
 from app.config import get_settings
 from app.errors import APIError, ErrorCode, ErrorResponse
 from app.metrics import set_app_info
@@ -81,7 +82,7 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
 
     # Set application info for Prometheus metrics
-    set_app_info(version="1.0.0", environment=settings.env)
+    set_app_info(version=__version__, environment=settings.env)
 
     # Create cache directory
     settings.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -129,7 +130,7 @@ def create_application() -> FastAPI:
             "Universal metamodel-driven editor for IDTA submodel templates. "
             "Supports any IDTA template without code modifications."
         ),
-        version="1.0.0",
+        version=__version__,
         license_info={"name": "Mozilla Public License 2.0", "identifier": "MPL-2.0"},
         docs_url="/api/docs" if settings.env != "production" else None,
         redoc_url="/api/redoc" if settings.env != "production" else None,
@@ -167,7 +168,7 @@ def create_application() -> FastAPI:
     @app.get("/health", tags=["health"])
     async def health_check():
         """Basic health check."""
-        return {"status": "healthy", "version": "1.0.0"}
+        return {"status": "healthy", "version": __version__}
 
     @app.get("/health/liveness", tags=["health"])
     async def liveness_check():
