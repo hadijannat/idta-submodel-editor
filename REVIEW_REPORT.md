@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### BaSyx Java large guides · 2026-12-20
+
+**P1** · [backend/scripts/studio_interop.py](backend/scripts/studio_interop.py) accepts three previously refused guides, 02017 1.1.2, 02017 1.2.2 and 02050 1.0.1. The measured maximum was 4,452,856 path characters. All 14 boundary and guide tests passed. The live run recorded 6 passes. All six packages also passed offline inspection against their original requirements. The focused suites passed 432 cases on each of Python 3.11 and 3.14.
+
 ### BaSyx Java XML entity statements · 2026-12-20
 
 **P1** [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py) restores XML entity statements during readback. Entity identities are preserved. Each statement needs a unique idShort, and only named statements are restored. Changed values still fail.

@@ -76,6 +76,7 @@ MAX_JSON_BYTES = 8 * 1024 * 1024
 MAX_MODEL_VALUES = 100_000
 MAX_MODEL_DEPTH = 64
 MAX_PATH_CHARS = 4 * 1024 * 1024
+MAX_REVIEWED_PATH_CHARS = 5 * 1024 * 1024
 MAX_PAGES = 1000
 SHOWN = 20
 
@@ -689,13 +690,17 @@ class ComparisonLimit(Exception):
     """A received model is too large to compare with the fictional product."""
 
 
-def _bound_model(environment: dict) -> None:
+def _bound_model(environment: dict, *, max_total: int | None = None) -> int:
     """Budget positions before building reference, semantic or element paths.
 
     A short response can repeat a long key or idShort in thousands of paths.
     Count their lengths using integers, without concatenating those strings.
     """
-    values = characters = 0
+    if max_total is None:
+        limit = MAX_PATH_CHARS
+    else:
+        limit = min(max_total, MAX_REVIEWED_PATH_CHARS)
+    values = characters = start = 0
 
     def visit(value: Any, depth: int, length: int) -> None:
         nonlocal values, characters
@@ -709,7 +714,8 @@ def _bound_model(environment: dict) -> None:
         if (
             depth > MAX_MODEL_DEPTH
             or values > MAX_MODEL_VALUES
-            or characters > MAX_PATH_CHARS
+            or characters > limit
+            or characters - start > MAX_PATH_CHARS
         ):
             raise ComparisonLimit
         if isinstance(value, dict):
@@ -720,8 +726,18 @@ def _bound_model(environment: dict) -> None:
                 visit(child, depth + 1, length + 2 + len(str(index)))
 
     for kind in ROOTS:
-        for record in environment[kind]:
+        for record in environment.get(kind, ()):
+            start = characters
             visit(record, 1, len(kind) + 1 + len(record["id"]))
+    return characters
+
+
+def _path_budget(expected: dict) -> int:
+    """Path budget for retrieval, sized by the reviewed model (5,242,880 estimated characters maximum)."""
+    counted = _bound_model(expected, max_total=MAX_REVIEWED_PATH_CHARS)
+    if counted <= MAX_PATH_CHARS:
+        return MAX_PATH_CHARS
+    return MAX_REVIEWED_PATH_CHARS
 
 
 def _reject_constant(_token: str) -> NoReturn:
@@ -969,6 +985,7 @@ def probe(
     _path_only(upload_path)
     _field(upload_field)
     expected = reviewed["environment"]
+    budget = _path_budget(expected)
     for _, _, route in _routes(expected):
         code, _ = receiver.request("GET", route)
         if code != 404:
@@ -999,7 +1016,7 @@ def probe(
         # record from a different owner is neither compared nor logged.
         if code == 200 and isinstance(found, dict) and found.get("id") == identifier:
             retrieved[kind].append(found)
-    _bound_model(retrieved)
+    _bound_model(retrieved, max_total=budget)
     wanted = attachments(expected, reviewed["files"])
     fetched = retrieved_attachments(
         receiver, expected, reviewed["files"], retrieved, statuses

@@ -32,7 +32,7 @@ class ReadbackError(StudioError):
     """Refusal carrying a fixed, public-safe message."""
 
 
-def _bound(env):
+def _bound(env, *, max_total: int | None = None) -> int:
     """Budget a GET response before comparing it; absent roots count as empty."""
     if not isinstance(env, dict):
         raise ReadbackError("The response is not a model environment.")
@@ -44,7 +44,9 @@ def _bound(env):
         ):
             raise ReadbackError("The response has a malformed model list.")
     try:
-        interop._bound_model(mix)
+        if max_total is None:
+            return interop._path_budget(mix)
+        return interop._bound_model(mix, max_total=max_total)
     except interop.ComparisonLimit:
         raise
     except ValueError:
@@ -99,7 +101,7 @@ class Repository(interop.Receiver):
 def retrieve(receiver, expected: dict) -> dict:
     if not isinstance(receiver, Repository) or not isinstance(expected, dict):
         raise ReadbackError("Read-back input is invalid.")
-    _bound(expected)
+    budget = _bound(expected)
     present = [kind for kind in interop.ROOTS if kind in expected]
     environment: dict = {kind: [] for kind in present}
     try:
@@ -118,7 +120,7 @@ def retrieve(receiver, expected: dict) -> dict:
     for kind in present:
         if len(environment[kind]) != len(expected.get(kind) or []):
             raise ReadbackError("Read-back is incomplete.")
-    _bound(environment)
+    _bound(environment, max_total=budget)
     return environment
 
 
