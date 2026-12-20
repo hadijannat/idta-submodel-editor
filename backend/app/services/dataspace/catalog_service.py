@@ -90,57 +90,28 @@ class CatalogOffer:
         Returns:
             CatalogOffer instance
         """
-        # Extract offer/dataset ID
-        offer_id = dataset.get("@id") or dataset.get("dcat:dataset/@id") or dataset.get("id")
+        def field(*keys: str, default: Any = None) -> Any:
+            # Fallbacks apply only to missing fields. A malformed false or 0
+            # must be checked as supplied, not silently replaced by a default.
+            for key in keys:
+                if key in dataset:
+                    return dataset[key]
+            return default
 
-        # Extract asset ID from properties or dataset
-        asset_id = (
-            dataset.get("https://w3id.org/edc/v0.0.1/ns/id")
-            or dataset.get("edc:id")
-            or dataset.get("assetId")
-            or offer_id
-        )
-
-        # Extract BPN from participant ID or use provided
-        extracted_bpn = (
-            dataset.get("dcat:participantId")
-            or dataset.get("edc:participantId")
-            or provider_bpn
-            or "unknown"
-        )
-
-        # Extract policy - could be hasPolicy or odrl:hasPolicy
-        policy = (
-            dataset.get("odrl:hasPolicy")
-            or dataset.get("hasPolicy")
-            or dataset.get("policy")
-            or {}
-        )
+        edc = "https://w3id.org/edc/v0.0.1/ns/"
+        offer_id = field("@id", "dcat:dataset/@id", "id")
+        asset_id = field(edc + "id", "edc:id", "assetId", default=offer_id)
+        extracted_bpn = field("dcat:participantId", "edc:participantId", default=provider_bpn or "unknown")
+        policy = field("odrl:hasPolicy", "hasPolicy", "policy", default={})
         if isinstance(policy, list):
             policy = policy[0] if policy else {}
 
-        # Extract properties
-        properties = {}
-        for key in dataset:
-            if key.startswith("https://") or key.startswith("edc:"):
-                properties[key] = dataset[key]
-
-        # Extract name and description
-        name = (
-            dataset.get("dct:title")
-            or dataset.get("name")
-            or dataset.get("https://w3id.org/edc/v0.0.1/ns/name")
-        )
-        description = (
-            dataset.get("dct:description")
-            or dataset.get("description")
-            or dataset.get("https://w3id.org/edc/v0.0.1/ns/description")
-        )
-        content_type = (
-            dataset.get("dct:format")
-            or dataset.get("contentType")
-            or dataset.get("https://w3id.org/edc/v0.0.1/ns/contenttype")
-        )
+        properties = {
+            k: v for k, v in dataset.items() if k.startswith(("https://", "edc:"))
+        }
+        name = field("dct:title", "name", edc + "name")
+        description = field("dct:description", "description", edc + "description")
+        content_type = field("dct:format", "contentType", edc + "contenttype")
 
         # Check the API fields before reporting an offer or counting a page.
         # Never invent an ID that the provider cannot resolve.
@@ -200,6 +171,27 @@ class ProviderInfo:
                 else None
             ),
         )
+
+
+def _negotiation_update(
+    saved: ContractNegotiation, remote_id: str, reply: object
+) -> ContractNegotiation | None:
+    """Only apply a recognized state for the requested negotiation."""
+    if not isinstance(reply, dict):
+        return None
+    if any(reply.get(key, remote_id) != remote_id for key in ("@id", "id")):
+        return None
+    agreement = reply.get("contractAgreementId")
+    if agreement is not None and (not isinstance(agreement, str) or not agreement.strip()):
+        return None
+    state = reply.get("state")
+    if not isinstance(state, str):
+        return None
+    try:
+        confirmed = ContractState(state.lower())
+    except ValueError:
+        return None
+    return replace(saved, state=confirmed, agreement_id=agreement or saved.agreement_id)
 
 
 class CatalogService:
@@ -535,42 +527,18 @@ class CatalogService:
             async with client:
                 edc_state = await client.get_negotiation(edc_negotiation_id)
 
-            if not isinstance(edc_state, dict):
-                return negotiation
-
-            # Never change a saved agreement or timestamp on a partial, malformed
-            # or unrelated status response. The last confirmed state is still useful.
-            state = edc_state.get("state")
-            agreement_id = edc_state.get("contractAgreementId")
-            if not isinstance(state, str):
-                return negotiation
-            if any(edc_state.get(k, edc_negotiation_id) != edc_negotiation_id for k in ("@id", "id")):
-                return negotiation
-            if agreement_id is not None and (
-                not isinstance(agreement_id, str) or not agreement_id.strip()
-            ):
-                return negotiation
-            try:
-                new_state = ContractState(state.lower())
-            except ValueError:
-                return negotiation
-
-            updated = replace(
-                negotiation,
-                state=new_state,
-                agreement_id=agreement_id or negotiation.agreement_id,
-            )
-            if not await asyncio.to_thread(
+            updated = _negotiation_update(negotiation, edc_negotiation_id, edc_state)
+            if updated is not None and await asyncio.to_thread(
                 self.conn_manager.refresh_negotiation,
                 updated,
                 expected_updated_at=negotiation.updated_at,
             ):
-                return await asyncio.to_thread(self.conn_manager.get_negotiation, negotiation_id)
-            return updated
-
+                return updated
         except Exception:
-            logger.warning("Failed to refresh EDC negotiation. Keeping the last saved state.")
-            return negotiation
+            logger.warning("Failed to refresh EDC negotiation. Reading the last saved state.")
+
+        # A concurrent refresh or disconnect may have finished during the call.
+        return await asyncio.to_thread(self.conn_manager.get_negotiation, negotiation_id)
 
     async def list_negotiations(
         self,

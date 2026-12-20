@@ -218,6 +218,11 @@ class TestCatalogServiceSearch:
             {},
             {"@id": ["wrong"]},
             {"@id": "offer", "assetId": 22},
+            {"@id": "offer", "assetId": 0},
+            {"@id": "offer", "policy": False},
+            {"@id": "offer", "dcat:participantId": False},
+            {"@id": "offer", "dct:title": False},
+            {"@id": False, "id": "fallback"},
             {"@id": "offer", "odrl:hasPolicy": ["invalid"]},
             {"@id": "offer", "name": {"wrong": "type"}},
         ],
@@ -343,8 +348,9 @@ class TestCatalogServiceSearch:
         assert len(sent) == 1
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("reply", ["valid", "malformed", "unavailable", "unknown", "not_found"])
     async def test_late_refresh_cannot_overwrite_a_newer_agreement(
-        self, catalog_settings, store, tracked_negotiation
+        self, catalog_settings, store, tracked_negotiation, reply
     ):
         saved = tracked_negotiation
         service = CatalogService(connection_manager=store)
@@ -354,6 +360,14 @@ class TestCatalogServiceSearch:
             saved.state = ContractState.FINALIZED
             saved.agreement_id = "confirmed"
             assert store.refresh_negotiation(saved)
+            if reply == "unavailable":
+                raise httpx.ReadTimeout("Temporary outage")
+            if reply == "not_found":
+                return None
+            if reply == "unknown":
+                return {"state": "UNKNOWN"}
+            if reply == "malformed":
+                return {"state": "AGREED", "contractAgreementId": ["bad"]}
             return {"state": "AGREED", "contractAgreementId": "late"}
 
         with patch(
