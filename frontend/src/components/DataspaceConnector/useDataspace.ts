@@ -32,6 +32,7 @@ interface UseDataspaceOptions {
    * Called when connection succeeds.
    */
   onConnected?: (connection: DataspaceConnection) => void;
+  onDisconnected?: () => void;
   /**
    * Called when connection fails.
    */
@@ -45,6 +46,9 @@ interface UseDataspaceReturn {
   environments: EnvironmentInfo[];
   edcModes: EDCModeInfo[];
   isConnecting: boolean;
+  isDisconnecting: boolean;
+  disconnectProgress: string | null;
+  adoptConnection: (saved: DataspaceConnection) => void;
   isLoadingConfig: boolean;
   error: string | null;
 
@@ -68,12 +72,24 @@ interface UseDataspaceReturn {
 }
 
 export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceReturn {
-  const { onStatusChange, onConnected, onError } = options;
+  const { onStatusChange, onConnected, onDisconnected, onError } = options;
 
   // Connection state
   const [connection, setConnection] = useState<DataspaceConnection | null>(null);
   const [healthChecks, setHealthChecks] = useState<HealthCheckResult[]>([]);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [disconnectProgress, setDisconnectProgress] = useState<string | null>(null);
+  const disconnectAttempt = useRef(0);
+  const attempts = useRef(0);
+  const adoptConnection = useCallback((saved: DataspaceConnection) => {
+    disconnectAttempt.current++;
+    attempts.current = 0;
+    setError(null);
+    setDisconnectProgress(null);
+    setIsDisconnecting(false);
+    setConnection(saved);
+  }, []);
   const [error, setError] = useState<string | null>(null);
 
   // Configuration state
@@ -200,26 +216,58 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
     stopPolling,
   ]);
 
-  // Disconnect from dataspace
+  // Only an explicit user action queues withdrawals. Status checks can
+  // finish a previous disconnect but cannot submit or force an operation.
   const disconnect = useCallback(
-    async (force = false, unpublishAll = false) => {
-      if (!connection) return;
-
+    async (force = false, unpublishAll = false, finalizeOnly = false) => {
+      if (!connection || isDisconnecting) return;
+      const attempt = ++disconnectAttempt.current;
+      if (!finalizeOnly) attempts.current = 0;
       stopPolling();
       setError(null);
-
+      setIsDisconnecting(true);
       try {
-        await deleteConnection(connection.connection_id, { force, unpublish_all: unpublishAll });
-        setConnection(null);
-        setHealthChecks([]);
+        const result = await deleteConnection(
+          connection.connection_id,
+          finalizeOnly ? { finalize_only: true } : { force, unpublish_all: unpublishAll }
+        );
+        if (attempt !== disconnectAttempt.current) return;
+        if (result.status === 'disconnected') {
+          setConnection(null);
+          setHealthChecks([]);
+          setDisconnectProgress(null);
+          onDisconnected?.();
+          return;
+        }
+        if (result.status !== 'disconnecting') throw new Error(result.message);
+        setConnection({ ...connection, status: 'disconnecting' });
+        setDisconnectProgress(null);
+        if (result.failed_count) throw new Error(result.message);
+        if (++attempts.current >= 60) {
+          throw new Error('Withdrawal is still pending. Check the worker and retry disconnect.');
+        }
+        setDisconnectProgress(result.message);
       } catch (err) {
+        if (attempt !== disconnectAttempt.current) return;
         const message = err instanceof Error ? err.message : 'Failed to disconnect';
+        setDisconnectProgress(null);
         setError(message);
         onError?.(message);
+      } finally {
+        if (attempt === disconnectAttempt.current) setIsDisconnecting(false);
       }
     },
-    [connection, stopPolling, onError]
+    [connection, isDisconnecting, stopPolling, onDisconnected, onError]
   );
+
+  useEffect(() => {
+    if (connection?.status !== 'disconnecting' || isDisconnecting || error) return;
+    const timer = window.setTimeout(
+      () => void disconnect(false, false, true),
+      attempts.current ? 2000 : 0
+    );
+    return () => window.clearTimeout(timer);
+  }, [connection, isDisconnecting, error, disconnect]);
 
   // Reconnect a failed connection
   const reconnect = useCallback(async () => {
@@ -273,12 +321,15 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
   const refreshStatus = useCallback(async () => {
     if (!connection) return;
 
+    const attempt = disconnectAttempt.current;
     try {
       const response = await getConnection(connection.connection_id);
+      if (attempt !== disconnectAttempt.current) return;
       setConnection(response.connection);
       setHealthChecks(response.health_checks);
       onStatusChange?.(response.connection);
     } catch (err) {
+      if (attempt !== disconnectAttempt.current) return;
       const message = err instanceof Error ? err.message : 'Failed to refresh status';
       setError(message);
     }
@@ -287,6 +338,9 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
   // Reset state
   const reset = useCallback(() => {
     stopPolling();
+    disconnectAttempt.current++;
+    setDisconnectProgress(null);
+    setIsDisconnecting(false);
     setConnection(null);
     setHealthChecks([]);
     setIsConnecting(false);
@@ -295,12 +349,12 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
     setCredentials({});
   }, [stopPolling]);
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      pollingRef.current = false;
-    };
-  }, []);
+  const cancelRequests = useCallback(() => {
+    stopPolling();
+    disconnectAttempt.current++;
+  }, [stopPolling]);
+
+  useEffect(() => cancelRequests, [cancelRequests]);
 
   return {
     // State
@@ -309,6 +363,9 @@ export function useDataspace(options: UseDataspaceOptions = {}): UseDataspaceRet
     environments,
     edcModes,
     isConnecting,
+    isDisconnecting,
+    disconnectProgress,
+    adoptConnection,
     isLoadingConfig,
     error,
 

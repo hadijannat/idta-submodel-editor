@@ -274,6 +274,113 @@ describe('usePublications hook', () => {
   });
 
   describe('unpublish', () => {
+    it('cancels the worker-status read when the view is reset', async () => {
+      vi.mocked(dataspaceApi.deletePublication).mockResolvedValue({
+        publication_id: 'pub-123',
+        status: 'unpublishing',
+        queued: true,
+        message: 'Queued',
+      });
+      let finish!: (value: dataspaceApi.SubmodelPublication) => void;
+      vi.mocked(dataspaceApi.pollPublicationStatus).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          })
+      );
+      const { result } = renderHook(() => usePublications());
+      let pending!: Promise<void>;
+      await act(async () => {
+        pending = result.current.unpublish('pub-123');
+      });
+      const signal = vi.mocked(dataspaceApi.pollPublicationStatus).mock.calls[0]?.[4];
+      act(() => result.current.reset());
+      expect(signal?.aborted).toBe(true);
+      await act(async () => {
+        finish({ ...mockPublication, status: 'failed' });
+        await pending;
+      });
+      expect(result.current.error).toBeNull();
+      expect(result.current.publications).toEqual([]);
+    });
+
+    it('shows pending until the worker confirms withdrawal', async () => {
+      vi.mocked(dataspaceApi.listPublications).mockResolvedValue({
+        publications: [mockPublication],
+        total: 1,
+      });
+      vi.mocked(dataspaceApi.deletePublication).mockResolvedValue({
+        publication_id: 'pub-123',
+        status: 'unpublishing',
+        queued: true,
+        message: 'Queued',
+      });
+      const { result } = renderHook(() => usePublications());
+      await act(async () => {
+        await result.current.loadPublications();
+      });
+      act(() => result.current.setActivePublication(mockPublication));
+      let complete!: (value: dataspaceApi.SubmodelPublication) => void;
+      vi.mocked(dataspaceApi.pollPublicationStatus).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            complete = resolve;
+          })
+      );
+      let operation!: Promise<void>;
+      await act(async () => {
+        operation = result.current.unpublish('pub-123');
+      });
+      expect(result.current.publications[0].status).toBe('unpublishing');
+      expect(result.current.activePublication?.status).toBe('unpublishing');
+      await act(async () => {
+        complete({ ...mockPublication, status: 'unpublished' });
+        await operation;
+      });
+      expect(result.current.publications[0].status).toBe('unpublished');
+      expect(result.current.activePublication).toBeNull();
+    });
+
+    it.each(['unpublishing', 'unpublished'] as const)(
+      'reports a rejected request even if previously %s',
+      async (status) => {
+        vi.mocked(dataspaceApi.deletePublication).mockResolvedValue({
+          publication_id: 'pub-123',
+          status,
+          queued: false,
+          message: 'Broker unavailable',
+        });
+        const { result } = renderHook(() => usePublications());
+        act(() => result.current.setActivePublication(mockPublication));
+        await act(async () => {
+          await result.current.unpublish('pub-123');
+        });
+        expect(result.current.error).toBe('Broker unavailable');
+        expect(dataspaceApi.pollPublicationStatus).not.toHaveBeenCalled();
+        expect(result.current.activePublication?.status).toBe(status);
+      }
+    );
+
+    it('shows worker failure without reporting a completed withdrawal', async () => {
+      vi.mocked(dataspaceApi.deletePublication).mockResolvedValue({
+        publication_id: 'pub-123',
+        status: 'unpublishing',
+        queued: true,
+        message: 'Queued',
+      });
+      vi.mocked(dataspaceApi.pollPublicationStatus).mockResolvedValueOnce({
+        ...mockPublication,
+        status: 'failed',
+      });
+      const { result } = renderHook(() => usePublications());
+      act(() => result.current.setActivePublication(mockPublication));
+      await act(async () => {
+        await result.current.unpublish('pub-123');
+      });
+      expect(result.current.error).toMatch(/withdrawal/i);
+      expect(result.current.activePublication?.status).toBe('failed');
+    });
+
     it('should unpublish a publication', async () => {
       vi.mocked(dataspaceApi.listPublications).mockResolvedValue({
         publications: mockPublications,

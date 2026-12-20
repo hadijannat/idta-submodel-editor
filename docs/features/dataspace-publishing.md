@@ -1,6 +1,6 @@
 # Dataspace Publishing (Manufacturing-X / Catena-X)
 
-Connect your submodels to a dataspace with a guided wizard, Vault-backed credential storage, and real health checks. The connector supports sandbox mode for local testing and Catena-X / Manufacturing-X environments for production-aligned deployments.
+The wizard checks the configured endpoints and uses Vault for external credentials. In the sandbox you can practise publishing and withdrawing identifiers. The editor keeps the form and policy locally. A sandbox success does not send an AAS to BaSyx, create a remote offer or prove that a partner received your data. External publication and withdrawal are unavailable until their providers can confirm the requested operation.
 
 ---
 
@@ -12,7 +12,7 @@ Connect your submodels to a dataspace with a guided wizard, Vault-backed credent
 - **EDC Modes** — Tractus-X EDC or AAS Extension mode
 - **Vault-backed secrets** (required for non-sandbox environments)
 - **Health-driven status** (Connected / Degraded / Failed) based on real endpoint checks
-- **Contract Negotiation** — Full EDC contract workflow with asset/policy/agreement management
+- **Contract negotiation** with separate asset, policy and agreement views
 - **Audit Logging** — Track all dataspace operations
 
 ---
@@ -36,7 +36,7 @@ The DTR and the EDC need the `postgres-dataspace` service. Compose starts it wit
     `docker-compose.yaml` starts both for use on your own machine:
 
     - The DTR runs with the `local` profile of its image, without an identity provider. It accepts every request, so Compose publishes its port on `127.0.0.1` only. `DTR_HOST_BIND` sets another address.
-    - The EDC control plane and data plane (Tractus-X EDC 0.7.3) do not start without identity settings. Compose gives them placeholders: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. With them the EDC serves its management API, which connecting and publishing use. The placeholder addresses do not exist, so the EDC cannot get a token for another connector. Set the five variables in `.env` for a real dataspace.
+    - The EDC control plane and data plane (Tractus-X EDC 0.7.3) do not start without identity settings. Compose gives them placeholders: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. With them the EDC serves its management API for health checks. The placeholder addresses do not exist, so the EDC cannot get a token for another connector. Set the five variables in `.env` for a real dataspace.
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 
@@ -44,7 +44,7 @@ A stored switch takes effect in every running backend process and worker without
 
 - Every dataspace request checks the stored switch. While dataspace is off, the dataspace API answers `503` with the code `FEATURE_DISABLED`, also in a process that started with dataspace on. Once it is on, the API answers, also in a process that started with dataspace off.
 - The list of tools follows the stored switch. The card and the wizard step change at once in the browser that stored the switch, and in other browsers when they next load the editor.
-- A dataspace task reads the switch when it starts, not when it was queued. A task that starts while dataspace is off does nothing and writes a warning to the worker log. This includes unpublishing and ending a transfer: repeat such a request after you have switched dataspace on again. The periodic health check of all connections is skipped in the same way.
+- Workers check the switch before contacting a provider. If you disable the feature after dispatch, current publication jobs record a retryable failure and preserve the targets. Re-enable the feature and retry. Scheduled checks, older jobs without an operation ID and other task types skip the work. A call already running may complete.
 
 A process notices a change through the settings file, normally on its next request. It also reads the file again when its copy is more than five seconds old, so a shared volume that reports file changes late delays the switch by about that long.
 
@@ -68,13 +68,14 @@ The component can be switched on in an overlay that renames its resources with a
 
 ## Environments
 
-The connector supports multiple dataspace environments:
+The environment selects an onboarding configuration. Only the sandbox simulates publication.
 
 | Environment | Description | Use Case |
 |-------------|-------------|----------|
 | `sandbox` | Local development stack | Development, testing |
 | `catena-x-test` | Catena-X test environment | Integration testing |
-| `catena-x-prod` | Catena-X production | Production deployment |
+| `catena-x-prod` | Catena-X production settings | Onboarding and connectivity checks |
+| `manufacturing-x` | Manufacturing-X settings | Onboarding configuration |
 
 ### Selecting Environment
 
@@ -213,8 +214,8 @@ curl -X POST /api/dataspace/publications \
   -d '{
     "connection_id": "conn_123",
     "template_name": "DigitalNameplate",
-    "form_data": { ... },
-    "policy_id": "policy_456"
+    "form_data": {},
+    "policy": {"access_type": "membership"}
   }'
 ```
 
@@ -228,26 +229,43 @@ curl /api/dataspace/publications/pub_789
 curl /api/dataspace/publications?connection_id=conn_123
 ```
 
-### Background Worker
+### 4. Withdraw a publication or disconnect
 
-Connecting, reconnecting, publishing and updating are done by a Celery worker, so each request returns before the work is done. Without a running worker the tasks wait in Redis, and the connection or publication keeps its `configuring_edc`, `pending` or `updating` status. In Docker Compose the worker is the `celery-worker` service. It starts with the `dataspace` profile and with the `magic-import` profile, and it reads `DATASPACE_ENABLED`, `VAULT_URL` and `VAULT_TOKEN` as the backend does. Set them in `.env` or for every `docker compose` command that starts one of the two, as the Quick Start does, so that both services get the same values.
+Choose **Unpublish** to withdraw one registration. When you choose **Disconnect**, the connector asks to withdraw all registrations. Once the server accepts the request, it blocks new publications, updates and reconnects for that connection. Keep the view open, or return to it later. Reopening the connector checks the saved request without submitting another job.
 
-If Redis cannot be reached, the request still succeeds, and its task is not queued. When the connection is refused, the request waits about 20 seconds first. No timeout is set for a Redis that accepts the connection and does not answer.
+![The connector shows a saved Digital Nameplate while a sandbox withdrawal waits for its worker.](../dataspace/withdrawal-pending.png)
 
-- **Connecting, publishing**: the `message` of the response says that the work was not started. The connection keeps its `configuring_edc` status and the publication its `pending` status. Reconnect, or send the publication again with `PUT /api/dataspace/publications/{id}`, once Redis is back.
-- **Reconnecting**: the connection keeps its earlier status and error, and the `message` says that reconnecting was not started.
-- **Updating**: the publication keeps its earlier status and form data, and the response shows them. Send the update again.
-- **Unpublishing**: the publication keeps its earlier status, and the `message` says that unpublishing was not started.
-- **Disconnecting with `unpublish_all`**: one task is queued for each publication that is `pending`, `published` or `updating`, up to the first that cannot be queued. A publication in another status, such as `failed`, gets no task. The connection is removed. `unpublished_count` counts the publications whose unpublish was queued, and the `message` says for how many it was not.
+| What you see | What happened | What to do |
+|---|---|---|
+| Unpublishing or Disconnecting | The server is waiting for one or more confirmations. | Check that the worker is running. The browser checks up to 60 times and then offers a retry. |
+| Queue unavailable | The server stopped submitting jobs at the first refusal. | Restore Redis, then retry. The connection and outstanding targets remain available. |
+| Withdrawal failed | A worker could not confirm the requested change. | Check the worker and feature switch, then choose **Retry withdrawal** or **Retry disconnect**. |
+| Disconnected | The normal disconnect flow confirmed all withdrawals before removing the local connection. | You can onboard again. |
 
-A second update or unpublish of the same publication, or a second reconnect of the same connection, waits until the first request has ended, so it can take about 20 seconds longer. This holds for one backend process. Several backend processes that share the stored records do not wait for each other.
+For a single `DELETE /api/dataspace/publications/{id}`, check `queued` even on HTTP 200. A true value means the broker accepted this submission. Follow `GET /api/dataspace/publications/{id}` until `unpublished` or `failed`. A false value with `already_withdrawn: true` confirms a previous withdrawal. Other false values indicate a refusal. The reported status may still reflect an older job. The sandbox supports only complete withdrawals. Setting either removal flag to false returns HTTP 422.
+
+For the whole connection send `DELETE /api/dataspace/connections/{id}` with `{"unpublish_all":true}`. While the result is `disconnecting`, send the same method and path with `{"finalize_only":true}` to check and finish. The latter cannot start a disconnect or queue a job. It returns HTTP 409 if no disconnect has started. Stop on `disconnected`. If a response is lost, check the connection list before retrying.
+
+- `queued_count` counts submissions accepted during this request. `unpublished_count` counts confirmed withdrawals, including earlier ones.
+- `pending_count` counts outstanding jobs. `failed_count` counts items needing a retry, including items left unsent after a dispatch failure. These are snapshots. A worker can finish before the next response.
+- An explicit retry with `unpublish_all` replaces outstanding jobs and skips confirmed records. The API and workers use operation IDs and locked writes to ignore stale or duplicate jobs. Failed jobs keep the identifiers needed for retry.
+- The separate API option `{"force":true}` discards local records even if publications remain. It performs no withdrawal. The wizard never uses this shortcut. With `unpublish_all` or `finalize_only`, withdrawal confirmation still takes precedence.
+- An external provider with unconfirmed publications returns HTTP 409 without submitting jobs. Keep its records until you can reconcile them with the operator. Authenticated requests require the stored owner. Migrate ownerless records under administrator control before switching an existing sandbox to authenticated use.
+
+### Background worker and upgrades
+
+Compose starts `celery-worker` with the `dataspace` or `magic-import` profile. Set the same `DATASPACE_ENABLED`, `VAULT_URL`, `VAULT_TOKEN`, broker and result backend for both API and worker. If the broker refuses a submission, a connect can stay in `configuring_edc`. A new publication becomes `failed`. Reconnect or retry the publication with PUT after restoring Redis. A refused update or reconnect preserves the previous state unless a newer operation advanced it.
+
+All API and worker processes must see the same settings and dataspace files. The records and lock files live in the `dataspace` directory beside `CACHE_DIR`, by default `./cache/dataspace`. Use a filesystem that supports atomic replacement and advisory file locks across all participating processes. Test locking across nodes before using shared volumes. A writable mount alone cannot guarantee this. Do not remove lock files while any process is running.
+
+Before upgrading, stop admitting requests, drain the previous workers and back up the shared state. Start matching worker and API versions together. Old workers do not understand new operation IDs. A legacy job without one can only process a matching legacy record. Check pending records after a restart. To roll back, quiesce the service, drain outstanding jobs and restore the matching code and snapshot together. Never run old and new workers against the same queue during the transition.
 
 ### Health Checks
 
 A connection becomes `connected` only when every component answers its health check. Otherwise it becomes `degraded`.
 
 - **DTR**: `GET` on `/health`, then `/actuator/health`, then the URL itself. The first answer below 400 counts.
-- **EDC** (mode `tractus-x`): one asset query, `POST /management/v3/assets/request` on `EDC_CONTROL_PLANE_URL`, with the API key in the `X-Api-Key` header. The Tractus-X EDC has no health path on its management port, so the check uses the API that publishing uses later. The key is the one stored in Vault for the connection, or else `EDC_API_KEY`.
+- **EDC** (mode `tractus-x`): one asset query, `POST /management/v3/assets/request` on `EDC_CONTROL_PLANE_URL`, with the API key in the `X-Api-Key` header. The Tractus-X EDC has no health path on its management port, so the check uses its management API. The key is the one stored in Vault for the connection, or else `EDC_API_KEY`.
 - **EDC** (mode `aas-extension`): the same three paths as the DTR.
 
 The message of a failed EDC check says whether the EDC rejected the API key, whether no key is set, or which HTTP status the EDC returned.
@@ -322,6 +340,8 @@ In Docker Compose, `EDC_API_KEY` goes to the backend, the Celery worker and the 
 
 ## Architecture
 
+This diagram shows the surrounding services. The sandbox simulates the publication step locally.
+
 The dataspace connector integrates with:
 
 ```
@@ -355,7 +375,7 @@ The dataspace connector integrates with:
 
 ## AAS Browser Integration
 
-Published submodels can be explored using the embedded Mnestix AAS Browser:
+Mnestix can display submodels that you load separately into BaSyx. A simulated sandbox publication does not populate that server.
 
 | Variable | Description | Default |
 |----------|-------------|---------|

@@ -10,8 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import uuid
-from datetime import datetime, timezone
+from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime, timedelta, timezone
+from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -27,6 +30,8 @@ from app.services.dataspace.models import (
     TransferState,
 )
 
+from app.services.dataspace.record_lock import RecordLock
+
 if TYPE_CHECKING:
     from app.services.dataspace.providers.provider_base import DataspaceProvider
 
@@ -35,6 +40,14 @@ logger = logging.getLogger(__name__)
 # Default of an argument that leaves the stored value as it is. None clears it.
 _KEEP: Any = object()
 
+
+def _utc(value: datetime) -> datetime:
+    # Old cache files used datetime.utcnow() without an offset.
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _next_revision(previous: datetime) -> datetime:
+    return max(datetime.now(timezone.utc), _utc(previous) + timedelta(microseconds=1))
 
 
 def _write_json(path: Path, data: dict) -> None:
@@ -53,6 +66,14 @@ def _write_json(path: Path, data: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _serialized(method):
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self.state_lock():
+            return method(self, *args, **kwargs)
+    return locked
+
+
 class ConnectionManager:
     """
     Manages dataspace connection state and file storage.
@@ -65,6 +86,7 @@ class ConnectionManager:
         """Initialize connection manager with cache directories."""
         self.settings = get_settings()
         self.base_dir = self.settings.cache_dir.parent / "dataspace"
+        self._local = threading.local()
         self.connections_dir = self.base_dir / "connections"
         self.registrations_dir = self.base_dir / "registrations"
         self.negotiations_dir = self.base_dir / "negotiations"
@@ -85,6 +107,33 @@ class ConnectionManager:
     # -------------------------------------------------------------------------
     # Connection management
     # -------------------------------------------------------------------------
+
+    def operation(self, scope: str, record_id: str) -> RecordLock:
+        """Serialize a dispatch with its worker, without locking unrelated records."""
+        return RecordLock(self.base_dir, scope, record_id)
+
+    @contextmanager
+    def state_lock(self):
+        """One short, reentrant storage transaction. Never await or call a provider here."""
+        if getattr(self._local, "in_transaction", False):
+            yield
+            return
+        with RecordLock(self.base_dir, "state").hold():
+            self._local.in_transaction = True
+            try:
+                yield
+            finally:
+                self._local.in_transaction = False
+
+    @asynccontextmanager
+    async def async_state_lock(self):
+        """Wait without blocking the loop. The short transaction itself is synchronous."""
+        async with RecordLock(self.base_dir, "state"):
+            self._local.in_transaction = True
+            try:
+                yield
+            finally:
+                self._local.in_transaction = False
 
     def create_connection(
         self,
@@ -136,25 +185,27 @@ class ConnectionManager:
         return connection
 
     def get_connection(self, connection_id: str) -> ConnectionState | None:
-        """Get a connection by ID."""
-        connection_path = self.connections_dir / f"{connection_id}.json"
-        if not connection_path.exists():
+        """Reads use the atomically replaced file. Only a legacy scrub is a write."""
+        path = self.connections_dir / f"{connection_id}.json"
+        try:
+            connection = ConnectionState.from_dict(json.loads(path.read_text()))
+            if "credentials" in (connection.metadata or {}):
+                with self.state_lock():
+                    connection = ConnectionState.from_dict(json.loads(path.read_text()))
+                    connection.metadata.pop("credentials", None)
+                    self._save_connection(connection)
+            return connection
+        except FileNotFoundError:
             return None
 
-        data = json.loads(connection_path.read_text())
-        connection = ConnectionState.from_dict(data)
-        if "credentials" in (connection.metadata or {}):
-            # Scrub any persisted credentials
-            connection.metadata.pop("credentials", None)
-            self._save_connection(connection)
-        return connection
-
+    @_serialized
     def update_connection(
         self,
         connection_id: str,
         status: ConnectionStatus | None = None,
         error_message: str | None = _KEEP,
         last_health_check: datetime | None = None,
+        expected_updated_at: datetime | None = None,
         **kwargs,
     ) -> ConnectionState | None:
         """
@@ -175,6 +226,9 @@ class ConnectionManager:
         if connection is None:
             return None
 
+        if expected_updated_at is not None and connection.updated_at != expected_updated_at:
+            return None
+
         if status is not None:
             connection.status = status
         if error_message is not _KEEP:
@@ -187,7 +241,7 @@ class ConnectionManager:
             if hasattr(connection, key):
                 setattr(connection, key, value)
 
-        connection.updated_at = datetime.now(timezone.utc)
+        connection.updated_at = _next_revision(connection.updated_at)
         self._save_connection(connection)
 
         logger.info(
@@ -197,6 +251,7 @@ class ConnectionManager:
         )
         return connection
 
+    @_serialized
     def delete_connection(self, connection_id: str) -> bool:
         """
         Delete a connection and all associated registrations/negotiations.
@@ -207,40 +262,24 @@ class ConnectionManager:
         Returns:
             True if connection was deleted
         """
-        deleted = False
-
-        # Delete connection file
-        connection_path = self.connections_dir / f"{connection_id}.json"
-        if connection_path.exists():
-            connection_path.unlink()
-            deleted = True
-
-        # Delete associated registrations
-        for reg_path in self.registrations_dir.glob("*.json"):
-            try:
-                data = json.loads(reg_path.read_text())
-                if data.get("connection_id") == connection_id:
-                    reg_path.unlink()
-            except Exception as e:
-                logger.warning("Failed to check registration %s: %s", reg_path.stem, e)
-
-        # Delete associated negotiations
-        for neg_path in self.negotiations_dir.glob("*.json"):
-            try:
-                data = json.loads(neg_path.read_text())
-                if data.get("connection_id") == connection_id:
-                    neg_path.unlink()
-            except Exception as e:
-                logger.warning("Failed to check negotiation %s: %s", neg_path.stem, e)
-
-        # Remove from provider cache
-        if connection_id in self._providers:
-            del self._providers[connection_id]
-
-        if deleted:
-            logger.info("Deleted connection %s", connection_id)
-
-        return deleted
+        parent = self.connections_dir / f"{connection_id}.json"
+        if not parent.exists():
+            return False
+        # Keep the parent until all owned children are gone. A partial filesystem
+        # failure leaves a discoverable connection that the caller can retry.
+        try:
+            for directory in (self.registrations_dir, self.negotiations_dir):
+                for path in directory.glob("*.json"):
+                    data = json.loads(path.read_text())
+                    if data.get("connection_id") == connection_id:
+                        path.unlink()
+            parent.unlink()
+        except (OSError, ValueError, AttributeError):
+            logger.warning("Cannot finish removing connection %s", connection_id)
+            return False
+        self._providers.pop(connection_id, None)
+        logger.info("Deleted connection %s", connection_id)
+        return True
 
     def list_connections(
         self,
@@ -264,11 +303,9 @@ class ConnectionManager:
 
         for conn_path in self.connections_dir.glob("*.json"):
             try:
-                data = json.loads(conn_path.read_text())
-                connection = ConnectionState.from_dict(data)
-                if "credentials" in (connection.metadata or {}):
-                    connection.metadata.pop("credentials", None)
-                    self._save_connection(connection)
+                connection = self.get_connection(conn_path.stem)
+                if connection is None:
+                    continue
 
                 # Apply filters
                 if dataspace_type is not None and connection.dataspace_type != dataspace_type:
@@ -284,7 +321,7 @@ class ConnectionManager:
                 logger.warning("Failed to load connection %s: %s", conn_path.stem, e)
 
         # Sort by created_at descending
-        connections.sort(key=lambda c: c.created_at, reverse=True)
+        connections.sort(key=lambda c: _utc(c.created_at), reverse=True)
         return connections[:limit]
 
     def _save_connection(self, connection: ConnectionState) -> None:
@@ -296,12 +333,14 @@ class ConnectionManager:
     # Asset registration management
     # -------------------------------------------------------------------------
 
+    @_serialized
     def create_registration(
         self,
         connection_id: str,
         aas_id: str,
         submodel_id: str,
         metadata: dict | None = None,
+        operation_id: str | None = None,
     ) -> AssetRegistration:
         """
         Create a new asset registration.
@@ -323,6 +362,7 @@ class ConnectionManager:
             connection_id=connection_id,
             aas_id=aas_id,
             submodel_id=submodel_id,
+            operation_id=operation_id,
             status=RegistrationStatus.PENDING,
             created_at=now,
             updated_at=now,
@@ -340,20 +380,23 @@ class ConnectionManager:
     def get_registration(self, registration_id: str) -> AssetRegistration | None:
         """Get a registration by ID."""
         reg_path = self.registrations_dir / f"{registration_id}.json"
-        if not reg_path.exists():
+        try:
+            data = json.loads(reg_path.read_text())
+        except FileNotFoundError:
             return None
-
-        data = json.loads(reg_path.read_text())
         return AssetRegistration.from_dict(data)
 
+    @_serialized
     def update_registration(
         self,
         registration_id: str,
         status: RegistrationStatus | None = None,
-        dtr_asset_id: str | None = None,
-        edc_asset_id: str | None = None,
+        dtr_asset_id: str | None = _KEEP,
+        edc_asset_id: str | None = _KEEP,
         error_message: str | None = _KEEP,
         metadata: dict | None = None,
+        operation_id: str | None = _KEEP,
+        expected_updated_at: datetime | None = None,
     ) -> AssetRegistration | None:
         """
         Update registration state.
@@ -365,18 +408,22 @@ class ConnectionManager:
         if registration is None:
             return None
 
+        if expected_updated_at is not None and registration.updated_at != expected_updated_at:
+            return None
+        if operation_id is not _KEEP:
+            registration.operation_id = operation_id
         if status is not None:
             registration.status = status
-        if dtr_asset_id is not None:
+        if dtr_asset_id is not _KEEP:
             registration.dtr_asset_id = dtr_asset_id
-        if edc_asset_id is not None:
+        if edc_asset_id is not _KEEP:
             registration.edc_asset_id = edc_asset_id
         if error_message is not _KEEP:
             registration.error_message = error_message
         if metadata is not None:
             registration.metadata = metadata
 
-        registration.updated_at = datetime.now(timezone.utc)
+        registration.updated_at = _next_revision(registration.updated_at)
         self._save_registration(registration)
 
         logger.info(
@@ -391,6 +438,8 @@ class ConnectionManager:
         connection_id: str | None = None,
         status: RegistrationStatus | None = None,
         limit: int | None = 100,
+        *,
+        strict: bool = False,
     ) -> list[AssetRegistration]:
         """
         List registrations with optional filters, newest first.
@@ -402,19 +451,22 @@ class ConnectionManager:
         for reg_path in self.registrations_dir.glob("*.json"):
             try:
                 data = json.loads(reg_path.read_text())
-                registration = AssetRegistration.from_dict(data)
-
-                if connection_id is not None and registration.connection_id != connection_id:
+                if connection_id is not None and data["connection_id"] != connection_id:
                     continue
+                registration = AssetRegistration.from_dict(data)
+                if strict and registration.registration_id != reg_path.stem:
+                    raise ValueError("Registration identifier does not match stored record")
                 if status is not None and registration.status != status:
                     continue
 
                 registrations.append(registration)
 
             except Exception as e:
+                if strict:
+                    raise
                 logger.warning("Failed to load registration %s: %s", reg_path.stem, e)
 
-        registrations.sort(key=lambda r: r.created_at, reverse=True)
+        registrations.sort(key=lambda r: _utc(r.created_at), reverse=True)
         return registrations[:limit]
 
     def _save_registration(self, registration: AssetRegistration) -> None:

@@ -56,22 +56,41 @@ export default function DataspaceConnectorPanel({
 }: DataspaceConnectorPanelProps) {
   const [view, setView] = useState<PanelView>('loading');
   const [activeTab, setActiveTab] = useState<ConnectedTab>('publish');
-  const [existingConnection, setExistingConnection] = useState<DataspaceConnection | null>(
-    null
-  );
-
+  const onDisconnected = useCallback(() => {
+    setActiveTab('publish');
+    setView('onboarding');
+  }, []);
   const {
-    connection,
+    connection: activeConnection,
     healthChecks,
     isConnecting,
+    isDisconnecting,
+    disconnectProgress,
     error: connectionError,
     disconnect,
+    adoptConnection,
     refreshStatus,
-  } = useDataspace({
-    onConnected: () => {
+  } = useDataspace({ onDisconnected });
+
+  const showConnection = useCallback(
+    (saved: DataspaceConnection) => {
+      adoptConnection(saved);
       setView('connected');
     },
-  });
+    [adoptConnection]
+  );
+  const closing = isDisconnecting || activeConnection?.status === 'disconnecting';
+  // Reload the rows after the API has accepted or refused a withdrawal batch.
+  const publicationView =
+    activeConnection?.status === 'disconnecting'
+      ? connectionError
+        ? 'retry'
+        : 'waiting'
+      : 'active';
+  const canPublish =
+    !closing &&
+    activeConnection?.environment === 'sandbox' &&
+    activeConnection.status === 'connected';
 
   const {
     isPublishing,
@@ -81,35 +100,33 @@ export default function DataspaceConnectorPanel({
 
   // Check for existing connections on mount
   useEffect(() => {
+    let active = true;
     const checkExistingConnections = async () => {
       try {
-        const response = await listConnections(1);
-        if (response.connections.length > 0) {
-          const activeConnection = response.connections.find(
-            (c) => c.status === 'connected'
-          );
-          if (activeConnection) {
-            setExistingConnection(activeConnection);
-            setView('connected');
-            return;
-          }
+        const response = await listConnections(100);
+        if (!active) return;
+        const saved =
+          response.connections.find((c) => c.status === 'disconnecting') ??
+          response.connections.find((c) => c.status === 'connected');
+        if (saved) {
+          showConnection(saved);
+          return;
         }
-        setView('onboarding');
       } catch (err) {
         console.error('Failed to check existing connections:', err);
-        setView('onboarding');
       }
+      if (active) setView('onboarding');
     };
 
-    checkExistingConnections();
-  }, []);
-
-  // Get the active connection
-  const activeConnection = connection || existingConnection;
+    void checkExistingConnections();
+    return () => {
+      active = false;
+    };
+  }, [showConnection]);
 
   // Handle publish click
   const handlePublish = useCallback(async () => {
-    if (!activeConnection) return;
+    if (!activeConnection || !canPublish) return;
 
     const formData = form.getValues();
 
@@ -120,7 +137,7 @@ export default function DataspaceConnectorPanel({
 
     try {
       setView('publishing');
-      await publish(
+      const result = await publish(
         activeConnection.connection_id,
         templateName,
         formData as unknown as Record<string, unknown>,
@@ -130,7 +147,7 @@ export default function DataspaceConnectorPanel({
           policy,
         }
       );
-      onPublished?.();
+      if (result.status === 'published') onPublished?.();
       setView('connected');
     } catch {
       // Error is handled by the hook
@@ -138,6 +155,7 @@ export default function DataspaceConnectorPanel({
     }
   }, [
     activeConnection,
+    canPublish,
     form,
     templateName,
     templateStatus,
@@ -150,18 +168,15 @@ export default function DataspaceConnectorPanel({
   const handleDisconnect = useCallback(async () => {
     if (
       window.confirm(
-        'Are you sure you want to disconnect from the dataspace? Any unpublished changes will be lost.'
+        'Withdraw all publications and disconnect? The connection stays saved until each withdrawal is confirmed.'
       )
     ) {
       await disconnect(false, true);
-      setExistingConnection(null);
-      setView('onboarding');
     }
   }, [disconnect]);
 
   // Handle reconnect
   const handleReconnect = useCallback(() => {
-    setExistingConnection(null);
     setView('onboarding');
   }, []);
 
@@ -184,13 +199,10 @@ export default function DataspaceConnectorPanel({
         <div className="dataspace-connector-panel__header">
           <h2>Dataspace Publishing</h2>
           <p className="dataspace-connector-panel__subtitle">
-            Connect to a Manufacturing-X / Catena-X dataspace to publish your submodel.
+            Try publishing in the local sandbox. External connections support onboarding only.
           </p>
         </div>
-        <OnboardingWizard
-          form={form}
-          onConnected={() => setView('connected')}
-        />
+        <OnboardingWizard form={form} onConnected={showConnection} />
       </div>
     );
   }
@@ -223,6 +235,8 @@ export default function DataspaceConnectorPanel({
               type="button"
               className="dataspace-connector-panel__btn--icon"
               onClick={() => refreshStatus()}
+              disabled={closing}
+              aria-label="Refresh Status"
               title="Refresh Status"
             >
               ↻
@@ -231,12 +245,26 @@ export default function DataspaceConnectorPanel({
               type="button"
               className="dataspace-connector-panel__btn--icon dataspace-connector-panel__btn--danger"
               onClick={handleDisconnect}
+              disabled={closing && (!connectionError || isDisconnecting)}
+              aria-label="Disconnect"
               title="Disconnect"
             >
               ✕
             </button>
           </div>
         </div>
+
+        {connectionError && (
+          <div className="dataspace-connector-panel__error" role="alert">
+            {connectionError}
+            {closing && (
+              <button type="button" onClick={handleDisconnect} disabled={isDisconnecting}>
+                Retry disconnect
+              </button>
+            )}
+          </div>
+        )}
+        {disconnectProgress && <p role="status">{disconnectProgress}</p>}
 
         {/* Tab navigation */}
         <div className="dataspace-connector-panel__tabs">
@@ -262,20 +290,10 @@ export default function DataspaceConnectorPanel({
               <div className="dataspace-connector-panel__publish-section">
                 <h3>Publish Current Submodel</h3>
                 <p className="dataspace-connector-panel__publish-desc">
-                  Publish the filled {templateName} submodel to the dataspace. This will:
+                  {activeConnection.environment === 'sandbox'
+                    ? 'Sandbox publication simulates registration and withdrawal. The editor saves the form locally.'
+                    : 'Verified external publication and withdrawal are unavailable for this provider.'}
                 </p>
-                <ul className="dataspace-connector-panel__publish-steps">
-                  <li>Create an AAS in the BaSyx repository</li>
-                  <li>Register the Digital Twin in the DTR</li>
-                  <li>Create an EDC asset with access policies</li>
-                  <li>Make the submodel discoverable to dataspace participants</li>
-                </ul>
-
-                {connectionError && (
-                  <div className="dataspace-connector-panel__error">
-                    {connectionError}
-                  </div>
-                )}
 
                 {publicationError && (
                   <div className="dataspace-connector-panel__error">
@@ -287,7 +305,7 @@ export default function DataspaceConnectorPanel({
                   type="button"
                   className="dataspace-connector-panel__btn--primary"
                   onClick={handlePublish}
-                  disabled={isPublishing || isConnecting}
+                  disabled={!canPublish || isPublishing || isConnecting}
                 >
                   {isPublishing ? 'Publishing...' : 'Publish to Dataspace'}
                 </button>
@@ -295,8 +313,10 @@ export default function DataspaceConnectorPanel({
 
               <div className="dataspace-connector-panel__publications">
                 <PublicationManager
+                  key={activeConnection.connection_id + publicationView}
                   connectionId={activeConnection.connection_id}
-                  onPublish={handlePublish}
+                  canWithdraw={!closing && activeConnection.environment === 'sandbox'}
+                  onPublish={canPublish ? handlePublish : undefined}
                 />
               </div>
             </div>

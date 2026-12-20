@@ -11,6 +11,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import type { SubmodelFormData } from '../../types/aas-elements';
+import type { DataspaceConnection } from '../../services/dataspaceApi';
 import { useDataspace } from './useDataspace';
 import EnvironmentSelector from './EnvironmentSelector';
 import EDCModeSelector from './EDCModeSelector';
@@ -18,7 +19,7 @@ import ConnectionStatus from './ConnectionStatus';
 
 interface OnboardingWizardProps {
   form?: UseFormReturn<SubmodelFormData>;
-  onConnected?: () => void;
+  onConnected?: (saved: DataspaceConnection) => void;
   onCancel?: () => void;
 }
 
@@ -50,9 +51,7 @@ export default function OnboardingWizard({
     loadConfig,
     reset,
   } = useDataspace({
-    onConnected: () => {
-      onConnected?.();
-    },
+    onConnected,
   });
 
   // Load configuration on mount
@@ -390,7 +389,7 @@ export default function OnboardingWizard({
           <button
             type="button"
             className="dataspace-wizard__btn dataspace-wizard__btn--primary"
-            onClick={onConnected}
+            onClick={() => onConnected?.(connection)}
           >
             Continue
           </button>

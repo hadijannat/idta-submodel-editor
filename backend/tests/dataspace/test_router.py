@@ -10,7 +10,7 @@ import inspect
 import threading
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from celery import Task
@@ -381,6 +381,7 @@ class TestPublicationEndpoints:
         mock_manager = MagicMock()
         mock_manager.get_connection.return_value = mock_connection
         mock_manager.create_registration.return_value = mock_registration
+        mock_manager.get_registration.return_value = mock_registration
 
         app = create_test_app(mock_settings, mock_manager=mock_manager)
 
@@ -458,10 +459,11 @@ class TestPublicationEndpoints:
             data = response.json()
             assert data["publication_id"] == mock_registration.registration_id
 
-    def test_unpublish_success(self, mock_settings, mock_registration):
+    def test_unpublish_success(self, mock_settings, mock_registration, mock_connection):
         """Test unpublishing a submodel."""
         mock_manager = MagicMock()
         mock_manager.get_registration.return_value = mock_registration
+        mock_manager.get_connection.return_value = mock_connection
         mock_manager.update_registration.return_value = mock_registration
 
         app = create_test_app(mock_settings, mock_manager=mock_manager)
@@ -815,7 +817,12 @@ class TestBackgroundTasks:
         assert response.status_code == ok_status
         sent_tasks.assert_called_once()
         name, args, kwargs = sent_tasks.call_args.args
-        assert (name, tuple(args), kwargs) == (task_name, (record_id,), {})
+        assert (name, tuple(args)) == (task_name, (record_id,))
+        if name in {"dataspace.update_publication", "dataspace.register_asset"}:
+            assert set(kwargs) == {"operation_id"}
+            assert len(bytes.fromhex(kwargs["operation_id"])) == 16
+        else:
+            assert kwargs == {}
         assert NOT_QUEUED not in caplog.text
         assert "not started" not in response.json().get("message", "")
 
@@ -909,6 +916,7 @@ class TestBackgroundTasks:
         mock_manager.update_registration.assert_called_once_with(
             "reg-12345",
             status=RegistrationStatus.UPDATING,
+            operation_id=ANY, error_message=None,
             metadata={
                 "template_name": "Nameplate",
                 "form_data": {"elements": {"changed": True}},
@@ -1000,7 +1008,9 @@ class TestBackgroundTasks:
 
         assert response.status_code == 200
         data = response.json()
-        assert data["unpublished_count"] == 1
+        assert data["unpublished_count"] == 0
+        assert data["queued_count"] == 1 and data["failed_count"] == 2
+        mock_manager.delete_connection.assert_not_called()
         assert "not started for 2 publications" in data["message"]
 
     def test_disconnect_with_every_unpublish_queued(
@@ -1019,8 +1029,11 @@ class TestBackgroundTasks:
         assert response.status_code == 200
         assert sent_tasks.call_count == 3
         data = response.json()
-        assert data["unpublished_count"] == 3
-        assert data["message"] == "Connection disconnected successfully."
+        assert data["unpublished_count"] == 0
+        assert data["queued_count"] == 3
+        assert data["status"] == "disconnecting"
+        assert "Waiting for withdrawal" in data["message"]
+        mock_manager.delete_connection.assert_not_called()
 
     @pytest.fixture
     def audit_client(self, mock_settings, mock_manager):
@@ -1045,7 +1058,8 @@ class TestBackgroundTasks:
         assert data["message"] == "Publication unpublish initiated."
         sent_tasks.assert_called_once()
         mock_manager.update_registration.assert_called_once_with(
-            "reg-12345", status=RegistrationStatus.UNPUBLISHING
+            "reg-12345", status=RegistrationStatus.UNPUBLISHING,
+            operation_id=sent_tasks.call_args.args[2]["operation_id"], error_message=None,
         )
         audit.log_event.assert_called_once()
         assert "success" not in audit.log_event.call_args.kwargs
@@ -1310,8 +1324,11 @@ class TestQueueUnreachableWithStoredRecords:
         )
 
         assert response.status_code == 200
-        assert response.json()["unpublished_count"] == 101
+        assert response.json()["unpublished_count"] == 0
+        assert response.json()["queued_count"] == 101
+        assert len(manager.list_registrations(connection_id=connection_id, limit=None)) == 101
         assert sent_tasks.call_count == 101
+        assert len({call.args[1][0] for call in sent_tasks.call_args_list}) == 101
 
     def test_unpublish_keeps_the_status_an_earlier_task_stored_meanwhile(
         self, client, manager, publication_id, sent_tasks

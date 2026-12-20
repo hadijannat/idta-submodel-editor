@@ -424,9 +424,19 @@ describe('PublicationManager', () => {
     const pendingRow = screen.getByText('PCF').closest('.dataspace-publication') as HTMLElement;
     expect(within(pendingRow).queryByTitle('Unpublish')).not.toBeInTheDocument();
 
-    // Failed item should not have unpublish button
-    const failedRow = screen.getByText('ContactInfo').closest('.dataspace-publication') as HTMLElement;
+    // A failed operation has a distinct retry action
+    const failedRow = screen
+      .getByText('ContactInfo')
+      .closest('.dataspace-publication') as HTMLElement;
     expect(within(failedRow).queryByTitle('Unpublish')).not.toBeInTheDocument();
+    expect(within(failedRow).getByTitle('Retry withdrawal')).toBeInTheDocument();
+  });
+
+  it('hides both withdrawal actions when the provider cannot confirm changes', async () => {
+    render(<PublicationManager connectionId="conn-123" canWithdraw={false} />);
+    expect(await screen.findByText('ContactInfo')).toBeInTheDocument();
+    expect(screen.queryByTitle('Unpublish')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Retry withdrawal')).not.toBeInTheDocument();
   });
 
   it('should show empty state publish button when no publications', async () => {

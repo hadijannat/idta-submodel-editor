@@ -29,6 +29,7 @@ class DataspaceConnectionStatus(str, Enum):
     PUBLISHING_SELF_DESCRIPTION = "publishing_self_description"
     CONNECTED = "connected"
     DEGRADED = "degraded"
+    DISCONNECTING = "disconnecting"
     DISCONNECTED = "disconnected"
     FAILED = "failed"
 
@@ -331,6 +332,10 @@ class DisconnectRequest(BaseModel):
         default=False,
         description="Force disconnect even if publications exist",
     )
+    finalize_only: bool = Field(
+        default=False,
+        description="Finish a requested disconnect only when all withdrawals are confirmed. Never queue work.",
+    )
     unpublish_all: bool = Field(
         default=False,
         description="Unpublish all assets before disconnecting",
@@ -340,10 +345,13 @@ class DisconnectRequest(BaseModel):
 class DisconnectResponse(BaseModel):
     """Response after disconnecting."""
 
-    connection_id: str = Field(description="Disconnected connection ID")
-    status: DataspaceConnectionStatus = Field(description="Final connection status")
+    connection_id: str = Field(description="Connection being disconnected")
+    queued_count: int = Field(default=0, description="Withdrawals queued by this request")
+    pending_count: int = Field(default=0, description="Withdrawals awaiting confirmation")
+    failed_count: int = Field(default=0, description="Withdrawals that need a retry")
+    status: DataspaceConnectionStatus = Field(description="Current connection status")
     unpublished_count: int = Field(
-        default=0, description="Number of assets unpublished"
+        default=0, description="Count of confirmed withdrawals, including earlier requests"
     )
     message: str = Field(description="Status message")
 
@@ -417,8 +425,10 @@ class UnpublishRequest(BaseModel):
 class UnpublishResponse(BaseModel):
     """Response after unpublishing."""
 
-    publication_id: str = Field(description="Unpublished publication ID")
-    status: PublicationStatus = Field(description="Final publication status")
+    publication_id: str = Field(description="Publication being withdrawn")
+    queued: bool = Field(description="Whether this request submitted a withdrawal")
+    already_withdrawn: bool = Field(default=False, description="A previous withdrawal was confirmed")
+    status: PublicationStatus = Field(description="Current publication status")
     message: str = Field(description="Status message")
 
 
@@ -690,6 +700,7 @@ class AuditEventType(str, Enum):
     # Connection events
     CONNECTION_CREATED = "connection_created"
     CONNECTION_CONNECTED = "connection_connected"
+    CONNECTION_DISCONNECT_REQUESTED = "connection_disconnect_requested"
     CONNECTION_DISCONNECTED = "connection_disconnected"
     CONNECTION_FAILED = "connection_failed"
     CONNECTION_HEALTH_CHECK = "connection_health_check"
@@ -699,6 +710,7 @@ class AuditEventType(str, Enum):
     PUBLICATION_COMPLETED = "publication_completed"
     PUBLICATION_FAILED = "publication_failed"
     PUBLICATION_UPDATED = "publication_updated"
+    PUBLICATION_UNPUBLISH_REQUESTED = "publication_unpublish_requested"
     PUBLICATION_UNPUBLISHED = "publication_unpublished"
 
     # Catalog events

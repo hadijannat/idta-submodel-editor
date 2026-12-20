@@ -3,9 +3,9 @@ Celery tasks for Dataspace connectivity background processing.
 
 Task flow:
 1. onboard_to_dataspace - Main orchestrator for establishing connection
-2. publish_submodel - Hydrate → BaSyx push → DTR register → EDC offer
+2. publish_submodel - Legacy hydration and sandbox registration
 3. health_check_all - Periodic health check for all connections
-4. register_asset_task - Register Digital Twin in DTR
+4. register_asset_task - Register sandbox identifiers
 5. negotiate_contract_task - Negotiate data contract via EDC
 6. sync_registrations_task - Sync registration state with DTR
 """
@@ -22,6 +22,7 @@ from typing import Any
 from celery import shared_task
 
 from app.config import get_settings
+from app.services.dataspace.models import RegistrationStatus, DataspaceType, AuditEventType
 from app.metrics import (
     dataspace_publication_duration_seconds,
     record_dataspace_publication,
@@ -83,7 +84,6 @@ def get_provider_for_connection(connection):
     Returns:
         DataspaceProvider instance
     """
-    from app.services.dataspace.models import DataspaceType
     from app.services.dataspace.providers import SandboxProvider, CatenaXProvider
 
     if connection.dataspace_type == DataspaceType.SANDBOX:
@@ -123,7 +123,7 @@ def onboard_to_dataspace(self, connection_id: str) -> dict:
     from app.services.dataspace.connection_manager import ConnectionManager
     from app.services.dataspace.health import DataspaceHealthChecker
     from app.services.dataspace.identity.vault_client import VaultClient
-    from app.services.dataspace.models import ConnectionStatus, DataspaceType
+    from app.services.dataspace.models import ConnectionStatus
     from app.services.dataspace.providers.provider_base import DataspaceConnectionError
 
     settings = get_settings()
@@ -369,48 +369,24 @@ def publish_submodel(
                 "connection_id": connection_id,
             }
 
-        # Step 3: Create registration record
-        registration = manager.create_registration(
-            connection_id=connection_id,
-            aas_id=aas_id,
-            submodel_id=submodel_id,
-            metadata=metadata,
+        # A disconnect can start while hydration runs. Admit this legacy
+        # producer under the same lock as the HTTP publication endpoint.
+        with manager.state_lock():
+            current = manager.get_connection(connection_id)
+            if not current or current.disconnect_requested or current.status != ConnectionStatus.CONNECTED:
+                return {"error": "Connection no longer available", "connection_id": connection_id}
+            op = uuid.uuid4().hex
+            registration = manager.create_registration(
+                connection_id=connection_id, aas_id=aas_id, submodel_id=submodel_id,
+                metadata=metadata, operation_id=op,
+            )
+        outcome = _publication_job(
+            "dataspace.publish_submodel", registration.registration_id, op,
+            RegistrationStatus.PENDING, data=aas_json,
         )
-
-        logger.info(
-            "Created registration %s for AAS %s, submodel %s",
-            registration.registration_id,
-            aas_id,
-            submodel_id,
-        )
-
-        # Step 4: Get provider and register asset
-        provider = get_provider_for_connection(connection)
-
-        logger.info(
-            "Registering asset with %s provider",
-            provider.name,
-        )
-
-        updated_registration = run_async(
-            provider.register_asset(connection, registration, aas_json)
-        )
-
-        # Save registration state
-        manager.update_registration(
-            registration.registration_id,
-            status=updated_registration.status,
-            dtr_asset_id=updated_registration.dtr_asset_id,
-            edc_asset_id=updated_registration.edc_asset_id,
-        )
-
+        if "error" in outcome or outcome.get("skipped"):
+            return {"connection_id": connection_id, **outcome}
         processing_time = time.time() - start_time
-
-        logger.info(
-            "Publication completed for registration %s in %.1fs",
-            registration.registration_id,
-            processing_time,
-        )
 
         # Record metrics
         record_dataspace_publication(
@@ -421,14 +397,7 @@ def publish_submodel(
             environment=connection.dataspace_type.value
         ).observe(processing_time)
 
-        return {
-            "connection_id": connection_id,
-            "registration_id": registration.registration_id,
-            "status": updated_registration.status.value,
-            "dtr_asset_id": updated_registration.dtr_asset_id,
-            "edc_asset_id": updated_registration.edc_asset_id,
-            "processing_time_seconds": processing_time,
-        }
+        return {"connection_id": connection_id, **outcome, "processing_time_seconds": processing_time}
 
     except Exception as e:
         logger.exception("Publication failed for connection %s", connection_id)
@@ -449,82 +418,139 @@ def publish_submodel(
         }
 
 
+def _publication_job(
+    task_name: str,
+    registration_id: str,
+    operation_id: str | None,
+    expected: RegistrationStatus,
+    *,
+    complete_withdrawal: bool = True,
+    data: dict | None = None,
+) -> dict:
+    """Only the current job may contact the provider or settle a publication.
+
+    A task without an operation ID can only process a legacy record. Old
+    deliveries cannot overwrite a newer request, including another PUT.
+    """
+    from app.services.dataspace.audit_service import AuditService
+    from app.services.dataspace.connection_manager import ConnectionManager
+
+    skipped = None
+    if operation_id is None:
+        skipped = _skipped_while_disabled(task_name, registration_id=registration_id)
+        if skipped:
+            return skipped
+
+    manager = ConnectionManager()
+    start = time.monotonic()
+    withdraw = expected == RegistrationStatus.UNPUBLISHING
+    obsolete = {"registration_id": registration_id, "skipped": True, "reason": "superseded"}
+    with manager.operation("publication", registration_id).hold():
+        record = manager.get_registration(registration_id)
+        if record is None:
+            return {
+                "error": "Publication not found" if withdraw else "Registration not found",
+                "registration_id": registration_id,
+            }
+        if record.operation_id != operation_id or record.status != expected:
+            return obsolete
+        # Re-read the flag at execution time for revisioned jobs. A worker
+        # can wait behind a broker dispatch while the feature is switched off.
+        if operation_id is not None:
+            skipped = _skipped_while_disabled(task_name, registration_id=registration_id)
+        revision = record.updated_at
+        connection_id = record.connection_id
+        connection = manager.get_connection(connection_id)
+        failure = None
+        try:
+            if skipped:
+                raise RuntimeError(skipped["error"])
+            if connection is None:
+                if expected == RegistrationStatus.PENDING:
+                    raise LookupError("Parent connection not found")
+                raise LookupError(f"Parent connection {connection_id} not found")
+            if connection.disconnect_requested and not withdraw:
+                return obsolete
+            # The non-sandbox implementations do not perform a remote
+            # publication or withdrawal. Never report a placeholder as an ACK.
+            if connection.dataspace_type != DataspaceType.SANDBOX:
+                raise RuntimeError("The provider does not support verified external publication changes")
+            provider = get_provider_for_connection(connection)
+            if withdraw:
+                if not complete_withdrawal:
+                    raise RuntimeError("Partial withdrawal is unsupported by this provider")
+                result = run_async(provider.unregister_asset(connection, record))
+                target = RegistrationStatus.UNPUBLISHED
+            else:
+                payload = data if data is not None else {
+                    "aas_id": record.aas_id, "submodel_id": record.submodel_id,
+                }
+                result = run_async(provider.register_asset(connection, record, payload))
+                target = RegistrationStatus.REGISTERED
+            if (result.status != target or result.registration_id != registration_id
+                    or result.connection_id != connection_id):
+                raise RuntimeError("The provider did not confirm the requested publication change")
+        except Exception as exc:
+            failure = str(exc) or "The provider did not confirm the operation"
+            saved = manager.update_registration(
+                registration_id,
+                status=RegistrationStatus.FAILED,
+                error_message=failure,
+                operation_id=None,
+                expected_updated_at=revision,
+            )
+        else:
+            saved = manager.update_registration(
+                registration_id,
+                status=target,
+                dtr_asset_id=result.dtr_asset_id,
+                edc_asset_id=result.edc_asset_id,
+                error_message=None,
+                operation_id=None,
+                expected_updated_at=revision,
+            )
+        if saved is None:
+            return obsolete
+
+        if withdraw:
+            AuditService().log_event(
+                event_type=(
+                    AuditEventType.PUBLICATION_FAILED if failure
+                    else AuditEventType.PUBLICATION_UNPUBLISHED
+                ),
+                action="Withdrawal failed" if failure else "Provider confirmed sandbox withdrawal",
+                connection_id=connection_id,
+                resource_id=registration_id,
+                resource_type="publication",
+                actor=connection.owner_id if connection else None,
+                success=failure is None,
+                error_message="Withdrawal was not confirmed" if failure else None,
+            )
+        if failure is not None:
+            return skipped or {"error": failure, "registration_id": registration_id}
+        return {
+            "registration_id": registration_id,
+            "status": target.value,
+            "dtr_asset_id": result.dtr_asset_id,
+            "edc_asset_id": result.edc_asset_id,
+            "processing_time_seconds": time.monotonic() - start,
+        }
+
+
 @shared_task(bind=True, name="dataspace.unpublish_publication")
 def unpublish_publication_task(
     self,
     registration_id: str,
     remove_from_registry: bool = True,
     remove_from_edc: bool = True,
+    operation_id: str | None = None,
 ) -> dict:
-    """
-    Unpublish a submodel from the dataspace.
-
-    Args:
-        registration_id: Registration to unpublish
-        remove_from_registry: Remove from DTR if True
-        remove_from_edc: Remove from EDC if True
-
-    Returns:
-        Result summary
-    """
-    skipped = _skipped_while_disabled(
-        "dataspace.unpublish_publication", registration_id=registration_id
+    """Withdraw the exact version queued by the API, preserving failed records."""
+    return _publication_job(
+        "dataspace.unpublish_publication", registration_id, operation_id,
+        RegistrationStatus.UNPUBLISHING,
+        complete_withdrawal=remove_from_registry and remove_from_edc,
     )
-    if skipped is not None:
-        return skipped
-
-    from app.services.dataspace.connection_manager import ConnectionManager
-    from app.services.dataspace.models import RegistrationStatus
-
-    manager = ConnectionManager()
-
-    registration = manager.get_registration(registration_id)
-    if registration is None:
-        return {"error": "Publication not found", "registration_id": registration_id}
-
-    connection = manager.get_connection(registration.connection_id)
-    if connection is None:
-        return {"error": "Connection not found", "registration_id": registration_id}
-
-    manager.update_registration(
-        registration_id,
-        status=RegistrationStatus.UNPUBLISHING,
-    )
-
-    try:
-        provider = get_provider_for_connection(connection)
-
-        # If both flags are false, skip provider call and mark as unpublished
-        if remove_from_registry or remove_from_edc:
-            updated_registration = run_async(provider.unregister_asset(connection, registration))
-        else:
-            updated_registration = registration
-            updated_registration.status = RegistrationStatus.UNPUBLISHED
-            updated_registration.updated_at = datetime.now(timezone.utc)
-
-        manager.update_registration(
-            registration_id,
-            status=updated_registration.status,
-            dtr_asset_id=updated_registration.dtr_asset_id,
-            edc_asset_id=updated_registration.edc_asset_id,
-            error_message=updated_registration.error_message,
-        )
-
-        return {
-            "registration_id": registration_id,
-            "status": updated_registration.status.value,
-            "dtr_asset_id": updated_registration.dtr_asset_id,
-            "edc_asset_id": updated_registration.edc_asset_id,
-        }
-
-    except Exception as e:
-        logger.exception("Unpublish failed for registration %s", registration_id)
-        manager.update_registration(
-            registration_id,
-            status=RegistrationStatus.FAILED,
-            error_message=str(e),
-        )
-        return {"error": str(e), "registration_id": registration_id}
 
 
 @shared_task(name="dataspace.health_check_all")
@@ -724,91 +750,11 @@ def connect_dataspace_task(self, connection_id: str) -> dict:
 
 
 @shared_task(bind=True, name="dataspace.register_asset")
-def register_asset_task(self, registration_id: str) -> dict:
-    """
-    Register a Digital Twin asset in the Digital Twin Registry.
-
-    Executes the registration flow:
-    Load AAS → Create DTR Entry → Create EDC Asset → Link → Verify
-
-    Args:
-        registration_id: The registration ID to process
-
-    Returns:
-        Result summary dictionary
-    """
-    skipped = _skipped_while_disabled(
-        "dataspace.register_asset", registration_id=registration_id
+def register_asset_task(self, registration_id: str, operation_id: str | None = None) -> dict:
+    """Register a pending publication unless it has been superseded."""
+    return _publication_job(
+        "dataspace.register_asset", registration_id, operation_id, RegistrationStatus.PENDING,
     )
-    if skipped is not None:
-        return skipped
-
-    from app.services.dataspace.connection_manager import ConnectionManager
-    from app.services.dataspace.models import RegistrationStatus
-
-    manager = ConnectionManager()
-    start_time = time.time()
-
-    # Load registration
-    registration = manager.get_registration(registration_id)
-    if registration is None:
-        logger.error("Registration %s not found", registration_id)
-        return {"error": "Registration not found", "registration_id": registration_id}
-
-    # Load parent connection
-    connection = manager.get_connection(registration.connection_id)
-    if connection is None:
-        logger.error("Parent connection %s not found", registration.connection_id)
-        return {
-            "error": "Parent connection not found",
-            "registration_id": registration_id,
-        }
-
-    try:
-        # Get provider and register
-        provider = get_provider_for_connection(connection)
-
-        # Use empty AAS data since we're registering an existing asset
-        aas_data = {
-            "aas_id": registration.aas_id,
-            "submodel_id": registration.submodel_id,
-        }
-
-        updated_registration = run_async(
-            provider.register_asset(connection, registration, aas_data)
-        )
-
-        processing_time = time.time() - start_time
-
-        manager.update_registration(
-            registration_id,
-            status=updated_registration.status,
-            dtr_asset_id=updated_registration.dtr_asset_id,
-            edc_asset_id=updated_registration.edc_asset_id,
-        )
-
-        logger.info(
-            "Registration %s completed in %.1fs",
-            registration_id,
-            processing_time,
-        )
-
-        return {
-            "registration_id": registration_id,
-            "status": updated_registration.status.value,
-            "dtr_asset_id": updated_registration.dtr_asset_id,
-            "edc_asset_id": updated_registration.edc_asset_id,
-            "processing_time_seconds": processing_time,
-        }
-
-    except Exception as e:
-        logger.exception("Registration %s failed", registration_id)
-        manager.update_registration(
-            registration_id,
-            status=RegistrationStatus.FAILED,
-            error_message=str(e),
-        )
-        return {"error": str(e), "registration_id": registration_id}
 
 
 @shared_task(bind=True, name="dataspace.negotiate_contract")
@@ -994,7 +940,6 @@ def sync_registrations_task(connection_id: str) -> dict:
         return skipped
 
     from app.services.dataspace.connection_manager import ConnectionManager
-    from app.services.dataspace.models import RegistrationStatus
 
     manager = ConnectionManager()
 
@@ -1225,91 +1170,8 @@ def terminate_transfer_task(self, transfer_id: str) -> dict:
 
 
 @shared_task(bind=True, name="dataspace.update_publication")
-def update_publication_task(self, registration_id: str) -> dict:
-    """
-    Publish again a registration whose stored form data was updated.
-
-    Queued by ``PUT /api/dataspace/publications/{publication_id}``, which
-    stores the new form data on the registration and sets it to UPDATING.
-    A provider has no operation to update an asset, so the registration is
-    submitted to it again, as register_asset_task does for a new publication.
-
-    The registration always leaves UPDATING: for the status the provider
-    returns, or for FAILED with the reason.
-
-    Args:
-        registration_id: The registration ID to publish again
-
-    Returns:
-        Result summary dictionary
-    """
-    skipped = _skipped_while_disabled(
-        "dataspace.update_publication", registration_id=registration_id
+def update_publication_task(self, registration_id: str, operation_id: str | None = None) -> dict:
+    """Submit the saved registration again using the provider's registration operation."""
+    return _publication_job(
+        "dataspace.update_publication", registration_id, operation_id, RegistrationStatus.UPDATING,
     )
-    if skipped is not None:
-        return skipped
-
-    from app.services.dataspace.connection_manager import ConnectionManager
-    from app.services.dataspace.models import RegistrationStatus
-
-    manager = ConnectionManager()
-    start_time = time.time()
-
-    registration = manager.get_registration(registration_id)
-    if registration is None:
-        logger.error("Registration %s not found", registration_id)
-        return {"error": "Registration not found", "registration_id": registration_id}
-
-    try:
-        connection = manager.get_connection(registration.connection_id)
-        if connection is None:
-            raise LookupError(
-                f"Parent connection {registration.connection_id} not found"
-            )
-
-        provider = get_provider_for_connection(connection)
-
-        # The same data register_asset_task gives the provider
-        aas_data = {
-            "aas_id": registration.aas_id,
-            "submodel_id": registration.submodel_id,
-        }
-
-        updated_registration = run_async(
-            provider.register_asset(connection, registration, aas_data)
-        )
-
-        processing_time = time.time() - start_time
-
-        manager.update_registration(
-            registration_id,
-            status=updated_registration.status,
-            dtr_asset_id=updated_registration.dtr_asset_id,
-            edc_asset_id=updated_registration.edc_asset_id,
-            # The provider raises when it fails. Clear the error of an
-            # earlier attempt.
-            error_message=None,
-        )
-
-        logger.info(
-            "Update of registration %s completed in %.1fs",
-            registration_id,
-            processing_time,
-        )
-
-        return {
-            "registration_id": registration_id,
-            "status": updated_registration.status.value,
-            "dtr_asset_id": updated_registration.dtr_asset_id,
-            "edc_asset_id": updated_registration.edc_asset_id,
-            "processing_time_seconds": processing_time,
-        }
-
-    except Exception as e:
-        logger.exception("Update of registration %s failed", registration_id)
-        manager.update_registration(
-            registration_id,
-            status=RegistrationStatus.FAILED,
-            error_message=str(e),
-        )
-        return {"error": str(e), "registration_id": registration_id}

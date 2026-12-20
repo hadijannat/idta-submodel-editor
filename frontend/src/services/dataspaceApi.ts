@@ -19,6 +19,7 @@ export type DataspaceConnectionStatus =
   | 'publishing_self_description'
   | 'connected'
   | 'degraded'
+  | 'disconnecting'
   | 'disconnected'
   | 'failed';
 
@@ -158,12 +159,16 @@ export interface SelfDescription {
 export interface DisconnectRequest {
   force?: boolean;
   unpublish_all?: boolean;
+  finalize_only?: boolean;
 }
 
 export interface DisconnectResponse {
   connection_id: string;
   status: DataspaceConnectionStatus;
   unpublished_count: number;
+  queued_count?: number;
+  pending_count?: number;
+  failed_count?: number;
   message: string;
 }
 
@@ -212,6 +217,8 @@ export interface UnpublishRequest {
 }
 
 export interface UnpublishResponse {
+  queued?: boolean;
+  already_withdrawn?: boolean;
   publication_id: string;
   status: PublicationStatus;
   message: string;
@@ -381,10 +388,12 @@ export async function listPublications(
  * Get a specific publication.
  */
 export async function getPublication(
-  publicationId: string
+  publicationId: string,
+  signal?: AbortSignal
 ): Promise<SubmodelPublication> {
   return apiFetch<SubmodelPublication>(
-    `/api/dataspace/publications/${encodeURIComponent(publicationId)}`
+    `/api/dataspace/publications/${encodeURIComponent(publicationId)}`,
+    { signal }
   );
 }
 
@@ -523,12 +532,15 @@ export async function pollPublicationStatus(
   publicationId: string,
   onProgress: (publication: SubmodelPublication) => void,
   intervalMs: number = 2000,
-  maxAttempts: number = 60 // 2 minutes with 2s interval
+  maxAttempts: number = 60, // 2 minutes with 2s interval
+  signal?: AbortSignal
 ): Promise<SubmodelPublication> {
   let attempts = 0;
 
   while (attempts < maxAttempts) {
-    const publication = await getPublication(publicationId);
+    signal?.throwIfAborted();
+    const publication = await getPublication(publicationId, signal);
+    signal?.throwIfAborted();
     onProgress(publication);
 
     // Terminal states
@@ -888,6 +900,7 @@ export type AuditEventType =
   // Connection events
   | 'connection_created'
   | 'connection_connected'
+  | 'connection_disconnect_requested'
   | 'connection_disconnected'
   | 'connection_failed'
   | 'connection_health_check'
@@ -896,6 +909,7 @@ export type AuditEventType =
   | 'publication_completed'
   | 'publication_failed'
   | 'publication_updated'
+  | 'publication_unpublish_requested'
   | 'publication_unpublished'
   // Catalog events
   | 'catalog_searched'

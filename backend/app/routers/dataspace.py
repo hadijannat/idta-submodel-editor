@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import weakref
+import uuid
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -78,6 +78,7 @@ from app.services.dataspace.models import (
     AuditEventType as InternalAuditEventType,
     ConnectionStatus as InternalConnectionStatus,
     DataspaceType,
+    RegistrationStatus,
     TransferState as InternalTransferState,
 )
 from app.services.dataspace.audit_service import AuditService
@@ -149,15 +150,20 @@ def get_audit_service() -> AuditService:
 
 def _get_owner_id(user: dict | None) -> str | None:
     """Extract owner identifier from user payload."""
-    if not user:
+    if user is None:
         return None
-    return user.get("sub") or user.get("email") or user.get("preferred_username")
+    owner = user.get("sub") or user.get("email") or user.get("preferred_username")
+    if not isinstance(owner, str) or not owner.strip():
+        raise APIError(
+            code=ErrorCode.RESOURCE_NOT_FOUND, message="Missing user identity", status_code=403,
+        )
+    return owner
 
 
 def _assert_owner(connection, user: dict | None) -> None:
     """Ensure the current user owns the connection if auth is enabled."""
     owner_id = _get_owner_id(user)
-    if owner_id and connection.owner_id and connection.owner_id != owner_id:
+    if user is not None and connection.owner_id != owner_id:
         raise APIError(
             code=ErrorCode.RESOURCE_NOT_FOUND,
             message="Access denied for this connection",
@@ -200,35 +206,46 @@ async def _queue_task(task, *args, **kwargs) -> bool:
     logger.warning(
         "Task %s was not queued: the task queue is unreachable (%s)",
         task.name,
-        reason,
+        "Connection refused" if "connection refused" in str(reason).lower() else type(reason).__name__,
     )
     return False
 
 
-# One lock for each connection or publication a request is changing. A lock
-# that no request holds or waits for is dropped.
-_record_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
-    weakref.WeakValueDictionary()
-)
+def _require_open(connection) -> None:
+    if connection.disconnect_requested:
+        raise APIError(
+            code=ErrorCode.RESOURCE_CONFLICT,
+            message="This connection is waiting for withdrawals. Finish disconnecting first.",
+        )
 
 
-def _record_lock(record_id: str) -> asyncio.Lock:
-    """
-    The lock a route holds while it changes a record and queues its task.
+def _require_publication_provider(connection) -> None:
+    if connection.dataspace_type != DataspaceType.SANDBOX:
+        raise APIError(
+            code=ErrorCode.RESOURCE_CONFLICT,
+            message="This provider cannot confirm external publication or withdrawal.",
+        )
 
-    The route stores the new status, waits for the task queue, and puts the
-    earlier status back when nothing was queued. A second request for the
-    same record that ran during that wait would take the unfinished status
-    for the earlier one, and put that back.
 
-    The lock orders the requests of this process only. Tasks and other
-    backend processes still write without it.
-    """
-    lock = _record_locks.get(record_id)
-    if lock is None:
-        lock = asyncio.Lock()
-        _record_locks[record_id] = lock
-    return lock
+def _owned_connection(manager, connection_id, user):
+    connection = manager.get_connection(connection_id)
+    if connection is None:
+        raise APIError(
+            code=ErrorCode.RESOURCE_NOT_FOUND, message="Connection not found",
+            detail={"connection_id": connection_id},
+        )
+    _assert_owner(connection, user)
+    return connection
+
+
+def _publication(manager, publication_id):
+    registration = manager.get_registration(publication_id)
+    if registration is None:
+        raise APIError(
+            code=ErrorCode.RESOURCE_NOT_FOUND, message="Publication not found",
+            detail={"publication_id": publication_id},
+        )
+    return registration
 
 
 def _map_internal_status(status: InternalConnectionStatus) -> DataspaceConnectionStatus:
@@ -298,7 +315,10 @@ def _connection_to_response(conn) -> DataspaceConnection:
     settings = get_settings()
     return DataspaceConnection(
         connection_id=conn.connection_id,
-        status=_map_internal_status(conn.status),
+        status=(
+            DataspaceConnectionStatus.DISCONNECTING
+            if conn.disconnect_requested else _map_internal_status(conn.status)
+        ),
         environment=conn.metadata.get("environment", settings.dataspace_default_environment),
         edc_mode=conn.metadata.get("edc_mode", settings.dataspace_default_edc_mode),
         bpn=conn.bpn,
@@ -482,7 +502,6 @@ async def get_connection(
             detail={"connection_id": connection_id},
         )
     _assert_owner(connection, user)
-    _assert_owner(connection, user)
 
     # Get health check results
     settings = get_settings()
@@ -625,6 +644,64 @@ async def get_self_description(
     )
 
 
+def _prepare_disconnect(conn_manager, audit_service, connection_id, request, user):
+    """Read the entire snapshot off the event loop, and finish only if safe."""
+    # Admission and the snapshot are one transaction shared by all API
+    # processes. Never hold the storage lock during broker I/O.
+    with conn_manager.state_lock():
+        connection = _owned_connection(conn_manager, connection_id, user)
+        if request.finalize_only and not connection.disconnect_requested:
+            raise APIError(
+                code=ErrorCode.RESOURCE_CONFLICT, message="No disconnect is in progress."
+            )
+        try:
+            records = conn_manager.list_registrations(
+                connection_id=connection_id, limit=None, strict=True
+            )
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise APIError(
+                code=ErrorCode.INTERNAL_ERROR,
+                message="Could not verify every publication. The connection was kept.",
+            ) from exc
+        active = [r for r in records if r.status != RegistrationStatus.UNPUBLISHED]
+        confirmed = len(records) - len(active)
+        withdraw = request.unpublish_all or request.finalize_only
+        if active and not withdraw and not request.force:
+            raise APIError(
+                code=ErrorCode.RESOURCE_CONFLICT,
+                message=f"Connection has {len(active)} active publications",
+                detail={"hint": "Use force=true or unpublish_all=true to proceed"},
+            )
+        if active and withdraw:
+            _require_publication_provider(connection)
+            if not connection.disconnect_requested:
+                conn_manager.update_connection(connection_id, disconnect_requested=True)
+        else:
+            if not conn_manager.delete_connection(connection_id):
+                raise APIError(
+                    code=ErrorCode.INTERNAL_ERROR, message="Failed to delete connection"
+                )
+            audit_service.log_event(
+                event_type=InternalAuditEventType.CONNECTION_DISCONNECTED,
+                action="Disconnected from dataspace",
+                connection_id=connection_id,
+                resource_id=connection_id,
+                resource_type="connection",
+                actor=_get_owner_id(user),
+                details={"unpublished_count": confirmed, "forced_count": len(active)},
+            )
+            return DisconnectResponse(
+                connection_id=connection_id,
+                status=DataspaceConnectionStatus.DISCONNECTED,
+                unpublished_count=confirmed,
+                message=(
+                    "Local connection removed without withdrawing active publications."
+                    if active else "Connection disconnected successfully."
+                ),
+            )
+        return active, confirmed
+
+
 @router.delete("/connections/{connection_id}", response_model=DisconnectResponse)
 async def disconnect(
     connection_id: str,
@@ -634,85 +711,98 @@ async def disconnect(
     user: Annotated[dict | None, Depends(get_current_user)] = None,
 ) -> DisconnectResponse:
     """
-    Disconnect from a dataspace.
+    Start withdrawals or finish a previous request after the workers confirm.
 
-    Optionally unpublishes all assets and cleans up EDC configuration.
+    Repeating the request with finalize_only never submits new tasks. A normal
+    retry can also replace a lost withdrawal. A failed broker submission keeps
+    both the connection and the registration available for a later retry.
     """
-    if request is None:
-        request = DisconnectRequest()
-
-    connection = conn_manager.get_connection(connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": connection_id},
+    request = request or DisconnectRequest()
+    async with conn_manager.operation("disconnect", connection_id):
+        snapshot = await asyncio.to_thread(
+            _prepare_disconnect, conn_manager, audit_service, connection_id, request, user
         )
-    _assert_owner(connection, user)
-
-    # Check for active publications - only block on truly active statuses.
-    # Every publication is read, so that none is deleted without a task.
-    registrations = conn_manager.list_registrations(
-        connection_id=connection_id, limit=None
-    )
-    ACTIVE_STATUSES = {"pending", "registered", "updating"}
-    active_registrations = [r for r in registrations if r.status.value in ACTIVE_STATUSES]
-
-    if active_registrations and not request.force and not request.unpublish_all:
-        raise APIError(
-            code=ErrorCode.RESOURCE_CONFLICT,
-            message=f"Connection has {len(active_registrations)} active publications",
-            detail={"hint": "Use force=true or unpublish_all=true to proceed"},
-        )
-
-    unpublished_count = 0
-    message = "Connection disconnected successfully."
-    if request.unpublish_all:
-        from app.services.dataspace.tasks import unpublish_publication_task
-
-        for registration in active_registrations:
-            if not await _queue_task(
-                unpublish_publication_task,
-                registration.registration_id,
-                remove_from_registry=request.unpublish_all,
-                remove_from_edc=True,
-            ):
-                # The queue is unreachable for the other assets as well
-                not_queued = len(active_registrations) - unpublished_count
-                message = (
-                    "Connection disconnected, but unpublishing was not started for "
-                    f"{not_queued} publication{'' if not_queued == 1 else 's'}: "
-                    "the task queue is unreachable."
-                )
-                break
-            unpublished_count += 1
+        if isinstance(snapshot, DisconnectResponse):
+            return snapshot
+        active, confirmed = snapshot
+        queued = 0
+        pending = 0
+        failed = 0
+        if request.finalize_only:
+            pending = sum(r.status == RegistrationStatus.UNPUBLISHING for r in active)
+            failed = len(active) - pending
         else:
-            logger.info("Queued unpublish for %d assets", unpublished_count)
+            from app.services.dataspace.tasks import unpublish_publication_task
 
-    # Delete the connection
-    deleted = conn_manager.delete_connection(connection_id)
-    if not deleted:
-        raise APIError(
-            code=ErrorCode.INTERNAL_ERROR,
-            message="Failed to delete connection",
+            for index, item in enumerate(active):
+                key = item.registration_id
+                async with conn_manager.operation("publication", key):
+                    current = _publication(conn_manager, key)
+                    if current.status == RegistrationStatus.UNPUBLISHED:
+                        confirmed += 1
+                        continue
+                    op = uuid.uuid4().hex
+                    change = await asyncio.to_thread(
+                        conn_manager.update_registration,
+                        key,
+                        status=RegistrationStatus.UNPUBLISHING,
+                        operation_id=op,
+                        error_message=None,
+                    )
+                    try:
+                        accepted = await _queue_task(
+                            unpublish_publication_task, key, operation_id=op,
+                        )
+                    except Exception:
+                        _rollback_publication(conn_manager, current, change)
+                        raise
+                    if not accepted:
+                        _rollback_publication(conn_manager, current, change)
+                        failed = len(active) - index
+                        break
+                    queued += 1
+            pending = queued
+            audit_service.log_event(
+                event_type=InternalAuditEventType.CONNECTION_DISCONNECT_REQUESTED,
+                action="Requested withdrawal before disconnect",
+                connection_id=connection_id,
+                resource_id=connection_id,
+                resource_type="connection",
+                actor=_get_owner_id(user),
+                details={"queued_count": queued, "failed_count": failed},
+                success=not failed,
+            )
+
+        if failed and not request.finalize_only:
+            message = (
+                f"Unpublishing was not started for {failed} "
+                f"publication{'' if failed == 1 else 's'}: the task queue is unreachable. "
+                "The connection was kept. Retry disconnect."
+            )
+        elif failed:
+            message = (
+                f"{failed} withdrawal(s) need attention. The connection was kept. "
+                "Check the publications and retry disconnect."
+            )
+        else:
+            message = "Waiting for withdrawal confirmation before disconnecting."
+        return DisconnectResponse(
+            connection_id=connection_id,
+            status=DataspaceConnectionStatus.DISCONNECTING,
+            unpublished_count=confirmed,
+            queued_count=queued,
+            pending_count=pending,
+            failed_count=failed,
+            message=message,
         )
 
-    audit_service.log_event(
-        event_type=InternalAuditEventType.CONNECTION_DISCONNECTED,
-        action="Disconnected from dataspace",
-        connection_id=connection_id,
-        resource_id=connection_id,
-        resource_type="connection",
-        actor=_get_owner_id(user),
-        details={"unpublished_count": unpublished_count},
-    )
 
-    return DisconnectResponse(
-        connection_id=connection_id,
-        status=DataspaceConnectionStatus.DISCONNECTED,
-        unpublished_count=unpublished_count,
-        message=message,
-    )
+def _restore_reconnect(manager, connection_id, started, previous_status, previous_error, previous_metadata):
+    if started is not None:
+        manager.update_connection(
+            connection_id, expected_updated_at=started.updated_at, status=previous_status,
+            error_message=previous_error, metadata=previous_metadata,
+        )
 
 
 @router.post("/connections/{connection_id}/reconnect", response_model=CreateConnectionResponse)
@@ -728,49 +818,34 @@ async def reconnect(
     """
     from app.services.dataspace.tasks import onboard_to_dataspace
 
-    async with _record_lock(connection_id):
-        connection = conn_manager.get_connection(connection_id)
-        if connection is None:
-            raise APIError(
-                code=ErrorCode.RESOURCE_NOT_FOUND,
-                message="Connection not found",
-                detail={"connection_id": connection_id},
+    async with conn_manager.operation("reconnect", connection_id):
+        async with conn_manager.async_state_lock():
+            connection = _owned_connection(conn_manager, connection_id, user)
+            _require_open(connection)
+
+            # Reset status and re-queue onboarding
+            # Store progress in metadata since ConnectionState has no progress fields
+            previous_status = connection.status
+            previous_error = connection.error_message
+            previous_metadata = dict(connection.metadata)
+            connection.metadata["progress"] = 0.0
+            connection.metadata["progress_message"] = "Reconnecting..."
+            started = conn_manager.update_connection(
+                connection_id,
+                status=InternalConnectionStatus.CONNECTING,
+                error_message=None,
+                metadata=connection.metadata,
             )
-        _assert_owner(connection, user)
 
-        # Reset status and re-queue onboarding
-        # Store progress in metadata since ConnectionState has no progress fields
-        previous_status = connection.status
-        previous_error = connection.error_message
-        previous_metadata = dict(connection.metadata)
-        connection.metadata["progress"] = 0.0
-        connection.metadata["progress_message"] = "Reconnecting..."
-        conn_manager.update_connection(
-            connection_id,
-            status=InternalConnectionStatus.CONNECTING,
-            error_message=None,
-            metadata=connection.metadata,
-        )
-
-        # Queue background onboarding task
-        if await _queue_task(onboard_to_dataspace, connection_id):
-            logger.info("Queued reconnection for %s", connection_id)
+        try:
+            accepted = await _queue_task(onboard_to_dataspace, connection_id)
+        except Exception:
+            _restore_reconnect(conn_manager, connection_id, started, previous_status, previous_error, previous_metadata)
+            raise
+        if accepted:
             message = "Reconnection initiated."
         else:
-            # No task will move the connection out of connecting. A task
-            # queued earlier can have ended during the wait: what it stored
-            # is kept.
-            current = conn_manager.get_connection(connection_id)
-            if (
-                current is not None
-                and current.status == InternalConnectionStatus.CONNECTING
-            ):
-                conn_manager.update_connection(
-                    connection_id,
-                    status=previous_status,
-                    error_message=previous_error,
-                    metadata=previous_metadata,
-                )
+            _restore_reconnect(conn_manager, connection_id, started, previous_status, previous_error, previous_metadata)
             message = (
                 "Reconnection was not started: the task queue is unreachable. "
                 "Try again later."
@@ -806,45 +881,39 @@ async def publish_submodel(
     """
     Publish a submodel to a dataspace.
 
-    Creates an AAS in BaSyx, registers in DTR, creates EDC asset with policy.
+    The sandbox simulates registration of the identifiers. External providers are unavailable.
     Returns immediately with publication ID; actual publishing happens in background.
     """
-    # Verify connection exists and is connected
-    connection = conn_manager.get_connection(request.connection_id)
-    if connection is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Connection not found",
-            detail={"connection_id": request.connection_id},
+    async with conn_manager.async_state_lock():
+        connection = _owned_connection(conn_manager, request.connection_id, user)
+        _require_open(connection)
+        _require_publication_provider(connection)
+        if connection.status != InternalConnectionStatus.CONNECTED:
+            raise APIError(
+                code=ErrorCode.RESOURCE_CONFLICT,
+                message="Connection is not active",
+                detail={"current_status": connection.status.value},
+            )
+
+        # Generate IDs if not provided
+        aas_id = request.aas_id or f"urn:aas:{uuid.uuid4()}"
+        submodel_id = request.submodel_id or f"urn:submodel:{uuid.uuid4()}"
+
+        # Create registration record
+        operation_id = uuid.uuid4().hex
+        registration = conn_manager.create_registration(
+            connection_id=request.connection_id,
+            aas_id=aas_id,
+            submodel_id=submodel_id,
+            operation_id=operation_id,
+            metadata={
+                "template_name": request.template_name,
+                "template_status": request.template_status,
+                "template_version": request.template_version,
+                "form_data": request.form_data,
+                "policy": request.policy.model_dump() if request.policy else None,
+            },
         )
-    _assert_owner(connection, user)
-
-    if connection.status != InternalConnectionStatus.CONNECTED:
-        raise APIError(
-            code=ErrorCode.RESOURCE_CONFLICT,
-            message="Connection is not active",
-            detail={"current_status": connection.status.value},
-        )
-
-    import uuid
-
-    # Generate IDs if not provided
-    aas_id = request.aas_id or f"urn:aas:{uuid.uuid4()}"
-    submodel_id = request.submodel_id or f"urn:submodel:{uuid.uuid4()}"
-
-    # Create registration record
-    registration = conn_manager.create_registration(
-        connection_id=request.connection_id,
-        aas_id=aas_id,
-        submodel_id=submodel_id,
-        metadata={
-            "template_name": request.template_name,
-            "template_status": request.template_status,
-            "template_version": request.template_version,
-            "form_data": request.form_data,
-            "policy": request.policy.model_dump() if request.policy else None,
-        },
-    )
 
     audit_service.log_event(
         event_type=InternalAuditEventType.PUBLICATION_STARTED,
@@ -859,22 +928,39 @@ async def publish_submodel(
     # Queue background publication task
     from app.services.dataspace.tasks import register_asset_task
 
-    if await _queue_task(register_asset_task, registration.registration_id):
+    try:
+        submitted = await _queue_task(
+            register_asset_task, registration.registration_id, operation_id=operation_id
+        )
+    except Exception:
+        conn_manager.update_registration(
+            registration.registration_id, status=RegistrationStatus.FAILED,
+            error_message="Publication dispatch failed", operation_id=None,
+            expected_updated_at=registration.updated_at,
+        )
+        raise
+    if submitted:
         logger.info("Queued publication for registration %s", registration.registration_id)
         message = "Publication initiated. Processing in background."
     else:
+        conn_manager.update_registration(
+            registration.registration_id, status=RegistrationStatus.FAILED,
+            error_message="Publication not queued", operation_id=None,
+            expected_updated_at=registration.updated_at,
+        )
         message = (
             "Publication created, but publishing was not started: "
             "the task queue is unreachable."
         )
 
-    # Build response
+    # A worker or disconnect can already have changed the publication.
+    registration = _publication(conn_manager, registration.registration_id)
     publication = SubmodelPublication(
         publication_id=registration.registration_id,
         connection_id=request.connection_id,
         template_name=request.template_name,
         submodel_id=submodel_id,
-        status=PublicationStatus.PENDING,
+        status=_map_registration_status(registration.status),
         created_at=registration.created_at,
         updated_at=registration.updated_at,
     )
@@ -969,10 +1055,29 @@ async def list_publications(
         )
 
 
+def _rollback_publication(manager, previous, change) -> None:
+    """Only undo this request's transition. A later write belongs to another operation."""
+    if change is None:
+        return
+    with manager.state_lock():
+        current = manager.get_registration(previous.registration_id)
+        if current is None or current.operation_id != change.operation_id:
+            return
+        # If a legacy worker finished meanwhile, keep its result. Restore only
+        # this failed request's tentative payload, never a later editor's data.
+        same_revision = current.updated_at == change.updated_at
+        manager.update_registration(
+            current.registration_id,
+            expected_updated_at=current.updated_at,
+            status=previous.status if same_revision else current.status,
+            metadata=previous.metadata if current.metadata == change.metadata else current.metadata,
+            operation_id=previous.operation_id if same_revision else None,
+            error_message=previous.error_message if same_revision else current.error_message,
+        )
+
+
 def _map_registration_status(status) -> PublicationStatus:
     """Map internal registration status to API publication status."""
-    from app.services.dataspace.models import RegistrationStatus
-
     status_map = {
         RegistrationStatus.PENDING: PublicationStatus.PENDING,
         RegistrationStatus.REGISTERED: PublicationStatus.PUBLISHED,
@@ -1034,70 +1139,41 @@ async def update_publication(
     """
     Update a published submodel's data.
 
-    Re-hydrates and re-publishes the submodel with new form data.
+    Saves the form data locally and re-registers the identifiers in the sandbox.
     """
-    from app.services.dataspace.models import RegistrationStatus
     from app.services.dataspace.tasks import update_publication_task
 
-    async with _record_lock(publication_id):
-        registration = conn_manager.get_registration(publication_id)
-        if registration is None:
-            raise APIError(
-                code=ErrorCode.RESOURCE_NOT_FOUND,
-                message="Publication not found",
-                detail={"publication_id": publication_id},
-            )
-        connection = conn_manager.get_connection(registration.connection_id)
-        if connection is None:
-            raise APIError(
-                code=ErrorCode.RESOURCE_NOT_FOUND,
-                message="Connection not found",
-                detail={"connection_id": registration.connection_id},
-            )
-        _assert_owner(connection, user)
-
-        # Store the new form data with the registration
-        previous_status = registration.status
-        previous_metadata = registration.metadata
-        metadata = {**previous_metadata, "form_data": request.form_data}
-        if request.policy:
-            metadata["policy"] = request.policy.model_dump()
-
-        conn_manager.update_registration(
-            publication_id,
-            status=RegistrationStatus.UPDATING,
-            metadata=metadata,
-        )
-
-        # Queue background update task
-        if await _queue_task(update_publication_task, publication_id):
-            logger.info("Queued update for publication %s", publication_id)
-        else:
-            # No task will move the publication out of updating. The response
-            # has no message, so it shows the publication as it was before.
-            # A task queued earlier can have ended during the wait: the
-            # status it stored is kept.
-            current = conn_manager.get_registration(publication_id)
-            if current is not None:
-                conn_manager.update_registration(
-                    publication_id,
-                    status=(
-                        previous_status
-                        if current.status == RegistrationStatus.UPDATING
-                        else None
-                    ),
-                    metadata=previous_metadata,
+    async with conn_manager.operation("publication", publication_id):
+        async with conn_manager.async_state_lock():
+            registration = _publication(conn_manager, publication_id)
+            connection = _owned_connection(conn_manager, registration.connection_id, user)
+            _require_open(connection)
+            _require_publication_provider(connection)
+            if registration.status in (RegistrationStatus.UNPUBLISHING, RegistrationStatus.UNPUBLISHED):
+                raise APIError(
+                    code=ErrorCode.RESOURCE_CONFLICT,
+                    message="Cannot update a withdrawn publication or one being withdrawn.",
                 )
+            metadata = {**registration.metadata, "form_data": request.form_data}
+            if request.policy:
+                metadata["policy"] = request.policy.model_dump()
+            op = uuid.uuid4().hex
+            change = conn_manager.update_registration(
+                publication_id,
+                status=RegistrationStatus.UPDATING,
+                metadata=metadata,
+                operation_id=op,
+                error_message=None,
+            )
+        try:
+            accepted = await _queue_task(update_publication_task, publication_id, operation_id=op)
+        except Exception:
+            _rollback_publication(conn_manager, registration, change)
+            raise
+        if not accepted:
+            _rollback_publication(conn_manager, registration, change)
 
-    # Refresh registration. It can be deleted while this request waits.
-    registration = conn_manager.get_registration(publication_id)
-    if registration is None:
-        raise APIError(
-            code=ErrorCode.RESOURCE_NOT_FOUND,
-            message="Publication not found",
-            detail={"publication_id": publication_id},
-        )
-
+    registration = _publication(conn_manager, publication_id)
     return SubmodelPublication(
         publication_id=registration.registration_id,
         connection_id=registration.connection_id,
@@ -1124,70 +1200,49 @@ async def unpublish(
     """
     Unpublish a submodel from the dataspace.
 
-    Removes the asset from EDC and optionally from DTR.
+    Request a complete sandbox withdrawal and report whether it was queued.
     """
     if request is None:
         request = UnpublishRequest()
 
-    from app.services.dataspace.models import RegistrationStatus
     from app.services.dataspace.tasks import unpublish_publication_task
 
-    async with _record_lock(publication_id):
-        registration = conn_manager.get_registration(publication_id)
-        if registration is None:
-            raise APIError(
-                code=ErrorCode.RESOURCE_NOT_FOUND,
-                message="Publication not found",
-                detail={"publication_id": publication_id},
-            )
-        connection = conn_manager.get_connection(registration.connection_id)
-        if connection is None:
-            raise APIError(
-                code=ErrorCode.RESOURCE_NOT_FOUND,
-                message="Connection not found",
-                detail={"connection_id": registration.connection_id},
-            )
-        _assert_owner(connection, user)
-
-        # TODO: Implement actual unpublishing via EDC/DTR clients
-        previous_status = registration.status
-        conn_manager.update_registration(
-            publication_id,
-            status=RegistrationStatus.UNPUBLISHING,
+    if not (request.remove_from_registry and request.remove_from_edc):
+        raise APIError(
+            code=ErrorCode.VALIDATION_FAILED,
+            message="The provider only supports withdrawing the complete publication.",
         )
-
-        queued = await _queue_task(
-            unpublish_publication_task,
-            publication_id,
-            remove_from_registry=request.remove_from_registry if request else True,
-            remove_from_edc=request.remove_from_edc if request else True,
-        )
-        if queued:
-            logger.info("Queued unpublish for publication %s", publication_id)
-        else:
-            # No task will move the publication out of unpublishing. A task
-            # queued earlier can have ended during the wait: the status it
-            # stored is kept.
-            status_now = previous_status
-            current = conn_manager.get_registration(publication_id)
-            if current is None:
-                # Deleted while this request waited: there is nothing to retry
-                raise APIError(
-                    code=ErrorCode.RESOURCE_NOT_FOUND,
-                    message="Publication not found",
-                    detail={"publication_id": publication_id},
+    async with conn_manager.operation("publication", publication_id):
+        async with conn_manager.async_state_lock():
+            registration = _publication(conn_manager, publication_id)
+            connection = _owned_connection(conn_manager, registration.connection_id, user)
+            _require_open(connection)
+            if registration.status == RegistrationStatus.UNPUBLISHED:
+                return UnpublishResponse(
+                    publication_id=publication_id, status=PublicationStatus.UNPUBLISHED,
+                    queued=False, already_withdrawn=True, message="Publication already withdrawn.",
                 )
-            if current.status == RegistrationStatus.UNPUBLISHING:
-                conn_manager.update_registration(
-                    publication_id, status=previous_status
-                )
-            else:
-                status_now = current.status
+            _require_publication_provider(connection)
+            op = uuid.uuid4().hex
+            change = conn_manager.update_registration(
+                publication_id, status=RegistrationStatus.UNPUBLISHING,
+                operation_id=op, error_message=None,
+            )
+        try:
+            queued = await _queue_task(
+                unpublish_publication_task, publication_id, operation_id=op,
+            )
+        except Exception:
+            _rollback_publication(conn_manager, registration, change)
+            raise
+        if not queued:
+            _rollback_publication(conn_manager, registration, change)
+            status_now = _publication(conn_manager, publication_id).status
 
     if not queued:
         reason = "The task queue is unreachable"
         audit_service.log_event(
-            event_type=InternalAuditEventType.PUBLICATION_UNPUBLISHED,
+            event_type=InternalAuditEventType.PUBLICATION_UNPUBLISH_REQUESTED,
             action="Unpublish not started for submodel",
             connection_id=registration.connection_id,
             resource_id=publication_id,
@@ -1198,6 +1253,7 @@ async def unpublish(
         )
         return UnpublishResponse(
             publication_id=publication_id,
+            queued=False,
             status=_map_registration_status(status_now),
             message=(
                 "Unpublishing was not started: the task queue is unreachable. "
@@ -1206,7 +1262,7 @@ async def unpublish(
         )
 
     audit_service.log_event(
-        event_type=InternalAuditEventType.PUBLICATION_UNPUBLISHED,
+        event_type=InternalAuditEventType.PUBLICATION_UNPUBLISH_REQUESTED,
         action="Unpublish initiated for submodel",
         connection_id=registration.connection_id,
         resource_id=publication_id,
@@ -1217,6 +1273,7 @@ async def unpublish(
     return UnpublishResponse(
         publication_id=publication_id,
         status=PublicationStatus.UNPUBLISHING,
+        queued=True,
         message="Publication unpublish initiated.",
     )
 

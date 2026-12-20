@@ -88,6 +88,12 @@ describe('DataspaceConnectorPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.confirm = vi.fn(() => true);
+    vi.mocked(dataspaceApi.deleteConnection).mockResolvedValue({
+      connection_id: 'conn-123',
+      status: 'disconnected',
+      unpublished_count: 0,
+      message: 'Disconnected',
+    });
     vi.mocked(dataspaceApi.getEnvironments).mockResolvedValue(mockEnvironments);
     vi.mocked(dataspaceApi.getEDCModes).mockResolvedValue(mockEDCModes);
     vi.mocked(dataspaceApi.listPublications).mockResolvedValue({
@@ -135,9 +141,7 @@ describe('DataspaceConnectorPanel', () => {
       expect(screen.getByText('Dataspace Publishing')).toBeInTheDocument();
     });
 
-    expect(
-      screen.getByText(/Connect to a Manufacturing-X \/ Catena-X dataspace/)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Try publishing in the local sandbox/)).toBeInTheDocument();
   });
 
   it('should show connected state with existing connection', async () => {
@@ -207,13 +211,116 @@ describe('DataspaceConnectorPanel', () => {
     await user.click(screen.getByTitle('Disconnect'));
 
     expect(window.confirm).toHaveBeenCalledWith(
-      'Are you sure you want to disconnect from the dataspace? Any unpublished changes will be lost.'
+      'Withdraw all publications and disconnect? The connection stays saved until each withdrawal is confirmed.'
     );
 
-    // After disconnect confirmation, the view should return to onboarding
+    expect(dataspaceApi.deleteConnection).toHaveBeenCalledWith('conn-123', {
+      force: false,
+      unpublish_all: true,
+    });
+    // After a confirmed disconnect, the view should return to onboarding
     await waitFor(() => {
       expect(screen.getByText('Select Dataspace Environment')).toBeInTheDocument();
     });
+  });
+
+  it('keeps a saved connection available after partial dispatch and allows retry', async () => {
+    vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
+      connections: [mockConnection],
+      total: 1,
+    });
+    vi.mocked(dataspaceApi.deleteConnection).mockResolvedValueOnce({
+      connection_id: 'conn-123',
+      status: 'disconnecting',
+      unpublished_count: 0,
+      queued_count: 1,
+      failed_count: 1,
+      pending_count: 1,
+      message: 'Queue offline. Retry disconnect.',
+    });
+    const user = userEvent.setup();
+    render(
+      <DataspaceConnectorPanel
+        templateName="Nameplate"
+        templateStatus="published"
+        form={mockForm as never}
+      />
+    );
+    await user.click(await screen.findByTitle('Disconnect'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Queue offline');
+    expect(screen.getByRole('button', { name: 'Publish to Dataspace' })).toBeDisabled();
+    expect(screen.queryByText('Select Dataspace Environment')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry disconnect' }));
+    expect(await screen.findByText('Select Dataspace Environment')).toBeInTheDocument();
+    expect(dataspaceApi.deleteConnection).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes the saved rows as soon as the disconnect reaches the queue', async () => {
+    vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
+      connections: [mockConnection],
+      total: 1,
+    });
+    vi.mocked(dataspaceApi.deleteConnection).mockResolvedValueOnce({
+      connection_id: 'conn-123',
+      status: 'disconnecting',
+      unpublished_count: 0,
+      queued_count: 1,
+      pending_count: 1,
+      failed_count: 0,
+      message: 'Waiting for confirmation.',
+    });
+    const user = userEvent.setup();
+    render(
+      <DataspaceConnectorPanel
+        templateName="Nameplate"
+        templateStatus="published"
+        form={mockForm as never}
+      />
+    );
+    await user.click(await screen.findByTitle('Disconnect'));
+    expect(await screen.findByText('Waiting for confirmation.')).toBeInTheDocument();
+    expect(dataspaceApi.listPublications).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Publish to Dataspace' })).toBeDisabled();
+    expect(dataspaceApi.deleteConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes a saved withdrawal without queuing a duplicate', async () => {
+    vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
+      connections: [{ ...mockConnection, status: 'disconnecting' }],
+      total: 1,
+    });
+    render(
+      <DataspaceConnectorPanel
+        templateName="Nameplate"
+        templateStatus="published"
+        form={mockForm as never}
+      />
+    );
+    expect(await screen.findByText('Select Dataspace Environment')).toBeInTheDocument();
+    expect(dataspaceApi.deleteConnection).toHaveBeenCalledExactlyOnceWith('conn-123', {
+      finalize_only: true,
+    });
+  });
+
+  it('keeps the connected view after an HTTP error', async () => {
+    vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
+      connections: [mockConnection],
+      total: 1,
+    });
+    vi.mocked(dataspaceApi.deleteConnection).mockRejectedValueOnce(
+      new Error('Cannot reach the editor')
+    );
+    const user = userEvent.setup();
+    render(
+      <DataspaceConnectorPanel
+        templateName="Nameplate"
+        templateStatus="published"
+        form={mockForm as never}
+      />
+    );
+    await user.click(await screen.findByTitle('Disconnect'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot reach the editor');
+    expect(screen.getByTitle('Disconnect')).toBeInTheDocument();
   });
 
   it('should not disconnect when confirmation is cancelled', async () => {
@@ -241,7 +348,7 @@ describe('DataspaceConnectorPanel', () => {
     expect(dataspaceApi.deleteConnection).not.toHaveBeenCalled();
   });
 
-  it('should show publish section with steps', async () => {
+  it('shows the scope of sandbox publication', async () => {
     vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
       connections: [mockConnection],
       total: 1,
@@ -259,14 +366,28 @@ describe('DataspaceConnectorPanel', () => {
       expect(screen.getByText('Publish Current Submodel')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Create an AAS in the BaSyx repository')).toBeInTheDocument();
-    expect(screen.getByText('Register the Digital Twin in the DTR')).toBeInTheDocument();
     expect(
-      screen.getByText('Create an EDC asset with access policies')
+      screen.getByText(/Sandbox publication simulates registration and withdrawal/)
     ).toBeInTheDocument();
-    expect(
-      screen.getByText('Make the submodel discoverable to dataspace participants')
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/Make the submodel discoverable/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish to Dataspace' })).toBeEnabled();
+  });
+
+  it('keeps publication disabled for an external placeholder', async () => {
+    vi.mocked(dataspaceApi.listConnections).mockResolvedValue({
+      connections: [{ ...mockConnection, environment: 'catena-x-prod' }],
+      total: 1,
+    });
+    render(
+      <DataspaceConnectorPanel
+        templateName="Nameplate"
+        templateStatus="published"
+        form={mockForm as never}
+      />
+    );
+    expect(await screen.findByText(/Verified external publication/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish to Dataspace' })).toBeDisabled();
+    expect(screen.queryByText('+ Publish Submodel')).not.toBeInTheDocument();
   });
 
   it('should handle publish click', async () => {
@@ -400,8 +521,7 @@ describe('DataspaceConnectorPanel', () => {
 
     await user.click(screen.getByTitle('Refresh Status'));
 
-    // Note: getConnection won't be called since this uses useDataspace which
-    // requires an active connection object, not just existence check
+    expect(dataspaceApi.getConnection).toHaveBeenCalledWith('conn-123');
   });
 
   it('should display health checks when available', async () => {

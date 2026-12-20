@@ -718,6 +718,7 @@ class TestUpdatePublicationTask:
 
             from app.services.dataspace.tasks import update_publication_task
 
+            revision = updating_registration.updated_at
             result = update_publication_task(updating_registration.registration_id)
 
             assert "error" not in result
@@ -732,6 +733,7 @@ class TestUpdatePublicationTask:
             )
             mock_manager_instance.update_registration.assert_called_once_with(
                 updating_registration.registration_id,
+                operation_id=None, expected_updated_at=revision,
                 status=RegistrationStatus.REGISTERED,
                 dtr_asset_id="dtr-asset-generated",
                 edc_asset_id="edc-asset-generated",
@@ -769,11 +771,13 @@ class TestUpdatePublicationTask:
 
             from app.services.dataspace.tasks import update_publication_task
 
+            revision = updating_registration.updated_at
             result = update_publication_task(updating_registration.registration_id)
 
             assert "Parent connection test-conn-12345 not found" in result["error"]
             mock_manager_instance.update_registration.assert_called_once_with(
                 updating_registration.registration_id,
+                operation_id=None, expected_updated_at=revision,
                 status=RegistrationStatus.FAILED,
                 error_message="Parent connection test-conn-12345 not found",
             )
@@ -801,11 +805,13 @@ class TestUpdatePublicationTask:
 
             from app.services.dataspace.tasks import update_publication_task
 
+            revision = updating_registration.updated_at
             result = update_publication_task(updating_registration.registration_id)
 
             assert result["error"] == "DTR unavailable"
             mock_manager_instance.update_registration.assert_called_once_with(
                 updating_registration.registration_id,
+                operation_id=None, expected_updated_at=revision,
                 status=RegistrationStatus.FAILED,
                 error_message="DTR unavailable",
             )

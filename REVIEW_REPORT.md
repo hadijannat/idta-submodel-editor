@@ -9,6 +9,42 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Dataspace withdrawal and retries · 2026-12-20
+
+**P1 · Resolved.** In `backend/app/routers/dataspace.py`, disconnect deleted
+records immediately after dispatch. A late worker found no publication.
+An unreachable broker also left nothing to retry. The API now keeps a
+disconnecting connection until every withdrawal is confirmed. Only the
+explicit local force option bypasses withdrawal. A failed cleanup keeps
+the parent available.
+
+**P1 · Resolved.** Requests and workers could overwrite a later operation
+or report unsupported remote work as complete. The storage and task code in
+`backend/app/services/dataspace/` checks operation IDs and revisions, uses
+shared file locks and rejects placeholder providers. Authenticated users
+need a matching owner. Current jobs disabled before execution record a
+retryable failure without contacting the provider.
+
+**P2 · Resolved.** The connector discarded failed submissions, including a
+refusal with HTTP 200. The hooks in `frontend/src/components/DataspaceConnector/`
+track the saved connection, check queue acceptance separately from status
+and offer retries. Request and confirmation have distinct audit events.
+
+**Evidence.** `backend/tests/dataspace/test_withdrawal.py` exercises the HTTP
+routes, persisted records and task bodies, including rollback, a second
+process, a disabled worker and incomplete storage. The connector tests cover
+saved state, refusal, cancellation and pending, failed and confirmed jobs.
+A local Chromium session with a real API, Redis and Celery kept one job
+over a reload with the worker offline. Starting the worker allowed the
+client to finish the disconnect. The registration was a synthetic sandbox
+example. The HTTP 200 refusal in the browser was injected. No partner
+exchange or multi-node filesystem has been verified.
+
+The following entry records the earlier review. This entry supersedes its
+open findings on withdrawal order, competing writes, disabled publication
+jobs and placeholder success. The separate Kubernetes integration remains
+outside this change.
+
 ### Dataspace background tasks · 2026-12-18
 
 **P1 · Dataspace.** Creating or reconnecting a connection, publishing a
