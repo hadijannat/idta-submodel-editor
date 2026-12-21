@@ -1,0 +1,329 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Leased claims over durable exchange operations (DS1f.2)."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+from typing import Any
+
+from .operations import (
+    ACCESS,
+    LASTING,
+    STEP,
+    _REMOTE,
+    _UUID4,
+    clock,
+    current,
+    current_epoch,
+    enqueue,
+    open_access,
+    record,
+    supersede,
+    withdrawing,
+)
+from .store import Conflict, Store, canonical, check_digest, database_fault, scope, sha
+
+_OWNER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+_LIVE = frozenset({"requested", "prepared", "bound"})
+# Remote loss is never a worker's verdict: see operations.open_epoch.
+_BLOCK = frozenset({"conflict", "rejected"})
+
+
+def _ttl(ttl: Any) -> int:
+    if not isinstance(ttl, int) or isinstance(ttl, bool):
+        raise Conflict("invalid ttl")
+    if not 1 <= ttl <= 1800:
+        raise Conflict("invalid ttl")
+    return ttl
+
+
+def _guard(fn):
+    def wrap(*a, **k):
+        try:
+            return fn(*a, **k)
+        except Conflict:
+            raise
+        except sqlite3.OperationalError as exc:
+            database_fault(exc)
+        except Exception as exc:
+            raise Conflict("operation failed") from exc
+
+    wrap.__name__ = fn.__name__
+    return wrap
+
+
+def _stop_publishing(c, org: str, row: dict) -> None:
+    if (
+        row["kind"] in ACCESS
+        and row["state"] == "requested"
+        and withdrawing(c, org, row["revision"])
+    ):
+        raise Conflict("withdrawal requested")
+
+
+def _one(cur) -> None:
+    if getattr(cur, "rowcount", 1) != 1:
+        raise Conflict("stale claim")
+
+
+@_guard
+def claim(
+    store: Store, org: str, oid: str, owner: str, epoch: str, now: Any, ttl: int = 180
+) -> "Claim":
+    org = scope(org)
+    check_digest(oid)
+    check_digest(epoch)
+    if not isinstance(owner, str) or not _OWNER.fullmatch(owner):
+        raise Conflict("invalid owner")
+    t, span = clock(now), _ttl(ttl)
+    with store.tx() as c:
+        due = c.execute(
+            "SELECT due FROM outbox WHERE org=? AND id=?", (org, oid)
+        ).fetchone()
+        if due is None or int(due[0]) > t:
+            raise Conflict("not due")
+        row = current(c, org, oid)
+        if t < int(row["updated"]):
+            raise Conflict("clock regression")
+        if row["state"] not in _LIVE or row["kind"] not in STEP:
+            raise Conflict("not claimable")
+        if row["epoch"] != epoch or (
+            row["kind"] not in LASTING and current_epoch(c, org) not in (None, epoch)
+        ):
+            raise Conflict("epoch mismatch")
+        if row["until_at"] is not None and int(row["until_at"]) > t:
+            raise Conflict("leased")
+        _stop_publishing(c, org, row)
+        if row["kind"] == "withdraw" and supersede(c, org, row["revision"], t):
+            raise Conflict("exchange step still leased")
+        fence = int(row["fence"]) + 1
+        _one(
+            c.execute(
+                "UPDATE operations SET fence=?, owner=?, until_at=?, updated=? "
+                "WHERE org=? AND id=? AND fence=?",
+                (fence, owner, t + span, t, org, oid, int(row["fence"])),
+            )
+        )
+        record(
+            c,
+            org,
+            oid,
+            t,
+            "claimed",
+            {"owner": owner, "fence": fence, "until": t + span},
+        )
+    return Claim(store, org, oid, owner, fence, epoch)
+
+
+@dataclass(frozen=True)
+class Claim:
+    store: Store
+    org: str
+    oid: str
+    owner: str
+    fence: int
+    epoch: str
+
+    def checked(self, c, now: Any) -> dict:
+        t = clock(now)
+        row = current(c, self.org, self.oid)
+        if t < int(row["updated"]):
+            raise Conflict("clock regression")
+        if (
+            row["owner"] != self.owner
+            or int(row["fence"]) != self.fence
+            or row["until_at"] is None
+            or int(row["until_at"]) <= t
+        ):
+            raise Conflict("lease lost")
+        if row["epoch"] != self.epoch:
+            raise Conflict("epoch mismatch")
+        if row["state"] not in _LIVE or row["kind"] not in STEP:
+            raise Conflict("invalid state")
+        return row
+
+    def _set(self, c, t: int, sql: str, args: tuple) -> None:
+        _one(
+            c.execute(
+                f"UPDATE operations SET {sql}, updated=? "
+                "WHERE org=? AND id=? AND owner=? AND fence=?",
+                (*args, t, self.org, self.oid, self.owner, self.fence),
+            )
+        )
+
+    @_guard
+    def read(self, now: Any) -> dict:
+        with self.store.tx(False) as c:
+            return self.checked(c, now)
+
+    @_guard
+    def renew(self, now: Any, ttl: int = 180) -> int:
+        t, span = clock(now), _ttl(ttl)
+        with self.store.tx() as c:
+            row = self.checked(c, t)
+            if row["kind"] in ACCESS and withdrawing(c, self.org, row["revision"]):
+                raise Conflict("withdrawal requested")
+            if t + span < row["until_at"]:
+                raise Conflict("invalid renewal")
+            self._set(c, t, "until_at=?", (t + span,))
+            record(
+                c,
+                self.org,
+                self.oid,
+                t,
+                "renewed",
+                {"fence": self.fence, "until": t + span},
+            )
+        return t + span
+
+    @_guard
+    def release(self, now: Any, delay: int = 0) -> None:
+        if (
+            not isinstance(delay, int)
+            or isinstance(delay, bool)
+            or not 0 <= delay <= 86400
+        ):
+            raise Conflict("invalid delay")
+        t = clock(now)
+        with self.store.tx() as c:
+            self.checked(c, t)
+            self._set(c, t, "owner=NULL, until_at=NULL", ())
+            _one(
+                c.execute(
+                    "UPDATE outbox SET due=? WHERE org=? AND id=?",
+                    (t + delay, self.org, self.oid),
+                )
+            )
+            record(
+                c,
+                self.org,
+                self.oid,
+                t,
+                "released",
+                {"fence": self.fence, "due": t + delay},
+            )
+
+    @_guard
+    def block(self, now: Any, reason: str) -> None:
+        if reason not in _BLOCK:
+            raise Conflict("invalid reason")
+        t = clock(now)
+        with self.store.tx() as c:
+            if self.checked(c, t)["kind"] == "withdraw":
+                # Ending it would leave an offer live with no way to ask again.
+                raise Conflict("withdrawal must be completed")
+            self._set(c, t, "state=?, owner=NULL, until_at=NULL", (reason,))
+            c.execute("DELETE FROM outbox WHERE org=? AND id=?", (self.org, self.oid))
+            record(
+                c,
+                self.org,
+                self.oid,
+                t,
+                "blocked",
+                {"fence": self.fence, "reason": reason},
+            )
+
+    @_guard
+    def prepare(self, intent: dict, now: Any) -> None:
+        t = clock(now)
+        text = canonical(intent)
+        with self.store.tx() as c:
+            row = self.checked(c, t)
+            if row["kind"] not in _REMOTE or row["state"] != "requested":
+                raise Conflict("cannot prepare")
+            if canonical(row["intent"]) != text:
+                raise Conflict("intent mismatch")
+            _stop_publishing(c, self.org, row)
+            self._set(c, t, "state='prepared'", ())
+            record(
+                c,
+                self.org,
+                self.oid,
+                t,
+                "prepared",
+                {"fence": self.fence, "intent": sha(text.encode("utf-8"))},
+            )
+
+    @_guard
+    def bind(self, identity: str, now: Any) -> None:
+        if not isinstance(identity, str) or not _UUID4.fullmatch(identity):
+            raise Conflict("invalid identity")
+        t = clock(now)
+        with self.store.tx() as c:
+            row = self.checked(c, t)
+            if (
+                row["kind"] not in _REMOTE
+                or row["state"] != "prepared"
+                or row["remote"]
+            ):
+                raise Conflict("cannot bind")
+            try:
+                self._set(c, t, "state='bound', remote=?", (identity,))
+            except sqlite3.IntegrityError as exc:
+                raise Conflict("duplicate remote") from exc
+            record(
+                c,
+                self.org,
+                self.oid,
+                t,
+                "bound",
+                {"fence": self.fence, "remote": identity},
+            )
+
+    @_guard
+    def finish(self, result: dict, now: Any) -> str | None:
+        if not isinstance(result, dict) or not result:
+            raise Conflict("invalid result")
+        t = clock(now)
+        text = canonical(result)
+        digest = sha(text.encode("utf-8"))
+        with self.store.tx() as c:
+            row = self.checked(c, t)
+            kind = row["kind"]
+            if kind in _REMOTE:
+                ident = result.get(_REMOTE[kind])
+                if (
+                    row["state"] != "bound"
+                    or not row["remote"]
+                    or not isinstance(ident, str)
+                    or ident != row["remote"]
+                ):
+                    raise Conflict("remote mismatch")
+            elif row["state"] != "requested":
+                raise Conflict("invalid state")
+            if kind == "withdraw" and open_access(c, self.org, row["revision"]):
+                raise Conflict("exchange step unreconciled")
+            if kind in ("inspect", "withdraw"):
+                succ, nxt = None, None
+            else:
+                succ = STEP[STEP.index(kind) + 1]
+                if kind == "offer":
+                    nxt = {"operation": "negotiate", "offer": result}
+                elif kind == "negotiate":
+                    nxt = {"operation": "transfer", "agreement": result}
+                else:
+                    nxt = {"prior": self.oid, "resultSha256": digest}
+                canonical(nxt)
+            self._set(
+                c, t, "state='confirmed', result=?, owner=NULL, until_at=NULL", (text,)
+            )
+            _one(
+                c.execute(
+                    "DELETE FROM outbox WHERE org=? AND id=?", (self.org, self.oid)
+                )
+            )
+            record(
+                c,
+                self.org,
+                self.oid,
+                t,
+                "confirmed",
+                {"fence": self.fence, "resultSha256": digest},
+            )
+            if succ is None or (
+                succ in ACCESS and withdrawing(c, self.org, row["revision"])
+            ):
+                return None
+            return enqueue(c, self.org, row["revision"], succ, nxt, self.epoch, t)

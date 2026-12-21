@@ -1,0 +1,693 @@
+# SPDX-License-Identifier: MPL-2.0
+"""DS1f.2 durable operation records (org scoped, append-only evidence)."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import time
+from .store import (
+    Conflict,
+    Store,
+    canonical,
+    check_digest,
+    database_fault,
+    parse,
+    scope,
+    sha,
+)
+from .material import Blobs
+
+_UUID4 = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+)
+
+_REMOTE = {"negotiate": "buyerNegotiationId", "transfer": "transferId"}
+
+STEP = (
+    "store",
+    "discover",
+    "offer",
+    "negotiate",
+    "transfer",
+    "receive",
+    "inspect",
+    "withdraw",
+)
+
+# Steps that open or use access to a product. Withdrawal stops these.
+ACCESS = ("discover", "offer", "negotiate", "transfer", "receive")
+
+# Steps that outlive a connector: delivered bytes can still be inspected, and the
+# registry entry and the delivery marker are not connector state.
+LASTING = ("inspect", "withdraw")
+
+
+SKEW = 30  # below any useful lease, so an early clock cannot end one
+
+
+def clock(now) -> int:
+    # A time far ahead (milliseconds, say) could never be corrected in an
+    # append-only log: every later caller would look like a clock regression.
+    if type(now) is not int or not 0 <= now <= int(time.time()) + SKEW:
+        raise Conflict("invalid clock")
+    return now
+
+
+def _kind(kind) -> str:
+    if kind not in STEP:
+        raise Conflict("invalid kind")
+    return kind
+
+
+def opid(org: str, revision: str, kind: str, epoch: str) -> str:
+    # The epoch is part of the identity: a connector that lost its state starts a
+    # new chain for the same reviewed revision, beside the old evidence.
+    key = {
+        "org": scope(org),
+        "revision": check_digest(revision),
+        "kind": _kind(kind),
+        "epoch": check_digest(epoch),
+    }
+    return sha(canonical(key).encode("utf-8"))
+
+
+def current_epoch(c, org) -> str | None:
+    row = c.execute(
+        "SELECT epoch FROM epochs WHERE org=? ORDER BY seq DESC LIMIT 1", (scope(org),)
+    ).fetchone()
+    return None if row is None else row[0]
+
+
+def _add_epoch(c, org, epoch, now, reason) -> None:
+    c.execute(
+        "INSERT INTO epochs (org, epoch, at, reason) VALUES (?,?,?,?)",
+        (org, epoch, now, canonical(reason)),
+    )
+
+
+def open_epoch(store: Store, org: str, epoch: str, reason: dict, now: int) -> list[str]:
+    """Record a new connector lifetime and close all work left in earlier ones.
+
+    The caller must have observed the change on the connectors themselves and must
+    have verified that no offer of ours is still live there: work closed here is
+    never reconciled again. Inspection and withdrawal stay open.
+    """
+    try:
+        org, epoch, now = scope(org), check_digest(epoch), clock(now)
+        if not isinstance(reason, dict) or not reason:
+            raise Conflict("invalid reason")
+        with store.tx() as c:
+            if current_epoch(c, org) != epoch:
+                if c.execute(
+                    "SELECT 1 FROM epochs WHERE org=? AND epoch=?", (org, epoch)
+                ).fetchone():
+                    raise Conflict("epoch already retired")
+                _add_epoch(c, org, epoch, now, reason)
+            lost = [
+                r[0]
+                for r in c.execute(
+                    "SELECT id FROM operations JOIN outbox USING (org, id)"
+                    " WHERE org=? AND epoch<>? AND kind NOT IN (?,?)"
+                    " ORDER BY created, id",
+                    (org, epoch, *LASTING),
+                ).fetchall()
+            ]
+            for oid in lost:
+                if not _close(
+                    c, org, oid, now, "remote_lost", "retired", {"epoch": epoch}
+                ):
+                    raise Conflict("operation still leased")
+            return lost
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("epoch change rejected") from exc
+
+
+def _close(c, org, oid, now, state, event, details) -> bool:
+    """End an open operation without a claim. False while a worker may be active."""
+    d = current(c, org, oid)
+    if now < d["updated"]:
+        raise Conflict("clock regressed")
+    if d["until_at"] is not None and d["until_at"] > now:
+        return False
+    c.execute(
+        "UPDATE operations SET state=?, owner=NULL, until_at=NULL, updated=?"
+        " WHERE org=? AND id=?",
+        (state, now, org, oid),
+    )
+    c.execute("DELETE FROM outbox WHERE org=? AND id=?", (org, oid))
+    record(c, org, oid, now, event, details)
+    return True
+
+
+def record(c, org, oid, now, event, details) -> None:
+    if not isinstance(event, str) or not event or not isinstance(details, dict):
+        raise Conflict("invalid event")
+    c.execute(
+        "INSERT INTO events (org, id, at, event, details) VALUES (?,?,?,?,?)",
+        (scope(org), check_digest(oid), clock(now), event, canonical(details)),
+    )
+
+
+def _check_intent(kind, intent) -> None:
+    if not isinstance(intent, dict):
+        raise Conflict("invalid intent")
+    if kind == "negotiate" and (
+        set(intent) != {"operation", "offer"} or intent["operation"] != "negotiate"
+    ):
+        raise Conflict("invalid negotiate intent")
+    if kind == "transfer" and (
+        set(intent) != {"operation", "agreement"} or intent["operation"] != "transfer"
+    ):
+        raise Conflict("invalid transfer intent")
+    canonical(intent)
+
+
+def enqueue(c, org, rev, kind, intent, epoch, now) -> str:
+    org, rev, kind, epoch, now = (
+        scope(org),
+        check_digest(rev),
+        _kind(kind),
+        check_digest(epoch),
+        clock(now),
+    )
+    _check_intent(kind, intent)
+    text = canonical(intent)
+    active = current_epoch(c, org)
+    # Inspection of delivered bytes outlives the connector that delivered them.
+    if active not in (None, epoch) and kind != "inspect":
+        raise Conflict("epoch is not current")
+    if kind == "withdraw":
+        # One withdrawal per revision, whichever connector lifetime it began in.
+        epoch = withdrawing(c, org, rev) or epoch
+    elif kind != "inspect" and withdrawing(c, org, rev):
+        raise Conflict("revision withdrawn")
+    oid = opid(org, rev, kind, epoch)
+    if c.execute(
+        "SELECT 1 FROM operations WHERE org=? AND id=?", (org, oid)
+    ).fetchone():
+        d = current(c, org, oid)
+        if canonical(d["intent"]) != text:
+            raise Conflict("operation differs")
+        if d["state"] not in _QUEUED and d["state"] != "confirmed":
+            raise Conflict("operation ended")
+        return oid
+    if (
+        c.execute(
+            "SELECT 1 FROM revisions WHERE org=? AND revision=?", (org, rev)
+        ).fetchone()
+        is None
+    ):
+        raise Conflict("unknown revision")
+    if active is None:
+        _add_epoch(c, org, epoch, now, {"opened": "first operation"})
+    if kind == "withdraw":
+        _withdrawable(c, org, rev, intent, now)
+    elif kind != "store":
+        prior = opid(org, rev, STEP[STEP.index(kind) - 1], epoch)
+        _prior(c, org, prior, kind, intent, epoch, now)
+    c.execute(
+        "INSERT INTO operations (org, id, revision, kind, intent, epoch, state, created, updated)"
+        " VALUES (?,?,?,?,?,?,'requested',?,?)",
+        (org, oid, rev, kind, text, epoch, now, now),
+    )
+    c.execute("INSERT INTO outbox (org, id, due) VALUES (?,?,?)", (org, oid, now))
+    record(
+        c,
+        org,
+        oid,
+        now,
+        "requested",
+        {"kind": kind, "intentSha256": sha(text.encode("utf-8")), "epoch": epoch},
+    )
+    if kind == "withdraw":
+        supersede(c, org, rev, now)
+    return oid
+
+
+def withdrawing(c, org, rev) -> str | None:
+    """The epoch in which this revision's withdrawal was requested, if any.
+
+    Bound to the revision, not the epoch: a withdrawn revision stays withdrawn.
+    """
+    row = c.execute(
+        "SELECT epoch FROM operations WHERE org=? AND revision=? AND kind='withdraw'",
+        (scope(org), check_digest(rev)),
+    ).fetchone()
+    return None if row is None else row[0]
+
+
+def _withdrawable(c, org, rev, intent, now) -> None:
+    # Only a registration that may exist is needed, from any connector lifetime.
+    if not intent:
+        raise Conflict("invalid withdraw intent")
+    last = c.execute(
+        "SELECT max(updated) FROM operations"
+        " WHERE org=? AND revision=? AND kind='discover'",
+        (org, rev),
+    ).fetchone()[0]
+    if last is None:
+        raise Conflict("unknown operation")
+    if now < last:
+        raise Conflict("clock regressed")
+
+
+def open_access(c, org, rev) -> list[dict]:
+    rows = c.execute(
+        "SELECT id FROM operations JOIN outbox USING (org, id)"
+        " WHERE org=? AND revision=?",
+        (scope(org), check_digest(rev)),
+    ).fetchall()
+    return [d for d in (current(c, org, r[0]) for r in rows) if d["kind"] in ACCESS]
+
+
+def supersede(c, org, rev, now) -> bool:
+    """Close access steps with no recorded remote request. True if one is leased.
+
+    Prepared and bound steps stay open: a remote object may exist, so they need
+    reconciliation. `superseded` does not prove an offer was never published, since
+    a worker may have died while publishing: withdrawal must delete and verify the
+    offer by its deterministic ids whatever the state recorded here.
+    """
+    return any(
+        [
+            not _close(c, org, d["id"], now, "superseded", "superseded", {})
+            for d in open_access(c, org, rev)
+            if d["state"] == "requested"
+        ]
+    )
+
+
+_COLS = (
+    "id",
+    "revision",
+    "kind",
+    "intent",
+    "epoch",
+    "state",
+    "fence",
+    "owner",
+    "until_at",
+    "remote",
+    "result",
+    "created",
+    "updated",
+)
+
+
+def current(c, org, oid) -> dict:
+    row = c.execute(
+        f"SELECT {', '.join(_COLS)} FROM operations WHERE org=? AND id=?",
+        (scope(org), check_digest(oid)),
+    ).fetchone()
+    if row is None:
+        raise Conflict("unknown operation")
+    d = dict(zip(_COLS, row))
+    d["intent"] = parse(d["intent"])
+    d["result"] = None if d["result"] is None else parse(d["result"])
+    _integrity(c, org, oid, d)
+    _evidence(c, org, oid, d)
+    return d
+
+
+_SNAPSHOT_KEYS = {
+    "orderSha256",
+    "productSha256",
+    "revision",
+    "size",
+    "format",
+    "target",
+    "templates",
+    "attachments",
+    "exceptions",
+    "reportSha256",
+    "mapping",
+}
+
+
+def _check_pins(pins, order: bytes, product: bytes) -> dict:
+    # Structural/digest check only; this never parses or validates the product content itself.
+    if not isinstance(pins, dict) or set(pins) != _SNAPSHOT_KEYS:
+        raise Conflict("invalid pins")
+    for k in ("orderSha256", "productSha256", "revision", "reportSha256"):
+        check_digest(pins[k])
+    ps = sha(product)
+    if (
+        pins["revision"] != sha(order + product)
+        or pins["productSha256"] != ps
+        or pins["orderSha256"] != sha(order)
+        or type(pins["size"]) is not int
+        or pins["size"] != len(product)
+    ):
+        raise Conflict("pins mismatch")
+    if pins["format"] not in ("aasx-json", "aasx-xml") or pins["target"] not in (
+        "3.1",
+        "3.0",
+    ):
+        raise Conflict("invalid format")
+    if not isinstance(pins["templates"], list) or not pins["templates"]:
+        raise Conflict("invalid templates")
+    m = pins["mapping"]
+    if (
+        not isinstance(m, dict)
+        or set(m) != {"profile", "sha256"}
+        or m["profile"] != "identity/1"
+    ):
+        raise Conflict("invalid mapping")
+    expect = {"profile": "identity/1", "source": ps, "derived": ps}
+    # assumes claims.digest(x) == sha(canonical(x).encode("utf-8"))
+    if check_digest(m["sha256"]) != sha(canonical(expect).encode("utf-8")):
+        raise Conflict("mapping mismatch")
+    canonical(pins)
+    return pins
+
+
+_QUEUED = ("requested", "prepared", "bound")
+_TERMINAL = ("confirmed", "conflict", "rejected", "remote_lost", "superseded")
+
+
+def _integrity(c, org, oid, d) -> None:
+    org, oid = scope(org), check_digest(oid)
+    if d.get("id") != oid or opid(org, d["revision"], d["kind"], d["epoch"]) != oid:
+        raise Conflict("operation identity mismatch")
+    check_digest(d["epoch"])
+    queued = (
+        c.execute("SELECT 1 FROM outbox WHERE org=? AND id=?", (org, oid)).fetchone()
+        is not None
+    )
+    state = d["state"]
+    if state in _QUEUED:
+        if not queued:
+            raise Conflict("missing outbox")
+    elif state in _TERMINAL:
+        if queued:
+            raise Conflict("stale outbox")
+        if state == "confirmed" and (
+            not isinstance(d["result"], dict) or not d["result"]
+        ):
+            raise Conflict("missing result")
+    else:
+        raise Conflict("invalid state")
+
+
+def _evidence(c, org, oid, d) -> None:
+    kind, st, last = d["kind"], None, None
+    owner = remote = None
+    fence = until = due = 0  # until is 0 when nobody holds the operation
+    ihash = sha(canonical(d["intent"]).encode("utf-8"))
+    rhash = None if d["result"] is None else sha(canonical(d["result"]).encode("utf-8"))
+    cur = c.execute(
+        "SELECT at, event, details FROM events WHERE org=? AND id=? ORDER BY seq",
+        (org, oid),
+    )
+    for at, ev, det in cur:
+        x = parse(det)
+        if (
+            type(at) is not int
+            or at < 0
+            or (last is not None and at < last)
+            or not isinstance(x, dict)
+            or st in _TERMINAL
+        ):
+            raise Conflict("evidence mismatch")
+        last = at
+        if st is None:
+            ok = (
+                ev == "requested"
+                and at == d["created"]
+                and x
+                == {
+                    "kind": kind,
+                    "epoch": d["epoch"],
+                    "intentSha256": ihash,
+                }
+            )
+            st, due = "requested", at
+        elif ev == "superseded":
+            ok = (
+                x == {}
+                and kind in ACCESS
+                and st == "requested"
+                and (owner is None or until <= at)
+            )
+            st, owner, until = "superseded", None, 0
+        elif ev == "retired":
+            ok = (
+                set(x) == {"epoch"}
+                and x["epoch"] != d["epoch"]
+                and kind not in LASTING
+                and (owner is None or until <= at)
+                and c.execute(
+                    "SELECT 1 FROM epochs WHERE org=? AND epoch=?", (org, x["epoch"])
+                ).fetchone()
+                is not None
+            )
+            st, owner, until = "remote_lost", None, 0
+        elif ev == "claimed":
+            ok = (
+                set(x) == {"owner", "fence", "until"}
+                and type(x["fence"]) is int
+                and x["fence"] == fence + 1
+                and (owner is None or until <= at)
+                and at >= due
+                and type(x["until"]) is int
+                and 0 < x["until"] - at <= 1800
+                and isinstance(x["owner"], str)
+                and bool(x["owner"])
+            )
+            fence, owner, until = x.get("fence", 0), x.get("owner"), x.get("until", 0)
+        else:
+            ok = (
+                owner is not None
+                and until > at
+                and type(x.get("fence")) is int
+                and x.get("fence") == fence
+            )
+            k = set(x) - {"fence"}
+            if ev == "renewed":
+                u = x.get("until", 0)
+                ok = (
+                    ok
+                    and k == {"until"}
+                    and type(u) is int
+                    and 0 < u - at <= 1800
+                    and u >= until
+                )
+                until = u
+            elif ev == "released":
+                due = x.get("due", 0)
+                ok = ok and k == {"due"} and type(due) is int and 0 <= due - at <= 86400
+                owner, until = None, 0
+            elif ev == "blocked":
+                ok = ok and k == {"reason"} and x["reason"] in ("conflict", "rejected")
+                st, owner, until = x.get("reason"), None, 0
+            elif ev == "prepared":
+                ok = (
+                    ok
+                    and kind in _REMOTE
+                    and st == "requested"
+                    and k == {"intent"}
+                    and x["intent"] == ihash
+                )
+                st = "prepared"
+            elif ev == "bound":
+                r = x.get("remote")
+                ok = (
+                    ok
+                    and kind in _REMOTE
+                    and st == "prepared"
+                    and k == {"remote"}
+                    and isinstance(r, str)
+                    and _UUID4.fullmatch(r) is not None
+                )
+                st, remote = "bound", r
+            elif ev == "confirmed":
+                ok = (
+                    ok
+                    and k == {"resultSha256"}
+                    and rhash is not None
+                    and x["resultSha256"] == rhash
+                    and st == ("bound" if kind in _REMOTE else "requested")
+                )
+                st, owner, until = "confirmed", None, 0
+            else:
+                ok = False
+        if not ok:
+            raise Conflict("evidence mismatch")
+    orow = c.execute(
+        "SELECT due FROM outbox WHERE org=? AND id=?", (scope(org), check_digest(oid))
+    ).fetchone()
+    if st in _QUEUED and (orow is None or orow[0] != due):
+        raise Conflict("evidence mismatch")
+    if (
+        st is None
+        or last != d["updated"]
+        or st != d["state"]
+        or fence != d["fence"]
+        or owner != d["owner"]
+        or (until or None) != d["until_at"]
+        or remote != d["remote"]
+        or (st == "confirmed") != (rhash is not None)
+    ):
+        raise Conflict("evidence mismatch")
+    if (
+        st == "confirmed"
+        and kind in _REMOTE
+        and d["result"].get(_REMOTE[kind]) != remote
+    ):
+        raise Conflict("evidence mismatch")
+
+
+def _prior(c, org, prior, kind, intent, epoch, now) -> None:
+    org, kind, epoch, now = scope(org), _kind(kind), check_digest(epoch), clock(now)
+    p = current(c, org, prior)
+    if p["kind"] != STEP[STEP.index(kind) - 1]:
+        raise Conflict("prior kind mismatch")
+    if p["state"] != "confirmed":
+        raise Conflict("prior stage not confirmed")
+    if p["epoch"] != epoch:
+        raise Conflict("prior epoch mismatch")
+    if type(p["updated"]) is not int or now < p["updated"]:
+        raise Conflict("clock regressed")
+    result = p["result"]
+    if kind == "negotiate":
+        expect = {"operation": "negotiate", "offer": result}
+    elif kind == "transfer":
+        expect = {"operation": "transfer", "agreement": result}
+    else:
+        expect = {
+            "prior": check_digest(prior),
+            "resultSha256": sha(canonical(result).encode("utf-8")),
+        }
+    if canonical(intent) != canonical(expect):
+        raise Conflict("intent not bound to prior result")
+
+
+def submit(
+    store: Store,
+    blobs: Blobs,
+    org: str,
+    order: bytes,
+    product: bytes,
+    pins: dict,
+    approval: dict,
+    epoch: str,
+    now: int,
+    *,
+    parent=None,
+) -> str:
+    try:
+        org, epoch, now = scope(org), check_digest(epoch), clock(now)
+        if not isinstance(order, bytes) or not isinstance(product, bytes):
+            raise Conflict("invalid material")
+        pins = _check_pins(pins, order, product)
+        if not isinstance(approval, dict) or not approval:
+            raise Conflict("invalid approval")
+        canonical(approval)
+        if parent is not None:
+            check_digest(parent)
+        rev = pins["revision"]
+        if (
+            blobs.put(org, order) != pins["orderSha256"]
+            or blobs.put(org, product) != pins["productSha256"]
+        ):
+            raise Conflict("blob digest mismatch")
+        ptext = canonical(pins)
+        with store.tx() as c:
+            row = c.execute(
+                "SELECT pins, parent FROM revisions WHERE org=? AND revision=?",
+                (org, rev),
+            ).fetchone()
+            if row is not None:
+                if row[0] != ptext or row[1] != parent:
+                    raise Conflict("revision differs")
+            else:
+                if (
+                    parent is not None
+                    and c.execute(
+                        "SELECT 1 FROM revisions WHERE org=? AND revision=?",
+                        (org, parent),
+                    ).fetchone()
+                    is None
+                ):
+                    raise Conflict("unknown parent")
+                c.execute(
+                    "INSERT INTO revisions (org, revision, product, request, parent, pins, created)"
+                    " VALUES (?,?,?,?,?,?,?)",
+                    (
+                        org,
+                        rev,
+                        pins["productSha256"],
+                        pins["orderSha256"],
+                        parent,
+                        ptext,
+                        now,
+                    ),
+                )
+            return enqueue(c, org, rev, "store", {"approval": approval}, epoch, now)
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("submit rejected") from exc
+
+
+def revision(store: Store, org: str, rev: str) -> dict:
+    try:
+        org, rev = scope(org), check_digest(rev)
+        with store.tx(False) as c:
+            row = c.execute(
+                "SELECT pins FROM revisions WHERE org=? AND revision=?", (org, rev)
+            ).fetchone()
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("read failed") from exc
+    if row is None:
+        raise Conflict("unknown revision")
+    return parse(row[0])
+
+
+def history(store: Store, org: str, rev: str) -> dict:
+    try:
+        org, rev = scope(org), check_digest(rev)
+        with store.tx(False) as c:
+            ids = [
+                r[0]
+                for r in c.execute(
+                    "SELECT id FROM operations JOIN events USING (org, id)"
+                    " WHERE org=? AND revision=? GROUP BY id ORDER BY min(seq)",
+                    (org, rev),
+                ).fetchall()
+            ]
+            ops = [current(c, org, i) for i in ids]
+            events = []
+            for o in ops:
+                for seq, oid, at, ev, det in c.execute(
+                    "SELECT seq, id, at, event, details FROM events WHERE org=? AND id=? ORDER BY seq",
+                    (org, o["id"]),
+                ).fetchall():
+                    events.append(
+                        {
+                            "seq": seq,
+                            "id": oid,
+                            "at": at,
+                            "event": ev,
+                            "details": parse(det),
+                        }
+                    )
+        events.sort(key=lambda e: e["seq"])
+        return {"operations": ops, "events": events}
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("read failed") from exc

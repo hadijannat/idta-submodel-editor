@@ -207,6 +207,55 @@ Run from the root of the checkout with the backend dependencies installed.
     for i in $(seq 15); do python3.11 -m pytest -q backend/tests/exchange || break; done
     for i in $(seq 15); do python3.14 -m pytest -q backend/tests/exchange || break; done
 
+## DS1f.2 durable operation history
+
+`app.services.exchange` records each exchange step before and after it touches a connector, so that work can continue after a process is lost.
+
+### States
+
+| State | Meaning |
+|---|---|
+| requested | Scheduled. No remote request is recorded |
+| prepared | A negotiation or transfer request may have been sent. Its outcome is unknown |
+| bound | The remote identity is recorded |
+| confirmed | The result is recorded and the next step is scheduled in the same transaction |
+| conflict, rejected | A worker stopped the step for review, or the provider refused it |
+| superseded | Withdrawal closed the step. This does not prove that an offer was never published |
+| remote_lost | The connector lost its state and a newer epoch was opened |
+
+- A lease holds owner, fence and end time. Every update compares owner and fence, and an expired lease cannot act.
+- A lease cannot recall a request that was already sent. Workers need a total request deadline shorter than the lease.
+- A prepared step is reconciled by listing remote objects. It is never sent again.
+- Times more than 30 seconds ahead of the host clock are refused.
+
+### Connector lifetimes
+
+An epoch is one lifetime of the connectors' state. `open_epoch` records a new one with its reason and closes older open work in the organisation. It is refused while a lease is live. The caller must first observe the change on the connectors and verify that no earlier offer is still live. Inspection of delivered bytes and requested withdrawals stay open.
+
+### Withdrawal
+
+- Withdrawal can be requested once a discovery operation exists, because the registry entry may already be visible. It is permanent for that revision, and it can be delayed but not abandoned.
+- Each revision has one withdrawal. It stays open when a new epoch is opened and can be requested after one, because the registry entry and the delivery marker survive a connector restart.
+- Steps with no recorded remote request are closed. Prepared and bound steps must be reconciled before withdrawal can be confirmed.
+- Withdrawal must delete and verify the offer by its deterministic identity, whatever state is recorded here.
+- Withdrawal stops future access. It does not recall delivered copies.
+
+### Schema and reads
+
+- Version 1 upgrades to version 2 in one transaction and keeps its rows.
+- Opening a store compares every stored schema statement, including trigger bodies and the unique index on remote identities.
+- Each read replays the event log against the operation row and refuses any difference.
+
+### Verification
+
+Run from the root of the checkout with the backend dependencies installed.
+
+    export PYTHONPATH="$PWD/backend"
+    python3.11 -m pytest -q backend/tests/exchange
+    python3.14 -m pytest -q backend/tests/exchange
+
+The full backend suite also needs DejaVu fonts for the PDF table tests, and a temporary directory outside the checkout for the private dictionary tests.
+
 ## Named gates
 
 | Gate | Exit evidence | Stop condition |

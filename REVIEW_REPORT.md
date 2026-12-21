@@ -9,6 +9,29 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### DS1f.2 · 2026-12-21
+
+**Verdict** Approved on 2026-12-22 by the third independent review. The first two requested changes. Items 14 and 15 come from the approving review and were corrected afterwards. They are covered by tests and were not reviewed again.
+
+1. **Withdrawal before inspection (high)** Corrected. A live offer could not be withdrawn until the buyer's inspection was confirmed. Withdrawal now needs only a registration that may exist, binds the revision permanently, and cannot be confirmed while a negotiation or transfer is unreconciled.
+2. **Connector state loss (medium)** Corrected. One lost connector retired a revision for good. Each connector lifetime is now a recorded epoch. Opening a new one closes older work in the organisation with a reason and lets an approved revision start again.
+3. **Clock values (medium)** Corrected. A time more than 30 seconds ahead of the host is refused, because an append-only log cannot be repaired afterwards.
+4. **Hidden causes (medium)** Corrected. A busy database raises `Unavailable`, a duplicate remote identity is named, and defects keep their cause.
+5. **Ended operations reported as scheduled (medium)** Corrected. Resubmission raises `operation ended`.
+6. **Provider rejection and trigger bodies (low)** Corrected. `rejected` is a terminal reason. The schema check compares every stored statement.
+7. **Abandoned withdrawal (high, second review)** Corrected. A worker could end a withdrawal as refused, after which it could never be requested again. A withdrawal can now be delayed but not abandoned.
+8. **Lease renewal (medium, second review)** Corrected. A hung worker can no longer hold back a requested withdrawal by renewing its lease.
+9. **Error reporting (low, second review)** Corrected. Only a busy or locked database counts as retryable, decoder errors no longer carry stored text, and a withdrawn revision is refused on resubmission.
+10. **Accepted (low, second review)** A refused submission can leave its content-addressed bytes in the store. A corrupted record stops withdrawal for its revision and epoch changes for its organisation until an operator intervenes.
+11. **Withdrawal after a connector restart (high, found before commit)** Corrected. Opening a new epoch ended a pending withdrawal for good, although the registry entry and the delivery marker survive a connector restart. A withdrawal now belongs to the revision, stays open across epochs and can be requested in a later one.
+12. **Withdrawal after failed discovery (medium, found before commit)** Corrected. A registry entry whose check failed could not be withdrawn, because no offer step existed.
+13. **Replay cost (low)** Accepted. The review measured about 24 ms per read after 6,001 events. Workers must limit polling.
+14. **One withdrawal per revision (low, third review)** Corrected. The database now enforces it with a unique index.
+15. **Decoder error still reachable (low, third review)** Corrected. The new error no longer carries the decoder error, or the stored text, as its context.
+16. **Slow download during withdrawal (accepted, third review)** A receive step that outlasts its lease is superseded when a withdrawal is claimed, and its bytes are not recorded.
+
+**Scope** Trusted adapters supply approved pins in an isolated lab. No real connector uses this store yet.
+
 ### SEM6d · 2026-12-20
 
 - Independent re-review passed after the stale purge issue was corrected.

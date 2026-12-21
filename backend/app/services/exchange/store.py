@@ -12,29 +12,33 @@ import sqlite3
 import stat
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import quote
 
-VERSION = 1
+VERSION = 2
 BUSY_MS = 5000
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _SCOPE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 MAX_DEPTH = 64
 _MARKER = b"initialized\n"
-_REQUIRED = {
-    "revisions",
-    "operations",
-    "outbox",
-    "events",
-    "revisions_no_update",
-    "revisions_no_delete",
-    "events_no_update",
-    "events_no_delete",
-}
 
 
 class Conflict(ValueError):
     pass
+
+
+class Unavailable(RuntimeError):
+    """Another process holds the database; nothing was recorded, so retry."""
+
+
+def database_fault(exc: sqlite3.OperationalError) -> NoReturn:
+    # The low byte is the primary code; a read-only or full disk is not transient.
+    if getattr(exc, "sqlite_errorcode", 0) & 0xFF in (
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+    ):
+        raise Unavailable("store unavailable") from exc
+    raise exc
 
 
 def _check(value: Any, depth: int = 0) -> None:
@@ -87,13 +91,16 @@ def _reject(_: str) -> Any:
 def parse(text: str) -> Any:
     if not isinstance(text, str):
         raise Conflict("invalid value")
+    unreadable = False
     try:
         value = json.loads(
             text, object_pairs_hook=_pairs, parse_float=_reject, parse_constant=_reject
         )
-    except (ValueError, RecursionError) as exc:
-        raise Conflict("invalid value") from exc
-    if canonical(value) != text:
+    except (ValueError, RecursionError):
+        # Raised below, outside this block: the decoder error carries the whole
+        # stored text and would stay attached to the new error.
+        unreadable = True
+    if unreadable or canonical(value) != text:
         raise Conflict("invalid value")
     return value
 
@@ -114,6 +121,38 @@ def scope(value: str) -> str:
     return value
 
 
+REMOTE_INDEX = (
+    "CREATE UNIQUE INDEX operations_remote ON operations (org, kind, remote) "
+    "WHERE remote IS NOT NULL"
+)
+# A withdrawal belongs to the revision, whichever connector lifetime asked for it.
+WITHDRAWAL_INDEX = (
+    "CREATE UNIQUE INDEX operations_withdrawal ON operations (org, revision) "
+    "WHERE kind = 'withdraw'"
+)
+
+
+OPERATIONS = """CREATE TABLE operations (
+        org TEXT NOT NULL, id TEXT NOT NULL, revision TEXT NOT NULL,
+        kind TEXT NOT NULL, intent TEXT NOT NULL, epoch TEXT NOT NULL,
+        state TEXT NOT NULL, fence INTEGER NOT NULL DEFAULT 0, owner TEXT,
+        until_at INTEGER, remote TEXT, result TEXT,
+        created INTEGER NOT NULL, updated INTEGER NOT NULL,
+        PRIMARY KEY (org, id), UNIQUE (org, revision, kind, epoch),
+        FOREIGN KEY (org, revision) REFERENCES revisions (org, revision))"""
+
+EPOCHS = (
+    # One connector lifetime per row; the newest row is current.
+    """CREATE TABLE epochs (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, org TEXT NOT NULL,
+        epoch TEXT NOT NULL, at INTEGER NOT NULL, reason TEXT NOT NULL,
+        UNIQUE (org, epoch))""",
+    """CREATE TRIGGER epochs_no_update BEFORE UPDATE ON epochs
+        BEGIN SELECT RAISE(ABORT, 'append-only'); END""",
+    """CREATE TRIGGER epochs_no_delete BEFORE DELETE ON epochs
+        BEGIN SELECT RAISE(ABORT, 'append-only'); END""",
+)
+
 SCHEMA = (
     """CREATE TABLE revisions (
         org TEXT NOT NULL, revision TEXT NOT NULL, product TEXT NOT NULL,
@@ -121,14 +160,7 @@ SCHEMA = (
         created INTEGER NOT NULL,
         PRIMARY KEY (org, revision),
         FOREIGN KEY (org, parent) REFERENCES revisions (org, revision))""",
-    """CREATE TABLE operations (
-        org TEXT NOT NULL, id TEXT NOT NULL, revision TEXT NOT NULL,
-        kind TEXT NOT NULL, intent TEXT NOT NULL, epoch TEXT NOT NULL,
-        state TEXT NOT NULL, fence INTEGER NOT NULL DEFAULT 0, owner TEXT,
-        until_at INTEGER, remote TEXT, result TEXT,
-        created INTEGER NOT NULL, updated INTEGER NOT NULL,
-        PRIMARY KEY (org, id), UNIQUE (org, revision, kind),
-        FOREIGN KEY (org, revision) REFERENCES revisions (org, revision))""",
+    OPERATIONS,
     """CREATE TABLE outbox (
         org TEXT NOT NULL, id TEXT NOT NULL, due INTEGER NOT NULL,
         PRIMARY KEY (org, id),
@@ -149,6 +181,16 @@ SCHEMA = (
         BEGIN SELECT RAISE(ABORT, 'append-only'); END""",
     """CREATE TRIGGER events_no_delete BEFORE DELETE ON events
         BEGIN SELECT RAISE(ABORT, 'append-only'); END""",
+    REMOTE_INDEX,
+    WITHDRAWAL_INDEX,
+    *EPOCHS,
+)
+
+# Version 1 allowed one operation per step in any epoch and had no epoch record.
+V1_SCHEMA = tuple(
+    s.replace("kind, epoch)", "kind)")
+    for s in SCHEMA
+    if s not in (REMOTE_INDEX, WITHDRAWAL_INDEX, *EPOCHS)
 )
 
 
@@ -182,6 +224,19 @@ def _private_file(path: Path, create: bool) -> None:
         or info.st_nlink != 1
     ):
         raise PermissionError("unsafe database file")
+
+
+def _require_schema(conn: sqlite3.Connection, expected: tuple[str, ...]) -> None:
+    # Whole statements, not names: a trigger with an empty body protects nothing.
+    found = [
+        row[0]
+        for row in conn.execute(
+            "SELECT sql FROM sqlite_master"
+            " WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_'"
+        )
+    ]
+    if sorted(found) != sorted(expected):
+        raise sqlite3.DatabaseError("schema mismatch")
 
 
 class Store:
@@ -265,6 +320,10 @@ class Store:
             os.close(fd)
 
     def _migrate(self, conn: sqlite3.Connection, initial: bool) -> None:
+        # Startup connection only, closed by the caller. A table rebuild needs both
+        # settings outside the transaction, or references follow the old table.
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("PRAGMA legacy_alter_table = ON")
         conn.execute("BEGIN IMMEDIATE")
         try:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -276,15 +335,24 @@ class Store:
                 for statement in SCHEMA:
                     conn.execute(statement)
                 conn.execute(f"PRAGMA user_version={VERSION}")
+            elif version == 1:
+                _require_schema(conn, V1_SCHEMA)
+                if conn.execute(
+                    "SELECT 1 FROM operations WHERE remote IS NOT NULL "
+                    "GROUP BY org, kind, remote HAVING count(*) > 1 LIMIT 1"
+                ).fetchone():
+                    raise sqlite3.DatabaseError("duplicate remote operations")
+                conn.execute("ALTER TABLE operations RENAME TO operations_old")
+                conn.execute(OPERATIONS)
+                conn.execute("INSERT INTO operations SELECT * FROM operations_old")
+                conn.execute("DROP TABLE operations_old")
+                if conn.execute("PRAGMA foreign_key_check").fetchone():
+                    raise sqlite3.DatabaseError("dangling references after upgrade")
+                for statement in (REMOTE_INDEX, WITHDRAWAL_INDEX, *EPOCHS):
+                    conn.execute(statement)
+                conn.execute(f"PRAGMA user_version={VERSION}")
             elif version == VERSION:
-                names = {
-                    row[0]
-                    for row in conn.execute(
-                        "SELECT name FROM sqlite_master WHERE type IN ('table','trigger')"
-                    )
-                }
-                if not _REQUIRED <= names:
-                    raise sqlite3.DatabaseError("schema incomplete")
+                _require_schema(conn, SCHEMA)
             else:
                 raise sqlite3.DatabaseError(f"unsupported schema version {version}")
             conn.execute("COMMIT")

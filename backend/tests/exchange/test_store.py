@@ -402,3 +402,172 @@ def test_concurrent_init_processes_and_thread_readers(tmp_path):
     with Store(root).tx(write=False) as c:
         assert c.execute("SELECT count(*) FROM revisions").fetchone()[0] == 4
         assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def dbfile(tmp_path):
+    return mk(tmp_path).path
+
+
+def migrate_sql(p, *sql, rows=None):
+    c = sqlite3.connect(p)
+    try:
+        for s in sql:
+            c.execute(s)
+        if rows:
+            rows(c)
+        c.commit()
+    finally:
+        c.close()
+
+
+def info(p):
+    c = sqlite3.connect(p)
+    try:
+        v = c.execute("PRAGMA user_version").fetchone()[0]
+        ix = c.execute(
+            "SELECT sql FROM sqlite_master WHERE name='operations_remote'"
+        ).fetchone()
+        n = c.execute("SELECT count(*) FROM operations").fetchone()[0]
+        return v, ix[0] if ix else None, n
+    finally:
+        c.close()
+
+
+def opened(tmp_path):
+    s = mk(tmp_path)
+    with s.tx(write=False) as c:
+        c.execute("SELECT 1")
+    return s
+
+
+def remote(c, i, val):
+    c.execute("UPDATE operations SET remote=? WHERE id=?", (val, i))
+
+
+# Frozen copy of the version 1 table; the other version 1 objects are unchanged.
+V1_OPERATIONS = """CREATE TABLE operations (
+        org TEXT NOT NULL, id TEXT NOT NULL, revision TEXT NOT NULL,
+        kind TEXT NOT NULL, intent TEXT NOT NULL, epoch TEXT NOT NULL,
+        state TEXT NOT NULL, fence INTEGER NOT NULL DEFAULT 0, owner TEXT,
+        until_at INTEGER, remote TEXT, result TEXT,
+        created INTEGER NOT NULL, updated INTEGER NOT NULL,
+        PRIMARY KEY (org, id), UNIQUE (org, revision, kind),
+        FOREIGN KEY (org, revision) REFERENCES revisions (org, revision))"""
+
+
+def v1(tmp_path, dup=False):
+    p = dbfile(tmp_path)
+
+    def rows(c):
+        rev(c, r="r1")
+        rev(c, r="r2")
+        op(c, r="r1", i="o1")
+        op(c, r="r2", i="o2")
+        remote(c, "o1", "x")
+        remote(c, "o2", "x" if dup else "y")
+
+    migrate_sql(
+        p,
+        "DROP TABLE epochs",
+        "DROP TABLE operations",
+        V1_OPERATIONS,
+        "PRAGMA user_version=1",
+        rows=rows,
+    )
+    return p
+
+
+def test_v1_upgrade_preserves_rows(tmp_path):
+    p = v1(tmp_path)
+    cur = info(p)
+    assert cur[0] == 1 and cur[1] is None
+    s = opened(tmp_path)
+    v, ix, n = info(p)
+    assert v > 1 and ix is not None and n == 2
+    with s.tx(write=False) as c:
+        got = {
+            r["id"]: r["remote"] for r in c.execute("SELECT id, remote FROM operations")
+        }
+    assert got == {"o1": "x", "o2": "y"}
+    with pytest.raises(sqlite3.IntegrityError):
+        with s.tx(write=True) as c:
+            remote(c, "o2", "x")
+
+
+def test_v1_duplicate_remote_refused_atomically(tmp_path):
+    p = v1(tmp_path, dup=True)
+    with pytest.raises(OPENFAIL):
+        opened(tmp_path)
+    assert info(p) == (1, None, 2)
+    with pytest.raises(OPENFAIL):
+        opened(tmp_path)
+    assert info(p) == (1, None, 2)
+
+
+def test_v2_missing_index_rejected(tmp_path):
+    p = dbfile(tmp_path)
+    migrate_sql(p, "DROP INDEX operations_remote")
+    with pytest.raises(OPENFAIL):
+        opened(tmp_path)
+
+
+def test_v2_non_partial_index_rejected(tmp_path):
+    p = dbfile(tmp_path)
+    migrate_sql(
+        p,
+        "DROP INDEX operations_remote",
+        "CREATE UNIQUE INDEX operations_remote ON operations (org, kind, remote)",
+    )
+    with pytest.raises(OPENFAIL):
+        opened(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "CREATE UNIQUE INDEX operations_remote ON operations (org, remote)"
+        " WHERE remote IS NOT NULL",
+        "CREATE UNIQUE INDEX operations_remote ON operations (org, kind, remote)"
+        " WHERE remote IS NOT NULL AND org = 'a'",
+    ],
+)
+def test_v2_wrong_partial_index_rejected(tmp_path, sql):
+    p = dbfile(tmp_path)
+    migrate_sql(p, "DROP INDEX operations_remote", sql)
+    with pytest.raises(OPENFAIL):
+        opened(tmp_path)
+
+
+def test_v2_reopen_ok(tmp_path):
+    p = dbfile(tmp_path)
+    v = info(p)[0]
+    opened(tmp_path)
+    opened(tmp_path)
+    assert info(p)[0] == v and info(p)[1] == m.REMOTE_INDEX
+
+
+@pytest.mark.parametrize("delta", [1, 50])
+def test_newer_version_refused(tmp_path, delta):
+    p = dbfile(tmp_path)
+    v = info(p)[0]
+    migrate_sql(p, f"PRAGMA user_version={v + delta}")
+    with pytest.raises(OPENFAIL):
+        opened(tmp_path)
+    assert info(p)[0] == v + delta
+
+
+@pytest.mark.parametrize("mark", [-1, 0])
+def test_corrupt_version_marker_refused(tmp_path, mark):
+    p = dbfile(tmp_path)
+    migrate_sql(p, f"PRAGMA user_version={mark}")
+    with pytest.raises(OPENFAIL):
+        opened(tmp_path)
+    assert info(p)[0] == mark
+
+
+def test_v1_with_index_present_refused(tmp_path):
+    p = dbfile(tmp_path)
+    migrate_sql(p, "PRAGMA user_version=1")
+    with pytest.raises(OPENFAIL):
+        opened(tmp_path)
+    assert info(p)[0] == 1
