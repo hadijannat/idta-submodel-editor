@@ -81,8 +81,10 @@ def _iec(cd: dict, warnings: list[str]) -> dict | None:
 
 def _one(cd: dict) -> dict:
     cid = cd.get("id")
-    if not isinstance(cid, str) or not cid or cid != cid.strip():
-        raise ValueError("concept description without valid id")
+    # Published templates carry identifiers with stray spaces. They are kept as
+    # they are: trimming would change an identifier that elements cite exactly.
+    if not isinstance(cid, str) or not cid.strip():
+        raise ValueError(f"concept description without valid id: {cid!r:.80}")
     mt = cd.get("modelType")
     if mt is not None and mt != "ConceptDescription":
         raise ValueError("unexpected modelType")
