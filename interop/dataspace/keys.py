@@ -2,10 +2,12 @@
 """Isolated lab key provisioning."""
 
 import datetime
+import ipaddress
 import json
 import os
 import re
 import secrets
+import uuid
 from pathlib import Path
 
 from cryptography import x509
@@ -72,6 +74,42 @@ def _cert(key, cn: str) -> bytes:
     return cert.public_bytes(serialization.Encoding.PEM)
 
 
+def tls(folder: Path, address: str = "127.0.0.1") -> tuple[Path, Path]:
+    """A certificate for a listener on this computer. It is its own authority."""
+    key, name = _key(), x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "lab")])
+    now, hour = (
+        datetime.datetime.now(datetime.timezone.utc),
+        datetime.timedelta(hours=1),
+    )
+    who = x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(address))])
+    made = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - hour)
+        .not_valid_after(now + 24 * hour)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(who, critical=False)
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+        )
+        .sign(key, hashes.SHA256())
+    )
+    _write(folder / "tls-cert.pem", made.public_bytes(serialization.Encoding.PEM))
+    _write(folder / "tls-key.pem", _pkcs8(key))
+    return folder / "tls-cert.pem", folder / "tls-key.pem"
+
+
+def management(root: Path, role: str) -> None:
+    """The key for the management address alone, for the worker of that side."""
+    for line in (root / role / "runtime.properties").read_text("utf-8").splitlines():
+        name, _, value = line.partition("=")
+        if name == "web.http.management.auth.key":
+            _replace(root / role / "management.key", value.encode())
+
+
 def provision(root: Path) -> None:
     root = Path(root)
     _mkdir(root)
@@ -100,7 +138,8 @@ def provision(root: Path) -> None:
     )
 
 
-def configure(root: Path) -> None:
+def configure(root: Path, databases: dict | None = None) -> None:
+    """`databases` holds the password of each connector that has a database."""
     root = Path(root)
     for role in ROLES:
         h = f"http://{role}"
@@ -134,8 +173,20 @@ def configure(root: Path) -> None:
             "edc.core.retry.retries.max": "1",
             "edc.policy.monitor.period": "PT2S",
         }
+        if role in (databases or {}):
+            props |= {
+                "edc.datasource.default.url": f"jdbc:postgresql://db-{role}:5432/edc",
+                "edc.datasource.default.user": "edc",
+                "edc.datasource.default.password": databases[role],
+                "edc.sql.schema.autocreate": "true",
+                "lab.vault.file": "/state/vault",
+                # Owner of the leases in the database. The same one after a restart, so
+                # the connector goes on at once with what it was working on.
+                "edc.runtime.id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"lab:{role}")),
+            }
         body = "".join(f"{k}={v}\n" for k, v in props.items())
         _write(root / role / "runtime.properties", body.encode())
+        management(root, role)
 
 
 def renew(root: Path, role: str) -> None:
@@ -161,3 +212,4 @@ def renew(root: Path, role: str) -> None:
     _replace(root / role / "transfer-key.pem", _pkcs8(transfer))
     _replace(root / role / "transfer-cert.pem", _cert(transfer, f"{role}-transfer"))
     _replace(path, text.encode())
+    management(root, role)

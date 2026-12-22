@@ -13,6 +13,7 @@ from transport import Transport
 
 HERE = Path(__file__).resolve().parent
 TARGET = HERE / "connector" / "target"
+PG = "postgres@sha256:ef2235fd13b6cb29728a98ee17862ff5c9b7d20515a9b34804da4a45062695f6"
 PY = "python@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704"
 JRE = "eclipse-temurin@sha256:f10d6259d0798c1e12179b6bf3b63cea0d6843f7b09c9f9c9c422c50e44379ec"
 JAVA = (
@@ -24,6 +25,8 @@ JAVA = (
     "/edc/classes:/edc/lib/*",
     "org.eclipse.edc.boot.system.runtime.BaseRuntime",
 )
+# The same connector with its records in PostgreSQL: only the class path differs.
+KEEPING = tuple(x + ":/edc/sql/*" if x.startswith("/edc/") else x for x in JAVA)
 HARDEN = (
     "--read-only",
     "--tmpfs",
@@ -100,16 +103,18 @@ def docker(args, input: bytes = b"") -> str:
     return p.stdout.decode("utf-8", "replace").strip()
 
 
-def _bind(src: Path, dst: str) -> str:
+def _bind(src: Path, dst: str, write=False) -> str:
     s = str(Path(src).resolve(strict=True))
     if "," in s or "," in dst:
         raise LabError("unsafe mount path")
-    return f"type=bind,src={s},dst={dst},readonly"
+    return f"type=bind,src={s},dst={dst}" + ("" if write else ",readonly")
 
 
 class Lab:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, databases: bool = False):
+        """`databases`: supplier and buyer each keep their records in one of their own."""
         self.root = Path(root)
+        self.databases = ("supplier", "buyer") if databases else ()
         self.prefix = "studio-lab-" + secrets.token_hex(5)
         self.network = None
         self.t = None
@@ -132,7 +137,8 @@ class Lab:
         self.root.mkdir(mode=0o700)  # exclusive: FileExistsError if present
         os.chmod(self.root, 0o700)
         keys.provision(self.root / "keys")
-        keys.configure(self.root / "keys")
+        words = {role: secrets.token_hex(32) for role in self.databases}
+        keys.configure(self.root / "keys", words)
         files = self.root / "files"
         files.mkdir(mode=0o700)
         nid = docker(
@@ -156,6 +162,8 @@ class Lab:
             _bind(HERE / "bridge.py", "/opt/bridge.py"),
             cmd=("tail", "-f", "/dev/null"),
         )
+        for role, word in words.items():
+            self._database(role, word)
         for role in keys.ROLES:
             opts = [
                 "--network-alias",
@@ -167,8 +175,35 @@ class Lab:
             ]
             if role == "supplier":
                 opts += ["--mount", _bind(files, "/exchange")]
-            self.run(role, JRE, *opts, cmd=JAVA)
+            if role in words:
+                state = self.root / f"state-{role}"
+                state.mkdir(mode=0o700)
+                opts += ["--mount", _bind(state, "/state", write=True)]
+            self.run(role, JRE, *opts, cmd=KEEPING if role in words else JAVA)
         self.ready()
+
+    def _database(self, role, word) -> None:
+        """One PostgreSQL for one connector. Its data stays when it is started again."""
+        file = self.root / f"db-{role}.env"
+        file.touch(mode=0o600, exist_ok=False)
+        file.write_text(
+            f"POSTGRES_USER=edc\nPOSTGRES_DB=edc\nPOSTGRES_PASSWORD={word}\n"
+        )
+        name = f"db-{role}"
+        self.run(
+            *(name, PG, "--user", "postgres", "--network-alias", name),
+            *("--tmpfs", "/var/run/postgresql:rw,mode=1777", "--env-file", str(file)),
+        )
+        file.unlink()
+        deadline = time.monotonic() + 60
+        while True:
+            try:  # over TCP: the server that prepares the folder does not listen there
+                self.exec(name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "edc")
+                return
+            except LabError:
+                if time.monotonic() >= deadline:
+                    raise LabError(f"{name} not ready") from None
+                time.sleep(0.3)
 
     def ready(self, timeout=60) -> None:
         """Wait for each connector's own ready line. Call it again after a restart.

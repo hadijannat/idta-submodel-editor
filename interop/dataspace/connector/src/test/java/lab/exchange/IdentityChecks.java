@@ -92,6 +92,33 @@ public final class IdentityChecks {
         check(PullExtension.Controller.over(String.valueOf(now - 1)), "download after the end");
     }
 
+    private static void vault() throws Exception {
+        var dir = Files.createTempDirectory("vault");
+        var file = dir.resolve("vault");
+        var one = new VaultExtension.Kept(file);
+        check(one.storeSecret("private-key", "secret").succeeded() && !Files.exists(file), "keys stay in memory");
+        check(one.storeSecret("p", "edr--1", "a\nb").succeeded(), "address stored");
+        check(one.storeSecret("edr--2", "c").succeeded(), "second address");
+        check(one.deleteSecret("p", "edr--2").succeeded() && one.deleteSecret("edr--2").failed(), "deleted once");
+        check("rw-------".equals(java.nio.file.attribute.PosixFilePermissions.toString(
+                Files.getPosixFilePermissions(file))), "owner only");
+        var two = new VaultExtension.Kept(file);
+        check("a\nb".equals(two.resolveSecret("edr--1")), "address kept");
+        check(two.resolveSecret("private-key") == null && two.resolveSecret("p", "edr--2") == null, "nothing else kept");
+        Files.writeString(file, "nonsense");
+        try {
+            new VaultExtension.Kept(file);
+            check(false, "damaged file accepted");
+        } catch (org.eclipse.edc.spi.EdcException expected) {
+            check(true, "damaged file");
+        }
+        var memory = new VaultExtension.Kept(null);
+        check(memory.storeSecret("edr--1", "x").succeeded() && "x".equals(memory.resolveSecret("edr--1")), "memory");
+        Files.delete(file);
+        Files.delete(dir);
+        check(one.storeSecret("edr--3", "x").failed() && one.resolveSecret("edr--3") == null, "unwritten is refused");
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length != 1) throw new AssertionError("usage: <key root>");
         Path root = Path.of(args[0]);
@@ -134,7 +161,8 @@ public final class IdentityChecks {
                 TokenRepresentation.Builder.newInstance().token("x.y.z").build(), null).failed(), "garbage");
 
         // BuyerProof
-        var bp = new BuyerProof(root.resolve("supplier").resolve("buyer.public.json"));
+        var publicKey = root.resolve("supplier").resolve("buyer.public.json");
+        var bp = new BuyerProof(publicKey, Instant.now().minusSeconds(60));
         RSAKey buyerKey = RSAKey.parse(Files.readString(root.resolve("buyer").resolve("private.json")));
         RSAKey deniedKey = RSAKey.parse(Files.readString(root.resolve("denied").resolve("private.json")));
         String tok = token(buyer, "supplier").getToken();
@@ -152,6 +180,12 @@ public final class IdentityChecks {
         check(!bp.accept(proof(buyerKey, tok, "GET", "p1",
                 now.minusSeconds(60), now.minusSeconds(35)), tok, "r1", "p1"), "expired");
 
+        // The connector was started again and no longer knows which ones were used.
+        check(!new BuyerProof(publicKey).accept(good, tok, "r1", "p1"), "proof from before the start");
+        check(!new BuyerProof(publicKey, now.minusSeconds(2)).accept(good, tok, "r1", "p1"), "clock ahead");
+        check(new BuyerProof(publicKey, now.minusSeconds(5)).accept(good, tok, "r1", "p1"), "fresh after a start");
+
+        vault();
         ends();
         System.out.println(count);
     }

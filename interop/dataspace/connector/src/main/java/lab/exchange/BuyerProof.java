@@ -27,9 +27,19 @@ public final class BuyerProof {
     private static final int MAX_JTI = 100_000;
 
     private final RSAPublicKey key;
+    private final Instant earliest;
     private final ConcurrentHashMap<String, Instant> seen = new ConcurrentHashMap<>();
 
     public BuyerProof(Path buyerPublicJwk) {
+        this(buyerPublicJwk, Instant.now());
+    }
+
+    /**
+     * Which proofs were used is known only since {@code start}. An older one may have been
+     * used before that, so none is accepted. The buyer's clock may be a little ahead.
+     */
+    BuyerProof(Path buyerPublicJwk, Instant start) {
+        this.earliest = start.plus(SKEW);
         try {
             RSAKey jwk = RSAKey.parse(Files.readString(buyerPublicJwk, StandardCharsets.UTF_8));
             this.key = jwk.toPublicJWK().toRSAPublicKey();
@@ -65,6 +75,7 @@ public final class BuyerProof {
             if (c.getIssueTime() == null || c.getExpirationTime() == null) return false;
             Instant iat = c.getIssueTime().toInstant();
             Instant exp = c.getExpirationTime().toInstant();
+            if (!iat.isAfter(earliest)) return false;
             if (iat.isAfter(now.plus(SKEW)) || !exp.isAfter(now) || !exp.isAfter(iat)
                     || Duration.between(iat, exp).compareTo(MAX_LIFETIME) > 0) return false;
 

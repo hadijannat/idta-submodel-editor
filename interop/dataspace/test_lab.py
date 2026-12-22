@@ -101,6 +101,7 @@ def test_renewed_keys_replace_the_old_ones_everywhere(tmp_path):
     after = snap()
     own = {f"buyer/{n}" for n in ("private.json", "transfer-key.pem")}
     own |= {"buyer/transfer-cert.pem", "buyer/runtime.properties"}
+    own |= {"buyer/management.key"}
     peers = {f"{r}/buyer.public.json" for r in keys.ROLES}
     assert set(after) == set(before)
     assert {str(p) for p in after if after[p] != before[p]} == own | peers
@@ -114,6 +115,9 @@ def test_renewed_keys_replace_the_old_ones_everywhere(tmp_path):
         for p in [Path("buyer/runtime.properties")]
     )
     assert {k for k in new if new[k] != old[k]} == {"web.http.management.auth.key"}
+    # The worker's copy of that key is the connector's.
+    worker = (root / "buyer/management.key").read_text()
+    assert worker == new["web.http.management.auth.key"]
     assert all(p.stat().st_mode & 0o077 == 0 for p in root.rglob("*"))
     (root / "buyer/runtime.properties").write_text("other=1\n")
     with pytest.raises(ValueError, match="no management key"):

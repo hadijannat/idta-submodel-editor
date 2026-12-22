@@ -1,3 +1,4 @@
 lab.exchange.LabExtension
 lab.exchange.PullExtension
 lab.exchange.PullRegistration
+lab.exchange.VaultExtension

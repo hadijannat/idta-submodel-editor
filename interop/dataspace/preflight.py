@@ -45,7 +45,11 @@ def _first(d, *keys):
     return None
 
 
-def verify(t: Transport) -> dict:
+def verify(t: Transport, fresh=True) -> dict:
+    """Whether the connectors answer, and only those who may ask.
+
+    `fresh` also demands that nothing was made on them yet.
+    """
     summary = {}
     deadline = time.monotonic() + 70
     pending = set(ROLES)
@@ -69,8 +73,10 @@ def verify(t: Transport) -> dict:
         del wrong
         _need(s in (401, 403), f"{role}: foreign key accepted -> {s}")
         assets = t.management(role, "POST", "/v3/assets/request", QUERY)
-        _need(assets == [], f"{role}: asset store not fresh")
-        auth[role] = {"unauth": "rejected", "wrong_key": "rejected", "assets": 0}
+        _need(isinstance(assets, list), f"{role}: assets")
+        _need(not (fresh and assets), f"{role}: asset store not fresh")
+        auth[role] = {"unauth": "rejected", "wrong_key": "rejected"}
+        auth[role]["assets"] = len(assets)
     summary["management_auth"] = auth
 
     cats = {}
@@ -84,8 +90,10 @@ def verify(t: Transport) -> dict:
         pid = _first(cat, "participantId", "dspace:participantId")
         _need(pid == "supplier", f"{buyer}: wrong participantId")
         ds = _first(cat, "dataset", "dcat:dataset")
-        _need(ds in (None, [], {}), f"{buyer}: catalog not empty")
-        cats[buyer] = {"status": 200, "participantId": "supplier", "datasets": 0}
+        ds = [ds] if isinstance(ds, dict) and ds else ds or []
+        _need(not (fresh and ds), f"{buyer}: catalog not empty")
+        cats[buyer] = {"status": 200, "participantId": "supplier"}
+        cats[buyer]["datasets"] = len(ds)
     summary["catalog"] = cats
 
     dsp = json.dumps(
