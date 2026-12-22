@@ -96,8 +96,9 @@ def resolve_semantic_description(
             if definition:
                 return dict(definition)
 
-    if getattr(concept_description, "description", None):
-        return dict(concept_description.description)
+    description = getattr(concept_description, "description", None)
+    if description:
+        return dict(description)
 
     return None
 

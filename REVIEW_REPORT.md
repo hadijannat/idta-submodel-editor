@@ -9,6 +9,18 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### SEM7a · 2026-12-22
+
+**Verdict** Approved in the second independent review. The first requested changes.
+
+1. **Values with no rule (medium)** Corrected. A data type the validator has no rule for is reported as unknown, and a resolver that returns an empty record no longer raises an error.
+2. **Comparison by text (medium)** Corrected. Numbers and booleans are compared by value. Dates, times and links have several valid spellings, so a difference there is reported as unknown.
+3. **Published identifiers with stray spaces (low)** Corrected. Five bundled IDTA files contain them. They resolve, and the identifier is kept as published.
+4. **Deep nesting (low)** Corrected. A fixed depth limit replaces dependence on the caller's stack.
+5. **Findings in official templates (information)** 55 findings in the bundled IDTA files were checked by hand against their concept fields and are genuine. They stay advisory.
+
+**Scope** A pure function with no route or user interface. It never changes an identifier and puts no dictionary text in a report.
+
 ### DS1f.2 · 2026-12-21
 
 **Verdict** Approved on 2026-12-22 by the third independent review. The first two requested changes. Items 14 and 15 come from the approving review and were corrected afterwards. They are covered by tests and were not reviewed again.
