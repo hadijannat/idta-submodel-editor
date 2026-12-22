@@ -77,13 +77,48 @@ The first review requested changes with 17 findings (2 high, 7 medium, 8 low). T
 
 **Scope** Fictional participants, synthetic orders, a local sign-in service, SQLite on one host.
 
+### DS1h, one worker for each side · 2026-12-22
+
+**Verdict** Approved. The logic passed in the second independent review and the security in the third. Of its three low points one is corrected and two are open.
+
+Two reviewers worked separately, one on the logic and one on security. Both refused the first version.
+
+**Logic**
+
+1. **Exchanges that stopped for good without a word (high, four findings)** Corrected. An old copy of a request that arrived after a newer one took its place. A receipt for an earlier transfer was never accepted. One product whose access had ended kept the supplier's worker from all others. A crash between two records left a step that nobody could finish. A signed receipt now decides which transfer counted, each product is handled on its own, and both records are written together.
+2. **A connector that had lost a contract went unnoticed (medium)** Corrected. The worker compares its records with the connector before every step and does nothing while they differ.
+3. **A transfer in use was ended (medium, second review)** Corrected. The connector shows only when a transfer last changed. An ended one therefore looked newer than it was, and the worker ended the one the buyer still needed.
+4. **Tests that agreed with the fault (medium)** One old test had passed because of the faulty behaviour. It was replaced. The simulated connector now shows the time of the last change, as the real one does.
+
+**Security**
+
+1. **A flood of receipts could fill the disk (high)** Corrected. At most 100 receipts wait, and what is turned away is counted.
+2. **The worker could use Docker and the signing key (high)** Corrected. The inspector is a program with a user of its own, and one group can reach it.
+3. **The partner's certificate authority vouched for one's own services (medium)** Corrected. It counts for the partner's two addresses only.
+4. **The receipt was said to prove more than it does (medium)** Corrected in the guide. The inspector checks the file against the order. What the receipt says about the agreement comes from the buyer's worker.
+5. **Cost and wording (medium and low, second review)** Corrected. Many waiting receipts no longer read the connector's whole lists again. A file that fails its check ends the step instead of being inspected again and again. The guide names the group that both users need, and two limits that a partner can reach.
+
+**Labs**
+
+1. **Two lab scripts still assumed one worker for both sides (medium, found by running every lab)** Corrected. The receipt lab expected the former reason when the buyer never placed the order. The chain of meaning still used the shared store. The worker itself was right. In a separate review neither script tested materially less than before.
+2. **A correct ending could fail the chain lab (low)** Corrected. The supplier may end a spare transfer before the count is taken. The lab now records it and checks that only the transfer in use is open.
+
+**Open, low (third security review)**
+
+1. If a list of the connector holds 1,000 entries or more, it is asked for once per waiting receipt, and the worker then names the wrong reason.
+2. A certificate given as a link to another link is checked at both ends, but not in between. The guide asks for the file itself.
+
+A third point is corrected: a false receipt that names a real transfer under another request no longer causes requests of its own. With the right request and other false content it still causes about three.
+
+**Open, by design** Studio can go on waiting for a receipt although one for an earlier transfer was accepted. Whoever misuses the buyer's key can fill the 100 places for good. The worker stops at 1,000 entries in one list of its connector. A receipt that no record proves is reported and never accepted.
+
 ### DS4c, new keys and passwords · 2026-12-22
 
 **Verdict** Approved in the second independent review. One low point is open: the search for tokens could miss a side file that is removed and created again between two reads.
 
 The first review requested changes with 11 findings, one high and five medium. It found no leak and no fault in the new functions. Most findings said that the text claimed more than the run had shown.
 
-1. **A connector that keeps its contracts stops the worker (high)** The guide now says so, and the work is in the plan. The worker treats every restart as a new lifetime and refuses it while a connector still lists work of ours.
+1. **A connector that keeps its contracts stops the worker (high)** The guide said so, and the work went into the plan. DS1h has since solved it. The worker had treated every restart as a new lifetime and refused it while a connector still listed work of ours.
 2. **Claims beyond the run (medium)** The run now tries the supplier's old transfer key too, changes the registry password again while a contract is open and checks that the entry stays.
 3. **A check that accepted any failure (medium)** Only the refusal by the supplier counts now, and a participant with a known key has to get an answer in the same minute.
 4. **The order with a partner (medium)** The guide asks for an agreed time. Requests are refused until both sides have started with the new key.
