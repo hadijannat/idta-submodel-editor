@@ -30,6 +30,37 @@ Use this file to record prioritized review findings and remediation status for e
 
 **Scope** A pure function with no route or user interface. It never changes an identifier and puts no dictionary text in a report.
 
+### DS1g · 2026-12-22
+
+**Verdict** Approved in the fourth independent review. The same reviewer then confirmed one addition to the last correction. The approval covers the code and tests. The run on real connectors was checked separately.
+
+Three reviews requested changes. The first had 12 findings, the second 8 and the third 10. The fourth had one medium finding and four remarks, and the confirmation two remarks.
+
+1. **Former package lost (high, first review)** Corrected. A replacement that turned out to be unusable and was then interrupted left neither package. The store now records that a change has begun and which package was there, and the next worker brings it back.
+2. **Withdrawn revision still written (high, first and second review)** Corrected. A step that a worker had already claimed could write after a withdrawal request. The start of a write is now refused in the same transaction that checks for a withdrawal.
+3. **Approval without the revision it replaces (high, first review)** Corrected. Such an approval for an existing product waited and later took the free place. It now ends as `conflict` at once, also for products approved before this version.
+4. **Another product's submodel deleted (high, second review)** Corrected. Two products may contain the same submodel identifier. A repeated step could delete the one of the other product. An identifier now belongs to the product that is stored with it or has begun to write it, and one package is written at a time in each organisation.
+5. **Identifiers checked too late (high, third review)** Corrected. The check came after the first change, so a package could be lost or two products could block each other. It now comes before the first change and again when the write begins.
+6. **Unfinished write forgotten (medium, third review)** Corrected. A later step that never wrote anything erased the record of an earlier unfinished write.
+7. **Wrong product name locks out others (medium, second and third review)** Corrected. An approval with a mistyped shell reserved it for good. An approval that ended before anything was written now reserves nothing.
+8. **Read-back errors (medium, all reviews)** Corrected. One lost answer rejected a correct package. A second full read for every difference could outlast the lease. The second read now happens only after an internal error of the server.
+9. **Unknown outcome (medium, first review)** Corrected. The step gave up its lease at once although its request could still be carried out. It now keeps the lease until it runs out.
+10. **Registry entry of an invalid former package (medium, first review)** Corrected. It prevented the corrected revision from being registered.
+11. **Checks lost on a second attempt (medium, first review)** Corrected. The worker now also checks after a restart that the replaced revision can no longer be found, and replayed events are checked as strictly as before.
+12. **Revision that waits for good (high, found while correcting the third review)** Corrected. If any earlier revision had ever wanted an identifier of another product, all later ones waited. Only what the new revision itself needs counts now.
+13. **Limits stated in the documentation (medium, second and third review)** Corrected. Three remedies did not work as described.
+14. **Withdrawn product keeps its identifiers (low, third review)** Accepted and documented.
+15. **Cost of the check for other products (low, third review)** Accepted for the lab. It took 0.13 s with 300 products and 1.9 s with 1,000.
+16. **Busy connector in the qualification script (found in a failed run)** Corrected. The supplier's connector answered 409 to a request to end a transfer. The script now repeats the request for up to 30 seconds and still requires the end. The product code already did.
+
+17. **Slip in two revisions (medium, fourth review)** Corrected. An approval that ended before anything was written, through a newer approval or a restart, still reserved the shell it named. It no longer does.
+18. **Repeated approval after a restart (found while correcting the fourth review)** Corrected. With correction 17 alone, an old approval could be repeated after another product had taken its shell. Two products would then have shared one shell. The repetition is now refused.
+19. **Older product and a wrong shell (low, confirmation)** Accepted and documented. This concerns products approved before this version. While a wrong shell waits for the worker, a new product can take the right one. The reviewer expects no loss, because the identifiers stay reserved, but did not test it with the worker.
+
+**Not proven on real connectors** The repeated request after a busy connector. No connector was busy in the final run.
+
+**Scope** Synthetic orders, SQLite on one host and one repository for each organisation. A withdrawal or replacement never recalls bytes that a buyer already has.
+
 ### DS1f.3 · 2026-12-22
 
 **Verdict** Approved on 2026-12-22 by the third independent review. The first two requested changes. The approval covers the code and tests. The run on real connectors was checked separately.
@@ -42,8 +73,8 @@ Use this file to record prioritized review findings and remediation status for e
 6. **Limit of 50 list entries (medium, second review)** Corrected. The worker reads up to 1,000 entries and refuses more. A real connector returned 120.
 7. **Withdrawal confirmed too early (medium, second review)** Corrected. A late copy of a request could open a transfer afterwards. Confirmation now waits two minutes after the last answer. Access is closed at once.
 8. **Untested guards (medium, second and third review)** Corrected. Mutations that no test noticed now fail a test. Changing only the order in which withdrawal ends items on the two connectors is still not noticed.
-9. **Qualification may refuse a correct result (low, third review)** Open, planned for DS1g. After a one-sided agreement and a retry the buyer holds two finished agreements, but the script expects one.
-10. **Transfer completed only on the supplier's side (low, third review)** Open, planned for DS1g. The step would wait without end. Withdrawal still works. The lab has not shown this state.
+9. **Qualification may refuse a correct result (low, third review)** Corrected in DS1g. After a one-sided agreement and a retry the buyer holds two finished agreements, but the script expects one.
+10. **Transfer completed only on the supplier's side (low, third review)** Corrected in DS1g. The step would wait without end. Withdrawal still works. The lab has not shown this state.
 
 **Scope** One worker acts for both lab participants. Synthetic orders, SQLite on one host. The supplier can have one offer at a time in this version.
 

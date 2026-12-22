@@ -74,8 +74,22 @@ def test_revision_offered_before_a_restart_can_be_withdrawn_after_it(tmp_path, a
     new = resubmit(store, blobs) if again else None
     w = withdraw(store, pins, 2000, NEXT)
     if again:
-        # Storing is not access; it may end, but nothing follows it.
-        assert claim(store, new, 2000, epoch=NEXT).finish({"s": 1}, 2000) is None
+        assert row(store, "alpha", new)["state"] == "superseded"
+    assert claim(store, w, 2000, epoch=NEXT).finish(DONE, 2000) is None
+
+
+def test_a_withdrawal_waits_for_a_worker_that_is_storing(tmp_path):
+    store, blobs, oid, pins = make(tmp_path)
+    neg_for(store, "alpha", oid)
+    switch(store)
+    k = claim(store, resubmit(store, blobs), 2000, epoch=NEXT, ttl=600)
+    w = withdraw(store, pins, 2000, NEXT)
+    with pytest.raises(Conflict, match="still leased"):
+        claim(store, w, 2000, epoch=NEXT)
+    with pytest.raises(Conflict, match="withdrawal requested"):
+        k.renew(2000, 600)
+    # Stopping halfway would leave a hole. It may end, but nothing follows it.
+    assert k.finish({"s": 1}, 2000) is None
     assert claim(store, w, 2000, epoch=NEXT).finish(DONE, 2000) is None
 
 

@@ -35,8 +35,12 @@ STEP = (
     "withdraw",
 )
 
-# Steps that open or use access to a product. Withdrawal stops these.
-ACCESS = ("discover", "offer", "negotiate", "transfer", "receive")
+# Steps that open or use access to a product, or prepare it. Withdrawal stops these.
+ACCESS = ("store", "discover", "offer", "negotiate", "transfer", "receive")
+
+# Steps that write where every revision of a product has the same identifiers: the
+# repository and the registry. Only the newest approved revision may take them.
+SHARED = ("store", "discover")
 
 # Steps that outlive a connector: delivered bytes can still be inspected, and the
 # registry entry and the delivery marker are not connector state.
@@ -70,7 +74,7 @@ def _kind(kind) -> str:
 def opid(org: str, revision: str, kind: str, epoch: str, attempt: int = 0) -> str:
     # The epoch is part of the identity: a connector that lost its state starts a
     # new chain for the same reviewed revision, beside the old evidence.
-    key = {
+    key: dict[str, str | int] = {
         "org": scope(org),
         "revision": check_digest(revision),
         "kind": _kind(kind),
@@ -195,16 +199,17 @@ def enqueue(c, org, rev, kind, intent, epoch, now) -> str:
         epoch = withdrawing(c, org, rev) or epoch
     elif kind != "inspect" and withdrawing(c, org, rev):
         raise Conflict("revision withdrawn")
-    oid = opid(org, rev, kind, epoch)
-    if c.execute(
-        "SELECT 1 FROM operations WHERE org=? AND id=?", (org, oid)
-    ).fetchone():
-        d = current(c, org, oid)
-        if canonical(d["intent"]) != text:
+    attempt, why = 0, None
+    if last := newest(c, org, rev, kind, epoch):
+        if canonical(last["intent"]) == text:
+            if last["state"] not in _QUEUED and last["state"] != "confirmed":
+                raise Conflict("operation ended")
+            return last["id"]
+        # A revision that was replaced and is wanted back takes its places again.
+        if kind not in SHARED or last["state"] in _QUEUED:
             raise Conflict("operation differs")
-        if d["state"] not in _QUEUED and d["state"] != "confirmed":
-            raise Conflict("operation ended")
-        return oid
+        attempt, why = last["attempt"] + 1, {"because": "restored"}
+    oid = opid(org, rev, kind, epoch, attempt)
     if (
         c.execute(
             "SELECT 1 FROM revisions WHERE org=? AND revision=?", (org, rev)
@@ -218,23 +223,64 @@ def enqueue(c, org, rev, kind, intent, epoch, now) -> str:
         _withdrawable(c, org, rev, intent, now)
     elif kind != "store":
         _prior(c, org, rev, kind, intent, epoch, now)
-    c.execute(
-        "INSERT INTO operations (org, id, revision, kind, intent, epoch, state, created, updated)"
-        " VALUES (?,?,?,?,?,?,'requested',?,?)",
-        (org, oid, rev, kind, text, epoch, now, now),
-    )
-    c.execute("INSERT INTO outbox (org, id, due) VALUES (?,?,?)", (org, oid, now))
-    record(
-        c,
-        org,
-        oid,
-        now,
-        "requested",
-        {"kind": kind, "intentSha256": sha(text.encode("utf-8")), "epoch": epoch},
-    )
+    _insert(c, org, rev, kind, text, epoch, attempt, why, now)
     if kind == "withdraw":
         supersede(c, org, rev, now)
     return oid
+
+
+def _insert(c, org, rev, kind, text, epoch, attempt, why, now) -> str:
+    oid = opid(org, rev, kind, epoch, attempt)
+    c.execute(
+        "INSERT INTO operations (org, id, revision, kind, intent, epoch, state,"
+        " created, updated, attempt) VALUES (?,?,?,?,?,?,'requested',?,?,?)",
+        (org, oid, rev, kind, text, epoch, now, now, attempt),
+    )
+    c.execute("INSERT INTO outbox (org, id, due) VALUES (?,?,?)", (org, oid, now))
+    details = {"kind": kind, "intentSha256": sha(text.encode("utf-8")), "epoch": epoch}
+    if attempt:
+        details |= {"retryOf": opid(org, rev, kind, epoch, attempt - 1), "why": why}
+    record(c, org, oid, now, "requested", details)
+    return oid
+
+
+def newest(c, org, rev, kind, epoch) -> dict | None:
+    """The last attempt at this step in one connector lifetime."""
+    row = c.execute(
+        "SELECT id FROM operations WHERE org=? AND revision=? AND kind=? AND epoch=?"
+        " ORDER BY attempt DESC LIMIT 1",
+        (scope(org), check_digest(rev), _kind(kind), check_digest(epoch)),
+    ).fetchone()
+    return None if row is None else current(c, org, row[0])
+
+
+def family(c, org, rev) -> list[str]:
+    """Every revision of the same product: linked by what each one replaced."""
+    return [
+        r[0]
+        for r in c.execute(
+            "WITH RECURSIVE f(rev) AS (SELECT ? UNION"
+            " SELECT CASE WHEN v.parent=f.rev THEN v.revision ELSE v.parent END"
+            " FROM f JOIN revisions v ON v.org=? AND v.parent IS NOT NULL"
+            " AND (v.parent=f.rev OR v.revision=f.rev)) SELECT rev FROM f ORDER BY rev",
+            (check_digest(rev), scope(org)),
+        ).fetchall()
+    ]
+
+
+def latest(c, org, revs) -> dict | None:
+    """The last decision about these revisions: whose content the shared places get."""
+    row = c.execute(
+        "SELECT o.id FROM operations o JOIN events e ON e.org=o.org AND e.id=o.id"
+        " WHERE o.org=? AND o.kind='store' AND e.event='requested'"
+        f" AND o.revision IN ({_marks(revs)}) ORDER BY e.seq DESC LIMIT 1",
+        (scope(org), *revs),
+    ).fetchone()
+    return None if row is None else current(c, org, row[0])
+
+
+def _marks(values) -> str:
+    return ",".join("?" * len(values))
 
 
 def retry(store: Store, org: str, oid: str, why: dict, now: int) -> str:
@@ -268,23 +314,7 @@ def retry(store: Store, org: str, oid: str, why: dict, now: int) -> str:
                 return new
             _prior(c, org, rev, kind, d["intent"], epoch, now)
             text = canonical(d["intent"])
-            c.execute(
-                "INSERT INTO operations (org, id, revision, kind, intent, epoch,"
-                " state, created, updated, attempt) VALUES (?,?,?,?,?,?,'requested',?,?,?)",
-                (org, new, rev, kind, text, epoch, now, now, attempt),
-            )
-            c.execute(
-                "INSERT INTO outbox (org, id, due) VALUES (?,?,?)", (org, new, now)
-            )
-            details = {
-                "kind": kind,
-                "intentSha256": sha(text.encode("utf-8")),
-                "epoch": epoch,
-                "retryOf": oid,
-                "why": why,
-            }
-            record(c, org, new, now, "requested", details)
-            return new
+            return _insert(c, org, rev, kind, text, epoch, attempt, why, now)
     except Conflict:
         raise
     except sqlite3.OperationalError as exc:
@@ -460,6 +490,14 @@ def _integrity(c, org, oid, d) -> None:
         raise Conflict("invalid state")
 
 
+def _repeats(kind, state, intent, d, why) -> bool:
+    """Whether this may be the attempt after one that ended like that."""
+    same = intent == canonical(d["intent"])
+    if kind in SHARED:
+        return state in _TERMINAL and not same and why == {"because": "restored"}
+    return kind in _REMOTE and state == "rejected" and same
+
+
 def _evidence(c, org, oid, d) -> None:
     kind, st, last = d["kind"], None, None
     owner = remote = None
@@ -487,10 +525,12 @@ def _evidence(c, org, oid, d) -> None:
                 key = (org, d["revision"], kind, d["epoch"], d["attempt"] - 1)
                 wanted |= {"retryOf": opid(*key), "why": x.get("why")}
                 before = c.execute(
-                    "SELECT state FROM operations WHERE org=? AND id=?",
+                    "SELECT state, intent FROM operations WHERE org=? AND id=?",
                     (org, wanted["retryOf"]),
                 ).fetchone()
-                if before is None or before[0] != "rejected":
+                if before is None or not _repeats(
+                    kind, before[0], before[1], d, x.get("why")
+                ):
                     raise Conflict("retry without an ended request")
             ok = (
                 ev == "requested"
@@ -565,6 +605,8 @@ def _evidence(c, org, oid, d) -> None:
             elif ev == "blocked":
                 ok = ok and k == {"reason"} and x["reason"] in ("conflict", "rejected")
                 st, owner, until = x.get("reason"), None, 0
+            elif ev == "started":
+                ok = ok and k == set() and kind == "store"
             elif ev == "prepared":
                 ok = (
                     ok
@@ -624,16 +666,9 @@ def _evidence(c, org, oid, d) -> None:
 
 def _prior(c, org, rev, kind, intent, epoch, now) -> None:
     org, kind, epoch, now = scope(org), _kind(kind), check_digest(epoch), clock(now)
-    # The newest attempt: only a rejected one is ever followed by another.
-    row = c.execute(
-        "SELECT id FROM operations WHERE org=? AND revision=? AND kind=? AND epoch=?"
-        " ORDER BY attempt DESC LIMIT 1",
-        (org, check_digest(rev), STEP[STEP.index(kind) - 1], epoch),
-    ).fetchone()
-    if row is None:
+    p = newest(c, org, rev, STEP[STEP.index(kind) - 1], epoch)
+    if p is None:
         raise Conflict("unknown operation")
-    prior = row[0]
-    p = current(c, org, prior)
     if p["state"] != "confirmed":
         raise Conflict("prior stage not confirmed")
     if type(p["updated"]) is not int or now < p["updated"]:
@@ -645,11 +680,108 @@ def _prior(c, org, rev, kind, intent, epoch, now) -> None:
         expect = {"operation": "transfer", "agreement": result}
     else:
         expect = {
-            "prior": check_digest(prior),
+            "prior": p["id"],
             "resultSha256": sha(canonical(result).encode("utf-8")),
         }
     if canonical(intent) != canonical(expect):
         raise Conflict("intent not bound to prior result")
+
+
+def _approval(approval, rev, now) -> str | None:
+    """The revision this approval replaces, once its form is right."""
+    if not isinstance(approval, dict) or not {
+        "by",
+        "at",
+        "revision",
+        "replaces",
+        "shell",
+    } <= set(approval):
+        raise Conflict("invalid approval")
+    canonical(approval)
+    old, names = approval["replaces"], (approval["by"], approval["shell"])
+    if not all(isinstance(n, str) and n.strip() for n in names):
+        raise Conflict("invalid approval")
+    if clock(approval["at"]) > now + SKEW:
+        raise Conflict("invalid approval")
+    if approval["revision"] != rev:
+        raise Conflict("approval is for another revision")
+    if old is not None and check_digest(old) == rev:
+        raise Conflict("invalid approval")
+    return old
+
+
+def _shells(c, org) -> list[tuple[str, str | None]]:
+    """Each revision with the shells its approvals name, None in an older approval.
+
+    An approval that ended before anything was written does not count. The worker may
+    have found that the package has another shell, or never have looked.
+    """
+    return c.execute(
+        "SELECT o.revision, json_extract(o.intent, '$.approval.shell') AS shell"
+        " FROM operations o WHERE o.org=? AND o.kind='store'"
+        " AND (o.state IN ('requested','confirmed') OR shell IS NULL OR EXISTS"
+        " (SELECT 1 FROM events e WHERE e.org=o.org AND e.id=o.id"
+        " AND e.event='started'))",
+        (org,),
+    ).fetchall()
+
+
+def _known(c, org, shell, mine=()) -> bool:
+    """Whether another product has this shell."""
+    return any(s == shell and rev not in mine for rev, s in _shells(c, org))
+
+
+def _unnamed(c, org) -> bool:
+    """Whether a product exists whose shell no approval names, so nobody knows it."""
+    rows = _shells(c, org)
+    named = {rev for rev, shell in rows if shell is not None}
+    return any(
+        rev not in named and not named & set(family(c, org, rev)) for rev, _ in rows
+    )
+
+
+def _decide(c, org, rev, old, approval, new, epoch, now) -> None:
+    """Accept a decision only if it was made with the present state in view."""
+    shell = approval["shell"]
+    if new and old is None:
+        # Two products cannot share one shell: both would wait for the same place.
+        if _known(c, org, shell):
+            raise Conflict("product is known, name the revision it replaces")
+        if _unnamed(c, org):
+            raise Conflict("approve older products again first")
+        return
+    revs = family(c, org, old if new else rev)
+    top = latest(c, org, revs)
+    if top is None:
+        raise Conflict("unknown revision")
+    text = canonical({"approval": approval})
+    if canonical(top["intent"]) == text:
+        # The same decision again. Another product may have the shell by now.
+        if _known(c, org, shell, revs):
+            raise Conflict("product is known, name the revision it replaces")
+        return
+    was = top["intent"]["approval"]  # older ones may lack `replaces` and `shell`
+    if {s for r, s in _shells(c, org) if r in revs} - {shell, None}:
+        raise Conflict("approval is for another product")
+    if _known(c, org, shell, revs):
+        raise Conflict("product is known, name the revision it replaces")
+    # Either the present revision is replaced, or it is published once more.
+    again = top["revision"] == rev and was.get("replaces") == old
+    if again and top["state"] in _QUEUED and top["epoch"] == epoch:
+        raise Conflict("operation differs")
+    if top["revision"] != old and not again:
+        raise Conflict("approval is out of date")
+    ops = c.execute(
+        "SELECT o.id, o.kind, o.intent, x.id FROM operations o LEFT JOIN outbox x"
+        " ON x.org=o.org AND x.id=o.id WHERE o.org=? AND o.kind IN (?,?)"
+        f" AND o.revision IN ({_marks(revs)})",
+        (org, *SHARED, *revs),
+    ).fetchall()
+    if any(o[1] == "store" and o[2] == text for o in ops):
+        raise Conflict("approval was used before")
+    for oid, _, _, queued in ops:
+        if queued and not _close(c, org, oid, now, "superseded", "superseded", {}):
+            raise Conflict("operation still leased")
 
 
 def submit(
@@ -662,20 +794,21 @@ def submit(
     approval: dict,
     epoch: str,
     now: int,
-    *,
-    parent=None,
 ) -> str:
+    """Carry out one reviewer's decision to publish this revision.
+
+    The approval names the `shell`, the revision, the one it `replaces` (None for a new
+    product) and the time. It is refused when another decision came in between, and it counts
+    once: only the latest one can be carried out again, after a connector restart.
+    Naming a newer revision as replaced brings an earlier one back.
+    """
     try:
         org, epoch, now = scope(org), check_digest(epoch), clock(now)
         if not isinstance(order, bytes) or not isinstance(product, bytes):
             raise Conflict("invalid material")
         pins = _check_pins(pins, order, product)
-        if not isinstance(approval, dict) or not approval:
-            raise Conflict("invalid approval")
-        canonical(approval)
-        if parent is not None:
-            check_digest(parent)
         rev = pins["revision"]
+        old = _approval(approval, rev, now)
         if (
             blobs.put(org, order) != pins["orderSha256"]
             or blobs.put(org, product) != pins["productSha256"]
@@ -684,22 +817,12 @@ def submit(
         ptext = canonical(pins)
         with store.tx() as c:
             row = c.execute(
-                "SELECT pins, parent FROM revisions WHERE org=? AND revision=?",
-                (org, rev),
+                "SELECT pins FROM revisions WHERE org=? AND revision=?", (org, rev)
             ).fetchone()
-            if row is not None:
-                if row[0] != ptext or row[1] != parent:
-                    raise Conflict("revision differs")
-            else:
-                if (
-                    parent is not None
-                    and c.execute(
-                        "SELECT 1 FROM revisions WHERE org=? AND revision=?",
-                        (org, parent),
-                    ).fetchone()
-                    is None
-                ):
-                    raise Conflict("unknown parent")
+            if row is not None and row[0] != ptext:
+                raise Conflict("revision differs")
+            _decide(c, org, rev, old, approval, row is None, epoch, now)
+            if row is None:
                 c.execute(
                     "INSERT INTO revisions (org, revision, product, request, parent, pins, created)"
                     " VALUES (?,?,?,?,?,?,?)",
@@ -708,7 +831,7 @@ def submit(
                         rev,
                         pins["productSha256"],
                         pins["orderSha256"],
-                        parent,
+                        old,
                         ptext,
                         now,
                     ),
@@ -766,6 +889,93 @@ def revision(store: Store, org: str, rev: str) -> dict:
     if row is None:
         raise Conflict("unknown revision")
     return parse(row[0])
+
+
+def relatives(store: Store, org: str, rev: str) -> list[dict]:
+    """The pins of every other revision of this product, newest first."""
+    try:
+        org, rev = scope(org), check_digest(rev)
+        with store.tx(False) as c:
+            revs = family(c, org, rev)
+            rows = c.execute(
+                "SELECT pins FROM revisions WHERE org=? AND revision<>?"
+                f" AND revision IN ({_marks(revs)}) ORDER BY created DESC, revision",
+                (org, rev, *revs),
+            ).fetchall()
+        return [parse(r[0]) for r in rows]
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("read failed") from exc
+
+
+def _writes(c, org, revs) -> tuple[str | None, list[str]]:
+    """The revision last confirmed in the repository, and those begun since then."""
+    rows = c.execute(
+        "SELECT o.id, o.revision, e.event FROM operations o"
+        " JOIN events e ON e.org=o.org AND e.id=o.id"
+        " WHERE o.org=? AND o.kind='store'"
+        " AND e.event IN ('started','confirmed','blocked')"
+        f" AND o.revision IN ({_marks(revs)}) ORDER BY e.seq",
+        (org, *revs),
+    ).fetchall()
+    for oid in {r[0] for r in rows}:
+        current(c, org, oid)  # replays the events it is about to trust
+    last: str | None = None
+    begun: list[str] = []
+    wrote = set()
+    for oid, rev, event in rows:
+        if event == "started":
+            wrote.add(oid)
+            begun.append(rev)
+        elif event == "confirmed" or oid in wrote:
+            begun = []
+            last = rev if event == "confirmed" else last
+    return last, begun
+
+
+def standing(store: Store, org: str, rev: str) -> tuple[str | None, list[str]]:
+    """What the repository should hold for this product.
+
+    Returns the revision last confirmed there, and those whose write was begun since
+    then and never concluded. Records of these may be left over.
+    """
+    try:
+        org, rev = scope(org), check_digest(rev)
+        with store.tx(False) as c:
+            return _writes(c, org, family(c, org, rev))
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("read failed") from exc
+
+
+def neighbours(store: Store, org: str, rev: str) -> list[dict]:
+    """The pins of every revision the repository may hold for other products."""
+    try:
+        org, rev = scope(org), check_digest(rev)
+        with store.tx(False) as c:
+            rows = c.execute(
+                "SELECT revision, pins FROM revisions WHERE org=?", (org,)
+            ).fetchall()
+            pins, held = dict(rows), set()
+            left = set(pins) - set(family(c, org, rev))
+            while left:
+                revs = family(c, org, left.pop())
+                left -= set(revs)
+                last, begun = _writes(c, org, revs)
+                held |= {*begun, *([last] if last else [])}
+        return [parse(pins[r]) for r in sorted(held)]
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("read failed") from exc
 
 
 def history(store: Store, org: str, rev: str) -> dict:

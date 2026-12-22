@@ -415,3 +415,54 @@ def test_cleanup_transport_failure_surfaced():
         O.offer(t, REV, PRD)
     assert isinstance(e.value.__cause__, OSError)
     assert t.posts() == [] and t.deletes() == []
+
+
+# --- beside other offers --------------------------------------------------------
+
+
+def neighbour(n=0, **change):
+    asset = f"studio-{n:064x}"
+    named = {"@id": asset, "id": asset, "edc:revision": f"{n:064x}"}
+    return _ds(catalog()) | named | change
+
+
+def test_the_offer_is_found_among_others():
+    c = catalog()
+    c["dataset"] = [neighbour(1), _ds(c), neighbour(2, distribution=None)]
+    assert O.catalog_offer(c, REV, PRD) == O.catalog_offer(catalog(), REV, PRD)
+    c["dataset"] = [neighbour(1), neighbour(2)]
+    assert O.catalog_offer(c, REV, PRD) is None
+
+
+@pytest.mark.parametrize(
+    "others",
+    [
+        [neighbour(n) for n in range(O._PAGE)],  # there may be more
+        [{"@type": "Dataset"}],
+        [neighbour(1, **{"@id": 7})],
+        ["studio"],
+        # entries that contradict themselves
+        [neighbour(1, id=f"studio-{REV}")],
+        [neighbour(1, **{"edc:revision": REV})],
+        [neighbour(1, **{"@id": f"studio-{REV}"})],
+        [_ds(catalog()) | {"@id": neighbour(1)["@id"]}],
+    ],
+)
+def test_an_unreadable_or_full_catalog_proves_nothing(others):
+    c = catalog()
+    c["dataset"] = others
+    with pytest.raises(O.OfferError):
+        O.catalog_offer(c, REV, PRD)
+
+
+def test_the_other_participant_may_see_no_offer_at_all():
+    class Leaky(Fake):
+        def management(s, role, m, path, body=None, expected=()):
+            if path == "/v3/catalog/request":
+                assert body["querySpec"]["limit"] == O._PAGE
+                return dict(catalog(), dataset=[neighbour(1)])
+            return super().management(role, m, path, body, expected)
+
+    with pytest.raises(O.OfferError, match="denied sees offer"):
+        O._catalog(Leaky(), "denied", REV, PRD)
+    assert O._catalog(Leaky(), "buyer", REV, PRD) is None

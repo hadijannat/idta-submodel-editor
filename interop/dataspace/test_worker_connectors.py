@@ -25,7 +25,7 @@ import worker as W
 from app.services.exchange import claims, operations
 from app.services.exchange.store import Unavailable
 from offers import OfferError
-from test_worker import LIFE, NEXT, ORG, TOKEN, Lab, Wire, _load, sha
+from test_worker import LIFE, NEXT, ORG, TOKEN, Lab, Wire, _load, approve, sha
 
 HERE = Path(__file__).resolve().parent
 AGREED = json.loads((HERE / "agreement-wire.json").read_text())
@@ -247,7 +247,7 @@ def again(lab):
     lab.edc.reset()
     W.adopt(lab.site)
     order, product, _ = _load("one-json")
-    args = order, product, lab.pins, {"by": "qa"}, NEXT, lab.clock
+    args = order, product, lab.pins, approve(lab.pins), NEXT, lab.clock
     operations.submit(lab.store, lab.blobs, ORG, *args)
 
 
@@ -405,6 +405,23 @@ def test_a_completed_copy_does_not_block(lab):
     while out is None or out["outcome"] == "waiting":
         out = lab.tick(wait=60)
     assert out["outcome"] == "rejected"
+
+
+def test_a_transfer_only_the_supplier_completed_can_be_asked_again(lab):
+    lab.upto("transfer")
+
+    def change():
+        last(lab, "transfer", "supplier")["state"] = "COMPLETED"
+        lab.edc.edr.clear()
+
+    out = upset(lab, "transfer", change)
+    while out is None or out["outcome"] == "waiting":
+        out = lab.tick(wait=60)
+    assert out["outcome"] == "rejected"
+    assert lab.edc.states(lab.edc.tp) == {
+        "supplier": ["COMPLETED"],
+        "buyer": ["TERMINATED"],
+    }
 
 
 def test_settling_starts_when_the_end_was_seen(lab):
@@ -761,7 +778,8 @@ def test_steps_of_a_lost_connector_do_not_crowd_out_a_withdrawal(lab, monkeypatc
             revision=sha(order + product),
             mapping=mapping,
         )
-        args = order, product, pins, {"by": "qa"}, LIFE, lab.clock
+        approval = approve(pins, shell=f"urn:shell:{i}")
+        args = order, product, pins, approval, LIFE, lab.clock
         operations.submit(lab.store, lab.blobs, ORG, *args)
     lab.clock += 1
     lab.withdraw()

@@ -19,6 +19,8 @@ from .operations import (
     current,
     current_epoch,
     enqueue,
+    family,
+    newest,
     open_access,
     record,
     supersede,
@@ -64,6 +66,26 @@ def _stop_publishing(c, org: str, row: dict) -> None:
         raise Conflict("withdrawal requested")
 
 
+def _one_registrar(c, org: str, row: dict, t: int) -> None:
+    """The registry has one entry for all revisions of a product, by its own id.
+
+    Withdrawing one revision while another registers could delete the new entry.
+    """
+    if row["kind"] not in ("discover", "withdraw"):
+        return
+    for rev in family(c, org, row["revision"]):
+        # The steps of one revision already exclude each other.
+        if (
+            rev != row["revision"]
+            and c.execute(
+                "SELECT 1 FROM operations WHERE org=? AND revision=?"
+                " AND kind IN ('discover','withdraw') AND until_at>?",
+                (org, rev, t),
+            ).fetchone()
+        ):
+            raise Conflict("product entry in use")
+
+
 def _one(cur) -> None:
     if getattr(cur, "rowcount", 1) != 1:
         raise Conflict("stale claim")
@@ -97,6 +119,7 @@ def claim(
         if row["until_at"] is not None and int(row["until_at"]) > t:
             raise Conflict("leased")
         _stop_publishing(c, org, row)
+        _one_registrar(c, org, row, t)
         if row["kind"] == "withdraw" and supersede(c, org, row["revision"], t):
             raise Conflict("exchange step still leased")
         fence = int(row["fence"]) + 1
@@ -230,6 +253,31 @@ class Claim:
             )
 
     @_guard
+    def start(self, now: Any) -> None:
+        """Record that the repository is about to be changed.
+
+        A worker that dies after this may leave records that match no package.
+        """
+        t = clock(now)
+        with self.store.tx() as c:
+            row = self.checked(c, t)
+            if row["kind"] != "store":
+                raise Conflict("cannot start")
+            _stop_publishing(c, self.org, row)
+            # ponytail: one writer per organisation, so no other product can take an
+            # identifier between looking and deleting. Lock identifiers if it is slow.
+            if c.execute(
+                "SELECT 1 FROM operations o JOIN events e ON e.org=o.org AND e.id=o.id"
+                " WHERE o.org=? AND o.id<>? AND o.kind='store' AND o.until_at>?"
+                " AND e.event='started'"
+                " AND json_extract(e.details, '$.fence')=o.fence LIMIT 1",
+                (self.org, self.oid, t),
+            ).fetchone():
+                raise Conflict("another package is being written")
+            self._set(c, t, "state=state", ())
+            record(c, self.org, self.oid, t, "started", {"fence": self.fence})
+
+    @_guard
     def prepare(self, intent: dict, now: Any) -> None:
         t = clock(now)
         text = canonical(intent)
@@ -330,4 +378,8 @@ class Claim:
                 succ in ACCESS and withdrawing(c, self.org, row["revision"])
             ):
                 return None
+            if succ == "offer" and newest(
+                c, self.org, row["revision"], succ, self.epoch
+            ):
+                return None  # restored: its offer was made before and still stands
             return enqueue(c, self.org, row["revision"], succ, nxt, self.epoch, t)

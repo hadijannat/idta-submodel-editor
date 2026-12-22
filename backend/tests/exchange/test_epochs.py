@@ -10,7 +10,7 @@ from app.services.exchange import operations as ops
 from app.services.exchange.store import Conflict, sha
 
 from .test_claims import U1, U2, local, neg_for, outbox, remote, row
-from .test_operations import EPOCH, make, parts
+from .test_operations import EPOCH, approve, make, parts
 
 NEXT = sha(b"connector restarted empty")
 WHY = {"supplier": "restarted", "offers": 0}
@@ -22,7 +22,7 @@ def switch(store, epoch=NEXT, now=2000, why=WHY):
 
 def resubmit(store, blobs, now=2000, epoch=NEXT):
     order, product, pins = parts()
-    approval = {"by": "qa", "reason": "connector state lost"}
+    approval = approve(pins, reason="connector state lost")
     return ops.submit(store, blobs, "alpha", order, product, pins, approval, epoch, now)
 
 

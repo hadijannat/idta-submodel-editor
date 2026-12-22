@@ -220,7 +220,7 @@ Run from the root of the checkout with the backend dependencies installed.
 | bound | The remote identity is recorded |
 | confirmed | The result is recorded and the next step is scheduled in the same transaction |
 | conflict, rejected | A worker stopped the step for review, or the provider refused it |
-| superseded | Withdrawal closed the step. This does not prove that an offer was never published |
+| superseded | A withdrawal or a newer approval closed the step. This does not prove that an offer was never published |
 | remote_lost | The connector lost its state and a newer epoch was opened |
 
 - A lease holds owner, fence and end time. Every update compares owner and fence, and an expired lease cannot act.
@@ -270,7 +270,7 @@ The full backend suite also needs DejaVu fonts for the PDF table tests, and a te
 | After the result was recorded | Nothing. The next step was scheduled in the same transaction |
 
 - Every remote change first checks that at least 60 seconds of the lease remain. So does storing received bytes or a receipt. A lease cannot recall a request that was already sent.
-- A step that fails is put back with a fixed reason code. Remote text, tokens and keys are never stored.
+- A step that fails is put back with a fixed reason code. If the answer to a change was lost, it keeps its lease instead, and no reason is recorded. Remote text, tokens and keys are never stored.
 - A negotiation or transfer whose request left no trace stays open. It is given up only when a withdrawal needs it, five minutes have passed and neither connector lists it.
 - The access token is read again by the step that downloads the product. It is never stored.
 
@@ -289,6 +289,8 @@ A connector can end a negotiation or transfer by itself. The worker then ends wh
 
 The two connectors can disagree, because an end that one of them reports may not reach the other. If the supplier ended the item, the step is `rejected` too, and the worker also ends the buyer's transfer. A finished agreement stays with the buyer. Asking again then creates a second agreement, which is one reason why only a person can do it.
 
+One cause is no refusal at all. EDC 0.18.2 answers 409 `already leased` if the buyer's message arrives while the supplier's connector still works on the same item. The buyer's connector takes that as final and ends the negotiation. It was seen in a lab run under heavy load. The error text on the buyer's connector shows it. The worker does not decide this by itself, because a text is no contract.
+
 `operations.retry` lets a person ask again, with a reason. The new request is a separate operation with the next attempt number, and the ended one stays in the history. A request with an unknown outcome cannot be retried.
 
 ### Connector restarts
@@ -306,7 +308,7 @@ Run the tests with simulated services, then the qualification with real ones. Th
     python -m pytest interop/dataspace
     PYTHONPATH=$PWD/backend python interop/dataspace/qualify_durable.py --kit /path/to/kit --output /absolute/new.json
 
-The qualification starts three labs at the same time.
+The qualification runs at most three labs at the same time. `--only` runs one plan.
 
 - `crashes` kills the worker process at each point in the table and drops replies.
 - `lifetimes` races three workers, lets a lease run out, ends a transfer on the supplier's side, restarts one connector and then both, repeats a complete exchange after another restart, and withdraws after only the supplier restarted.
@@ -317,10 +319,69 @@ Use `Lab.ready()` after restarting a connector container, before the first reque
 ### Limits
 
 - The worker reads each connector's list in one request and refuses 1,000 entries or more. A larger connector needs a filter by asset.
-- The offer check accepts only one offer in the supplier's catalogue at a time.
 - One worker acts for both lab participants. A real supplier and buyer each run their own.
 - The connectors keep their state in memory, so a restart loses it.
 - SQLite on one host. PostgreSQL and several hosts belong to DS4.
+
+## DS1g revisions of one product
+
+A new revision has the same shell and submodel identifiers as the one before, but other bytes, another digest and another revision identity. The repository and the registry have one place per identifier, so only one revision can be there at a time. Offers, files, agreements and receipts belong to each revision and stay apart.
+
+### Approval
+
+An approval names who decided, when, the `shell` identifier of the product, the `revision` and the revision it `replaces`. It uses `null` for a new product.
+
+- It is refused as out of date if another decision came in between. Two changes to the same revision can therefore not both win.
+- `null` is refused if the shell is already known, and so is a replacement with another shell. It is also refused while a product from before this version has no approval that names its shell. Approve that product again first, with the right shell: while a wrong one waits for the worker, a new product could take the right one. If it was withdrawn, approve a new revision that replaces it.
+- The worker compares the approved shell with the package before it changes anything. If they differ, the step ends as `conflict` and the approval can be repeated with the right shell. An approval that ended before anything was written, also through a newer approval or a restart, does not reserve the shell it named. A package approved as new by mistake cannot be linked to an existing product afterwards.
+- The newest decision counts even if it failed. After a `conflict`, the next approval names the revision that failed.
+- It counts once. After a connector restart, only the latest approval can be carried out again, unless another product has taken its shell since.
+- To bring back an earlier revision, approve it as the replacement of the present one. It takes its places again, and its offer is not made twice.
+- A withdrawn revision cannot be approved again. A withdrawal also stops a storage step that has not begun to write, and waits for one that has.
+- An approval waits while a worker still writes for the revision being replaced. Steps that have not started are closed as `superseded`.
+
+### What replacing does
+
+| Place | How it changes | After a crash |
+|---|---|---|
+| Repository | BaSyx refuses to overwrite, so the shell and submodels are deleted and the new package is uploaded | The next worker finishes the change or gives the former package back. Until then a reader may find nothing |
+| Registry | One request replaces the entry, and the old revision must no longer be found | Repeating it changes nothing |
+| Offer | The new revision gets its own | As in DS1f.3 |
+
+- Only a revision that this store knows for the same shell is replaced. Anything else under those identifiers is refused.
+- Two products may contain the same submodel identifier. An identifier belongs to the product that is stored with it or has begun to write it, also after a crash and while the place is empty for a moment. The other product waits with the message that another product has these identifiers. If the identifier was taken in the last moment before the step began to write, the step ends as `conflict` and needs a new approval. If an earlier write for the same product was never finished, the step waits instead, because that write has to stay on record. The other product can then not store its next revision until a person approves a revision of the waiting one again.
+- One package is written at a time in each organisation. Otherwise another worker could take an identifier between the check and the deletion.
+- Concepts are shared between products and never deleted. BaSyx keeps its own version of a concept and still reports success, so a package with a differing concept is refused before anything changes.
+- If the repository refuses the new package or cannot return it exactly, the former one is uploaded again and the step ends as `conflict`. Any answer except 408, 429, 502, 503 and 504 counts as a refusal. This also holds if the worker dies in between, because the store records that a change has begun and which package was there. If nothing was there before, the unusable package is removed.
+- An answer such as 503, or none at all, proves no difference. The step waits and tries again. After an internal error of the server, the package is read a second time. A difference that was read without any error counts at once, because a second full read could outlast the lease. In simulations the former package came back as long as one full read took at most 120 seconds. How long a full repository needs has not been measured.
+- If the answer to a change is lost, the step keeps its lease until it runs out. No other worker can then act on the same place while the first request may still be carried out.
+
+### Agreements that already exist
+
+Replacing a revision does not end its offer, agreements or transfers. A buyer still gets the bytes that were agreed, and the receipt names that revision. Withdraw the old revision to end them. That does not touch the entry of the present one. Neither can recall bytes the buyer already has.
+
+Measured with new transfers under an agreement that was already finished:
+
+| Asked after | Transfer | Bytes |
+|---|---|---|
+| The revision was replaced | Starts | 200, the agreed bytes |
+| The revision was withdrawn | Starts, because the connector cannot end a finished agreement | 403, none |
+
+So access ends at the supplier's file, not at the connector. A connector that says `STARTED` does not prove access.
+
+### Verification
+
+`qualify_durable.py --only revisions` replaces a revision while its contract is being fulfilled and kills the worker during the deletion, after the upload and after the registry change. It then brings the first revision back, withdraws the second, restarts all four storage services and both connectors, and exchanges the first revision again.
+
+### Limits
+
+- The repository has a short gap between deletion and upload. Readers that need no gap must use the package itself.
+- Records that belong to no known revision are refused. After an unfinished change, records under the identifiers of the packages it wrote are taken for its leftovers. The worker cannot tell them from records that a system outside this store put there in the meantime. Use one repository per organisation.
+- A product keeps its identifiers as long as its package may be in the repository, also after it was withdrawn, and after a write that was begun and given up. To free one, approve a revision of that product without it. A product whose revisions are all withdrawn needs a new revision for this.
+- If the successor of a withdrawn revision cannot be held, the withdrawn package is put back into the repository. Its registration and offer stay withdrawn.
+- If a revision is withdrawn while it is being brought back, the place may stay empty or half filled. Approve the revision that should stand there once more.
+- The service may carry out a request after the lease has run out. The worker then finds the difference at its next check, but not before.
+- The approval is recorded, not authenticated. Roles and separate approvers belong to DS4.
 
 ## Named gates
 

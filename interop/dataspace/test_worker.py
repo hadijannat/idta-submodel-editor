@@ -132,6 +132,16 @@ class Far:
         return self._remote(name, journal, intent, s["transferId"], result)
 
 
+SHELL = repository.readback.read_product(
+    _load("one-json")[1], "aasx", "3.1"
+).environment["assetAdministrationShells"][0]["id"]
+
+
+def approve(pins, replaces=None, at=1000, shell=SHELL, **more):
+    named = dict(revision=pins["revision"], replaces=replaces, shell=shell)
+    return dict(by="qa", at=at, **named, **more)
+
+
 class Lab:
     def __init__(self, tmp, patch):
         self.clock, self.life = int(time.time()) - 5000, LIFE
@@ -169,7 +179,7 @@ class Lab:
             order,
             product,
             self.pins,
-            {"by": "qa"},
+            approve(self.pins),
             LIFE,
             self.clock,
         )
@@ -334,7 +344,7 @@ def test_a_defect_is_not_hidden_as_a_retry(lab):
 
 
 def test_losing_the_lease_records_nothing(lab, monkeypatch):
-    def slow(*a):
+    def slow(*a, **k):
         lab.clock += W.TTL["store"]
         return {"passed": True}, b""
 
@@ -588,7 +598,7 @@ def test_the_same_revision_can_be_exchanged_again_after_a_restart(lab):
         order,
         product,
         lab.pins,
-        {"by": "qa"},
+        approve(lab.pins),
         NEXT,
         lab.clock,
     )

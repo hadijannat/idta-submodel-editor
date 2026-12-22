@@ -44,16 +44,33 @@ def parts(case="one-json"):
     return order, product, pins
 
 
+def approve(pins, replaces=None, by="qa", at=1000, shell="urn:shell:one-json", **more):
+    return {
+        "by": by,
+        "at": at,
+        "revision": pins["revision"],
+        "replaces": replaces,
+        "shell": shell,
+        **more,
+    }
+
+
 def make(
-    root, case="one-json", org="alpha", now=1000, parent=None, store=None, blobs=None
+    root,
+    case="one-json",
+    org="alpha",
+    now=1000,
+    parent=None,
+    store=None,
+    blobs=None,
+    shell=None,
 ):
     store = store or Store(root.resolve())
     blobs = blobs or Blobs(root.resolve())
     order, product, full = parts(case)
     pins = full
-    oid = ops.submit(
-        store, blobs, org, order, product, pins, {"by": "qa"}, EPOCH, now, parent=parent
-    )
+    approval = approve(pins, parent, shell=shell or f"urn:shell:{case}")
+    oid = ops.submit(store, blobs, org, order, product, pins, approval, EPOCH, now)
     return store, blobs, oid, pins
 
 
@@ -63,7 +80,7 @@ def test_submit_current_revision_history(tmp_path):
     h = ops.history(store, "alpha", pins["revision"])
     op = h["operations"][0]
     assert (op["id"], op["kind"], op["state"]) == (oid, "store", "requested")
-    assert op["intent"] == {"approval": {"by": "qa"}} and op["epoch"] == EPOCH
+    assert op["intent"] == {"approval": approve(pins)} and op["epoch"] == EPOCH
     assert [e["event"] for e in h["events"]] == ["requested"]
     assert oid == ops.opid("alpha", pins["revision"], "store", EPOCH)
 
@@ -74,11 +91,19 @@ def test_replay_idempotent_changed_fields_conflict(tmp_path):
     order, product, _ = parts()
     with pytest.raises(Conflict):
         ops.submit(
-            store, blobs, "alpha", order, product, pins, {"by": "x"}, EPOCH, 1000
+            store,
+            blobs,
+            "alpha",
+            order,
+            product,
+            pins,
+            approve(pins, by="x"),
+            EPOCH,
+            1000,
         )
     with pytest.raises(Conflict, match="epoch is not current"):
         ops.submit(
-            store, blobs, "alpha", order, product, pins, {"by": "qa"}, sha(b"e2"), 1000
+            store, blobs, "alpha", order, product, pins, approve(pins), sha(b"e2"), 1000
         )
     with pytest.raises(Conflict, match="pins mismatch"):
         ops.submit(
@@ -88,7 +113,7 @@ def test_replay_idempotent_changed_fields_conflict(tmp_path):
             order,
             product,
             dict(pins, size=1),
-            {"by": "qa"},
+            approve(pins),
             EPOCH,
             1000,
         )
@@ -97,25 +122,17 @@ def test_replay_idempotent_changed_fields_conflict(tmp_path):
 
 def test_parent_and_wrong_org(tmp_path):
     store, blobs, _, p1 = make(tmp_path)
-    with pytest.raises(Conflict, match="unknown parent"):
-        make(tmp_path, "five-json", parent=sha(b"none"), store=store, blobs=blobs)
-    _, _, _, p2 = make(
-        tmp_path, "five-json", parent=p1["revision"], store=store, blobs=blobs
-    )
-    with pytest.raises(Conflict, match="revision differs"):
-        make(tmp_path, "five-json", store=store, blobs=blobs)
+    same = dict(store=store, blobs=blobs, shell="urn:shell:one-json")
+    with pytest.raises(Conflict, match="unknown revision"):
+        make(tmp_path, "five-json", parent=sha(b"none"), **same)
+    _, _, _, p2 = make(tmp_path, "five-json", parent=p1["revision"], **same)
+    with pytest.raises(Conflict, match="out of date"):
+        make(tmp_path, "five-json", **same)
     with pytest.raises(Conflict, match="unknown revision"):
         ops.revision(store, "beta", p2["revision"])
     assert ops.history(store, "beta", p1["revision"])["operations"] == []
-    with pytest.raises(Conflict, match="unknown parent"):
-        make(
-            tmp_path,
-            "five-json",
-            org="beta",
-            parent=p1["revision"],
-            store=store,
-            blobs=blobs,
-        )
+    with pytest.raises(Conflict, match="unknown revision"):
+        make(tmp_path, "five-json", org="beta", parent=p1["revision"], **same)
 
 
 def test_immutable_bytes_and_fail_closed(tmp_path):
@@ -123,13 +140,13 @@ def test_immutable_bytes_and_fail_closed(tmp_path):
     order, product, full = parts()
     pins = full
     bad = [
-        (bytearray(order), product, pins, {"a": 1}, EPOCH, 1),
-        (order, product, dict(full, extra=None), {"a": 1}, EPOCH, 1),
-        (order, product + b"x", pins, {"a": 1}, EPOCH, 1),
+        (bytearray(order), product, pins, approve(pins, at=1), EPOCH, 1),
+        (order, product, dict(full, extra=None), approve(pins, at=1), EPOCH, 1),
+        (order, product + b"x", pins, approve(pins, at=1), EPOCH, 1),
         (order, product, pins, {}, EPOCH, 1),
-        (order, product, pins, {"a": 1}, "nothex", 1),
-        (order, product, pins, {"a": 1}, EPOCH, -1),
-        (order, product, pins, {"a": 1}, EPOCH, True),
+        (order, product, pins, approve(pins, at=1), "nothex", 1),
+        (order, product, pins, approve(pins, at=1), EPOCH, -1),
+        (order, product, pins, approve(pins, at=1), EPOCH, True),
     ]
     for o, p, pn, ap, ep, now in bad:
         with pytest.raises(Conflict):
@@ -138,7 +155,7 @@ def test_immutable_bytes_and_fail_closed(tmp_path):
         ops.revision(store, "alpha", pins["revision"])
     with pytest.raises(Conflict):
         ops.submit(
-            store, blobs, "alpha", order, product, pins, {"a": 1}, EPOCH, 1, parent="x"
+            store, blobs, "alpha", order, product, pins, approve(pins, "x"), EPOCH, 1
         )
     with pytest.raises(Conflict):
         ops.enqueue(None, "alpha", pins["revision"], "bogus", {}, EPOCH, 1)

@@ -14,6 +14,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
@@ -80,6 +81,7 @@ class Fenced(Transport):
     def __init__(self, inner, claim, now):
         self._container, self._keys = inner._container, inner._keys
         self._inner, self._claim, self._now = inner, claim, now
+        self.unanswered = False  # a change was sent, and nobody knows if it was done
 
     def check(self):
         now = self._now()
@@ -93,7 +95,11 @@ class Fenced(Transport):
     def request(self, method, url, body=b"", headers=None):
         if method != "GET":  # queries sent by POST are held back too: harmless
             self.check()
-        return self._inner.request(method, url, body, headers)
+        try:
+            return self._inner.request(method, url, body, headers)
+        except TransportError:
+            self.unanswered |= method != "GET" and "/lookup/" not in url
+            raise
 
 
 class Confirmed(Durable):
@@ -173,27 +179,70 @@ class Work:
             == (kind, self.row["epoch"], "rejected")
         }
 
-    def descriptor(self):
-        package = repository.readback.read_product(
-            self.blob("productSha256"), "aasx", self.pins["target"]
-        )
-        return registry.descriptor(package.environment, self.revision)
+    def descriptor(self, pins=None):
+        pins = pins or self.pins
+        body = self.site.blobs.get(self.site.org, pins["productSha256"])
+        package = repository.readback.read_product(body, "aasx", pins["target"])
+        return registry.descriptor(package.environment, pins["revision"])
+
+    def relatives(self):
+        site = self.site
+        return operations.relatives(site.store, site.org, self.revision)
 
     def withdrawing(self):
         with self.site.store.tx(False) as c:
             return operations.withdrawing(c, self.site.org, self.revision) is not None
 
 
+@lru_cache(maxsize=256)
+def _identifiers(blobs, org, digest, target):
+    """What a package stores under its own identifiers. Blobs never change."""
+    # ponytail: reads every other package of the organisation once per process. Keep
+    # the identifiers in the store when there are hundreds.
+    _, routes = repository._package(blobs.get(org, digest), target)
+    return frozenset(k for k in routes if k[0] != repository.CONCEPTS)
+
+
 def _store(w):
+    get, org = w.site.blobs.get, w.site.org
+    former = {
+        p["revision"]: (get(org, p["productSha256"]), p["target"])
+        for p in w.relatives()
+    }
+    last, begun = operations.standing(w.site.store, org, w.revision)
+
+    def starting():
+        w.services.check()
+        w.claim.start(w.now())
+
+    def taken():
+        found = set()
+        for p in operations.neighbours(w.site.store, org, w.revision):
+            found |= _identifiers(w.site.blobs, org, p["productSha256"], p["target"])
+        return found
+
     summary, _ = repository.store(
-        w.services, w.blob("productSha256"), w.blob("orderSha256")
+        w.services,
+        w.blob("productSha256"),
+        w.blob("orderSha256"),
+        former=former.values(),
+        shell=w.row["intent"]["approval"].get("shell"),
+        standing=former[last][0] if last in former else None,
+        begun=[former[r][0] if r in former else w.blob("productSha256") for r in begun],
+        taken=taken,
+        starting=starting,
     )
     return summary
 
 
 def _discover(w):
-    wanted = w.descriptor()
-    registry.register(w.services, wanted)
+    wanted, former = w.descriptor(), []
+    for pins in w.relatives():
+        try:
+            former.append(w.descriptor(pins))
+        except registry.RegistryError:
+            pass  # without a valid entry it was never registered
+    registry.register(w.services, wanted, former)
     registry.discover(w.services, wanted)
     registry.verify_denied(w.services, wanted)
     return {
@@ -452,7 +501,7 @@ def _verdict(w, row):
             if x.get("correlationId") == remote
         ]
         pair = next((x for x in theirs if x["@id"] == now.get("correlationId")), {})
-        lost = pair.get("state") == "TERMINATED"
+        lost = pair.get("state") in ("TERMINATED", "COMPLETED")
         over = lost or now.get("state") in ("TERMINATED", "COMPLETED")
         if not over and not (pair and now.get("state") in ("STARTED", "FINALIZED")):
             return None  # still under way
@@ -501,6 +550,10 @@ def _put_back(w, reason, error):
                 return dict(out, outcome=verdict)
             if row["state"] == "prepared":
                 out["reason"] = "outcome-unknown"
+        if w.services.unanswered:
+            # The change may still happen. Nobody else gets these places before the
+            # lease ends.
+            return dict(out, reason="outcome-unknown")
         delay = 15 if w.kind == "withdraw" else min(15 * claim.fence, 300)
         claim.release(w.now(), delay, out["reason"])
     except Conflict:
@@ -514,6 +567,13 @@ def run(site, claim):
     try:
         result = STEPS[w.kind](w)
         return {"outcome": "confirmed", "next": claim.finish(result, w.now())}
+    except repository.Unfaithful as exc:
+        # Trying again would only take the former revision away for a moment each time.
+        try:
+            claim.block(w.now(), "conflict")
+        except Conflict:
+            return {"outcome": "lease-lost", "reason": "repository", "error": str(exc)}
+        return {"outcome": "conflict", "reason": "repository", "error": str(exc)}
     except Waiting as exc:
         return _put_back(w, str(exc), str(exc))
     except tuple(FAILURES) as exc:

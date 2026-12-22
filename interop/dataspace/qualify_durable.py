@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: MPL-2.0
 """Drive whole exchanges with real workers, real services and real crashes.
 
-Usage: python qualify_durable.py --kit KIT [--output FILE]
+Usage: python qualify_durable.py --kit KIT [--output FILE] [--only PLAN]
 
-Every worker is its own process. Three isolated labs run at the same time:
+Every worker is its own process. Each plan has its own isolated lab, and at most three
+run at the same time:
 
 - `crashes`: a worker is killed with SIGKILL, or loses a reply, at each point where a
   step could be repeated or lost. Then a request is prepared but never sent.
 - `lifetimes`: one lease expires in real time, workers race for each step, the supplier
   ends a transfer, and both connectors lose their state in two restarts.
 - `silences`: the supplier stops answering during a negotiation and during a transfer.
+- `revisions`: a second revision replaces the first and is itself replaced, with
+  workers killed during it. Then every service and connector restarts.
 
 Apart from that one lease, waiting is simulated: workers get a clock that starts in the
 past and is moved forward.
@@ -42,7 +45,7 @@ import transfers  # noqa: E402
 import worker as W  # noqa: E402
 from app.services.exchange import claims, operations  # noqa: E402
 from app.services.exchange.material import Blobs  # noqa: E402
-from app.services.exchange.store import Store, canonical, sha  # noqa: E402
+from app.services.exchange.store import Conflict, Store, canonical, sha  # noqa: E402
 from inspection import claims as evidence  # noqa: E402
 from inspection.box import Buyer  # noqa: E402
 from inspection.ledger import Ledger  # noqa: E402
@@ -64,6 +67,8 @@ SHORT = 70  # a lease that really runs out: just above the worker's margin
 CHANGES = {
     "upload": r"POST .*/upload$",
     "register": r"POST .*/shell-descriptors$",
+    "replace entry": r"PUT .*/shell-descriptors/[^/]+$",
+    "remove": r"DELETE .*:8081/(shells|submodels)/[^/]+$",
     "publish": r"POST .*/v3/contractdefinitions$",
     "negotiate": r"POST .*/v3/contractnegotiations$",
     "transfer": r"POST .*/v3/transferprocesses$",
@@ -107,7 +112,7 @@ def arm(fault, wires, log):
             for name, pattern in CHANGES.items():
                 if re.fullmatch(pattern, line):
                     with open(log, "a") as f:
-                        f.write(name + "\n")
+                        f.write(name.replace(" ", "-") + "\n")
             reply = real(method, url, body, headers)
             if where == "reply" and re.search(what, line):
                 strike()
@@ -124,6 +129,9 @@ def arm(fault, wires, log):
         }[what]
         real = getattr(owner, name)
         setattr(owner, name, lambda *a, **k: (real(*a, **k), strike()))
+
+
+COLLISION = "the connectors collided"
 
 
 def work(job):
@@ -194,6 +202,20 @@ def finished(store, revision, job):
 # --- the bench -----------------------------------------------------------------
 
 
+class Counted(Transport):
+    """Counts the requests that change something, and does not send them."""
+
+    def __init__(self, inner):
+        self._container, self._keys = inner._container, inner._keys
+        self.changes = 0
+
+    def request(self, method, url, body=b"", headers=None):
+        if method != "GET":
+            self.changes += 1
+            raise TransportError("this only looks")
+        return super().request(method, url, body, headers)
+
+
 class Bench:
     """One lab with one product revision under exchange at a time."""
 
@@ -218,7 +240,7 @@ class Bench:
         self.behind -= seconds
         need(self.behind > 0, "the simulated clock caught up with the real one")
 
-    def begin(self, case):
+    def begin(self, case, replaces=None):
         self.order = (FIX / f"{case.split('-')[1]}.request.json").read_bytes()
         self.product = (FIX / f"{case}.aasx").read_bytes()
         report = repository.readback.inspect_receipt(self.product, "aasx", self.order)
@@ -228,12 +250,77 @@ class Bench:
         self.ledgers.mkdir(mode=0o700)
         self.changes = self.tmp / f"changes-{case}"
         self.changes.touch()
-        self.submit()
+        self.submit(self.approve(replaces))
 
-    def submit(self):
-        life, by = lifetime(self.containers), {"by": "lab"}
-        args = self.order, self.product, self.pins, by, life, self.now()
+    def approve(self, replaces=None):
+        target = self.pins["target"]
+        got = repository.readback.read_product(self.product, "aasx", target)
+        return {
+            "by": "lab",
+            "at": self.now(),
+            "revision": self.revision,
+            "replaces": replaces,
+            "shell": got.environment["assetAdministrationShells"][0]["id"],
+        }
+
+    def submit(self, approval=None):
+        life, approval = lifetime(self.containers), approval or self.approve()
+        args = self.order, self.product, self.pins, approval, life, self.now()
         return operations.submit(self.store, self.blobs, ORG, *args)
+
+    def use(self, product):
+        """Look at another revision for the same order from here on."""
+        report = repository.readback.inspect_receipt(product, "aasx", self.order)
+        self.product, self.pins = (
+            product,
+            evidence.snapshot(self.order, product, report),
+        )
+        self.revision = self.pins["revision"]
+        return self.revision
+
+    def refused(self, approval, reason):
+        try:
+            self.submit(approval)
+        except Conflict as exc:
+            need(reason in str(exc), f"refused for another reason: {exc}")
+            self.log.append({"refused": reason})
+        else:
+            need(False, f"accepted: {reason}")
+
+    def killed(self, fault):
+        """Work until the fault strikes. Other steps may come first."""
+        for _ in range(6):
+            if (out := self.tick(fault=fault)) == "killed":
+                self.log.append({"fault": fault, "at": self.age()})
+                return self.later(LEASE)
+            need(out[0] and out[0]["outcome"] == "confirmed", f"{fault}: {out}")
+        need(False, f"never struck: {fault}")
+
+    def drain(self):
+        """Work until nothing is due, whichever revision it belongs to."""
+        done = []
+        for _ in range(20):
+            out = self.tick()[0]
+            if out is None:
+                self.log.append({"steps": done, "at": self.age()})
+                return done
+            need(out["outcome"] == "confirmed", f"drain: {out}")
+            done.append(out["kind"])
+        need(False, "never idle")
+
+    def shared(self):
+        """Whether the repository holds this package and the registry names it."""
+        before = Counted(self.services.t)
+        try:
+            repository.store(before, self.product, self.order)
+        except repository.readback.ReadbackError:
+            need(before.changes == 0, "looking changed the repository")
+            return False, self.listed()
+        need(before.changes == 0, "looking changed the repository")
+        return True, self.listed()
+
+    def listed(self):
+        return registry._lookup(self.services.t, self.revision, registry.BUYER) != []
 
     def withdraw(self):
         self.later(W.SETTLE)  # simulated, like every other wait but the first lease
@@ -303,6 +390,9 @@ class Bench:
             self.later(LEASE)
         if not (faults and faults[-1] == "kill call finish"):
             out = self.tick()
+            if out[0] and out[0].get("reason") == "ended" and self.collided(kind):
+                self.again(kind, COLLISION)
+                out = self.tick()
             done = out[0] and (out[0]["kind"], out[0]["outcome"])
             need(done == (kind, "confirmed"), f"{kind}: {out}")
             self.log.append({"step": kind, "outcome": "confirmed", "at": self.age()})
@@ -310,17 +400,25 @@ class Bench:
 
     def together(self, until, workers=3):
         """Let several workers race for every step until one kind is confirmed."""
-        ps = [self.spawn(owner=f"w{n}", until=until) for n in range(workers)]
-        runs = [self.result(p) for p in ps]
-        steps = [s for r in runs for s in r]
+        steps, busy = [], set()
+        for _ in range(3):
+            ps = [self.spawn(owner=f"w{n}", until=until) for n in range(workers)]
+            runs = [self.result(p) for p in ps]
+            steps += [s for r in runs for s in r]
+            busy |= {
+                n for n, r in enumerate(runs) for s in r if s["outcome"] == "confirmed"
+            }
+            ended = {s["kind"] for r in runs for s in r if s.get("reason") == "ended"}
+            if len(ended) != 1 or not self.collided(*ended):
+                break
+            self.again(*ended, COLLISION)
         won = [s["kind"] for s in steps if s["outcome"] == "confirmed"]
         need(len(won) == len(set(won)) and until in won, f"race: {steps}")
-        busy = sum(any(s["outcome"] == "confirmed" for s in r) for r in runs)
         self.log.append(
             {
                 "race": sorted(won),
                 "workers": workers,
-                "successful": busy,
+                "successful": len(busy),
                 "at": self.age(),
             }
         )
@@ -333,7 +431,8 @@ class Bench:
 
     def sent(self):
         lines = self.changes.read_text().split()
-        return {n: lines.count(n) for n in CHANGES if n in lines}
+        names = {n: n.replace(" ", "-") for n in CHANGES}
+        return {n: lines.count(k) for n, k in names.items() if k in lines}
 
     def remote(self):
         """How many contracts and transfers each connector has for this product."""
@@ -369,6 +468,18 @@ class Bench:
             self.later(61)
         need(False, f"{kind} never settled: {out}")
 
+    def collided(self, kind):
+        """Whether the buyer's connector gave up because the supplier's was busy.
+
+        EDC answers 409 while it still holds its own lease on an item, and the sender
+        takes that as final. It is no refusal, but only the text of the error says so.
+        """
+        asset = f"studio-{self.revision}"
+        items = W._assets(self.lab.t, "buyer", W.PATHS[kind], asset)
+        last = max(items, key=lambda x: x["createdAt"], default={})
+        ended = last.get("state") == "TERMINATED"
+        return ended and "already leased" in str(last.get("errorDetail"))
+
     def again(self, kind, because, out=None):
         """The connector ended this request. Nobody asks again until a person does."""
         out = out or self.settle(kind)
@@ -390,11 +501,56 @@ class Bench:
             "reason": "ended by the supplier",
         }
         path = f"{W.TRANSFERS}/{mine['@id']}"
-        t.management("supplier", "POST", f"{path}/terminate", body, expected=(204,))
-        end = time.monotonic() + 30
+        end, busy = time.monotonic() + 30, 0
+        while True:
+            # A connector that still works on the transfer answers 409: ask again.
+            try:
+                t.management("supplier", "POST", f"{path}/terminate", body, (204,))
+                break
+            except TransportError as exc:
+                need("HTTP 409" in str(exc), f"end transfer: {exc}")
+                busy += 1
+            need(time.monotonic() < end, "the transfer could not be ended")
+            time.sleep(0.5)
         while transfers._m(t, "supplier", "GET", path)["state"] != "TERMINATED":
             need(time.monotonic() < end, "the transfer did not end")
             time.sleep(0.5)
+        self.log.append({"endedBySupplier": 1, "busyAnswers": busy})
+
+    def fresh_transfer(self):
+        """What a buyer gets who asks again under the agreement it already has.
+
+        A finished agreement cannot be ended, so its connector may still ask.
+        """
+        t, path = self.lab.t, W.TRANSFERS
+        history = operations.history(self.store, ORG, self.revision)["operations"]
+        agreement = [o["result"] for o in history if o["kind"] == "negotiate"][-1]
+        body = {
+            "@context": dict(transfers.CTX),
+            "@type": "TransferRequest",
+            "counterPartyAddress": transfers.DSP,
+            "contractId": agreement["buyerAgreementId"],
+            "protocol": transfers.PROTO,
+            "transferType": "HttpData-PULL",
+        }
+        made = t.management("buyer", "POST", path, body, expected=(200, 201))
+        item, end = f"{path}/{made['@id']}", time.monotonic() + 30
+        while True:
+            state = transfers._m(t, "buyer", "GET", item)["state"]
+            if state in ("STARTED", "TERMINATED") or time.monotonic() > end:
+                break
+            time.sleep(0.5)
+        out = {"transfer": state, "http": None, "bytes": None}
+        if state == "STARTED":
+            address = f"/v3/edrs/{made['@id']}/dataaddress"
+            token = transfers._m(t, "buyer", "GET", address)["authorization"]
+            product, keys = self.pins["productSha256"], self.lab.root / "keys"
+            proof = delivery.proof(keys, token, self.revision, product)
+            out["http"], _, got = delivery.fetch(t, token, proof)
+            out["bytes"] = got == self.product
+            need(out["bytes"] or self.product not in got, "wrapped product")
+        self.log.append({"freshTransfer": out})
+        return out
 
     def closed(self):
         """Nothing about this revision can be found, offered or fetched any more."""
@@ -436,7 +592,7 @@ class Bench:
         }
 
 
-ONCE = {n: 1 for n in CHANGES}
+ONCE = {n: 1 for n in CHANGES if n not in ("replace entry", "remove")}
 
 
 def crashes(b):
@@ -469,13 +625,10 @@ def crashes(b):
         need(set(got["remote"].values()) == {1}, f"objects: {got['remote']}")
         need(got["receipts"] == {"supplier": 1, "buyer": 1}, "receipts")
 
-        # A request that was prepared but never sent. The repository step is recorded
-        # without running it: this package has the same identifiers as the last one.
-        b.begin("five-json")
-        k = claims.claim(
-            b.store, ORG, b.submit(), "setup", lifetime(b.containers), b.now()
-        )
-        k.finish({"setup": True}, b.now())
+        # A request that was prepared but never sent. This package has the identifiers of
+        # the last one, so it is approved as its replacement.
+        b.begin("five-json", b.revision)
+        b.step("store")
         b.step("discover")
         b.step("offer")
         need(b.tick(fault="kill call prepare") == "killed", "prepare")
@@ -631,8 +784,16 @@ def silences(b):
             spare = b.spares(path)
             need(set(spare) <= set(W.OVER), f"spare: {spare}")
             need(kind == "negotiate" or "FINALIZED" not in spare, "transfer state")
-            live = W._assets(b.lab.t, "buyer", path, asset)
-            live = [x for x in live if x["state"] != "TERMINATED"]
+            gone = {
+                x["@id"]
+                for x in W._assets(b.lab.t, "supplier", path, asset)
+                if x["state"] == "TERMINATED"
+            }
+            live = [
+                x
+                for x in W._assets(b.lab.t, "buyer", path, asset)
+                if x["state"] != "TERMINATED" and x.get("correlationId") not in gone
+            ]
             need(len(live) == 1, f"in use: {live}")
             b.log.append({"inUse": 1, "spare": spare})
         b.together("inspect")
@@ -644,6 +805,108 @@ def silences(b):
         need(got["sent"]["transfer"] == asked["transfer"], "transfers")
         need(got["receipts"] == {"supplier": 1, "buyer": 1}, "receipts")
         return got
+
+
+def changed(product, order, postcode):
+    """The same product, one value different: same identifiers, another revision."""
+    rb = repository.readback
+    target = rb.inspect_receipt(product, "aasx", order)["target"]
+    got = rb.read_product(product, "aasx", target)
+    todo, found = [got.environment["submodels"]], 0
+    while todo:
+        x = todo.pop()
+        if isinstance(x, dict):
+            if x.get("idShort") == "PostalCode":
+                x["value"], found = postcode, found + 1
+            todo += x.values()
+        elif isinstance(x, list):
+            todo += x
+    need(found == 1, f"{found} postal codes")
+    return rb.pack(rb.serialize(got.environment, "json", target), "json", got.parts)
+
+
+def revisions(b):
+    with Buyer(b.kit, (FIX / "json.request.json").read_bytes()) as b.buyer:
+        b.begin("one-json")
+        one, first = b.product, b.revision
+        two = changed(one, b.order, "52070")
+        approved = operations.history(b.store, ORG, first)["operations"][0]
+        approved = approved["intent"]["approval"]
+        b.together("transfer")
+
+        # The second revision is approved while the first contract is being fulfilled.
+        second = b.use(two)
+        need(second != first, "same revision")
+        b.submit(b.approve(first))
+        b.killed("kill reply DELETE .*:8081/(shells|submodels)/")
+        b.killed("kill reply POST .*/upload$")
+        b.killed("kill reply PUT .*/shell-descriptors/")
+        b.drain()
+        need(b.shared() == (True, True), "the second revision is not in place")
+        need(b.closed() is False, "the second offer should be live")
+        need(b.receipts() == {"supplier": 2, "buyer": 2}, "receipts")
+        need(b.states()["inspect"] == ["confirmed"], "second receipt")
+        b.use(one)
+        need(b.shared() == (False, False), "the first revision is still in place")
+        need(b.states()["inspect"] == ["confirmed"], "first receipt")
+        need(b.remote()["buyer transfer"] == 1, "the first contract was cut off")
+        # The agreement was not ended by the replacement. It still gives its bytes.
+        need(b.fresh_transfer()["bytes"] is True, "the first agreement was cut off")
+        history = operations.history(b.store, ORG, first)
+        b.refused(approved, "out of date")
+        b.use(changed(one, b.order, "10115"))
+        b.refused(b.approve(first), "out of date")
+        need(operations.history(b.store, ORG, first) == history, "history changed")
+
+        # Back to the first one. Its offer still stands, so it is not made again.
+        b.use(one)
+        back = b.approve(second)
+        b.submit(back)
+        need(b.drain() == ["store", "discover"], "more than the shared places")
+        need(b.shared() == (True, True), "the first revision is not back")
+        b.use(two)
+        need(b.shared() == (False, False), "the second revision is still in place")
+
+        # Withdrawing the second one must not touch what now belongs to the first.
+        b.withdraw()
+        need(b.drain() == ["withdraw"], "withdrawal")
+        need(b.closed(), "the second revision is still reachable")
+        late = b.fresh_transfer()
+        need(late["bytes"] is not True and late["http"] != 200, f"late: {late}")
+        b.use(one)
+        need(b.shared() == (True, True), "the withdrawal removed the first revision")
+        need(b.closed() is False, "the withdrawal closed the first offer")
+
+        for role in ("mongo", "basyx", "postgres", "dtr"):
+            b.services.restart(role)
+        need(b.shared() == (True, True), "the services lost the product")
+        b.log.append({"servicesRestarted": 4, "at": b.age()})
+
+        # Both connectors lose everything. The last decision goes on without a new one.
+        for c in b.containers:
+            runtime.docker(["restart", c])
+        b.lab.ready()
+        need(preflight.verify(b.lab.t).get("ok") is True, "restart")
+        need(set(b.remote().values()) == {0}, "state survived the restart")
+        need(b.tick(adopt=True) == [{"adopted": []}], "completed work given up")
+        b.refused(approved, "out of date")
+        b.submit(back)
+        b.drain()
+        need(b.shared() == (True, True) and b.closed() is False, "not live again")
+        need(b.receipts() == {"supplier": 3, "buyer": 3}, "receipts")
+        b.use(two)
+        need(b.closed(), "the withdrawn revision came back")
+        b.refused(b.approve(first), "withdrawn")
+        got = {"second": b.states(), "receipts": b.receipts()}
+        b.use(one)
+        got |= {"first": b.states(), "sent": b.sent(), "log": b.log}
+        need(got["sent"]["upload"] == 3 and got["sent"]["register"] == 1, "stored")
+        need(got["sent"]["publish"] == 3, f"offers: {got['sent']}")
+        need(got["sent"]["negotiate"] == got["sent"]["transfer"] == 3, "contracts")
+        return got
+
+
+PLANS = {p.__name__: p for p in (crashes, lifetimes, silences, revisions)}
 
 
 def bench(plan, kit):
@@ -665,11 +928,11 @@ def bench(plan, kit):
                 storage.close()
 
 
-def main(kit, output):
+def main(kit, output, only=None):
     started = time.monotonic()
-    plans = (crashes, lifetimes, silences)
+    plans = [only] if only else PLANS
     with ThreadPoolExecutor(3) as pool:
-        runs = {p.__name__: pool.submit(bench, p, kit) for p in plans}
+        runs = {n: pool.submit(bench, PLANS[n], kit) for n in plans}
     failed = [str(r.exception()) for r in runs.values() if r.exception()]
     if failed:
         raise SystemExit("\n".join(failed))
@@ -697,10 +960,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--kit", type=Path)
     p.add_argument("--output")
+    p.add_argument("--only", choices=PLANS)
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = p.parse_args()
     if a.worker:
         work(json.load(sys.stdin))
     else:
         need(a.kit is not None, "--kit is required")
-        main(a.kit.resolve(), a.output)
+        main(a.kit.resolve(), a.output, a.only)

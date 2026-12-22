@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Reconcile and verify a single buyer-restricted EDC 0.18.2 offer."""
+"""Reconcile and verify one buyer-restricted EDC 0.18.2 offer among others."""
 
 import re
 import base64
@@ -9,6 +9,8 @@ from preflight import CTX, DSP, CAT_REQ
 from transport import TransportError, strict_loads
 
 _HEX = re.compile(r"[0-9a-f]{64}")
+# Without a limit the connector lists 50 offers and does not say that there are more.
+_PAGE = 1000
 
 
 class OfferError(ValueError):
@@ -232,6 +234,11 @@ def _dist(d):
     )
 
 
+def _one_of(ours, d):
+    """Whether an entry names this revision anywhere. A contradiction is refused later."""
+    return any(a == b for a, b in zip(ours, map(d.get, ("@id", "id", "edc:revision"))))
+
+
 def catalog_offer(cat, revision, product):
     spec = specifications(revision, product)
     asset, cdef = spec["assets"]["@id"], spec["contractdefinitions"]["@id"]
@@ -256,7 +263,11 @@ def catalog_offer(cat, revision, product):
     )
     ds = cat.get("dataset", [])
     ds = [ds] if isinstance(ds, dict) else ds
-    _need(isinstance(ds, list), "dataset")
+    _need(isinstance(ds, list) and len(ds) < _PAGE, "dataset")
+    _need(all(isinstance(d, dict) and isinstance(d.get("@id"), str) for d in ds), "id")
+    # The supplier offers other products and revisions as well.
+    ours = asset, asset, revision
+    ds = [d for d in ds if _one_of(ours, d)]
     if not ds:
         return None
     d = _one(ds, "exactly one dataset")
@@ -274,9 +285,7 @@ def catalog_offer(cat, revision, product):
         ),
         "dataset keys",
     )
-    _need(
-        d["@id"] == asset and d["id"] == asset and d["@type"] == "Dataset", "dataset id"
-    )
+    _need(d["@id"] == d["id"] == asset and d["@type"] == "Dataset", "dataset id")
     _need(
         d["edc:sha256"] == product
         and d["edc:revision"] == revision
@@ -335,12 +344,15 @@ def read(t, kind, want) -> bool:
 
 
 def _catalog(t, role, revision, product):
-    cat = t.management(role, "POST", "/v3/catalog/request", CAT_REQ, expected=(200,))
+    req = dict(CAT_REQ, querySpec={"@type": "QuerySpec", "limit": _PAGE})
+    cat = t.management(role, "POST", "/v3/catalog/request", req, expected=(200,))
     _need(isinstance(cat, dict), f"{role}: catalog")
     if role == "denied":
         c = dict(cat)
         c.setdefault("dataset", [])
-        _need(catalog_offer(c, revision, product) is None, "denied sees offer")
+        # Not only this offer: this participant may see none at all.
+        _need(c["dataset"] == [], "denied sees offer")
+        catalog_offer(c, revision, product)
         return None
     return catalog_offer(cat, revision, product)
 

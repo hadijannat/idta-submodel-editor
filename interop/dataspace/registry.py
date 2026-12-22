@@ -280,21 +280,36 @@ def _get(t, sid, bpn):
     return _load(raw)
 
 
-def register(t, wanted):
+def register(t, wanted, former=()):
+    """Create our entry, or replace the one of a `former` revision of this product.
+
+    The registry has one entry per shell. It replaces it in one step, so a buyer sees
+    either the old entry or the new one.
+    """
     if not _valid(wanted) or not _match(wanted, wanted):
         raise RegistryError("invalid revision binding")
     cur = _get(t, wanted["id"], OWNER)
-    if cur is not None:
-        if _match(cur, wanted):
-            return cur
-        raise RegistryError("conflicting descriptor exists; refusing to replace")
-    st, _, _ = t.request("POST", f"{BASE}/shell-descriptors", _dump(wanted), _hd(OWNER))
-    if st != 201:
-        raise RegistryError(f"POST descriptor -> HTTP {st}")
-    back = _get(t, wanted["id"], OWNER)
-    if not _match(back, wanted):
-        raise RegistryError("read-back verification failed")
-    return back
+    if not _match(cur, wanted):  # unless an earlier attempt did it
+        if cur is not None:
+            if not any(_match(cur, f) for f in former):
+                raise RegistryError(
+                    "conflicting descriptor exists; refusing to replace"
+                )
+            url = f"{BASE}/shell-descriptors/{_b64(wanted['id'])}"
+            st, _, _ = t.request("PUT", url, _dump(wanted), _hd(OWNER))
+            if st != 204:
+                raise RegistryError(f"PUT descriptor -> HTTP {st}")
+        else:
+            url = f"{BASE}/shell-descriptors"
+            st, _, _ = t.request("POST", url, _dump(wanted), _hd(OWNER))
+            if st != 201:
+                raise RegistryError(f"POST descriptor -> HTTP {st}")
+        cur = _get(t, wanted["id"], OWNER)
+        if not _match(cur, wanted):
+            raise RegistryError("read-back verification failed")
+    if any(_lookup(t, _rev(f), BUYER) for f in former):
+        raise RegistryError("BUYER lookup still returns the replaced revision")
+    return cur
 
 
 def _lookup(t, rev, bpn):
