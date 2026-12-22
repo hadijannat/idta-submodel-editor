@@ -1,6 +1,6 @@
 # Operate the Exchange
 
-This page is for the person who runs the [exchange with a buyer](../features/supplier-exchange.md). It covers where records are kept, backup, restore, password changes and recovery.
+This page is for the person who runs the [exchange with a buyer](../features/supplier-exchange.md). It covers where records are kept, backup, restore, password changes and recovery. [Run the Exchange Worker](exchange-worker.md) explains how to install the worker itself.
 
 ## Where the records are
 
@@ -92,7 +92,7 @@ What was decided after the last backup is lost with the database, so the interva
 
 The command refuses a target that already holds an exchange. It compares every digest and replays each history before it writes anything. A backup from SQLite can be restored into PostgreSQL and the other way round.
 
-**If the backup is older than the connectors.** The connectors may still hold offers or contracts that the restored history does not know. The worker does not adopt them. Restart both connectors, then let the worker register their new lifetime. Nothing is published by itself then: an approver chooses **Publish approved revision** for each product. Receipts that the buyer signed in between stay valid, but this history no longer lists them.
+**If the backup is older than the connectors.** The connectors may still hold offers or contracts that the restored history does not know. The supplier's worker compares both and does nothing while they differ. The buyer's worker notices a contract that its connector lacks. One that its records lack shows as a step that waits with `connector`. Give the connector an empty database and run [`adopt`](exchange-worker.md#when-a-connector-restarts). Nothing is published by itself then: an approver chooses **Publish approved revision** for each product. Receipts that the buyer signed in between stay valid, but this history no longer lists them.
 
 ## Change the password
 
@@ -103,7 +103,7 @@ Every transaction reads the file again, so nothing has to be restarted. In betwe
 
 ## Change the keys of a connector or the registry
 
-This was rehearsed in the laboratory while a contract was open, on one host and without a partner. Plan an interruption, because these services read their keys only at start.
+This was rehearsed in the laboratory while a contract was open, on one host and without a partner. The connectors had databases. Plan an interruption, because these services read their keys only at start.
 
 **Registry password.** Change it in the database, give the registry the new one and restart it. In between, steps that need the registry wait and are tried again. Its entries stay.
 
@@ -111,12 +111,12 @@ This was rehearsed in the laboratory while a contract was open, on one host and 
 
 1. Agree on a time with every partner. Each connector of the laboratory knows one key for each partner. Your requests are refused until both sides have started with the new one, whoever begins.
 2. Write the new keys, pass on the new public key and restart both connectors.
-3. Give the worker the new management key.
-4. Try the old keys. The management address and the download must refuse them. Access that was given under the old transfer key ends too.
+3. Give each worker the new management key of its connector, and the buyer's worker the new key for downloads. It reads them for every request.
+4. Try the old keys. The management address and the download must refuse them.
 
-The connectors of the laboratory keep their contracts in memory and forget them at the restart. The worker then stops, until someone registers the new lifetime as after a restore. An approver chooses **Publish approved revision** again.
+Contracts stay. Access that was given under the old transfer key ends, so a buyer who has not downloaded yet needs a new transfer. The buyer's `receive` step ends as `rejected` after five minutes. A person then runs `again REVISION transfer`.
 
-This worker does not support a connector that keeps its contracts across a restart. It stops, and the new lifetime is refused as long as the connector still lists them.
+A connector without a database forgets its contracts at the restart. The worker then stops until someone runs `adopt`, and an approver publishes each product again.
 
 The key that signs a buyer's receipts belongs to the buyer. Changing it was not rehearsed. Keep the old public key as long as its receipts have to be checked.
 
@@ -149,7 +149,8 @@ The steps contain the identifiers of the contract negotiation, agreement and tra
 | `Exchange store unavailable`, answer 503 | The database cannot be reached, or its tables differ | Check the settings and run `prepare` again, which names a difference |
 | A step waits with `store-busy` | Another process held the database for too long, or the connection was lost | Nothing. The step is tried again |
 | A step waits with `outcome-unknown` | A request may have been sent, and nobody can prove it | Wait for the reconciliation. If the request never appears, only a withdrawal ends it |
-| A step is `rejected` | A connector ended the request | Read the reason in the connector, then ask again with a reason |
+| A step is `rejected` | A connector ended the request or the transfer, or refused the download | Read the reason in the connector, then ask again with a reason |
+| The worker says `not-adopted` | Its connector lost its records | See [When a connector restarts](exchange-worker.md#when-a-connector-restarts) |
 | `material_missing` | A stored file is gone | Restore it from a backup |
 | `material_mismatch` | A stored file was changed | Move it away and restore it from a backup |
 

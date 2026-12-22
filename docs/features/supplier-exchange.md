@@ -68,7 +68,7 @@ Publishing an approved revision again repeats the decision of the approver who m
 - Copies that the buyer already has stay with the buyer. The registry entry stays until you withdraw the revision.
 - These are the only two forms. They are set here and not in the Policy Builder. Its other rules, such as a purpose, a start time or parts of a product, have no counterpart in the connectors. The server refuses each of them by name and never leaves one out silently.
 
-With real connectors, **Discoverable**, **Offered** and **Withdrawn** also say what a third participant without rights got when it asked.
+Studio shows what your own worker did and saw. It cannot ask as another company, so it says nothing about what others see. That only the recipient finds the product and its offer was tested in the lab with a third participant.
 
 ## Change or withdraw a product
 
@@ -93,7 +93,7 @@ A changed product is a new revision and needs its own proposal and approval. The
 - Studio keeps the token in memory only. Reloading the page or **Forget sign-in** removes it.
 - Requests have up to 36 MB. A proxy in front of the server must allow that on `/api/exchange/`.
 
-The [laboratory notes](https://github.com/hadijannat/idta-submodel-editor/blob/main/interop/dataspace/README.md) describe the worker, recovery and known limits.
+[One worker for each side](../reference/exchange-worker.md) shows how a supplier and a buyer each set up and run their own worker. The [laboratory notes](https://github.com/hadijannat/idta-submodel-editor/blob/main/interop/dataspace/README.md) describe recovery and known limits.
 
 ## Limits
 

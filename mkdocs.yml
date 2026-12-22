@@ -52,6 +52,7 @@ nav:
       - Guided IDTA templates: reference/studio-guides.md
       - Configuration: reference/configuration.md
       - Operate the Exchange: reference/exchange-operations.md
+      - Run the Exchange Worker: reference/exchange-worker.md
       - API Endpoints: reference/api-endpoints.md
       - Element Types: reference/element-types.md
       - Template Coverage Audit: reference/template-coverage-audit.md

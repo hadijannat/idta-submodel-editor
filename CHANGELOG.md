@@ -8,8 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Supplier exchanges can give access until a fixed time. The supplier's connector then refuses offers, contracts, transfers and downloads. The screen also shows what a participant without rights got. [Terms of access](docs/features/supplier-exchange.md#terms-of-access)
+- Supplier exchanges can give access until a fixed time. The supplier's connector then refuses offers, contracts, transfers and downloads. [Terms of access](docs/features/supplier-exchange.md#terms-of-access)
 - A product with a type identifier can be passed on as a [Catena-X part type](docs/reference/catena-x-part-type.md). The review in Supplier Studio shows it, names the values of the asset and its elements that the model cannot hold, and saves the file. This is no claim of Catena-X compliance
+- Supplier and buyer each run [their own exchange worker](docs/reference/exchange-worker.md) with its own settings, keys, records and connector. It goes on with open contracts after a restart of a connector that has a database. The buyer's inspection runs as a separate program
 - Supplier exchanges can keep their records in PostgreSQL. A command saves and restores database and files. It can keep a series of backups for a timer and fails when the newest one is too old. `/metrics` shows whether steps wait. [Operating an exchange](docs/reference/exchange-operations.md)
 - [Licensed ECLASS and IEC CDD releases](docs/features/semantic-lookup.md) can be searched, compared and cited in Supplier Studio and the Classic Editor. Only the identifier enters the product
 - [Offline buyer inspection](docs/reference/offline-inspection.md) as a private Python wheel. `idta-smt inspect` uses the same original-order checks as Supplier Studio and ships the pinned guides and an outcome schema.

@@ -194,7 +194,7 @@ The buyer probe runs in the digest-pinned Python image with `--network=none`, a 
 
 ### Exit codes
 
-- Probe exit 0 means success and exit 3 means a refusal. The qualification controls require specific reasons (`received-digest` or `pins-mismatch`). Any other exit fails the run.
+- Probe exit 0 means success and exit 3 means a refusal. The qualification controls require specific reasons (`received-digest`, `pins-mismatch` or `order-not-held`). Any other exit fails the run.
 - The script prints `{"ok": true, "output": …}` on success. Any failed check stops the run with a named reason.
 
 ### Checks
@@ -277,73 +277,93 @@ Run from the root of the checkout with the backend dependencies installed.
 
 The full backend suite also needs DejaVu fonts for the PDF table tests, and a temporary directory outside the checkout for the private dictionary tests.
 
-## DS1f.3 durable connector worker
+## DS1f.3 durable connector workers
 
-[worker.py](worker.py) runs the recorded operations against the lab's real services. A worker claims one due step, does it, and records what it observed. Any worker can take over after a crash.
+Supplier and buyer each have a worker with its own connector, store, keys and settings. [worker.py](worker.py) holds what both share, [supplier.py](supplier.py) and [buyer.py](buyer.py) the steps of each side. [exchange_worker.py](exchange_worker.py) is the command that runs one of them. The [guide](../../docs/reference/exchange-worker.md) explains its settings.
+
+A worker claims one due step, does it, and records what it observed. Any worker of the same side can take over after a crash.
+
+### Who does what
+
+A worker calls the management address of its own connector only. It learns what the partner did from that connector, the registry, the catalogue and the receipt.
+
+| Step | Supplier | Buyer |
+|---|---|---|
+| `store`, `discover`, `offer` | Stores, registers and offers the approved revision | Records the revision that the registry and the catalogue show, once a person has ordered it |
+| `negotiate`, `transfer` | Records the request that its connector received | Sends the request and records the answer |
+| `receive` | Records which transfer the receipt names | Downloads the file and compares its digest |
+| `inspect` | Compares the receipt with its own records and accepts it | Has the file inspected, sends the signed receipt and waits until it is accepted |
+| `withdraw` | Closes every way to the file | Ends its own transfers and removes their addresses |
 
 ### Taking over
 
 | Lost at | What the next worker does |
 |---|---|
 | Before the request was recorded | Runs the step |
-| After it was recorded, before a reply | Lists the remote objects and adopts the one it finds. It never sends the request again |
+| After it was recorded, before a reply | Lists the objects on its own connector and adopts the one it finds. It never sends the request again |
 | After the remote identity was recorded | Reads that object and continues |
 | After the result was recorded | Nothing. The next step was scheduled in the same transaction |
 
 - Every remote change first checks that at least 60 seconds of the lease remain. So does storing received bytes or a receipt. A lease cannot recall a request that was already sent.
-- A step that fails is put back with a fixed reason code. If the answer to a change was lost, it keeps its lease instead, and no reason is recorded. Remote text, tokens and keys are never stored.
-- A negotiation or transfer whose request left no trace stays open. It is given up only when a withdrawal needs it, five minutes have passed and neither connector lists it.
+- A step that fails is put back with a fixed reason code. If the answer to a change in the repository or the registry was lost, it keeps its lease instead, and no reason is recorded. A change on the connector is repeated or looked up, so its lease is given back. Remote text, tokens and keys are never stored.
+- A negotiation or transfer whose request left no trace stays open. It is given up only when a withdrawal needs it, five minutes have passed and the buyer's connector does not list it.
 - The access token is read again by the step that downloads the product. It is never stored.
 
 ### One request, several supplier items
 
 The buyer's connector sends a request again when it gets no answer. If the supplier was silent for a while, it may then process several copies and start one negotiation or transfer for each. The lab showed this on EDC 0.18.2 after 60 to 90 seconds of silence. The outcome differs from run to run.
 
-- The real item is the one whose identity the buyer's connector names. The worker uses it only when every other item for that request has ended.
-- The worker asks the supplier's connector to end the others, and reads them back.
-- A finished agreement or transfer cannot be ended. The worker counts it as over and does not use it.
-- If the supplier's connector keeps refusing to end an item, the step waits and says `ended`. Restart both connectors and use `adopt`.
+- **Negotiation.** The supplier's worker uses the finished agreement and ends the other copies. A finished agreement cannot be ended.
+- **Transfer.** The supplier cannot know which copy the buyer uses. Its worker waits for the receipt, which names it, and only then ends the others. EDC passes that end on to the buyer's connector, which ends the buyer's transfer too. Ended earlier, it could cut off the download. A running transfer that began before a recorded one never takes its place. The connector shows only when a transfer last changed. Once one has ended, the worker no longer compares its age. A late copy of an older request looks newer than it is. Our buyer therefore waits before it asks again. The supplier does not rely on that: a receipt decides which transfer counted.
 
 ### Asking again
 
-A connector can end a negotiation or transfer by itself. The worker then ends what the supplier still runs for that request, waits two minutes for late copies and checks again. Only then is the step `rejected`, and nothing repeats it. In this lab a signed connector request is refused after 65 seconds. The rest allows for 30 seconds between two workers' clocks and a reserve.
+A connector can end a negotiation or transfer by itself. The buyer's worker then waits two minutes for late copies and checks again. Only then is the step `rejected`, and nothing repeats it. In this lab a signed connector request is refused after 65 seconds. The rest allows for 30 seconds between two clocks and a reserve.
 
-The two connectors can disagree, because an end that one of them reports may not reach the other. If the supplier ended the item, the step is `rejected` too, and the worker also ends the buyer's transfer. A finished agreement stays with the buyer. Asking again then creates a second agreement, which is one reason why only a person can do it.
+`operations.retry` lets a person ask again, with a reason. The new request is a separate operation with the next attempt number, and the former one stays in the history. A request with an unknown outcome cannot be repeated. A transfer can also be repeated under a contract that still stands, for example when the download was refused for five minutes because the supplier has new keys. The supplier's worker sees the new request on its connector and follows it.
 
-One cause is no refusal at all. EDC 0.18.2 answers 409 `already leased` if the buyer's message arrives while the supplier's connector still works on the same item. The buyer's connector takes that as final and ends the negotiation. It was seen in a lab run under heavy load. The error text on the buyer's connector shows it. The worker does not decide this by itself, because a text is no contract.
+One cause is no refusal at all. EDC 0.18.2 answers 409 `already leased` if the buyer's message arrives while the supplier's connector still works on the same item. The buyer's connector takes that as final and ends the negotiation. It was seen in lab runs under heavy load. The error text on the buyer's connector shows it. The worker does not decide this by itself, because a text is no contract.
 
-`operations.retry` lets a person ask again, with a reason. The new request is a separate operation with the next attempt number, and the ended one stays in the history. A request with an unknown outcome cannot be retried.
+### Receipts
+
+[receipts.py](receipts.py) is the only direct way between the two workers. The supplier opens one HTTPS address. It keeps a receipt if the pinned key of the buyer signed it just now, and its worker compares it with its own records before it accepts it. A refusal never says why. If the buyer's connector lost its records and the buyer fetches the product again, the supplier accepts the second receipt too, after it has compared it with the transfer and the agreement on its connector. The first record stays as it is. The same holds for a receipt that arrives after the records have moved on to a newer transfer. A receipt that nothing proves is kept, never accepted, and reported as `receipt-unmatched`. [inspector.py](inspector.py) runs the buyer's inspection as a service of its own, since the worker may start no container.
 
 ### Connector restarts
 
-The epoch is the digest of the container identities and start times of both connectors. `adopt` opens a new one after a restart. It is refused while either connector still holds work of ours, so a pair with only one restarted connector is not used.
+The worker leaves a mark on its own connector: an asset without an offer ([lifetime.py](lifetime.py)). The mark ends when the connector loses its state, and only then does the worker stop until a person runs `adopt`. That is refused while the connector still lists work of ours. The partner's worker does not notice any of this.
+
+`Lab(root, databases=True)` gives each connector a PostgreSQL database. The mark, offers, contracts and transfers then survive a restart. [VaultExtension.java](connector/src/main/java/lab/exchange/VaultExtension.java) keeps the buyer's access tokens in a private file, because EDC otherwise holds them in memory and the transfer would be useless after a restart. After every start, the supplier's download refuses proofs that were issued before it, since the list of used ones was in memory.
+
+The mark cannot show that an older copy of the database was put back. The worker therefore compares what the connector lists with its records: the supplier its offers and open contracts, the buyer its open contracts. It does nothing if one is missing, if an offer is there that should not be, or if they cannot be compared.
 
 ### Withdrawal
 
-Withdrawal retires the delivery marker, withdraws the offer, ends the transfers and removes the registration. One part that fails does not keep another part open. It ends every transfer and open negotiation of the revision, including any the store has no record of. It also ends the buyer's transfers and removes their addresses when the supplier no longer knows them, for example after only the supplier restarted. It is confirmed only when every part is verified, no earlier step is unreconciled and two minutes have passed since the last connector request was answered. Access is closed at once, and the wait only delays the confirmation. It cannot recall bytes the buyer already has.
+The supplier's withdrawal retires the delivery marker, withdraws the offer, ends the transfers and open negotiations of the revision and removes the registration. One part that fails does not keep another part open. It does not need the buyer's worker or connector. It is confirmed only when every part is verified, no earlier step is unreconciled and two minutes have passed since everything was closed. Access is closed at once, and the wait only delays the confirmation. It cannot recall bytes the buyer already has. The buyer cleans up its own connector when it gives a revision up.
 
 ### Verification
 
-Run the tests with simulated services, then the qualification with real ones. The second needs the preloaded images and the kit from DS1e.
+Run the tests with simulated services, then the qualification with real ones. The second needs the preloaded images, the kit from DS1e and macOS, whose `sandbox-exec` restricts each worker process.
 
     python -m pytest interop/dataspace
     PYTHONPATH=$PWD/backend python interop/dataspace/qualify_durable.py --kit /path/to/kit --output /absolute/new.json
 
-The qualification runs at most three labs at the same time. `--only` runs one plan.
+[bench.py](bench.py) sets up the two companies. Each worker process can open neither the other company's folder nor Docker, and can use only its own port. Behind that port, a list says which services this company may reach, and every change is counted there. The first plan tries the forbidden ways and records each refusal. `--only` runs one plan.
 
-- `crashes` kills the worker process at each point in the table and drops replies.
-- `lifetimes` races three workers, lets a lease run out, ends a transfer on the supplier's side, restarts one connector and then both, repeats a complete exchange after another restart, and withdraws after only the supplier restarted.
+- `crashes` kills the worker process at each point in the table on both sides and drops replies. The supplier withdraws while no process of the buyer runs.
+- `lifetimes` uses connectors without a database. It races three workers on each side, lets a lease run out, ends a transfer on the supplier's side, and takes the records from the supplier's connector, from the buyer's and from both.
 - `silences` pauses the supplier for 75 seconds during a negotiation and during a transfer.
-- `rotation` changes the database password of the registry and every key of both connectors while a contract is open. It then tries the old management keys, the buyer's old signing key and the supplier's old transfer key, and each is refused. The contract is lost with the connectors' memory, and the approved revision is exchanged again.
+- `restarts` uses connectors with a database and the installed command in real time. It kills connectors and workers during the negotiation, the transfer and before the download, finishes under the same contract, puts an older copy of the supplier's database back and shows the way out.
+- `rotation` changes the database password of the registry and every key of both connectors while a contract is open. It then tries the old management keys, the buyer's old signing key and the supplier's old transfer key, and each is refused. The exchange is finished under the same contract with a new transfer.
 
 Use `Lab.ready()` after restarting a connector container, before the first request. In 3 of 300 starts that were polled from the beginning, the polled health address kept answering 404 on a working connector. None of 300 starts showed this when the connector's own ready message came first. A container health check that polls during the start can meet the same problem.
 
 ### Limits
 
-- The worker reads each connector's list in one request and refuses 1,000 entries or more. A larger connector needs a filter by asset.
-- One worker acts for both lab participants. A real supplier and buyer each run their own.
-- The connectors keep their state in memory, so a restart loses it. The worker depends on that: it treats every restart as a new lifetime and refuses it while a connector still lists work of ours. With connectors that keep their contracts it would stop.
-- SQLite on one host. PostgreSQL and several hosts belong to DS4.
+- The participants are named `supplier` and `buyer`, and their protocol addresses are the lab's. Both are part of the signed receipt and of the Java extensions. Only the addresses that a worker calls are settings.
+- The worker reads its connector's list in one request and refuses 1,000 entries or more. A larger connector needs a filter by asset. A buyer with a valid contract can cause this too.
+- The vault extension is for this lab. An installation needs a vault product.
+- The address for receipts has no client certificates. It relies on the signature.
+- Both companies ran on one host. The restrictions come from the operating system and not from separate machines.
 
 ## DS1g revisions of one product
 
@@ -411,7 +431,7 @@ Studio records proposals and decisions in the same private folder the worker use
 
 - The proposal binds the product, the order, the shell, the revision it replaces, the parties and the [terms](#terms-of-access). The worker refuses an approval for other parties or other terms, before it stores and before it offers. After the end of access it offers and delivers nothing more. A replacement in the repository that has begun is still finished, because the former package may be gone already.
 - An approval that was recorded but not handed over, for example after a crash, can be carried out again without a new decision.
-- The first start of the worker registers both connectors. Until then approvals wait.
+- The first start of the supplier's worker registers its connector. Until then approvals wait.
 
 ### Verification
 
@@ -420,7 +440,7 @@ Studio records proposals and decisions in the same private folder the worker use
     cd frontend && npm ci && npm run build
     PYTHON=/path/to/python npx playwright test -c playwright.exchange.config.ts
 
-`qualify_studio.py` runs the same browser scenario against the real connectors, repository and registry of this lab:
+`qualify_studio.py` runs the same browser scenario against the real connectors, repository and registry of this lab, with both workers and a script in place of the buyer's person:
 
     PYTHONPATH=$PWD/backend python interop/dataspace/qualify_studio.py --kit /path/to/kit --output /absolute/new.json
 
