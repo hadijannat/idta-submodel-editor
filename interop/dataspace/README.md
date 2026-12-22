@@ -256,6 +256,72 @@ Run from the root of the checkout with the backend dependencies installed.
 
 The full backend suite also needs DejaVu fonts for the PDF table tests, and a temporary directory outside the checkout for the private dictionary tests.
 
+## DS1f.3 durable connector worker
+
+[worker.py](worker.py) runs the recorded operations against the lab's real services. A worker claims one due step, does it, and records what it observed. Any worker can take over after a crash.
+
+### Taking over
+
+| Lost at | What the next worker does |
+|---|---|
+| Before the request was recorded | Runs the step |
+| After it was recorded, before a reply | Lists the remote objects and adopts the one it finds. It never sends the request again |
+| After the remote identity was recorded | Reads that object and continues |
+| After the result was recorded | Nothing. The next step was scheduled in the same transaction |
+
+- Every remote change first checks that at least 60 seconds of the lease remain. So does storing received bytes or a receipt. A lease cannot recall a request that was already sent.
+- A step that fails is put back with a fixed reason code. Remote text, tokens and keys are never stored.
+- A negotiation or transfer whose request left no trace stays open. It is given up only when a withdrawal needs it, five minutes have passed and neither connector lists it.
+- The access token is read again by the step that downloads the product. It is never stored.
+
+### One request, several supplier items
+
+The buyer's connector sends a request again when it gets no answer. If the supplier was silent for a while, it may then process several copies and start one negotiation or transfer for each. The lab showed this on EDC 0.18.2 after 60 to 90 seconds of silence. The outcome differs from run to run.
+
+- The real item is the one whose identity the buyer's connector names. The worker uses it only when every other item for that request has ended.
+- The worker asks the supplier's connector to end the others, and reads them back.
+- A finished agreement or transfer cannot be ended. The worker counts it as over and does not use it.
+- If the supplier's connector keeps refusing to end an item, the step waits and says `ended`. Restart both connectors and use `adopt`.
+
+### Asking again
+
+A connector can end a negotiation or transfer by itself. The worker then ends what the supplier still runs for that request, waits two minutes for late copies and checks again. Only then is the step `rejected`, and nothing repeats it. In this lab a signed connector request is refused after 65 seconds. The rest allows for 30 seconds between two workers' clocks and a reserve.
+
+The two connectors can disagree, because an end that one of them reports may not reach the other. If the supplier ended the item, the step is `rejected` too, and the worker also ends the buyer's transfer. A finished agreement stays with the buyer. Asking again then creates a second agreement, which is one reason why only a person can do it.
+
+`operations.retry` lets a person ask again, with a reason. The new request is a separate operation with the next attempt number, and the ended one stays in the history. A request with an unknown outcome cannot be retried.
+
+### Connector restarts
+
+The epoch is the digest of the container identities and start times of both connectors. `adopt` opens a new one after a restart. It is refused while either connector still holds work of ours, so a pair with only one restarted connector is not used.
+
+### Withdrawal
+
+Withdrawal retires the delivery marker, withdraws the offer, ends the transfers and removes the registration. One part that fails does not keep another part open. It ends every transfer and open negotiation of the revision, including any the store has no record of. It also ends the buyer's transfers and removes their addresses when the supplier no longer knows them, for example after only the supplier restarted. It is confirmed only when every part is verified, no earlier step is unreconciled and two minutes have passed since the last connector request was answered. Access is closed at once, and the wait only delays the confirmation. It cannot recall bytes the buyer already has.
+
+### Verification
+
+Run the tests with simulated services, then the qualification with real ones. The second needs the preloaded images and the kit from DS1e.
+
+    python -m pytest interop/dataspace
+    PYTHONPATH=$PWD/backend python interop/dataspace/qualify_durable.py --kit /path/to/kit --output /absolute/new.json
+
+The qualification starts three labs at the same time.
+
+- `crashes` kills the worker process at each point in the table and drops replies.
+- `lifetimes` races three workers, lets a lease run out, ends a transfer on the supplier's side, restarts one connector and then both, repeats a complete exchange after another restart, and withdraws after only the supplier restarted.
+- `silences` pauses the supplier for 75 seconds during a negotiation and during a transfer.
+
+Use `Lab.ready()` after restarting a connector container, before the first request. In 3 of 300 starts that were polled from the beginning, the polled health address kept answering 404 on a working connector. None of 300 starts showed this when the connector's own ready message came first. A container health check that polls during the start can meet the same problem.
+
+### Limits
+
+- The worker reads each connector's list in one request and refuses 1,000 entries or more. A larger connector needs a filter by asset.
+- The offer check accepts only one offer in the supplier's catalogue at a time.
+- One worker acts for both lab participants. A real supplier and buyer each run their own.
+- The connectors keep their state in memory, so a restart loses it.
+- SQLite on one host. PostgreSQL and several hosts belong to DS4.
+
 ## Named gates
 
 | Gate | Exit evidence | Stop condition |

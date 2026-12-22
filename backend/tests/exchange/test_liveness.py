@@ -116,6 +116,6 @@ def test_the_database_itself_refuses_a_second_withdrawal(tmp_path):
     with store.tx() as conn, pytest.raises(sqlite3.IntegrityError):
         conn.execute(
             "INSERT INTO operations SELECT org, 'other', revision, kind, intent,"
-            " 'epoch-later', state, 0, NULL, NULL, NULL, NULL, created, updated"
+            " 'epoch-later', state, 0, NULL, NULL, NULL, NULL, created, updated, 0"
             " FROM operations WHERE kind = 'withdraw'"
         )

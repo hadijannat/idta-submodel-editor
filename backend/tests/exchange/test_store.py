@@ -489,6 +489,9 @@ def test_v1_upgrade_preserves_rows(tmp_path):
             r["id"]: r["remote"] for r in c.execute("SELECT id, remote FROM operations")
         }
     assert got == {"o1": "x", "o2": "y"}
+    with s.tx(write=False) as c:
+        rows = c.execute("SELECT attempt FROM operations").fetchall()
+    assert [r["attempt"] for r in rows] == [0, 0]
     with pytest.raises(sqlite3.IntegrityError):
         with s.tx(write=True) as c:
             remote(c, "o2", "x")

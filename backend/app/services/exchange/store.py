@@ -138,7 +138,8 @@ OPERATIONS = """CREATE TABLE operations (
         state TEXT NOT NULL, fence INTEGER NOT NULL DEFAULT 0, owner TEXT,
         until_at INTEGER, remote TEXT, result TEXT,
         created INTEGER NOT NULL, updated INTEGER NOT NULL,
-        PRIMARY KEY (org, id), UNIQUE (org, revision, kind, epoch),
+        attempt INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (org, id), UNIQUE (org, revision, kind, epoch, attempt),
         FOREIGN KEY (org, revision) REFERENCES revisions (org, revision))"""
 
 EPOCHS = (
@@ -188,7 +189,9 @@ SCHEMA = (
 
 # Version 1 allowed one operation per step in any epoch and had no epoch record.
 V1_SCHEMA = tuple(
-    s.replace("kind, epoch)", "kind)")
+    s.replace("kind, epoch, attempt)", "kind)").replace(
+        "        attempt INTEGER NOT NULL DEFAULT 0,\n", ""
+    )
     for s in SCHEMA
     if s not in (REMOTE_INDEX, WITHDRAWAL_INDEX, *EPOCHS)
 )
@@ -344,7 +347,7 @@ class Store:
                     raise sqlite3.DatabaseError("duplicate remote operations")
                 conn.execute("ALTER TABLE operations RENAME TO operations_old")
                 conn.execute(OPERATIONS)
-                conn.execute("INSERT INTO operations SELECT * FROM operations_old")
+                conn.execute("INSERT INTO operations SELECT *, 0 FROM operations_old")
                 conn.execute("DROP TABLE operations_old")
                 if conn.execute("PRAGMA foreign_key_check").fetchone():
                     raise sqlite3.DatabaseError("dangling references after upgrade")

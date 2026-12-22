@@ -4,7 +4,7 @@
 import time
 from journal import action
 from offers import OfferError, _need
-from agreements import _m, _uuid, _poll, _list, PROTO, CTX, DSP
+from agreements import _m, _uuid, _poll, _list, _live, _paired, PROTO, CTX, DSP
 from pull_checks import check
 
 _TP = "/v3/transferprocesses"
@@ -20,12 +20,15 @@ _BAD = {
 }
 
 
-def _mine(t, a):
+def _mine(t, a, ended=frozenset()):
     hits = [
         x
         for x in _list(t, "buyer", _TP)
-        if x.get("assetId") == a["assetId"]
-        or x.get("contractId") == a["buyerAgreementId"]
+        if (
+            x.get("assetId") == a["assetId"]
+            or x.get("contractId") == a["buyerAgreementId"]
+        )
+        and _live(x, ended)
     ]
     for x in hits:
         _need(
@@ -47,7 +50,7 @@ def _get(t, role, tid):
 
 
 def _start(t, a, ticket, reconcile_only):
-    cur = _mine(t, a)
+    cur = _mine(t, a, ticket.ended)
     if ticket.existing:
         tid = ticket.identity
         if tid is None:  # pending barrier: POST outcome unknown, never replay
@@ -78,7 +81,7 @@ def _start(t, a, ticket, reconcile_only):
             "POST outcome unknown; rerun with reconcile_only=True"
         ) from None
     ticket.bind(tid)
-    _need(_mine(t, a) == tid, "listing mismatch after ack")
+    _need(_mine(t, a, ticket.ended) == tid, "listing mismatch after ack")
     return tid
 
 
@@ -104,17 +107,18 @@ def _run(t, a, journal, reconcile_only, timeout):
             hits = [
                 x
                 for x in _list(t, "supplier", _TP)
-                if x.get("correlationId") == tid or x.get("assetId") == a["assetId"]
+                if (x.get("correlationId") == tid or x.get("assetId") == a["assetId"])
+                and _live(x, ticket.ended)
             ]
             if not hits:
                 return None
             _need(
-                len(hits) == 1 and hits[0].get("correlationId") == tid,
-                "supplier transfer not unique/correlated",
+                all(x.get("correlationId") == tid for x in hits),
+                "foreign supplier transfer on asset",
             )
-            return _get(
-                t, "supplier", _uuid(hits[0]["@id"], "supplier transfer id", True)
-            )
+            pid = _uuid(con.get("correlationId"), "supplier transfer id", True)
+            _paired(hits, pid)
+            return _get(t, "supplier", pid)
 
         prov = _poll(deadline, _prov)
         _need(

@@ -4,7 +4,7 @@ import threading
 import pytest
 
 from app.services.exchange import claims as C
-from app.services.exchange.operations import current, enqueue
+from app.services.exchange.operations import current, due, enqueue, history
 from app.services.exchange.store import Conflict
 from .test_operations import make, EPOCH
 
@@ -440,3 +440,40 @@ def test_check_terminal_tamper(tmp_path, col, val):
         row(store, org, oid)
     with pytest.raises(Conflict):
         C.claim(store, org, oid, "w2", EPOCH, NOW + 1)
+
+
+def test_release_records_a_fixed_reason_and_never_free_text(tmp_path):
+    store, org, oid, pins = setup(tmp_path)
+    k = C.claim(store, org, oid, "w1", EPOCH, NOW)
+    for bad in ("", "Bearer abc", "https://x", "a" * 41, 7, "Upper"):
+        with pytest.raises(Conflict):
+            k.release(NOW, reason=bad)
+    k.release(NOW, delay=5, reason="outcome-unknown")
+    last = history(store, org, pins["revision"])["events"][-1]
+    assert last["event"] == "released"
+    assert last["details"] == {"fence": 1, "due": NOW + 5, "reason": "outcome-unknown"}
+
+
+def test_due_lists_only_open_unheld_work(tmp_path):
+    store, org, oid, pins = setup(tmp_path)
+    want = {
+        "id": oid,
+        "revision": pins["revision"],
+        "kind": "store",
+        "epoch": EPOCH,
+    }
+    assert due(store, org, EPOCH, row(store, org, oid)["created"] - 1) == []
+    assert due(store, org, EPOCH, NOW) == [want]
+    assert due(store, "beta", EPOCH, NOW) == []
+    k = C.claim(store, org, oid, "w1", EPOCH, NOW, ttl=10)
+    assert due(store, org, EPOCH, NOW + 9) == []
+    assert due(store, org, EPOCH, NOW + 10) == [want]  # the lease ran out
+    k.release(NOW + 1, delay=50)
+    assert due(store, org, EPOCH, NOW + 50) == [] and due(
+        store, org, EPOCH, NOW + 51
+    ) == [want]
+    following = local(store, org, oid, NOW + 51)
+    assert [d["id"] for d in due(store, org, EPOCH, NOW + 51)] == [following]
+    for bad in (True, "1", -1):
+        with pytest.raises(Conflict):
+            due(store, org, EPOCH, bad)

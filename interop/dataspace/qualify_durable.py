@@ -1,0 +1,706 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Drive whole exchanges with real workers, real services and real crashes.
+
+Usage: python qualify_durable.py --kit KIT [--output FILE]
+
+Every worker is its own process. Three isolated labs run at the same time:
+
+- `crashes`: a worker is killed with SIGKILL, or loses a reply, at each point where a
+  step could be repeated or lost. Then a request is prepared but never sent.
+- `lifetimes`: one lease expires in real time, workers race for each step, the supplier
+  ends a transfer, and both connectors lose their state in two restarts.
+- `silences`: the supplier stops answering during a negotiation and during a transfer.
+
+Apart from that one lease, waiting is simulated: workers get a clock that starts in the
+past and is moved forward.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "backend"))
+
+
+import delivery  # noqa: E402
+import offers  # noqa: E402
+import preflight  # noqa: E402
+import registry  # noqa: E402
+import repository  # noqa: E402
+import runtime  # noqa: E402
+import transfers  # noqa: E402
+import worker as W  # noqa: E402
+from app.services.exchange import claims, operations  # noqa: E402
+from app.services.exchange.material import Blobs  # noqa: E402
+from app.services.exchange.store import Store, canonical, sha  # noqa: E402
+from inspection import claims as evidence  # noqa: E402
+from inspection.box import Buyer  # noqa: E402
+from inspection.ledger import Ledger  # noqa: E402
+from offers import OfferError  # noqa: E402
+from storage import Storage  # noqa: E402
+from transport import Transport, TransportError  # noqa: E402
+
+FIX = HERE.parents[1] / "backend/tests/fixtures/p402"
+ORG, RECIPIENT = "supplier", "buyer"
+PAST = 6 * 3600  # how far back the workers' clock starts
+LEASE = 601  # longer than any lease a worker takes
+# Long enough for the buyer's connector to send its request again. The supplier then has
+# several copies to answer. What comes of that differs from run to run: the request may
+# succeed or end, and the supplier may start more than one item for it.
+SILENCE = 75
+SHORT = 70  # a lease that really runs out: just above the worker's margin
+
+# Requests that create or end something remotely. Each must be sent once per exchange.
+CHANGES = {
+    "upload": r"POST .*/upload$",
+    "register": r"POST .*/shell-descriptors$",
+    "publish": r"POST .*/v3/contractdefinitions$",
+    "negotiate": r"POST .*/v3/contractnegotiations$",
+    "transfer": r"POST .*/v3/transferprocesses$",
+    "terminate": r"POST .*/v3/transferprocesses/[^/]+/terminate$",
+    "unpublish": r"DELETE .*/v3/contractdefinitions/[^/]+$",
+    "unregister": r"DELETE .*/shell-descriptors/[^/]+$",
+}
+
+
+def need(ok, message):
+    if ok is not True:
+        raise SystemExit(json.dumps({"ok": False, "fail": message}))
+
+
+def lifetime(containers):
+    """One lifetime of both participants' connectors: container ids and start times."""
+    starts = [
+        runtime.docker(["inspect", "-f", "{{.Id}} {{.State.StartedAt}}", c])
+        for c in containers
+    ]
+    return sha(canonical(starts).encode())
+
+
+# --- the worker process --------------------------------------------------------
+
+
+def arm(fault, wires, log):
+    """Record changes, and fail at one point: `kill|drop reply METHOD PATH` or
+    `kill call NAME`, right after the named call has taken effect."""
+    act, where, what = fault.split(" ", 2) if fault else (None, None, None)
+
+    def strike():
+        if act == "drop":
+            raise TransportError("reply lost")
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    for wire in wires:
+
+        def request(method, url, body=b"", headers=None, real=wire.request):
+            line = f"{method} {url.split('?')[0]}"
+            for name, pattern in CHANGES.items():
+                if re.fullmatch(pattern, line):
+                    with open(log, "a") as f:
+                        f.write(name + "\n")
+            reply = real(method, url, body, headers)
+            if where == "reply" and re.search(what, line):
+                strike()
+            return reply
+
+        wire.request = request
+    if where == "call":
+        owner, name = {
+            "prepare": (claims.Claim, "prepare"),
+            "bind": (claims.Claim, "bind"),
+            "finish": (claims.Claim, "finish"),
+            "sign": (Ledger, "put"),
+            "deliver": (W, "deliver"),
+        }[what]
+        real = getattr(owner, name)
+        setattr(owner, name, lambda *a, **k: (real(*a, **k), strike()))
+
+
+def work(job):
+    """Run one step, or as many as there are. Prints what each one came to."""
+    root, buyer = Path(job["exchange"]), Buyer(Path(job["kit"]), b"")
+    buyer.volume, buyer.trusted = job["buyer"]["volume"], job["buyer"]["trusted"]
+    buyer.public_pem = job["buyer"]["pem"].encode()
+    lab, services = Path(job["lab"]), Path(job["services"])
+    site = W.Site(
+        store=Store(root),
+        blobs=Blobs(root),
+        org=ORG,
+        recipient=RECIPIENT,
+        services=Transport(job["verifier"], services / "keys"),
+        connectors=Transport(job["bridge"], lab / "keys"),
+        root=lab,
+        buyer=buyer,
+        outbox=Ledger(Path(job["ledgers"]) / "outbox"),
+        inbox=Ledger(Path(job["ledgers"]) / "inbox"),
+        forbidden=frozenset(job["forbidden"]),
+        epoch=lambda: lifetime(job["containers"]),
+        now=lambda: int(time.time()) - job["behind"],
+    )
+    arm(job.get("fault"), (site.services, site.connectors), job["log"])
+    W.TTL.update(job.get("ttl", {}))
+    tokens, authorize = [], transfers.authorize
+
+    def watched(*a, **k):
+        summary, secret = authorize(*a, **k)
+        tokens.append(secret.reveal().encode())
+        return summary, secret
+
+    transfers.authorize = watched
+    if job.get("adopt"):
+        try:
+            out = [{"adopted": W.adopt(site)}]
+        except OfferError as exc:
+            out = [{"refused": str(exc)}]
+    elif job.get("until"):
+        # Do not begin the step after the last one: the caller has plans for it.
+        last, due = operations.STEP.index(job["until"]), operations.due
+        operations.due = lambda *a: [
+            x for x in due(*a) if operations.STEP.index(x["kind"]) <= last
+        ]
+        out, end = [], time.time() + 150
+        while time.time() < end and not finished(site.store, job["revision"], job):
+            one = W.tick(site, job["owner"])
+            out += [one] if one else []
+            time.sleep(0 if one else 0.3)
+    else:
+        out = [W.tick(site, job["owner"])]
+    kept = [p for d in (root, Path(job["ledgers"])) for p in d.rglob("*")]
+    data = [p.read_bytes() for p in kept if p.is_file()]
+    leaked = any(t in d for t in tokens for d in data)
+    print(json.dumps({"steps": out, "tokens": len(tokens), "leaked": leaked}))
+
+
+def finished(store, revision, job):
+    life = lifetime(job["containers"])
+    return any(
+        o["kind"] == job["until"]
+        and o["state"] == "confirmed"
+        and (o["epoch"] == life or o["kind"] == "withdraw")
+        for o in operations.history(store, ORG, revision)["operations"]
+    )
+
+
+# --- the bench -----------------------------------------------------------------
+
+
+class Bench:
+    """One lab with one product revision under exchange at a time."""
+
+    def __init__(self, tmp, services, lab, kit):
+        self.tmp, self.services, self.lab, self.kit = tmp, services, lab, kit
+        self.behind, self.tokens, self.log = PAST, 0, []
+        self.started = time.monotonic()
+        (tmp / "exchange").mkdir(mode=0o700)
+        self.store, self.blobs = Store(tmp / "exchange"), Blobs(tmp / "exchange")
+        self.containers = [lab._owned[r] for r in ("supplier", "buyer")]
+        import qualify_receipt
+
+        self.forbidden = sorted(qualify_receipt.supplier_forbidden(lab.root))
+
+    def now(self):
+        return int(time.time()) - self.behind
+
+    def age(self):
+        return round(time.monotonic() - self.started)
+
+    def later(self, seconds):
+        self.behind -= seconds
+        need(self.behind > 0, "the simulated clock caught up with the real one")
+
+    def begin(self, case):
+        self.order = (FIX / f"{case.split('-')[1]}.request.json").read_bytes()
+        self.product = (FIX / f"{case}.aasx").read_bytes()
+        report = repository.readback.inspect_receipt(self.product, "aasx", self.order)
+        self.pins = evidence.snapshot(self.order, self.product, report)
+        self.revision = self.pins["revision"]
+        self.ledgers = self.tmp / f"ledgers-{case}"
+        self.ledgers.mkdir(mode=0o700)
+        self.changes = self.tmp / f"changes-{case}"
+        self.changes.touch()
+        self.submit()
+
+    def submit(self):
+        life, by = lifetime(self.containers), {"by": "lab"}
+        args = self.order, self.product, self.pins, by, life, self.now()
+        return operations.submit(self.store, self.blobs, ORG, *args)
+
+    def withdraw(self):
+        self.later(W.SETTLE)  # simulated, like every other wait but the first lease
+        with self.store.tx() as c:
+            # The recorded lifetime: a restarted connector does not prevent this.
+            life = operations.current_epoch(c, ORG)
+            args = self.revision, "withdraw", {"why": "lab"}, life, self.now()
+            return operations.enqueue(c, ORG, *args)
+
+    def spawn(self, owner="w", **extra):
+        job = {
+            "exchange": str(self.tmp / "exchange"),
+            "ledgers": str(self.ledgers),
+            "log": str(self.changes),
+            "lab": str(self.lab.root),
+            "services": str(self.services.root),
+            "bridge": self.lab.prefix + "-bridge",
+            "verifier": self.services.prefix + "-verifier",
+            "containers": self.containers,
+            "kit": str(self.kit),
+            "buyer": {
+                "volume": self.buyer.volume,
+                "trusted": self.buyer.trusted,
+                "pem": self.buyer.public_pem.decode(),
+            },
+            "forbidden": self.forbidden,
+            "revision": self.revision,
+            "behind": self.behind,
+            "owner": owner,
+            **extra,
+        }
+        env = {k: v for k, v in os.environ.items() if k != "DOCKER_HOST"}
+        p = subprocess.Popen(
+            [sys.executable, __file__, "--worker"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+        p.stdin.write(json.dumps(job).encode())
+        p.stdin.close()
+        p.stdin = None
+        return p
+
+    def result(self, p):
+        out, err = p.communicate(timeout=300)
+        if p.returncode == -signal.SIGKILL:
+            return "killed"
+        need(p.returncode == 0, f"worker failed: {err.decode()[-400:]}")
+        got = json.loads(out)
+        need(got["leaked"] is False, "an access token reached a file")
+        self.tokens += got["tokens"]
+        return got["steps"]
+
+    def tick(self, **extra):
+        return self.result(self.spawn(**extra))
+
+    def step(self, kind, *faults):
+        """Run one step to its end through the given faults."""
+        for fault in faults:
+            out = self.tick(fault=fault)
+            if fault.startswith("kill"):
+                need(out == "killed", f"{kind}: {fault}: {out}")
+            else:
+                need(out[0]["outcome"] == "waiting", f"{kind}: {fault}: {out}")
+            self.log.append({"step": kind, "fault": fault, "at": self.age()})
+            self.later(LEASE)
+        if not (faults and faults[-1] == "kill call finish"):
+            out = self.tick()
+            done = out[0] and (out[0]["kind"], out[0]["outcome"])
+            need(done == (kind, "confirmed"), f"{kind}: {out}")
+            self.log.append({"step": kind, "outcome": "confirmed", "at": self.age()})
+        need(self.states()[kind][-1] == "confirmed", f"{kind} not confirmed")
+
+    def together(self, until, workers=3):
+        """Let several workers race for every step until one kind is confirmed."""
+        ps = [self.spawn(owner=f"w{n}", until=until) for n in range(workers)]
+        runs = [self.result(p) for p in ps]
+        steps = [s for r in runs for s in r]
+        won = [s["kind"] for s in steps if s["outcome"] == "confirmed"]
+        need(len(won) == len(set(won)) and until in won, f"race: {steps}")
+        busy = sum(any(s["outcome"] == "confirmed" for s in r) for r in runs)
+        self.log.append(
+            {
+                "race": sorted(won),
+                "workers": workers,
+                "successful": busy,
+                "at": self.age(),
+            }
+        )
+
+    def states(self):
+        out = {}
+        for o in operations.history(self.store, ORG, self.revision)["operations"]:
+            out.setdefault(o["kind"], []).append(o["state"])
+        return out
+
+    def sent(self):
+        lines = self.changes.read_text().split()
+        return {n: lines.count(n) for n in CHANGES if n in lines}
+
+    def remote(self):
+        """How many contracts and transfers each connector has for this product."""
+        asset, t, out = f"studio-{self.revision}", self.lab.t, {}
+        for role in ("supplier", "buyer"):
+            found = W._assets(t, role, W.NEGOTIATIONS, asset)
+            made = [x for x in found if x["state"] == "FINALIZED"]
+            out[f"{role} negotiate"] = len(made)
+            out[f"{role} transfer"] = len(W._assets(t, role, W.TRANSFERS, asset))
+        return out
+
+    def spares(self, path):
+        """Supplier items besides the ones the buyer's connector names: ended or not."""
+        asset, t = f"studio-{self.revision}", self.lab.t
+        pairs = {
+            (x["@id"], x.get("correlationId"))
+            for x in W._assets(t, "buyer", path, asset)
+            if x["state"] != "TERMINATED"
+        }
+        return sorted(
+            x["state"]
+            for x in W._assets(t, "supplier", path, asset)
+            if (x.get("correlationId"), x["@id"]) not in pairs
+        )
+
+    def settle(self, kind):
+        """Go on until this request has either succeeded or ended."""
+        for _ in range(12):
+            out = self.tick()[0]
+            if out and out["outcome"] != "waiting":
+                need(out["kind"] == kind, f"settle: {out}")
+                return out
+            self.later(61)
+        need(False, f"{kind} never settled: {out}")
+
+    def again(self, kind, because, out=None):
+        """The connector ended this request. Nobody asks again until a person does."""
+        out = out or self.settle(kind)
+        need((out["kind"], out["outcome"]) == (kind, "rejected"), f"ended: {out}")
+        need(set(self.spares(W.PATHS[kind])) <= set(W.OVER), "still open")
+        self.later(LEASE)
+        need(self.tick() == [None], "asked again on its own")
+        why = {"by": "lab", "because": because}
+        operations.retry(self.store, ORG, out["id"], why, self.now())
+        self.log.append({"askedAgain": kind, "because": because, "at": self.age()})
+
+    def end_transfer(self):
+        """End the running transfer on the supplier's connector, as its owner may."""
+        asset, t = f"studio-{self.revision}", self.lab.t
+        (mine,) = W._assets(t, "supplier", W.TRANSFERS, asset)
+        body = {
+            "@context": dict(transfers.CTX),
+            "@type": "TerminateTransfer",
+            "reason": "ended by the supplier",
+        }
+        path = f"{W.TRANSFERS}/{mine['@id']}"
+        t.management("supplier", "POST", f"{path}/terminate", body, expected=(204,))
+        end = time.monotonic() + 30
+        while transfers._m(t, "supplier", "GET", path)["state"] != "TERMINATED":
+            need(time.monotonic() < end, "the transfer did not end")
+            time.sleep(0.5)
+
+    def closed(self):
+        """Nothing about this revision can be found, offered or fetched any more."""
+        rev, prod, t = self.revision, self.pins["productSha256"], self.lab.t
+        spec = offers.specifications(rev, prod)["contractdefinitions"]
+        asset, files = f"studio-{rev}", self.lab.root / "files" / rev
+        ended = all(
+            x["state"] == "TERMINATED"
+            for role in ("supplier", "buyer")
+            for x in W._assets(t, role, W.TRANSFERS, asset)
+        )
+        return (
+            ended
+            and not W._assets(t, "buyer", "/v3/edrs", asset)
+            and (files / delivery.TOMB).exists()
+            and offers._catalog(t, "buyer", rev, prod) is None
+            and not offers.read(t, "contractdefinitions", spec)
+            and registry._lookup(self.services.t, rev, registry.BUYER) == []
+        )
+
+    def receipts(self):
+        out, inn = (Ledger(self.ledgers / n) for n in ("outbox", "inbox"))
+        history = operations.history(self.store, ORG, self.revision)["operations"]
+        results = [o["result"] for o in history if o["kind"] == "inspect"]
+        for r in (r for r in results if r):
+            raw = inn.get(r["receiptId"])
+            need(raw is not None and raw == out.get(r["receiptId"]), "receipt lost")
+            need(sha(raw) == r["receiptSha256"], "receipt changed")
+        return {"supplier": inn.count(), "buyer": out.count()}
+
+    def summary(self):
+        log, self.log = self.log, []
+        return {
+            "states": self.states(),
+            "sent": self.sent(),
+            "remote": self.remote(),
+            "receipts": self.receipts(),
+            "log": log,
+        }
+
+
+ONCE = {n: 1 for n in CHANGES}
+
+
+def crashes(b):
+    out = {}
+    with Buyer(b.kit, (FIX / "json.request.json").read_bytes()) as b.buyer:
+        b.begin("one-json")
+        b.step("store", "kill reply POST .*/upload$")
+        b.step("discover", "kill reply POST .*/shell-descriptors$")
+        b.step("offer", "kill reply POST .*/v3/contractdefinitions$")
+        b.step(
+            "negotiate",
+            "kill reply POST .*/v3/contractnegotiations$",
+            "kill call bind",
+            "kill call finish",
+        )
+        b.step("transfer", "drop reply POST .*/v3/transferprocesses$")
+        b.step("receive", "kill reply GET .*:8185/")
+        b.step("inspect", "kill call sign", "kill call deliver")
+        need(b.closed() is False, "the offer should be live")
+        b.withdraw()
+        b.step(
+            "withdraw",
+            "kill reply DELETE .*/v3/contractdefinitions/",
+            "kill reply POST .*/terminate$",
+        )
+        need(b.closed(), "still reachable after withdrawal")
+        need(b.tick() == [None], "work left over")
+        out["every step"] = got = b.summary()
+        need(got["sent"] == ONCE, f"changes repeated: {got['sent']}")
+        need(set(got["remote"].values()) == {1}, f"objects: {got['remote']}")
+        need(got["receipts"] == {"supplier": 1, "buyer": 1}, "receipts")
+
+        # A request that was prepared but never sent. The repository step is recorded
+        # without running it: this package has the same identifiers as the last one.
+        b.begin("five-json")
+        k = claims.claim(
+            b.store, ORG, b.submit(), "setup", lifetime(b.containers), b.now()
+        )
+        k.finish({"setup": True}, b.now())
+        b.step("discover")
+        b.step("offer")
+        need(b.tick(fault="kill call prepare") == "killed", "prepare")
+        b.later(LEASE)
+        held = b.tick()[0]
+        need(held["reason"] == "outcome-unknown", f"unsent: {held}")
+        need(b.sent().get("negotiate") is None, "sent again")
+        b.withdraw()
+        seen = [held]
+        for _ in range(4):
+            b.later(301)
+            seen += b.tick()
+        b.log = [
+            {k: s[k] for k in ("kind", "outcome", "reason") if k in s}
+            for s in seen
+            if s
+        ]
+        need(b.closed(), "unsent: still reachable")
+        out["never sent"] = got = b.summary()
+        need(got["states"]["negotiate"] == ["conflict"], f"unsent: {got}")
+        need(got["states"]["withdraw"] == ["confirmed"], f"unsent: {got}")
+        need(set(got["remote"].values()) == {0}, "unsent: objects")
+    return out
+
+
+def lifetimes(b):
+    supplier = b.containers[0]
+    with Buyer(b.kit, (FIX / "json.request.json").read_bytes()) as b.buyer:
+        b.begin("one-json")
+        b.step("store")
+
+        # A worker dies while it holds a lease. Nothing but real time frees the step.
+        started = time.monotonic()
+        kill = "kill reply POST .*/shell-descriptors$"
+        need(b.tick(fault=kill, ttl={"discover": SHORT}) == "killed", "lease holder")
+        tries = 0
+        while (out := b.tick()) == [None]:
+            tries += 1
+            time.sleep(3)
+        waited = time.monotonic() - started
+        need(out[0]["kind"] == "discover" and waited >= SHORT, f"lease: {waited}")
+        b.log.append({"realLeaseSeconds": round(waited), "refusedMeanwhile": tries})
+
+        b.together("negotiate")
+        need(b.tick(fault="kill call bind") == "killed", "transfer bound")
+        need(b.states()["transfer"] == ["bound"], "transfer not bound")
+        first = b.remote()
+        need(set(first.values()) == {1}, f"first lifetime: {first}")
+
+        # Both connectors keep their state in memory. A restart loses it.
+        b.later(LEASE)
+        runtime.docker(["restart", supplier])
+        b.lab.ready()
+        need(preflight.verify(b.lab.t).get("ok") is True, "supplier restart")
+        need(b.tick() == [None], "worked against an unknown connector")
+        half = b.tick(adopt=True)[0]
+        need("still holds" in half.get("refused", ""), f"half restart: {half}")
+        runtime.docker(["restart", b.containers[1]])
+        b.lab.ready()
+        need(preflight.verify(b.lab.t).get("ok") is True, "buyer restart")
+        lost = b.tick(adopt=True)[0]
+        need(len(lost.get("adopted", [])) == 1, f"adopt: {lost}")
+        need(b.states()["transfer"] == ["remote_lost"], "loss not recorded")
+        need(set(b.remote().values()) == {0}, "state survived the restart")
+        b.log.append({"restart": {"half": half["refused"], "remoteLost": 1}})
+
+        # The same approved revision again. The supplier ends a transfer already begun.
+        b.submit()
+        b.together("negotiate")
+        need(b.tick(fault="kill call bind") == "killed", "second transfer bound")
+        b.end_transfer()
+        b.later(LEASE)
+        b.again("transfer", "the supplier ended it")
+        b.together("inspect")
+        second = b.remote()
+        need(set(second.values()) == {1, 2}, f"second lifetime: {second}")
+
+        # A complete exchange in a third lifetime, beside the one that is recorded.
+        for c in b.containers:
+            runtime.docker(["restart", c])
+        b.lab.ready()
+        need(preflight.verify(b.lab.t).get("ok") is True, "second restart")
+        need(b.tick(adopt=True) == [{"adopted": []}], "completed work given up")
+        b.submit()
+        b.together("inspect")
+        need(b.closed() is False, "the offer should be live")
+        third = b.remote()
+        need(set(third.values()) == {1}, f"third lifetime: {third}")
+        # Only the supplier restarts. The buyer's connector still shows the transfer.
+        runtime.docker(["restart", supplier])
+        b.lab.ready()
+        need(preflight.verify(b.lab.t).get("ok") is True, "supplier alone")
+        left = b.remote()
+        need((left["supplier transfer"], left["buyer transfer"]) == (0, 1), "one side")
+        b.withdraw()
+        b.together("withdraw")
+        need(b.closed(), "still reachable after withdrawal")
+        b.log.append({"withdrawnAfterOneSidedRestart": left})
+        races = [x["successful"] for x in b.log if "race" in x]
+        need(max(races) > 1, "no two workers ever shared the work")
+        got = b.summary()
+        need(got["receipts"] == {"supplier": 2, "buyer": 2}, "receipts")
+        # Stored and registered once: neither service was restarted.
+        need((got["sent"]["upload"], got["sent"]["register"]) == (1, 1), "stored twice")
+        # One request per lifetime, and the one that was explicitly asked for again.
+        need((got["sent"]["negotiate"], got["sent"]["transfer"]) == (3, 4), "requests")
+        need(
+            got["states"]["negotiate"] == ["confirmed"] * 3
+            and got["states"]["transfer"]
+            == ["remote_lost", "rejected", "confirmed", "confirmed"],
+            f"attempts: {got['states']}",
+        )
+        return got
+
+
+def silences(b):
+    supplier = b.containers[0]
+    with Buyer(b.kit, (FIX / "json.request.json").read_bytes()) as b.buyer:
+        b.begin("one-json")
+        b.together("offer")
+        asked = {}
+        for kind in ("negotiate", "transfer"):
+            runtime.docker(["pause", supplier])
+            since = time.monotonic()
+            try:
+                silent = b.tick()[0]
+                time.sleep(max(0, SILENCE - (time.monotonic() - since)))
+            finally:
+                runtime.docker(["unpause", supplier])
+            went = (silent["kind"], silent["outcome"])
+            need(went == (kind, "waiting"), f"silent supplier: {silent}")
+            asset, path = f"studio-{b.revision}", W.PATHS[kind]
+            time.sleep(5)  # let the supplier work through what it received
+            found = W._assets(b.lab.t, "supplier", path, asset)
+            b.later(LEASE)
+            out = b.settle(kind)
+            b.log.append(
+                {
+                    "silence": kind,
+                    "supplierItems": sorted(x["state"] for x in found),
+                    "outcome": out["outcome"],
+                    "at": b.age(),
+                }
+            )
+            asked[kind] = 1
+            if out["outcome"] == "rejected":
+                b.again(kind, "the supplier did not answer", out)
+                b.step(kind)
+                asked[kind] = 2
+            need(out["outcome"] in ("rejected", "confirmed"), f"silence: {out}")
+            # Whatever happened, one agreement or transfer is in use, and every other
+            # supplier item is over. A finished agreement cannot be ended: count those.
+            spare = b.spares(path)
+            need(set(spare) <= set(W.OVER), f"spare: {spare}")
+            need(kind == "negotiate" or "FINALIZED" not in spare, "transfer state")
+            live = W._assets(b.lab.t, "buyer", path, asset)
+            live = [x for x in live if x["state"] != "TERMINATED"]
+            need(len(live) == 1, f"in use: {live}")
+            b.log.append({"inUse": 1, "spare": spare})
+        b.together("inspect")
+        b.withdraw()
+        b.together("withdraw")
+        need(b.closed(), "still reachable after withdrawal")
+        got = b.summary()
+        need(got["sent"]["negotiate"] == asked["negotiate"], "negotiations")
+        need(got["sent"]["transfer"] == asked["transfer"], "transfers")
+        need(got["receipts"] == {"supplier": 1, "buyer": 1}, "receipts")
+        return got
+
+
+def bench(plan, kit):
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        with ThreadPoolExecutor(1) as pool:
+            storage, lab = Storage(tmp / "storage"), runtime.Lab(tmp / "run")
+            later = pool.submit(storage.__enter__)
+            try:
+                with lab:
+                    need(preflight.verify(lab.t).get("ok") is True, "preflight")
+                    later.result()
+                    b = Bench(tmp, storage, lab, kit)
+                    got = plan(b)
+                    need(b.tokens > 0, "no token was ever seen")
+                    return got
+            finally:
+                later.exception()  # wait for a start that is still running
+                storage.close()
+
+
+def main(kit, output):
+    started = time.monotonic()
+    plans = (crashes, lifetimes, silences)
+    with ThreadPoolExecutor(3) as pool:
+        runs = {p.__name__: pool.submit(bench, p, kit) for p in plans}
+    failed = [str(r.exception()) for r in runs.values() if r.exception()]
+    if failed:
+        raise SystemExit("\n".join(failed))
+    ev = {name: r.result() for name, r in runs.items()}
+    exchange = Path(operations.__file__).parent
+    files = [
+        *(p for p in HERE.glob("*.py") if not p.name.startswith("test_")),
+        *(HERE / "inspection").glob("*.py"),
+        *exchange.glob("*.py"),
+    ]
+    root = HERE.parents[1]
+    ev["sources"] = {
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(files)
+    }
+    ev.update(ok=True, seconds=round(time.monotonic() - started))
+    text = json.dumps(ev, sort_keys=True, indent=1)
+    if output:
+        with open(output, "x") as f:
+            f.write(text + "\n")
+    print(text)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("--kit", type=Path)
+    p.add_argument("--output")
+    p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    a = p.parse_args()
+    if a.worker:
+        work(json.load(sys.stdin))
+    else:
+        need(a.kit is not None, "--kit is required")
+        main(a.kit.resolve(), a.output)

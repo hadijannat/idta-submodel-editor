@@ -8,7 +8,7 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
-from .claims import require, digest
+from .claims import require, digest, parse
 from .signature import verify
 
 MAX_RAW = 64 * 1024
@@ -36,15 +36,17 @@ def _private_dir(p: Path) -> Path:
 
 
 def _safe_file(p) -> None:
-    if os.path.lexists(p):
+    try:
         st = os.lstat(p)
-        require(
-            stat.S_ISREG(st.st_mode)
-            and st.st_uid == os.geteuid()
-            and st.st_nlink == 1
-            and stat.S_IMODE(st.st_mode) & 0o077 == 0,
-            "db-unsafe",
-        )
+    except FileNotFoundError:
+        return  # SQLite removes its side files whenever a last user closes
+    require(
+        stat.S_ISREG(st.st_mode)
+        and st.st_uid == os.geteuid()
+        and st.st_nlink == 1
+        and stat.S_IMODE(st.st_mode) & 0o077 == 0,
+        "db-unsafe",
+    )
 
 
 class Ledger:
@@ -95,7 +97,14 @@ class Ledger:
         trusted: str,
         forbidden: set,
         now: int,
+        renew: bool = False,
     ) -> str:
+        """Record a verified receipt once per inspection.
+
+        `renew` lets a sender replace its own expired receipt that nobody
+        acknowledged. The caller must first have checked that the other side does
+        not hold the old one.
+        """
         require(isinstance(raw, bytes) and 0 < len(raw) <= MAX_RAW, "raw-size")
         dg = _sha(raw)
         body = verify(
@@ -115,10 +124,16 @@ class Ledger:
                 if isinstance(tr.get("transferId"), str)
                 else digest(tr)
             )
-            hit = c.execute(
-                "SELECT 1 FROM r WHERE rid=? OR op=? OR tid=?", (rid, op, tid)
-            ).fetchone()
-            require(hit is None, "conflict")
+            hits = c.execute(
+                "SELECT rid, op, tid, raw, state FROM r WHERE rid=? OR op=? OR tid=?",
+                (rid, op, tid),
+            ).fetchall()
+            if renew and len(hits) == 1 and hits[0][:3] == (rid, op, tid):
+                old = parse(bytes(hits[0][3]))["body"]["expiresAt"]
+                require(hits[0][4] == "pending" and old <= now, "conflict")
+                c.execute("UPDATE r SET dg=?, raw=? WHERE rid=?", (dg, raw, rid))
+                return rid
+            require(not hits, "conflict")
             c.execute(
                 "INSERT INTO r VALUES(?,?,?,?,?,'pending')", (rid, op, tid, dg, raw)
             )
@@ -132,6 +147,12 @@ class Ledger:
         raw = bytes(row[1])
         require(_sha(raw) == row[0], "corrupt")
         return raw
+
+    def find(self, op: str):
+        """The receipt already recorded for one inspection, if any."""
+        with self._tx() as c:
+            row = c.execute("SELECT rid FROM r WHERE op=?", (op,)).fetchone()
+        return None if row is None else self.get(row[0])
 
     def marked(self, rid: str) -> bool:
         with self._tx() as c:

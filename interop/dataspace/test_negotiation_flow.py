@@ -220,3 +220,37 @@ def test_changed_offer_reuse_refused(j):
     with pytest.raises(OfferError):
         A.negotiate(t, changed, journal=j, reconcile_only=True)
     assert t.posts == 1
+
+
+@pytest.mark.parametrize("state", ["TERMINATED", "REQUESTED"])
+def test_only_an_ended_attempt_is_passed_over(state):
+    t, a = T(created=True), wire()["offer"]["assetId"]
+    old = "22222222-2222-4333-8444-555555555555"
+    real = t.management
+
+    def management(role, method, path, data=None, expected=(200,)):
+        out = real(role, method, path, data, expected)
+        if path == A._NEG + "/request":
+            out = [*out, dict(t.w["buyer"], **{"@id": old, "state": state})]
+        return out
+
+    t.management = management
+    with pytest.raises(OfferError, match="duplicate"):
+        A._consumer(t, "buyer", a)
+    if state == "TERMINATED":
+        found = A._consumer(t, "buyer", a, frozenset({old}))
+        assert found["@id"] == t.w["buyer"]["@id"]
+    else:
+        with pytest.raises(OfferError, match="live again"):
+            A._consumer(t, "buyer", a, frozenset({old}))
+
+
+def test_the_supplier_item_is_the_one_the_buyer_names():
+    one, two = ({"@id": i, "state": "FINALIZED"} for i in "ab")
+    A._paired([one], "a")
+    A._paired([one, two], "a")  # over, although it cannot be ended
+    for hits in ([two], [one, one]):
+        with pytest.raises(OfferError, match="not correlated"):
+            A._paired(hits, "a")
+    with pytest.raises(OfferError, match="still open"):
+        A._paired([one, dict(two, state="AGREED")], "a")

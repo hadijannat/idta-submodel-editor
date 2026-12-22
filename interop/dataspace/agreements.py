@@ -292,7 +292,8 @@ def request(offer):
     }
 
 
-_PAGE = 50
+# ponytail: one query, so one consistent view. Filter by asset when a connector holds more.
+_PAGE = 1000
 _NEG = "/v3/contractnegotiations"
 _AGR = "/v3/contractagreements"
 
@@ -364,10 +365,52 @@ _DENIED_KEYS = {
 }
 
 
-def _consumer(t, role, asset):
+# No connector accepts a request to end these. An agreement that only one side finished
+# stays FINALIZED there and is not used.
+OVER = ("TERMINATED", "FINALIZED", "COMPLETED")
+
+
+def _live(x, ended):
+    """False for an earlier attempt that is known to have ended, and has."""
+    if x.get("@id") not in ended and x.get("correlationId") not in ended:
+        return True
+    _need(x.get("state") in OVER, "ended attempt is live again")
+    return False
+
+
+def _paired(hits, pid):
+    """The one supplier item the buyer names, among all that answer its request.
+
+    The buyer's connector sends a request again when it gets no answer, and the
+    supplier's can start one item for each copy. The others must have ended.
+    """
+    pair = [x for x in hits if x["@id"] == pid]
+    _need(len(pair) == 1, "supplier item not correlated")
+    _need(
+        all(x is pair[0] or x.get("state") in OVER for x in hits),
+        "duplicate supplier item still open",
+    )
+
+
+def end(t, role, path, items):
+    """Ask one connector to end these. Only a later read can prove it."""
+    kind = "TerminateNegotiation" if path == _NEG else "TerminateTransfer"
+    for x in items:
+        if str(x.get("state")).startswith("TERMINATING"):
+            continue
+        body = {"@context": dict(CTX), "@type": kind, "@id": x["@id"]}
+        body["reason"] = "ended"
+        ident = _uuid(x["@id"], "item id", True)
+        try:
+            _m(t, role, "POST", f"{path}/{ident}/terminate", body, (204,))
+        except OfferError:
+            pass  # a lost reply, or it ended by itself
+
+
+def _consumer(t, role, asset, ended=frozenset()):
     hits = []
     for x in _list(t, role):
-        if x.get("assetId") != asset:
+        if x.get("assetId") != asset or not _live(x, ended):
             continue
         _need(
             x.get("type") == "CONSUMER" and x.get("protocol") == PROTO,
@@ -392,7 +435,7 @@ def _settle(t, role, nid, deadline):
 
 def _start(t, role, offer, ticket, reconcile_only):
     a = offer["assetId"]
-    cur = _consumer(t, role, a)
+    cur = _consumer(t, role, a, ticket.ended)
     if ticket.existing:
         nid = ticket.identity
         if nid is None:  # prepared, ack unknown: reconcile via query only
@@ -420,7 +463,7 @@ def _start(t, role, offer, ticket, reconcile_only):
             "POST outcome unknown; rerun with reconcile_only=True"
         ) from None
     ticket.bind(nid)
-    cur = _consumer(t, role, a)
+    cur = _consumer(t, role, a, ticket.ended)
     _need(cur is not None and cur["@id"] == nid, "listing mismatch after ack")
     return nid
 
@@ -437,9 +480,8 @@ def negotiate(t, offer, *, journal, timeout=40, reconcile_only=False):
             hits = [x for x in _list(t, "supplier") if x.get("correlationId") == nid]
             if not hits:
                 return None
-            _need(len(hits) == 1, "duplicate provider negotiations for correlation")
             pid = _uuid(con.get("correlationId"), "correlation", True)
-            _need(hits[0]["@id"] == pid, "provider listing/correlation mismatch")
+            _paired(hits, pid)
             p = _get(t, "supplier", pid)
             _need(
                 p.get("type") == "PROVIDER"

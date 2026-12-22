@@ -21,6 +21,23 @@ Use this file to record prioritized review findings and remediation status for e
 
 **Scope** A pure function with no route or user interface. It never changes an identifier and puts no dictionary text in a report.
 
+### DS1f.3 · 2026-12-22
+
+**Verdict** Approved on 2026-12-22 by the third independent review. The first two requested changes. The approval covers the code and tests. The run on real connectors was checked separately.
+
+1. **Several supplier items for one request (high, found on real connectors)** Corrected. After about a minute of silence the buyer's connector sends its request again, and the supplier can start one negotiation or transfer for each copy. The worker uses only the item the buyer's connector names and ends the others.
+2. **Withdrawal left access behind (high, first review)** Corrected. A transfer the store did not know, for example one from an earlier connector lifetime, stayed open. Withdrawal now ends every transfer and open negotiation of the revision on the connectors themselves.
+3. **One failing part stopped the others (medium, first review)** Corrected. A full disk could keep the offer open, and a crowded queue could starve a withdrawal.
+4. **Replaced workers (medium, first review)** Corrected. A worker whose lease was taken over can no longer store received bytes or a receipt.
+5. **Connectors that disagree (high, second review)** Corrected. An end known to only one connector left the step waiting for good. It now becomes `rejected`, and only a person can ask again.
+6. **Limit of 50 list entries (medium, second review)** Corrected. The worker reads up to 1,000 entries and refuses more. A real connector returned 120.
+7. **Withdrawal confirmed too early (medium, second review)** Corrected. A late copy of a request could open a transfer afterwards. Confirmation now waits two minutes after the last answer. Access is closed at once.
+8. **Untested guards (medium, second and third review)** Corrected. Mutations that no test noticed now fail a test. Changing only the order in which withdrawal ends items on the two connectors is still not noticed.
+9. **Qualification may refuse a correct result (low, third review)** Open, planned for DS1g. After a one-sided agreement and a retry the buyer holds two finished agreements, but the script expects one.
+10. **Transfer completed only on the supplier's side (low, third review)** Open, planned for DS1g. The step would wait without end. Withdrawal still works. The lab has not shown this state.
+
+**Scope** One worker acts for both lab participants. Synthetic orders, SQLite on one host. The supplier can have one offer at a time in this version.
+
 ### DS1f.2 · 2026-12-21
 
 **Verdict** Approved on 2026-12-22 by the third independent review. The first two requested changes. Items 14 and 15 come from the approving review and were corrected afterwards. They are covered by tests and were not reviewed again.

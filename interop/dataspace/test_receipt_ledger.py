@@ -140,6 +140,44 @@ def test_concurrent_same_resend(side, b):
     assert res == [rid] * 4 and inn.count() == 1 and out.marked(rid)
 
 
+def test_only_an_expired_receipt_without_an_answer_is_renewed(side, b):
+    _, out, inn, raw, rid = side
+    late = NOW + S.MAX_AGE
+    trust = dict(trusted=FP, forbidden=set())
+    early, new = (S.sign(KEY, b, b["pins"], now=t) for t in (NOW + 1, late))
+    with pytest.raises(Refused, match="conflict"):  # the old one is still valid
+        out.put(early, b, PEM, **trust, now=NOW + 1, renew=True)
+    with pytest.raises(Refused, match="conflict"):  # nobody asked for that
+        out.put(new, b, PEM, **trust, now=late)
+    assert out.get(rid) == raw
+    assert out.put(new, b, PEM, **trust, now=late, renew=True) == rid
+    assert out.get(rid) == new and out.count() == 1
+
+
+def test_an_acknowledged_receipt_is_never_renewed(side, b):
+    _, out, inn, raw, rid = side
+    dl(out, inn, rid, b)
+    late = NOW + S.MAX_AGE
+    new = S.sign(KEY, b, b["pins"], now=late)
+    with pytest.raises(Refused, match="conflict"):
+        out.put(new, b, PEM, trusted=FP, forbidden=set(), now=late, renew=True)
+    assert out.get(rid) == raw
+
+
+def test_a_side_file_may_vanish_while_it_is_checked(side, monkeypatch):
+    _, out, *_ = side
+    real = os.lstat
+
+    def gone(p, *a, **k):
+        if str(p).endswith("-wal"):
+            raise FileNotFoundError(p)
+        return real(p, *a, **k)
+
+    monkeypatch.setattr(os, "lstat", gone)
+    monkeypatch.setattr(os.path, "lexists", lambda p: True)
+    out._check()
+
+
 def test_unknown(side, b):
     _, out, inn, raw, rid = side
     with pytest.raises(Refused, match="unknown"):

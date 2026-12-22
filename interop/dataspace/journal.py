@@ -114,6 +114,7 @@ class Ticket:
         self._p, self._c, self._rec = path, canon, rec
         self.intent = intent
         self.existing = rec
+        self.ended = frozenset()
 
     @property
     def identity(self):
@@ -140,11 +141,60 @@ class Ticket:
         self._rec = rec
 
 
+# Seconds of lease held when a request leaves. It must exceed the transport timeout,
+# because a fence cannot stop a request that was already sent.
+LEASE = 180
+
+
+class Durable:
+    """Journal backed by a leased exchange operation instead of a local file."""
+
+    def __init__(self, claim, *, now, ended=()):
+        self._claim, self._now = claim, now
+        self.existing = None
+        # Remote ids of earlier attempts at the same request, all recorded as ended.
+        self.ended = frozenset(ended)
+
+    def _call(self, name, *args):
+        try:
+            return getattr(self._claim, name)(*args)
+        except ValueError as exc:  # store conflicts carry fixed, secret-free text
+            raise _err(f"claim refused: {exc}") from None
+
+    @property
+    def identity(self):
+        return self.existing["identity"] if self.existing else None
+
+    def load(self, intent, canon):
+        row = self._call("read", self._now())
+        if row["kind"] != intent.get("operation") or _canon(row["intent"]) != canon:
+            raise _err("intent mismatch")
+        self.intent = intent
+        self.existing = {
+            "requested": None,
+            "prepared": {"state": "pending", "identity": None},
+            "bound": {"state": "bound", "identity": row["remote"]},
+        }[row["state"]]
+
+    def prepare(self):
+        self._call("renew", self._now(), LEASE)
+        self._call("prepare", self.intent, self._now())
+        self.existing = {"state": "pending", "identity": None}
+
+    def bind(self, ident):
+        self._call("bind", _uuid4(ident), self._now())
+        self.existing = {"state": "bound", "identity": ident}
+
+
 @contextlib.contextmanager
 def action(path, intent):
     if not isinstance(intent, dict):
         raise _err("invalid intent")
     canon = _canon(intent)
+    if isinstance(path, Durable):
+        path.load(intent, canon)
+        yield path
+        return
     p = pathlib.Path(path)
     try:
         lfd = os.open(

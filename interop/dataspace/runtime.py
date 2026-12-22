@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import subprocess
+import time
 from pathlib import Path
 
 import keys
@@ -33,6 +34,7 @@ HARDEN = (
 LABEL = "studio.lab"
 _NAME = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 _ID = re.compile(r"^[0-9a-f]{64}$")
+_READY = re.compile(r" Runtime [0-9a-f-]{36} ready\b")
 _BANNED = (
     "-p",
     "--publish",
@@ -166,6 +168,22 @@ class Lab:
             if role == "supplier":
                 opts += ["--mount", _bind(files, "/exchange")]
             self.run(role, JRE, *opts, cmd=JAVA)
+        self.ready()
+
+    def ready(self, timeout=60) -> None:
+        """Wait for each connector's own ready line. Call it again after a restart.
+
+        Nothing may be asked over HTTP before that: an address requested while the
+        connector still registers its APIs can answer 404 until the next restart.
+        """
+        deadline = time.monotonic() + timeout
+        for role in keys.ROLES:
+            cid = self._owned[role]
+            since = docker(["inspect", "-f", "{{.State.StartedAt}}", cid])
+            while not _READY.search(docker(["logs", "--since", since, cid])):
+                if time.monotonic() >= deadline:
+                    raise LabError(f"{role} not ready")
+                time.sleep(0.5)
 
     def run(self, name, image, *opts, cmd=(), network=None) -> str:
         if not _NAME.match(name) or name in self._owned:

@@ -35,6 +35,7 @@ class Clock:
 class Ticket:
     def __init__(s, existing=False, identity=None):
         s.existing, s.identity, s.prepared = existing, identity, False
+        s.ended = frozenset()
 
     def prepare(s):
         s.prepared = True
@@ -316,3 +317,43 @@ def test_stop_buyer_still_pending():
     with pytest.raises(OfferError):
         stop(m, timeout=1)
     assert not any(c[1] == "DELETE" for c in m.calls)
+
+
+ENDED, PEER = (
+    "22222222-2222-4333-8444-555555555555",
+    "33333333-2222-4333-8444-555555555555",
+)
+
+
+def earlier(m, state="TERMINATED"):
+    """An earlier attempt that both connectors still list."""
+    mine = dict(copy.deepcopy(BUY), **{"@id": ENDED, "correlationId": PEER})
+    theirs = dict(copy.deepcopy(SUP), **{"@id": PEER, "correlationId": ENDED})
+    real = m.management
+
+    def management(role, method, path, data=None, expected=(200,)):
+        out = real(role, method, path, data, expected)
+        if path == "/v3/transferprocesses/request":
+            out.append(dict(mine if role == "buyer" else theirs, state=state))
+        return out
+
+    m.management = management
+
+
+def test_an_ended_attempt_does_not_block_the_next():
+    m, tk = Mgmt(), Ticket()
+    earlier(m)
+    with pytest.raises(OfferError, match="unowned"):
+        run(m, tk)  # not recorded as ours: refused
+    assert m.posts == 0
+    tk.ended = frozenset({ENDED})
+    assert run(m, tk)[0]["transferId"] == BUY["@id"] and m.posts == 1
+
+
+def test_an_attempt_recorded_as_ended_must_have_ended():
+    m, tk = Mgmt(), Ticket()
+    earlier(m, state="STARTED")
+    tk.ended = frozenset({ENDED})
+    with pytest.raises(OfferError, match="live again"):
+        run(m, tk)
+    assert m.posts == 0

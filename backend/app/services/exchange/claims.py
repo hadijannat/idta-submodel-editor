@@ -14,6 +14,7 @@ from .operations import (
     STEP,
     _REMOTE,
     _UUID4,
+    _reason,
     clock,
     current,
     current_epoch,
@@ -179,13 +180,15 @@ class Claim:
         return t + span
 
     @_guard
-    def release(self, now: Any, delay: int = 0) -> None:
+    def release(self, now: Any, delay: int = 0, reason: str | None = None) -> None:
         if (
             not isinstance(delay, int)
             or isinstance(delay, bool)
             or not 0 <= delay <= 86400
         ):
             raise Conflict("invalid delay")
+        if reason is not None and not _reason(reason):
+            raise Conflict("invalid reason")
         t = clock(now)
         with self.store.tx() as c:
             self.checked(c, t)
@@ -202,7 +205,8 @@ class Claim:
                 self.oid,
                 t,
                 "released",
-                {"fence": self.fence, "due": t + delay},
+                {"fence": self.fence, "due": t + delay}
+                | ({} if reason is None else {"reason": reason}),
             )
 
     @_guard

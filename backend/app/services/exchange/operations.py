@@ -43,6 +43,9 @@ ACCESS = ("discover", "offer", "negotiate", "transfer", "receive")
 LASTING = ("inspect", "withdraw")
 
 
+# Why a step was put back: a fixed code, never the text of an error.
+REASON = re.compile(r"[a-z][a-z-]{0,39}")
+
 SKEW = 30  # below any useful lease, so an early clock cannot end one
 
 
@@ -54,13 +57,17 @@ def clock(now) -> int:
     return now
 
 
+def _reason(reason) -> bool:
+    return isinstance(reason, str) and REASON.fullmatch(reason) is not None
+
+
 def _kind(kind) -> str:
     if kind not in STEP:
         raise Conflict("invalid kind")
     return kind
 
 
-def opid(org: str, revision: str, kind: str, epoch: str) -> str:
+def opid(org: str, revision: str, kind: str, epoch: str, attempt: int = 0) -> str:
     # The epoch is part of the identity: a connector that lost its state starts a
     # new chain for the same reviewed revision, beside the old evidence.
     key = {
@@ -69,6 +76,8 @@ def opid(org: str, revision: str, kind: str, epoch: str) -> str:
         "kind": _kind(kind),
         "epoch": check_digest(epoch),
     }
+    if attempt:
+        key["attempt"] = attempt
     return sha(canonical(key).encode("utf-8"))
 
 
@@ -208,8 +217,7 @@ def enqueue(c, org, rev, kind, intent, epoch, now) -> str:
     if kind == "withdraw":
         _withdrawable(c, org, rev, intent, now)
     elif kind != "store":
-        prior = opid(org, rev, STEP[STEP.index(kind) - 1], epoch)
-        _prior(c, org, prior, kind, intent, epoch, now)
+        _prior(c, org, rev, kind, intent, epoch, now)
     c.execute(
         "INSERT INTO operations (org, id, revision, kind, intent, epoch, state, created, updated)"
         " VALUES (?,?,?,?,?,?,'requested',?,?)",
@@ -227,6 +235,62 @@ def enqueue(c, org, rev, kind, intent, epoch, now) -> str:
     if kind == "withdraw":
         supersede(c, org, rev, now)
     return oid
+
+
+def retry(store: Store, org: str, oid: str, why: dict, now: int) -> str:
+    """Ask again for a negotiation or transfer that the connector has ended.
+
+    Only a person decides this: the other side may have refused on purpose. The ended
+    request stays in the history, and the new one is a separate operation, so at most
+    one of them can be live.
+    """
+    try:
+        org, oid, now = scope(org), check_digest(oid), clock(now)
+        if not isinstance(why, dict) or not why:
+            raise Conflict("invalid reason")
+        canonical(why)
+        with store.tx() as c:
+            d = current(c, org, oid)
+            rev, kind, epoch = d["revision"], d["kind"], d["epoch"]
+            if d["state"] != "rejected" or kind not in _REMOTE:
+                raise Conflict("not an ended request")
+            if current_epoch(c, org) != epoch:
+                raise Conflict("epoch is not current")
+            if withdrawing(c, org, rev):
+                raise Conflict("revision withdrawn")
+            if now < d["updated"]:
+                raise Conflict("clock regressed")
+            attempt = d["attempt"] + 1
+            new = opid(org, rev, kind, epoch, attempt)
+            if c.execute(
+                "SELECT 1 FROM operations WHERE org=? AND id=?", (org, new)
+            ).fetchone():
+                return new
+            _prior(c, org, rev, kind, d["intent"], epoch, now)
+            text = canonical(d["intent"])
+            c.execute(
+                "INSERT INTO operations (org, id, revision, kind, intent, epoch,"
+                " state, created, updated, attempt) VALUES (?,?,?,?,?,?,'requested',?,?,?)",
+                (org, new, rev, kind, text, epoch, now, now, attempt),
+            )
+            c.execute(
+                "INSERT INTO outbox (org, id, due) VALUES (?,?,?)", (org, new, now)
+            )
+            details = {
+                "kind": kind,
+                "intentSha256": sha(text.encode("utf-8")),
+                "epoch": epoch,
+                "retryOf": oid,
+                "why": why,
+            }
+            record(c, org, new, now, "requested", details)
+            return new
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("retry rejected") from exc
 
 
 def withdrawing(c, org, rev) -> str | None:
@@ -296,6 +360,7 @@ _COLS = (
     "result",
     "created",
     "updated",
+    "attempt",
 )
 
 
@@ -372,7 +437,8 @@ _TERMINAL = ("confirmed", "conflict", "rejected", "remote_lost", "superseded")
 
 def _integrity(c, org, oid, d) -> None:
     org, oid = scope(org), check_digest(oid)
-    if d.get("id") != oid or opid(org, d["revision"], d["kind"], d["epoch"]) != oid:
+    key = (d["revision"], d["kind"], d["epoch"], d["attempt"])
+    if d.get("id") != oid or opid(org, *key) != oid:
         raise Conflict("operation identity mismatch")
     check_digest(d["epoch"])
     queued = (
@@ -416,15 +482,23 @@ def _evidence(c, org, oid, d) -> None:
             raise Conflict("evidence mismatch")
         last = at
         if st is None:
+            wanted = {"kind": kind, "epoch": d["epoch"], "intentSha256": ihash}
+            if d["attempt"]:
+                key = (org, d["revision"], kind, d["epoch"], d["attempt"] - 1)
+                wanted |= {"retryOf": opid(*key), "why": x.get("why")}
+                before = c.execute(
+                    "SELECT state FROM operations WHERE org=? AND id=?",
+                    (org, wanted["retryOf"]),
+                ).fetchone()
+                if before is None or before[0] != "rejected":
+                    raise Conflict("retry without an ended request")
             ok = (
                 ev == "requested"
                 and at == d["created"]
-                and x
-                == {
-                    "kind": kind,
-                    "epoch": d["epoch"],
-                    "intentSha256": ihash,
-                }
+                and x == wanted
+                and (
+                    not d["attempt"] or (isinstance(x["why"], dict) and bool(x["why"]))
+                )
             )
             st, due = "requested", at
         elif ev == "superseded":
@@ -480,7 +554,13 @@ def _evidence(c, org, oid, d) -> None:
                 until = u
             elif ev == "released":
                 due = x.get("due", 0)
-                ok = ok and k == {"due"} and type(due) is int and 0 <= due - at <= 86400
+                ok = (
+                    ok
+                    and k in ({"due"}, {"due", "reason"})
+                    and type(due) is int
+                    and 0 <= due - at <= 86400
+                    and _reason(x.get("reason", "none"))
+                )
                 owner, until = None, 0
             elif ev == "blocked":
                 ok = ok and k == {"reason"} and x["reason"] in ("conflict", "rejected")
@@ -542,15 +622,20 @@ def _evidence(c, org, oid, d) -> None:
         raise Conflict("evidence mismatch")
 
 
-def _prior(c, org, prior, kind, intent, epoch, now) -> None:
+def _prior(c, org, rev, kind, intent, epoch, now) -> None:
     org, kind, epoch, now = scope(org), _kind(kind), check_digest(epoch), clock(now)
+    # The newest attempt: only a rejected one is ever followed by another.
+    row = c.execute(
+        "SELECT id FROM operations WHERE org=? AND revision=? AND kind=? AND epoch=?"
+        " ORDER BY attempt DESC LIMIT 1",
+        (org, check_digest(rev), STEP[STEP.index(kind) - 1], epoch),
+    ).fetchone()
+    if row is None:
+        raise Conflict("unknown operation")
+    prior = row[0]
     p = current(c, org, prior)
-    if p["kind"] != STEP[STEP.index(kind) - 1]:
-        raise Conflict("prior kind mismatch")
     if p["state"] != "confirmed":
         raise Conflict("prior stage not confirmed")
-    if p["epoch"] != epoch:
-        raise Conflict("prior epoch mismatch")
     if type(p["updated"]) is not int or now < p["updated"]:
         raise Conflict("clock regressed")
     result = p["result"]
@@ -635,6 +720,34 @@ def submit(
         database_fault(exc)
     except Exception as exc:
         raise Conflict("submit rejected") from exc
+
+
+def due(
+    store: Store, org: str, epoch: str | None, now: int, limit: int = 50
+) -> list[dict]:
+    """Open steps nobody holds, longest waiting first. A claim may still refuse.
+
+    Steps of other connector lifetimes are left out, except the lasting ones. With no
+    epoch only those are listed.
+    """
+    try:
+        org, now = scope(org), clock(now)
+        with store.tx(False) as c:
+            rows = c.execute(
+                "SELECT id, revision, kind, epoch FROM operations"
+                " JOIN outbox USING (org, id) WHERE org=? AND due<=?"
+                " AND (until_at IS NULL OR until_at<=?)"
+                " AND (epoch=? OR kind IN (?,?))"
+                " ORDER BY due, created, id LIMIT ?",
+                (org, now, now, epoch, *LASTING, limit),
+            ).fetchall()
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("read failed") from exc
+    return [dict(zip(("id", "revision", "kind", "epoch"), r)) for r in rows]
 
 
 def revision(store: Store, org: str, rev: str) -> dict:

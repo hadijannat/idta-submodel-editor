@@ -205,6 +205,31 @@ def test_run_guards_without_docker(tmp_path, monkeypatch):
             lab.run(name, img, *opts)
 
 
+def test_ready_needs_the_line_of_this_start(tmp_path, monkeypatch):
+    asked, logs = (
+        [],
+        ["96 service extensions started", "INFO 2026-12-22T00:00:01 Runtime {} ready"],
+    )
+
+    def docker(args, input=b""):
+        if args[0] == "inspect":
+            return "2026-12-22T00:00:00Z"
+        asked.append(args)
+        return "\n".join(logs).format("0" * 8 + "-0000-4000-8000-" + "0" * 12)
+
+    monkeypatch.setattr(runtime, "docker", docker)
+    monkeypatch.setattr(runtime.time, "sleep", lambda s: None)
+    lab = runtime.Lab(tmp_path / "x")
+    lab._owned = {r: r for r in keys.ROLES}
+    lab.ready()
+    # Lines from before a restart do not count.
+    assert asked[0] == ["logs", "--since", "2026-12-22T00:00:00Z", keys.ROLES[0]]
+    assert len(asked) == len(keys.ROLES)
+    logs.pop()
+    with pytest.raises(runtime.LabError, match="not ready"):
+        lab.ready(timeout=0.05)
+
+
 def _keydir(tmp_path, role, text):
     d = tmp_path / "k" / role
     d.mkdir(parents=True)
