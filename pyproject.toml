@@ -31,6 +31,7 @@ pattern = '^(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)$'
 only-include = [
   "backend/app/services/studio/__init__.py",
   "backend/app/services/studio/__main__.py",
+  "backend/app/services/studio/aas_verification.py",
   "backend/app/services/studio/attachments.py",
   "backend/app/services/studio/buyer.py",
   "backend/app/services/studio/buyer_schema.py",

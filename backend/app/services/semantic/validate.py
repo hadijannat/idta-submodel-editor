@@ -16,9 +16,9 @@ from decimal import Decimal
 from typing import Any
 
 from aas_core3.types import DataTypeDefXSD
-from aas_core3.verification import matches_bcp_47, value_consistent_with_xsd_type
 
 from app.services.semantic.project_data import _ref, extract
+from app.utils.aas_verification import v30
 from app.utils.xsd_mapping import XSD_INTEGER_BOUNDS
 
 _XSD = frozenset(t.value for t in DataTypeDefXSD)
@@ -80,7 +80,7 @@ def _parse(value_type: str, text: str) -> Any:
 
 
 def _valid(value_type: str | None, text: str) -> bool:
-    return value_type in _XSD and value_consistent_with_xsd_type(
+    return value_type in _XSD and v30.value_consistent_with_xsd_type(
         text, DataTypeDefXSD(value_type)
     )
 
@@ -383,7 +383,7 @@ class _Walk:
             texts.setdefault(language.lower(), set()).add(item["text"])
         for key, seen in texts.items():
             language = tags[key]
-            if not matches_bcp_47(language):
+            if not v30.matches_bcp_47(language):
                 self.add(
                     "SEM-LANG-TAG-INVALID", at, node.get("semanticId"), actual=language
                 )

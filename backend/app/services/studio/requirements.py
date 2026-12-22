@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 
-from aas_core3 import types as t30, verification as v30
-from aas_core3_1 import types as t31, verification as v31
+from aas_core3 import types as t30
+from aas_core3_1 import types as t31
 from pydantic import ValidationError
 
 from . import published, releases
+from .aas_verification import v30, v31
 from .attachments import web_address
 from .buyer_schema import MAX_REQUEST, BuyerV2, GuideTerms, Rule
 from .guide_integers import invalid_integer
@@ -225,7 +226,9 @@ def validate_requirements(data: dict) -> BuyerV2:
 def validate_for_issue(data: dict) -> BuyerV2:
     """Validate a new order against the installed independent reader."""
     profile = validate_requirements(data)
-    if "reader" in profile.require and not can_read_package(profile.target, profile.format):
+    if "reader" in profile.require and not can_read_package(
+        profile.target, profile.format
+    ):
         raise StudioError(
             "AAS 3.0 XML in AASX cannot be issued with required BaSyx 2.1 read-back. "
             "Choose 3.1 or AASX JSON."

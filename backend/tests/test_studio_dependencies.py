@@ -39,6 +39,7 @@ REAL = ig.read_project(BACKEND, "app")
 STDLIB = sys.stdlib_module_names
 
 LIBRARIES = {
+    "aas_verification": {"aas_core3", "aas_core3_1"},
     "backup": {"pydantic"},
     "buyer": {"pydantic"},
     "buyer_schema": {"pydantic"},
@@ -1232,8 +1233,11 @@ def test_a_read_back_that_imports_the_codecs_is_reported(statement):
     assert read_back_loads(project) == READ_BACK_USES | {
         "model_codecs",
         "guide_integers",
+        "aas_verification",
     }
     assert read_back_meets_writer(project) == [
+        "aas_verification uses aas_core3",
+        "aas_verification uses aas_core3_1",
         "guide_integers uses aas_core3_1",
         "model_codecs uses aas_core3",
         "model_codecs uses aas_core3_1",

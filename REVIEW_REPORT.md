@@ -9,6 +9,15 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Text pattern memory · 2026-12-22
+
+**Verdict** Approved in an independent review.
+
+1. **One small upload could exhaust the server (high, found while testing SEM7)** Corrected. Some text patterns of `aas-core` repeat a capturing group, and Python keeps a record for each character while such a pattern matches. An address of 400,000 characters needed 2.3 GB. The groups no longer capture, and the same text needs about 40 MB.
+2. **Same answers as before** The tests compare the changed patterns with the originals. The date pattern keeps its groups because the library reads them.
+
+**Scope** This changes loaded patterns of the library in memory, not the library itself. A new `aas-core` version needs the same tests. The file exists twice because Studio is shipped on its own, and a test keeps both copies equal.
+
 ### SEM7a · 2026-12-22
 
 **Verdict** Approved in the second independent review. The first requested changes.
