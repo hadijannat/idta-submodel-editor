@@ -72,8 +72,13 @@ class Web:
             self.site.store, "alpha", epoch, {"by": "operator"}, int(time.time())
         )
 
-    def propose(self, headers=ANN, order=ORDER, product=PRODUCT):
-        files = {"original": ("r.json", order), "file": ("p.aasx", product)}
+    def propose(self, headers=ANN, order=ORDER, product=PRODUCT, **policy):
+        policy = json.dumps({"access_type": "restricted"} | policy).encode()
+        files = {
+            "original": ("r.json", order),
+            "file": ("p.aasx", product),
+            "policy": ("policy.json", policy),
+        }
         return self.http.post(f"{URL}/proposals", headers=headers, files=files)
 
     def decide(self, pid, headers=BOB, decision="approved", terms=TERMS, reason="ok"):
@@ -741,3 +746,222 @@ def test_studio_has_words_for_every_refusal():
         if not re.search(rf"^    '?{m}'?:", known, re.M)
     }
     assert missing == set()
+
+
+# --- the end of access ---------------------------------------------------------
+
+
+def said(got):
+    return got.status_code, got.json().get("message")
+
+
+PARTNER = "BPNL000000001234"
+ONLY_MEMBERS = {"left_operand": "Membership", "operator": "eq", "right_operand": "x"}
+
+
+@pytest.mark.parametrize(
+    "policy,named",
+    [
+        ({"access_type": "public"}, "access_type"),
+        ({"access_type": "membership"}, "access_type"),
+        ({"allowed_partners": [PARTNER]}, "allowed_partners"),
+        ({"allowed_partners": [PARTNER] * 2}, "allowed_partners"),
+        ({"target_paths": ["Nameplate"]}, "target_paths"),
+        ({"valid_from": "2027-01-01T00:00:00Z"}, "valid_from"),
+        ({"constraints": [ONLY_MEMBERS]}, "constraints"),
+        ({"SECRETINPUT": 1}, "other fields"),
+        ({"access_type": "public", "target_paths": ["a"]}, "access_type, target_paths"),
+    ],
+)
+def test_terms_that_no_connector_enforces_are_refused_by_name(web, policy, named):
+    got = web.propose(**policy)
+    assert said(got) == (422, f"The connectors do not enforce: {named}.")
+    assert "SECRETINPUT" not in got.text and web.view()["proposals"] == []
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        "2099-01-01T00:00:00",  # whose time?
+        "2099-01-01T00:00:00.5Z",
+        "0001-01-01T00:00:00+14:00",
+        "soon",
+        ["2099-01-01T00:00:00Z"],
+    ],
+)
+def test_an_end_that_is_not_one_exact_time_is_refused(web, end):
+    assert said(web.propose(valid_until=end)) == (422, "Invalid request.")
+
+
+@pytest.mark.parametrize("raw", ["", "[]", "{", '{"access_type":"restricted"} x'])
+def test_a_policy_must_be_readable(web, raw):
+    files = {"original": ORDER, "file": PRODUCT, "policy": raw.encode()}
+    files = {k: (k, v) for k, v in files.items()}
+    got = web.http.post(f"{URL}/proposals", headers=ANN, files=files)
+    assert said(got) == (422, "Invalid request.")
+
+
+def test_a_proposal_without_terms_is_refused(web):
+    files = {"original": ("r", ORDER), "file": ("p", PRODUCT)}
+    got = web.http.post(f"{URL}/proposals", headers=ANN, files=files)
+    assert got.status_code == 422 and web.view()["proposals"] == []
+
+
+def limited(web, end="2099-01-01T01:00:00+01:00"):
+    made = web.propose(valid_until=end)
+    assert made.status_code == 200, made.text
+    return made.json()
+
+
+def test_an_end_of_access_is_agreed_and_kept(web):
+    made = limited(web)
+    end = "2099-01-01T00:00:00Z"  # the same moment
+    terms = TERMS | {"policy": inspection.UNTIL, "until": end}
+    assert made["terms"] == terms
+    # Only exactly what the person saw is approved.
+    for other in (
+        TERMS,
+        TERMS | {"policy": inspection.UNTIL},
+        TERMS | {"until": end},
+        terms | {"until": "2099-01-01T00:00:01Z"},
+        terms | {"until": "2099-01-01"},
+        terms | {"recipient": "someone"},
+    ):
+        assert web.decide(made["id"], terms=other).status_code == 409
+    done = web.decide(made["id"], terms=terms)
+    assert done.status_code == 200, done.text
+    assert web.view()["revisions"][0]["until"] == end
+
+
+def test_the_recipient_itself_may_be_named(web, monkeypatch):
+    monkeypatch.setattr(web.settings, "exchange_recipient", PARTNER)
+    made = web.propose(allowed_partners=[PARTNER])
+    assert made.json()["terms"] == TERMS | {"recipient": PARTNER}
+
+
+def test_a_revision_without_an_end_says_so(web):
+    published(web)
+    assert web.view()["revisions"][0]["until"] is None
+
+
+NEW_YEAR, FEBRUARY = "2099-01-01T00:00:00Z", "2099-02-01T00:00:00Z"
+
+
+@pytest.mark.parametrize(
+    "first,then", [(None, NEW_YEAR), (NEW_YEAR, None), (NEW_YEAR, FEBRUARY)]
+)
+def test_the_end_of_a_published_revision_is_fixed(web, first, then):
+    made = web.propose(valid_until=first).json()
+    assert web.decide(made["id"], terms=made["terms"]).status_code == 200
+    got = web.propose(valid_until=then)
+    assert said(got) == (409, "Refused: the end of access is fixed.")
+    assert web.propose(valid_until=first).status_code == 200
+
+
+def test_an_approval_cannot_move_the_end_either(web):
+    made = limited(web)
+    assert web.decide(made["id"], terms=made["terms"]).status_code == 200
+    asked = proposals.get(web.site.proposals, "alpha", made["id"])
+    now = int(time.time())
+    approval = {"by": "bob", "at": now, "replaces": None, "terms": TERMS}
+    approval |= {k: made[k] for k in ("revision", "shell")}
+    rest = asked["pins"], approval, LIFE, now
+    with pytest.raises(Conflict, match="the end of access is fixed"):
+        operations.submit(
+            web.site.store, web.site.blobs, "alpha", ORDER, PRODUCT, *rest
+        )
+
+
+def soon(seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + seconds))
+
+
+def later(monkeypatch, seconds):
+    monkeypatch.setattr(routes.time, "time", lambda now=time.time() + seconds: now)
+
+
+def test_nothing_is_agreed_after_the_end(web, monkeypatch):
+    over = (409, "Refused: access has ended.")
+    assert said(web.propose(valid_until=soon(-1))) == over
+    made = limited(web, soon(10))
+    later(monkeypatch, 20)
+    assert said(web.decide(made["id"], terms=made["terms"])) == over
+    # Saying no is still possible.
+    got = web.decide(made["id"], terms=made["terms"], decision="rejected")
+    assert got.status_code == 200, got.text
+
+
+def test_an_approval_that_waited_too_long_is_not_carried_out(web, monkeypatch):
+    made = limited(web, soon(10))
+    with monkeypatch.context() as m:
+        m.setattr(operations, "current_epoch", lambda *_: None)
+        web.decide(made["id"], terms=made["terms"])
+    later(monkeypatch, 20)
+    got = web.post(f"/proposals/{made['id']}/publish")
+    assert said(got) == (409, "Refused: access has ended.")
+    (item,) = web.view()["proposals"]
+    assert item["state"] == "refused"
+    assert item["events"][-1]["reason"] == "access has ended"
+    assert web.view()["revisions"] == []
+
+
+def test_nobody_asks_again_after_the_end(web, monkeypatch):
+    made = limited(web, soon(15))
+    web.decide(made["id"], terms=made["terms"])
+    rev = made["revision"]
+    web.done(rev, "store", "discover", "offer")
+    oid = web.newest(rev, "negotiate")
+    k, now = web.claim(rev, "negotiate")
+    k.prepare(row(web.site.store, "alpha", oid)["intent"], now)
+    k.bind(U1, now)
+    k.block(now, "rejected")
+    # That very second is too late already.
+    end = float(inspection.instant(made["terms"]["until"]))
+    monkeypatch.setattr(routes.time, "time", lambda: end)
+    got = web.post(f"/revisions/{rev}/again", reason="x", operation=oid)
+    assert said(got) == (409, "Refused: access has ended.")
+    # Withdrawal is still open, and still needed.
+    got = web.post(f"/revisions/{rev}/withdraw", reason="Over.")
+    assert got.status_code == 200, got.text
+
+
+def test_an_outdated_approval_is_not_even_stored(web, monkeypatch):
+    made = limited(web)
+    monkeypatch.setattr(web.settings, "exchange_recipient", "someone else")
+    got = web.decide(made["id"], terms=made["terms"])
+    assert said(got) == (409, "Refused: terms changed.")
+    assert [p["state"] for p in web.view()["proposals"]] == ["proposed"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"until": NEW_YEAR},  # an end that the policy does not know
+        {"policy": inspection.UNTIL},  # a policy without its end
+        {"policy": inspection.UNTIL, "until": "2099-01-01"},
+        {"policy": inspection.UNTIL, "until": 1},
+        {"extra": "x"},
+    ],
+)
+def test_the_store_takes_only_the_two_forms_of_terms(change):
+    with pytest.raises(Conflict, match="invalid terms"):
+        proposals._agreed(TERMS | change, 0)
+    assert proposals._agreed(TERMS, 0) == TERMS
+
+
+def test_the_end_itself_is_too_late():
+    terms = TERMS | {"policy": inspection.UNTIL, "until": NEW_YEAR}
+    end = inspection.instant(NEW_YEAR)
+    assert proposals._agreed(terms, end - 1) == terms
+    with pytest.raises(Conflict, match="access has ended"):
+        proposals._agreed(terms, end)
+
+
+@pytest.mark.parametrize(
+    "end", [4070908800, "4070908800", 4070908800000, "2099-01-01T00:00:00.0000009Z"]
+)
+def test_an_end_is_not_guessed_from_a_number_or_cut(web, end):
+    assert said(web.propose(valid_until=end)) == (422, "Invalid request.")
+    # The form in which a browser writes a whole second stays valid.
+    got = web.propose(valid_until="2099-01-01T00:00:00.000Z")
+    assert got.json()["terms"]["until"] == "2099-01-01T00:00:00Z"

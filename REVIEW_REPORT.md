@@ -77,6 +77,26 @@ The first review requested changes with 17 findings (2 high, 7 medium, 8 low). T
 
 **Scope** Fictional participants, synthetic orders, a local sign-in service, SQLite on one host.
 
+### DS2b, terms of access · 2026-12-22
+
+**Verdict** Approved in the second independent review. Its five low points were corrected afterwards as the reviewer described or more simply, and were not reviewed again.
+
+The first review requested changes with nine findings (1 high, 3 medium, 5 low). It found no way to get a contract, a transfer or the file after the end, or for anyone but the recipient.
+
+1. **Typing a date could blank the page (high)** Corrected. A browser gives a year with up to six digits while someone types. Studio converted it without a check, and the whole page disappeared. The field now takes four digits, and a unit test gives the longer years that caused it.
+2. **Product missing after an interrupted replacement (medium)** Corrected. If a worker died while it replaced a package and the end passed before the next attempt, the repository kept neither package. A replacement that has begun is now finished. It is not offered.
+3. **Statements about access that were not true (medium)** Corrected. The hint said that the recipient can get the file although no offer was live, or that a product is listed although a newer one was. It now follows the recorded stages.
+4. **Approval offered after the end (medium)** Corrected. The server refused it, but the screen did not say how to go on.
+5. **Delivery shown as failed although the buyer has the file (low)** Accepted, and now said on screen. It needs a worker that dies between receiving and recording just before the end.
+6. **"Ask again" announced where nobody can (low)** Corrected.
+7. **Times without a zone, and a past time in the form (low)** Corrected.
+8. **Numbers and fractions read as a time (low)** Corrected. Only whole seconds with a time zone are accepted.
+9. **Rules without a test (low)** Corrected. The exact second, the name of the policy and each condition on screen have a test that fails without them.
+
+10. **Remaining points of the second review (low)** Corrected. Three sentences in the documentation described behaviour that the code does not have. The screen suggested a delivery that had not begun, and an approval that ran out stayed on screen as valid.
+
+**Scope** That the connector calls the check of the end before each download is shown by the runs on real connectors, not by a unit test.
+
 ### SEM8 · 2026-12-22
 
 **Verdict** Approved in the second independent review. Its ten remaining points were corrected afterwards as the reviewer described, each with a test where one was possible. Those corrections were not reviewed again.

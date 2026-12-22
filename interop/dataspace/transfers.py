@@ -49,6 +49,17 @@ def _get(t, role, tid):
     return r if s == "STARTED" else None
 
 
+def request(a):
+    return {
+        "@context": dict(CTX),
+        "@type": "TransferRequest",
+        "counterPartyAddress": DSP,
+        "contractId": a["buyerAgreementId"],
+        "protocol": PROTO,
+        "transferType": "HttpData-PULL",
+    }
+
+
 def _start(t, a, ticket, reconcile_only):
     cur = _mine(t, a, ticket.ended)
     if ticket.existing:
@@ -63,17 +74,9 @@ def _start(t, a, ticket, reconcile_only):
         return tid
     _need(not reconcile_only, "reconcile_only: no prior record")
     _need(cur is None, "unowned existing transfer")
-    body = {
-        "@context": dict(CTX),
-        "@type": "TransferRequest",
-        "counterPartyAddress": DSP,
-        "contractId": a["buyerAgreementId"],
-        "protocol": PROTO,
-        "transferType": "HttpData-PULL",
-    }
     ticket.prepare()
     try:
-        ack = _m(t, "buyer", "POST", _TP, body, expected=(200, 201))
+        ack = _m(t, "buyer", "POST", _TP, request(a), expected=(200, 201))
         _need(isinstance(ack, dict) and ack.get("@type") == "IdResponse", "ack shape")
         tid = _uuid(ack.get("@id"), "ack id", True)
     except OfferError:

@@ -47,7 +47,7 @@ public class PullExtension implements ServiceExtension {
     @Path("{any:.*}")
     public static class Controller {
         private static final Pattern SRC = Pattern.compile(
-                "^http://repository/revisions/([0-9a-f]{64})/([0-9a-f]{64})$");
+                "^http://repository/revisions/([0-9a-f]{64})/([0-9a-f]{64})(?:/([0-9]{1,12}))?$");
         private static final int MAX = 32 * 1024 * 1024;
         private static final java.nio.file.Path ROOT = java.nio.file.Path.of("/exchange");
         private final DataPlaneAuthorizationService auth;
@@ -76,6 +76,9 @@ public class PullExtension implements ServiceExtension {
                 }
                 var rev = m.group(1);
                 var prod = m.group(2);
+                if (over(m.group(3))) {
+                    return deny();
+                }
                 var proof = req.getHeaderString("X-Buyer-Proof");
                 if (proof == null || !proofs.accept(proof, token, rev, prod)) {
                     return deny();
@@ -109,6 +112,12 @@ public class PullExtension implements ServiceExtension {
             } catch (Exception e) {
                 return deny();
             }
+        }
+
+        /** The approved terms may name a last second. Access that was granted before ends too. */
+        static boolean over(String end) {
+            return end != null
+                    && java.time.Instant.now().isAfter(java.time.Instant.ofEpochSecond(Long.parseLong(end)));
         }
 
         private static boolean live(java.nio.file.Path dir, String prod) {

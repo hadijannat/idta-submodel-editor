@@ -218,3 +218,72 @@ def test_signing_earlier_than_later_negotiation_by_over_1s():
     w["buyer"]["createdAt"] = 1797803276000
     with pytest.raises(OfferError):
         call(w)
+
+
+# --- the end of access -------------------------------------------------------
+
+UNTIL = "2027-01-31T12:00:00Z"
+LIMIT = {
+    "odrl:leftOperand": {"@id": "odrl:dateTime"},
+    "odrl:operator": {"@id": "odrl:lteq"},
+    "odrl:rightOperand": UNTIL,
+}
+
+
+def limited(*agreed):
+    """The trace with an end of access: in the offer, and in these agreements."""
+    w = wire()
+    w["offer"]["policy"]["permission"] = agreements.offers.offered(UNTIL)
+    for name in agreed:
+        rule = w[name]["policy"]["odrl:permission"]
+        rule["odrl:constraint"] = [rule["odrl:constraint"], dict(LIMIT)]
+    return w
+
+
+def test_the_end_goes_from_the_offer_into_the_request_and_the_agreement():
+    w = limited(*AGRS)
+    rule = agreements.request(w["offer"])["policy"]["odrl:permission"][0]
+    assert rule["odrl:constraint"][1] == LIMIT
+    assert call(w)["policy"]["odrl:permission"] == agreements.offers.permission(UNTIL)
+
+
+@pytest.mark.parametrize("missing", AGRS)
+def test_an_agreement_that_lost_the_end_is_refused(missing):
+    with pytest.raises(OfferError):
+        call(limited(*(a for a in AGRS if a != missing)))
+
+
+def test_an_agreement_with_another_end_or_an_unasked_one_is_refused():
+    w = limited(*AGRS)
+    for a in AGRS:
+        rule = w[a]["policy"]["odrl:permission"]
+        rule["odrl:constraint"][1]["odrl:rightOperand"] = "2028-01-31T12:00:00Z"
+    with pytest.raises(OfferError):
+        call(w)
+    w = limited(*AGRS)
+    w["offer"] = wire()["offer"]
+    with pytest.raises(OfferError):
+        call(w)
+
+
+@pytest.mark.parametrize(
+    "path,v",
+    [
+        ((1, "rightOperand"), "tomorrow"),
+        ((1, "rightOperand"), None),
+        ((1, "rightOperand"), {"@value": UNTIL}),
+        ((1, "operator"), "gteq"),
+        ((1, "leftOperand"), "odrl:purpose"),
+        ((1,), "x"),
+        ((0, "rightOperand"), "denied"),
+    ],
+)
+def test_a_request_repeats_no_other_rule(path, v):
+    w = limited()
+    put(w["offer"]["policy"]["permission"][0]["constraint"], path, v)
+    with pytest.raises(OfferError):
+        agreements.request(w["offer"])
+    w = limited()
+    w["offer"]["policy"]["permission"][0]["constraint"] *= 2
+    with pytest.raises(OfferError):
+        agreements.request(w["offer"])

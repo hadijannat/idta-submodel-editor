@@ -194,9 +194,10 @@ needs the test of requirement VAL-2.
 | FE-DS-5 | Label simulations on every screen and receipt. Disable unverified actions with an explanation. No real credentials or recipients in sandbox | ADR-006 | DS-R2, DS-R5 |
 
 The first version is described in [Exchange with a Buyer](../features/supplier-exchange.md).
-Two points are open. Policy Builder cannot yet change the terms, because one
-recipient policy is qualified. The result of the denial test is in the evidence
-of the withdrawal, without a screen of its own.
+The terms use the format of the Policy Builder. Two forms are qualified, access
+for the recipient without and with a fixed end. The server refuses all other
+rules by name. The stages show what the participant without rights got. Usage
+obligations beyond access are open, because no connector here can enforce them.
 
 Test keyboard and screen-reader access, reload during transfer, revoked roles,
 a denied identity, changed terms and a missing receipt. Keep the existing

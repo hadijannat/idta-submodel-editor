@@ -60,6 +60,7 @@ TTL = {"store": 600, "inspect": 600}
 
 # What `offers` publishes. An approval for anything else is not carried out.
 TERMS = {"provider": "supplier", "recipient": "buyer", "policy": evidence.POLICY}
+UNTIL = evidence.UNTIL
 
 NEGOTIATIONS, TRANSFERS = agreements._NEG, transfers._TP
 PATHS = {"negotiate": NEGOTIATIONS, "transfer": TRANSFERS}
@@ -225,22 +226,43 @@ def _identifiers(blobs, org, digest, target):
     return frozenset(k for k in routes if k[0] != repository.CONCEPTS)
 
 
-def _approved(w):
-    """Refuse an approval that a person gave for other participants or another policy."""
+def _until(w):
+    with _reading(w.site) as c:
+        return operations.access_end(c, w.site.org, w.revision)
+
+
+def _open(w):
+    """Refuse a step for good once the approved access is over."""
+    until = _until(w)
+    if until is not None and offers.ends(until) <= w.now():
+        raise repository.Unfaithful("The approved access has ended.")
+    return until
+
+
+def _approved(w, begun=()):
+    """Refuse an approval that a person gave for other participants or another policy.
+
+    A write that has begun is finished even after the end. The former package may be gone
+    already, and storing gives nobody access.
+    """
     *_, newest = (s for s in w.steps() if s["kind"] == "store")
+    approval = newest["intent"]["approval"]
+    until = operations.end_of(approval)
+    known = TERMS if until is None else {**TERMS, "policy": UNTIL, "until": until}
     # Approvals from before the Studio workflow name no terms.
-    if newest["intent"]["approval"].get("terms", TERMS) != TERMS:
+    if approval.get("terms", TERMS) != known:
         raise repository.Unfaithful("The approval is for other terms.")
+    return until if w.revision in begun else _open(w)
 
 
 def _store(w):
-    _approved(w)
     get, org = w.site.blobs.get, w.site.org
+    last, begun = operations.standing(w.site.store, org, w.revision)
+    _approved(w, begun)
     former = {
         p["revision"]: (get(org, p["productSha256"]), p["target"])
         for p in w.relatives()
     }
-    last, begun = operations.standing(w.site.store, org, w.revision)
 
     def starting():
         w.services.check()
@@ -284,18 +306,22 @@ def _discover(w):
 
 
 def _offer(w):
-    _approved(w)
+    until = _approved(w)
     w.connectors.check()
     delivery.stage(w.site.root, w.revision, w.product, w.blob("productSha256"))
-    return offers.offer(w.connectors, w.revision, w.product)
+    return offers.offer(w.connectors, w.revision, w.product, until)
 
 
 def _negotiate(w):
+    if w.row["state"] == "requested":  # one that was sent is reconciled as ever
+        _open(w)
     journal = Durable(w.claim, now=w.now, ended=w.ended("negotiate"))
     return agreements.negotiate(w.connectors, w.row["intent"]["offer"], journal=journal)
 
 
 def _transfer(w):
+    if w.row["state"] == "requested":
+        _open(w)
     journal = Durable(w.claim, now=w.now, ended=w.ended("transfer"))
     # The access token is dropped here. The receiving step reads it again.
     return transfers.authorize(
@@ -304,6 +330,7 @@ def _transfer(w):
 
 
 def _receive(w):
+    _open(w)  # the supplier refuses the download from then on
     step = w.transfer()
     summary, secret = transfers.authorize(
         w.connectors,
@@ -330,7 +357,8 @@ def _inspect(w):
     body = site.blobs.get(site.recipient, w.product)
     pins = site.buyer.candidate(body)
     evidence.require(pins == w.pins, "pins-mismatch")
-    policy = offers.specifications(w.revision, w.product)["policydefinitions"]
+    wanted = offers.specifications(w.revision, w.product, _until(w))
+    policy = wanted["policydefinitions"]
     expected = evidence.evidence(
         pins,
         step["intent"]["agreement"],
@@ -455,7 +483,7 @@ def _withdraw(w):
             failed.append(_reason(exc))
 
     attempt(delivery.retire, w.site.root, w.revision, w.product)
-    attempt(offers.withdraw, w.connectors, w.revision, w.product)
+    attempt(lambda: offers.withdraw(w.connectors, w.revision, w.product, _until(w)))
     with _reading(w.site) as c:
         # Read before the transfers: no step can open again once none is open.
         pending = operations.open_access(c, w.site.org, w.revision)

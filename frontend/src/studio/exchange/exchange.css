@@ -17,6 +17,18 @@
 .exchangeCard .mono {
   overflow-wrap: anywhere;
 }
+.exchangeEnd {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.exchangeEnd > label:not(.field) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
 /* Read aloud, not shown: the stages below show the same. */
 .exchangeNews {
   position: absolute;

@@ -36,6 +36,7 @@ import org.eclipse.edc.spi.system.ServiceExtensionContext;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Set;
 
 @Provides(IdentityService.class)
@@ -45,6 +46,7 @@ public class LabExtension implements ServiceExtension {
     public static final String NAME = "Lab Exchange";
     static final String RECIPIENT = "urn:studio:recipient";
     static final String BUYER = "buyer";
+    static final String DATE_TIME = "http://www.w3.org/ns/odrl/2/dateTime";
     static final String ODRL_USE = "http://www.w3.org/ns/odrl/2/use";
     private static final Set<String> HOSTS = Set.of("supplier", "buyer", "denied");
 
@@ -131,6 +133,21 @@ public class LabExtension implements ServiceExtension {
                     ParticipantAgent agent = ctx.participantAgent();
                     return agent != null && BUYER.equals(agent.getIdentity());
                 });
+        ruleBindingRegistry.bind(DATE_TIME, scope);
+        policyEngine.registerFunction(type, Permission.class, DATE_TIME,
+                (Operator op, Object right, Permission rule, C ctx) ->
+                        op == Operator.LEQ && within(right, Instant.now()));
+    }
+
+    /** Whether an exact UTC time to the second, such as 2027-01-31T12:00:00Z, is not over. */
+    static boolean within(Object end, Instant now) {
+        try {
+            var at = Instant.parse((String) end);
+            // Only the one form the supplier writes, so both sides mean the same moment.
+            return at.toString().equals(end) && ((String) end).length() == 20 && !now.isAfter(at);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     static boolean exactBuyerPolicy(Policy p) {
@@ -140,7 +157,15 @@ public class LabExtension implements ServiceExtension {
         }
         var perm = p.getPermissions().get(0);
         if (perm.getAction() == null || !ODRL_USE.equals(perm.getAction().getType())
-                || !perm.getDuties().isEmpty() || perm.getConstraints().size() != 1) {
+                || !perm.getDuties().isEmpty()
+                || perm.getConstraints().isEmpty() || perm.getConstraints().size() > 2) {
+            return false;
+        }
+        // A second condition may only shorten the access. Its value is evaluated as a constraint.
+        if (perm.getConstraints().size() == 2
+                && !(perm.getConstraints().get(1) instanceof AtomicConstraint end
+                && end.getLeftExpression() instanceof LiteralExpression name && DATE_TIME.equals(name.asString())
+                && end.getOperator() == Operator.LEQ)) {
             return false;
         }
         return perm.getConstraints().get(0) instanceof AtomicConstraint ac

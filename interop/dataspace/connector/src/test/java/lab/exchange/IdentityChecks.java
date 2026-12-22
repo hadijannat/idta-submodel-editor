@@ -7,6 +7,12 @@ import com.nimbusds.jose.crypto.RSASSASigner;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import org.eclipse.edc.policy.model.Action;
+import org.eclipse.edc.policy.model.AtomicConstraint;
+import org.eclipse.edc.policy.model.LiteralExpression;
+import org.eclipse.edc.policy.model.Operator;
+import org.eclipse.edc.policy.model.Permission;
+import org.eclipse.edc.policy.model.Policy;
 import org.eclipse.edc.spi.iam.TokenParameters;
 import org.eclipse.edc.spi.iam.TokenRepresentation;
 
@@ -47,6 +53,43 @@ public final class IdentityChecks {
         var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("buyer").build(), c);
         jwt.sign(new RSASSASigner(k));
         return jwt.serialize();
+    }
+
+    private static AtomicConstraint limit(String left, Operator op, Object right) {
+        return AtomicConstraint.Builder.newInstance().leftExpression(new LiteralExpression(left))
+                .operator(op).rightExpression(new LiteralExpression(right)).build();
+    }
+
+    private static boolean exact(AtomicConstraint... limits) {
+        var rule = Permission.Builder.newInstance()
+                .action(Action.Builder.newInstance().type("http://www.w3.org/ns/odrl/2/use").build());
+        for (var l : limits) rule.constraint(l);
+        return LabExtension.exactBuyerPolicy(Policy.Builder.newInstance().permission(rule.build()).build());
+    }
+
+    private static void ends() {
+        String at = "2027-01-31T12:00:00Z";
+        var end = Instant.parse(at);
+        check(LabExtension.within(at, end), "the last second counts");
+        check(!LabExtension.within(at, end.plusNanos(1)), "after the end");
+        for (Object other : new Object[]{"2027-01-31T12:00:00.000Z", "2027-01-31T13:00:00+01:00", "2027-01-31",
+                "2027-01-31T12:00Z", "+12027-01-31T12:00:00Z", "", null, 1801396800}) {
+            check(!LabExtension.within(other, end.minusSeconds(60)), "not one exact time: " + other);
+        }
+
+        var who = limit("urn:studio:recipient", Operator.EQ, "buyer");
+        var until = limit("http://www.w3.org/ns/odrl/2/dateTime", Operator.LEQ, at);
+        check(exact(who) && exact(who, until), "the two known rules");
+        check(!exact(until) && !exact(until, who) && !exact() && !exact(who, until, until), "other forms");
+        check(!exact(who, who), "no end");
+        check(!exact(who, limit("http://www.w3.org/ns/odrl/2/dateTime", Operator.GEQ, at)), "a beginning");
+        check(!exact(who, limit("http://www.w3.org/ns/odrl/2/purpose", Operator.LEQ, at)), "a purpose");
+        check(!exact(limit("urn:studio:recipient", Operator.EQ, "denied"), until), "another recipient");
+
+        long now = Instant.now().getEpochSecond();
+        check(!PullExtension.Controller.over(null), "no end in the address");
+        check(!PullExtension.Controller.over(String.valueOf(now + 60)), "before the end");
+        check(PullExtension.Controller.over(String.valueOf(now - 1)), "download after the end");
     }
 
     public static void main(String[] args) throws Exception {
@@ -109,6 +152,7 @@ public final class IdentityChecks {
         check(!bp.accept(proof(buyerKey, tok, "GET", "p1",
                 now.minusSeconds(60), now.minusSeconds(35)), tok, "r1", "p1"), "expired");
 
+        ends();
         System.out.println(count);
     }
 }

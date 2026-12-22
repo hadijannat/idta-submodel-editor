@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import operations
+from . import inspection, operations
 from .material import Blobs
 from .operations import clock
 from .store import (
@@ -41,6 +41,8 @@ _FINAL = {
     # the operator can repair.
     "material_missing",
     "material_mismatch",
+    "access has ended",
+    "the end of access is fixed",
 }
 
 _SCHEMA = (
@@ -72,6 +74,23 @@ def _reason(text: Any) -> str:
     if not isinstance(text, str) or not text.strip() or len(text) > _TEXT:
         raise Conflict("invalid reason")
     return text
+
+
+def _agreed(terms: Any, at: int) -> dict:
+    """Terms of a known form whose end, if they have one, is still ahead."""
+    named = set(terms) - {"until"} if isinstance(terms, dict) else None
+    if named != _TERMS or not all(isinstance(t, str) and t for t in terms.values()):
+        raise Conflict("invalid terms")
+    if ("until" in terms) != (terms["policy"] == inspection.UNTIL):
+        raise Conflict("invalid terms")
+    if "until" in terms:
+        try:
+            end = inspection.instant(terms["until"])
+        except inspection.Refused:
+            raise Conflict("invalid terms") from None
+        if end <= at:
+            raise Conflict("access has ended")
+    return terms
 
 
 def _replay(c, org: str) -> dict[str, dict]:
@@ -151,12 +170,11 @@ def propose(
     org, by, at = scope(org), _person(by), clock(at)
     if not isinstance(shell, str) or not shell.strip():
         raise Conflict("invalid shell")
-    if set(terms) != _TERMS or not all(
-        isinstance(t, str) and t for t in terms.values()
-    ):
-        raise Conflict("invalid terms")
+    terms = _agreed(terms, at)
     pins = operations._check_pins(pins, order, product)
     revision = pins["revision"]
+    with store.tx(False) as held:
+        operations.keep_end(held, org, revision, terms.get("until"))
     details = {
         "revision": revision,
         "shell": shell,
@@ -222,6 +240,7 @@ def decide(
                 raise Conflict("out of date")
             if terms != asked["terms"]:
                 raise Conflict("terms changed")
+            _agreed(terms, at)
             details["approval"] = {
                 "by": by,
                 "at": at,
@@ -271,17 +290,20 @@ def carry_out(
     approval, pins = asked["approval"], asked["pins"]
     details: dict[str, Any]
     try:
-        oid = _done(store, org, epoch, approval) or operations.submit(
-            store,
-            blobs,
-            org,
-            blobs.get(org, pins["orderSha256"]),
-            blobs.get(org, pins["productSha256"]),
-            pins,
-            approval,
-            epoch,
-            at,
-        )
+        oid = _done(store, org, epoch, approval)
+        if oid is None:
+            _agreed(approval["terms"], at)
+            oid = operations.submit(
+                store,
+                blobs,
+                org,
+                blobs.get(org, pins["orderSha256"]),
+                blobs.get(org, pins["productSha256"]),
+                pins,
+                approval,
+                epoch,
+                at,
+            )
         event, details = "carried out", {"operation": oid, "epoch": epoch}
     except Unavailable:
         raise

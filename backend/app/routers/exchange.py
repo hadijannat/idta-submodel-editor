@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+from datetime import timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Callable, Literal
@@ -34,6 +35,7 @@ from app.routers.private_semantic import (
 )
 from app.routers.semantic_body import _read_limited, _strict_json
 from app.routers.studio import MAX_REQUEST, MAX_TOTAL, _uploads, inspect_for_exchange
+from app.schemas.dataspace import AccessType, PolicyConfig
 from app.services.exchange import backup, inspection, operations, progress, proposals
 from app.services.exchange.material import Blobs
 from app.services.exchange.store import Conflict
@@ -90,13 +92,50 @@ def _open(root: Path, database: Path | None = None) -> _Site:
     return _Site(root, database)
 
 
-def _terms() -> dict[str, str]:
+def _terms(until: str | None = None) -> dict[str, str]:
     s = get_settings()
-    return {
-        "provider": s.exchange_provider,
-        "recipient": s.exchange_recipient,
-        "policy": inspection.POLICY,
+    who = {"provider": s.exchange_provider, "recipient": s.exchange_recipient}
+    if until is None:
+        return who | {"policy": inspection.POLICY}
+    return who | {"policy": inspection.UNTIL, "until": until}
+
+
+# Whole seconds with a time zone.
+_EXACT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.0+)?(Z|[+-]\d\d:\d\d)", re.ASCII)
+
+
+def _wanted(raw: bytes) -> dict[str, str]:
+    """The terms for a policy in the form of the Policy Builder.
+
+    It can express more than the connectors enforce here. That is refused by name, never
+    left out silently.
+    """
+    try:
+        given = _strict_json(raw)
+        wanted = PolicyConfig.model_validate(given)
+    except (HTTPException, ValueError, RecursionError):
+        raise _fail(422, "Invalid request.") from None
+    partners = ([], [get_settings().exchange_recipient])
+    beyond = {
+        "access_type": wanted.access_type is not AccessType.RESTRICTED,
+        "allowed_partners": wanted.allowed_partners not in partners,
+        "target_paths": wanted.target_paths,
+        "constraints": wanted.constraints,
+        "valid_from": wanted.valid_from,
+        "other fields": set(given) - set(PolicyConfig.model_fields),
     }
+    if names := ", ".join(k for k, v in beyond.items() if v):
+        raise _fail(422, f"The connectors do not enforce: {names}.")
+    end = wanted.valid_until
+    if end is None:
+        return _terms()
+    # The model also reads numbers and cuts off fractions.
+    if not _EXACT.fullmatch(str(given["valid_until"])):
+        raise _fail(422, "Invalid request.")
+    try:
+        return _terms(f"{end.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}")
+    except OverflowError:
+        raise _fail(422, "Invalid request.") from None
 
 
 def _configured() -> bool:
@@ -206,6 +245,7 @@ class _Terms(_Strict):
     provider: str = Field(max_length=256)
     recipient: str = Field(max_length=256)
     policy: str = Field(max_length=256)
+    until: str | None = Field(default=None, max_length=20)
 
 
 class _Decision(_Strict):
@@ -333,8 +373,10 @@ async def overview(p: _Person, skip: Annotated[int, Depends(_skipped)]) -> Respo
 @router.post("/proposals")
 async def propose(request: Request, p: _Person) -> Response:
     _may(p, _PROPOSE)
-    files = await _uploads(request, {"original": MAX_REQUEST, "file": MAX_TOTAL})
+    limits = {"original": MAX_REQUEST, "file": MAX_TOTAL, "policy": _BODY_LIMIT}
+    files = await _uploads(request, limits)
     order, product = files["original"][1], files["file"][1]
+    terms = _wanted(files["policy"][1])
 
     def work() -> dict[str, Any]:
         site = _site()
@@ -356,7 +398,7 @@ async def propose(request: Request, p: _Person) -> Response:
             product,
             pins,
             shells[0],
-            _terms(),
+            terms,
             by=p.sub,
             at=int(time.time()),
         )
@@ -386,8 +428,8 @@ async def decide(proposal: _Id, request: Request, p: _Person) -> Response:
 
     def work() -> dict[str, Any]:
         site, now = _site(), int(time.time())
-        terms = body.terms.model_dump()
-        if body.decision == "approved" and terms != _terms():
+        terms = body.terms.model_dump(exclude_none=True)
+        if body.decision == "approved" and terms != _terms(body.terms.until):
             raise Conflict("terms changed")
         done = proposals.decide(
             site.proposals,
@@ -409,7 +451,7 @@ async def decide(proposal: _Id, request: Request, p: _Person) -> Response:
 
 def _carry_out(site: _Site, p: Principal, proposal: str) -> dict[str, Any]:
     asked = proposals.get(site.proposals, p.org, proposal)
-    if asked["terms"] != _terms():
+    if asked["terms"] != _terms(asked["terms"].get("until")):
         raise Conflict("terms changed")
     now = int(time.time())
     return proposals.carry_out(

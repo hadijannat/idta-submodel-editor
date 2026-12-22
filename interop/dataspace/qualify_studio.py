@@ -115,10 +115,24 @@ def check(b):
         steps = operations.history(b.store, Q.ORG, revision)["operations"]
         given = [s["intent"]["approval"] for s in steps if s["kind"] == "store"]
         Q.need({a["by"] for a in given} == {"ben.approver"}, "approver")
-        Q.need(all(a["terms"] == Q.W.TERMS for a in given), "terms")
+        # The person set an end for the second one only.
+        until = {a["terms"].get("until") for a in given}
+        want = Q.W.TERMS | ({} if name == "first" else {"policy": Q.W.UNTIL})
+        kept = [{k: v for k, v in a["terms"].items() if k != "until"} for a in given]
+        Q.need(all(k == want for k in kept) and len(until) == 1, f"terms: {given}")
+        Q.need((until == {None}) is (name == "first"), "end of access")
+        until = until.pop()
+        agreed = [
+            s["intent"]["agreement"]["policy"]["odrl:permission"]
+            for s in steps
+            if s["kind"] == "transfer"
+        ]
+        rule = Q.evidence.permission(until)
+        Q.need(agreed and all(x == rule for x in agreed), f"agreed: {agreed}")
         Q.need(b.listed() is False, "still in the registry")
         out[name] = {
             "revision": revision,
+            "until": until,
             "states": b.states(),
             "shared": b.shared(),
             "closed": b.closed(),

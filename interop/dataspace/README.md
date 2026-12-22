@@ -124,6 +124,27 @@ The policy `@id` is a UUIDv4 that changes with each serialization. The result om
 
 This check covers lab qualification only. It carries no external certification and no production approval.
 
+## Terms of access
+
+The connectors know exactly two forms of the policy. Every other form is refused when it is created or shown to nobody.
+
+| Name | Rule |
+|---|---|
+| `recipient-equality/1` | The buyer is the named recipient |
+| `recipient-until/1` | The same, and the time is not after `until`, one UTC time to the second |
+
+`LabExtension` checks the end for the catalogue, the contract and the transfer. Access from an earlier transfer would outlive it, so the end is also part of the address of the file, and `PullExtension` refuses downloads afterwards. The receipt names the form, and a transfer that began after the end gets no receipt.
+
+```
+python qualify_terms.py --output /absolute/new.json
+```
+
+The script offers the P-402 product until a time shortly ahead. Before the end the buyer negotiates and downloads, and the third participant is refused. After the end it repeats every step with the same contract and the same access. It also tries policies that resemble the two forms.
+
+- The clock of the supplier's connector counts. The worker compares with its own clock. After the end it starts no offer, negotiation, transfer or download. Listing, inspection and withdrawal still run. A clock that differs can cause a refusal, never longer access.
+- An end is fixed for a revision once an approval was handed over to the worker.
+- The registry entry stays until the revision is withdrawn.
+
 ## DS1d verified HTTP pull
 
 DS1d is local operator engineering evidence. It uses only the synthetic P-402 fixtures in `backend/tests/fixtures/p402`. Do not run it with real supplier, buyer, product or order data.
@@ -387,7 +408,7 @@ So access ends at the supplier's file, not at the connector. A connector that sa
 
 Studio records proposals and decisions in the same private folder the worker uses. It never contacts a connector. A decision becomes an approved `store` operation, and the worker carries it out.
 
-- The proposal binds the product, the order, the shell, the revision it replaces, the parties and the policy. The worker refuses an approval for other parties or another policy, before it stores and before it offers.
+- The proposal binds the product, the order, the shell, the revision it replaces, the parties and the [terms](#terms-of-access). The worker refuses an approval for other parties or other terms, before it stores and before it offers. After the end of access it offers and delivers nothing more. A replacement in the repository that has begun is still finished, because the former package may be gone already.
 - An approval that was recorded but not handed over, for example after a crash, can be carried out again without a new decision.
 - The first start of the worker registers both connectors. Until then approvals wait.
 

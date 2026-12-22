@@ -5,10 +5,12 @@ import re
 import base64
 import binascii
 import uuid
+from datetime import datetime, timezone
 from preflight import CTX, DSP, CAT_REQ
 from transport import TransportError, strict_loads
 
 _HEX = re.compile(r"[0-9a-f]{64}")
+_TIME = re.compile(r"[0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}Z", re.ASCII)
 # Without a limit the connector lists 50 offers and does not say that there are more.
 _PAGE = 1000
 
@@ -22,7 +24,22 @@ def _need(cond, msg):
         raise OfferError(msg)
 
 
-def specifications(revision: str, product: str) -> dict:
+def ends(until) -> int:
+    """The seconds of an exact UTC time such as 2027-01-31T12:00:00Z."""
+    _need(isinstance(until, str) and _TIME.fullmatch(until), "end of access")
+    try:
+        at = datetime.strptime(until, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        raise OfferError("end of access") from None
+    return int(at.replace(tzinfo=timezone.utc).timestamp())
+
+
+def specifications(revision: str, product: str, until: str | None = None) -> dict:
+    """The offer of one revision to the buyer, for good or `until` a time.
+
+    The connector evaluates both conditions for each request. The address of the file
+    names the end too, so access that was granted before also ends then.
+    """
     _need(
         isinstance(revision, str) and _HEX.fullmatch(revision),
         "revision must be 64 lowercase hex",
@@ -36,6 +53,7 @@ def specifications(revision: str, product: str) -> dict:
         f"recipient-{revision}",
         f"offer-{revision}",
     )
+    end = "" if until is None else f"/{ends(until)}"
     return {
         "assets": {
             "@context": dict(CTX),
@@ -45,7 +63,7 @@ def specifications(revision: str, product: str) -> dict:
             "dataAddress": {
                 "@type": "DataAddress",
                 "type": "HttpData",
-                "baseUrl": f"http://repository/revisions/{revision}/{product}",
+                "baseUrl": f"http://repository/revisions/{revision}/{product}{end}",
             },
         },
         "policydefinitions": {
@@ -54,16 +72,7 @@ def specifications(revision: str, product: str) -> dict:
             "@id": pol,
             "policy": {
                 "@type": "odrl:Set",
-                "odrl:permission": [
-                    {
-                        "odrl:action": {"@id": "odrl:use"},
-                        "odrl:constraint": {
-                            "odrl:leftOperand": {"@id": "urn:studio:recipient"},
-                            "odrl:operator": {"@id": "odrl:eq"},
-                            "odrl:rightOperand": "buyer",
-                        },
-                    }
-                ],
+                "odrl:permission": [permission(until)],
             },
         },
         "contractdefinitions": {
@@ -85,6 +94,31 @@ def specifications(revision: str, product: str) -> dict:
 
 
 _ADDR = ("DataAddress", "edc:DataAddress")
+
+
+def permission(until: str | None = None) -> dict:
+    who = {
+        "odrl:leftOperand": {"@id": "urn:studio:recipient"},
+        "odrl:operator": {"@id": "odrl:eq"},
+        "odrl:rightOperand": "buyer",
+    }
+    end = {
+        "odrl:leftOperand": {"@id": "odrl:dateTime"},
+        "odrl:operator": {"@id": "odrl:lteq"},
+        "odrl:rightOperand": until,
+    }
+    limits = who if until is None else [who, end]
+    return {"odrl:action": {"@id": "odrl:use"}, "odrl:constraint": limits}
+
+
+def offered(until: str | None = None) -> list:
+    """The same rule in the words of a catalogue."""
+    limits = [("urn:studio:recipient", "eq", "buyer")]
+    if until is not None:
+        ends(until)
+        limits.append(("odrl:dateTime", "lteq", until))
+    keys = "leftOperand", "operator", "rightOperand"
+    return [{"action": "use", "constraint": [dict(zip(keys, x)) for x in limits]}]
 
 
 def _one(v, msg):
@@ -239,8 +273,8 @@ def _one_of(ours, d):
     return any(a == b for a, b in zip(ours, map(d.get, ("@id", "id", "edc:revision"))))
 
 
-def catalog_offer(cat, revision, product):
-    spec = specifications(revision, product)
+def catalog_offer(cat, revision, product, until=None):
+    spec = specifications(revision, product, until)
     asset, cdef = spec["assets"]["@id"], spec["contractdefinitions"]["@id"]
     props = spec["assets"]["properties"]
     cat = _context(cat, "catalog")
@@ -297,19 +331,7 @@ def catalog_offer(cat, revision, product):
     _keys(off, ("@id", "@type", "permission"), "offer keys")
     _need(off["@type"] == "Offer", "offer type")
     _offer_id(off["@id"], cdef, asset)
-    want = [
-        {
-            "action": "use",
-            "constraint": [
-                {
-                    "leftOperand": "urn:studio:recipient",
-                    "operator": "eq",
-                    "rightOperand": "buyer",
-                }
-            ],
-        }
-    ]
-    _need(off["permission"] == want, "offer permission")
+    _need(off["permission"] == offered(until), "offer permission")
     return {
         "offerId": off["@id"],
         "assetId": asset,
@@ -343,7 +365,7 @@ def read(t, kind, want) -> bool:
     return True
 
 
-def _catalog(t, role, revision, product):
+def _catalog(t, role, revision, product, until=None):
     req = dict(CAT_REQ, querySpec={"@type": "QuerySpec", "limit": _PAGE})
     cat = t.management(role, "POST", "/v3/catalog/request", req, expected=(200,))
     _need(isinstance(cat, dict), f"{role}: catalog")
@@ -352,9 +374,9 @@ def _catalog(t, role, revision, product):
         c.setdefault("dataset", [])
         # Not only this offer: this participant may see none at all.
         _need(c["dataset"] == [], "denied sees offer")
-        catalog_offer(c, revision, product)
+        catalog_offer(c, revision, product, until)
         return None
-    return catalog_offer(cat, revision, product)
+    return catalog_offer(cat, revision, product, until)
 
 
 def _retire(t, spec) -> bool:
@@ -375,15 +397,15 @@ def _retire(t, spec) -> bool:
     return was
 
 
-def offer(t, revision, product) -> dict:
-    spec = specifications(revision, product)
+def offer(t, revision, product, until=None) -> dict:
+    spec = specifications(revision, product, until)
     have = [read(t, k, spec[k]) for k in _KINDS]
     _need(
         have in ([False] * 3, [True, False, False], [True, True, False], [True] * 3),
         f"inconsistent offer state {dict(zip(_KINDS, have))}; refusing",
     )
     try:
-        _catalog(t, "denied", revision, product)
+        _catalog(t, "denied", revision, product, until)
         for k, h in zip(_KINDS, have):
             if not h:
                 # Single attempt; an ambiguous outcome propagates and the
@@ -392,10 +414,10 @@ def offer(t, revision, product) -> dict:
                     "supplier", "POST", f"/v3/{k}", spec[k], expected=(200, 201)
                 )
                 _need(read(t, k, spec[k]), f"{k}: missing after POST")
-                _catalog(t, "denied", revision, product)
-        got = _catalog(t, "buyer", revision, product)
+                _catalog(t, "denied", revision, product, until)
+        got = _catalog(t, "buyer", revision, product, until)
         _need(got is not None, "buyer sees no offer")
-        _catalog(t, "denied", revision, product)
+        _catalog(t, "denied", revision, product, until)
         for k in _KINDS:
             _need(read(t, k, spec[k]), f"{k}: missing on final readback")
         return got
@@ -411,9 +433,11 @@ def offer(t, revision, product) -> dict:
         raise
 
 
-def withdraw(t, revision, product) -> bool:
-    spec = specifications(revision, product)
+def withdraw(t, revision, product, until=None) -> bool:
+    spec = specifications(revision, product, until)
     was = _retire(t, spec)
-    _catalog(t, "denied", revision, product)
-    _need(_catalog(t, "buyer", revision, product) is None, "buyer still sees offer")
+    _catalog(t, "denied", revision, product, until)
+    _need(
+        _catalog(t, "buyer", revision, product, until) is None, "buyer still sees offer"
+    )
     return was

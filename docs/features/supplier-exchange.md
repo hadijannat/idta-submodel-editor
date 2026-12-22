@@ -17,9 +17,9 @@ An author cannot approve their own proposal, whatever permissions the account ha
 
 ## From draft to receipt
 
-1. **Propose.** Studio sends the file it has just checked and the original buyer request. The server checks both again and refuses a product that does not meet the request.
+1. **Propose.** Choose how long the buyer has access: without a fixed end, or until a fixed time. See [Terms of access](#terms-of-access). Studio sends the file it has just checked and the original buyer request. The server checks both again and refuses a product that does not meet the request.
    If the repository is BaSyx Java, first tick the [list order checkbox](supplier-studio.md#export-for-basyx-java) in the review. Without it BaSyx changes some products while storing them. The worker notices this, removes the product and **Stored** ends as **Failed**.
-2. **Approve.** The approver sees the shell ID, the revision it replaces, both digests, accepted exceptions, provider, recipient and access policy. If any of them has changed since, the approval is refused.
+2. **Approve.** The approver sees the shell ID, the revision it replaces, both digests, accepted exceptions, provider, recipient and terms of access. If any of them has changed since, the approval is refused.
 3. **Follow.** Each stage has its own evidence and time.
 
 | Stage | Meaning |
@@ -53,6 +53,23 @@ A decision has a state of its own:
 
 Publishing an approved revision again repeats the decision of the approver who made it. Any account with `exchange:approve` may do that, also the author's.
 
+## Terms of access
+
+| Terms | What the connectors enforce |
+|---|---|
+| No fixed end | Only the named recipient sees the offer, gets a contract and gets the file, until you withdraw it |
+| Until a fixed time | The same, and only until that time. Afterwards the supplier's connector shows no offer, agrees no contract, starts no transfer and refuses downloads, also with access it gave before |
+
+- You enter the time in your own time zone. Studio also shows it in UTC, and the approver approves that exact UTC time.
+- The end of a revision cannot change after its first publication, neither earlier nor later. To end access earlier, withdraw the revision. To give access for longer, publish a new revision.
+- The time that counts is the clock of the supplier's connector.
+- If the end passes while the buyer receives the file, **Transferred** can end as **Failed** although the buyer has it. There is no receipt then.
+- If a proposal waits past its end, an approver has to reject it before the same file can be proposed with a later time.
+- Copies that the buyer already has stay with the buyer. The registry entry stays until you withdraw the revision.
+- These are the only two forms. Other rules of the Policy Builder, such as a purpose, a start time or parts of a product, have no counterpart in the connectors. The server refuses them by name and never leaves one out silently.
+
+With real connectors, **Discoverable**, **Offered** and **Withdrawn** also say what a third participant without rights got when it asked.
+
 ## Change or withdraw a product
 
 A changed product is a new revision and needs its own proposal and approval. The shell ID stays the same. Earlier revisions and their receipts remain visible.
@@ -81,6 +98,6 @@ The [laboratory notes](https://github.com/hadijannat/idta-submodel-editor/blob/m
 ## Limits
 
 - One product with one shell for each proposal, one buyer for each installation.
-- The policy identifies the recipient. What the recipient does with the file afterwards needs an agreement between the parties.
+- The terms name the recipient and, if you want, an end. What the recipient does with the file afterwards needs an agreement between the parties.
 - Two accounts of one person cannot be told apart. The identity provider has to ensure that.
 - The records are in SQLite on one host unless [PostgreSQL](../reference/exchange-operations.md) is set up.

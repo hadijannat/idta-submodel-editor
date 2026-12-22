@@ -3,6 +3,7 @@
 
 import base64
 import copy
+import datetime
 import sys
 from pathlib import Path
 
@@ -232,3 +233,67 @@ def _ev_mut(which, key, value):
 )
 def test_evidence_mutations(which, key, value):
     _ev_mut(which, key, value)
+
+
+# --- the end of access -------------------------------------------------------
+
+
+def _until(seconds, case="one-json"):
+    """The same exchange under terms that end this long after the transfer began."""
+    p, a, tr, pd = _parts(case)
+    at = datetime.datetime.fromtimestamp(NOW - 10 + seconds, datetime.timezone.utc)
+    until = at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    a["policy"]["odrl:permission"] = claims.permission(until)
+    pd["policy"]["odrl:permission"] = [claims.permission(until)]
+    return p, a, tr, pd
+
+
+def test_both_sides_write_the_rule_the_same_way():
+    for until in (None, "2027-01-31T12:00:00Z"):
+        assert claims.permission(until) == offers.permission(until)
+
+
+def test_a_receipt_names_the_terms_it_was_given_under():
+    for left in (0, 3600):
+        parts = _until(left)
+        got = claims.evidence(*parts)
+        assert got["policyVersion"] == claims.UNTIL
+        assert got["policySha256"] == claims.digest(parts[3])
+        assert got["agreementSha256"] == claims.digest(parts[1])
+
+
+def test_no_receipt_for_a_transfer_after_the_end():
+    with pytest.raises(Refused, match="transfer after the end"):
+        claims.evidence(*_until(-1))
+
+
+@pytest.mark.parametrize("which", [1, 3])
+def test_agreement_and_offer_must_name_the_same_end(which):
+    parts, plain = list(_until(3600)), _parts()
+    parts[which] = plain[which]
+    with pytest.raises(Refused):
+        claims.evidence(*parts)
+    parts[which] = _until(7200)[which]
+    with pytest.raises(Refused):
+        claims.evidence(*parts)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda c: c.reverse(),
+        lambda c: c.append(c[1]),
+        lambda c: c.pop(),
+        lambda c: c.__setitem__(1, "x"),
+        lambda c: c[1].update({"odrl:operator": {"@id": "odrl:gteq"}}),
+        lambda c: c[1].update({"odrl:rightOperand": "2027-01-31"}),
+        lambda c: c[1].update({"odrl:rightOperand": 1}),
+        lambda c: c[0].update({"odrl:rightOperand": "denied"}),
+    ],
+)
+def test_any_other_rule_gives_no_receipt(change):
+    p, a, tr, pd = _until(3600)
+    change(a["policy"]["odrl:permission"]["odrl:constraint"])
+    pd["policy"]["odrl:permission"] = [copy.deepcopy(a["policy"]["odrl:permission"])]
+    with pytest.raises(Refused):
+        claims.evidence(p, a, tr, pd)

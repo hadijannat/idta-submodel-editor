@@ -11,26 +11,6 @@ from preflight import CTX, DSP, QUERY
 
 PROTO = "dataspace-protocol-http:2025-1"
 BUYER_DSP = "http://buyer:8184/protocol/2025-1"
-_PERM = [
-    {
-        "action": "use",
-        "constraint": [
-            {
-                "leftOperand": "urn:studio:recipient",
-                "operator": "eq",
-                "rightOperand": "buyer",
-            }
-        ],
-    }
-]
-_ODRL_PERM = {
-    "odrl:action": {"@id": "odrl:use"},
-    "odrl:constraint": {
-        "odrl:leftOperand": {"@id": "urn:studio:recipient"},
-        "odrl:operator": {"@id": "odrl:eq"},
-        "odrl:rightOperand": "buyer",
-    },
-}
 _NEG_KEYS = {
     "@type",
     "@id",
@@ -74,6 +54,16 @@ def _int(v, lo, hi, msg):
     return v
 
 
+def _until(policy):
+    """The end of access an offer names, if any. The offer is compared as a whole later."""
+    try:
+        (rule,) = policy["permission"]
+        end = [x["rightOperand"] for x in rule["constraint"][1:]]
+    except (TypeError, KeyError, ValueError):
+        raise OfferError("offer policy") from None
+    return end[0] if end else None
+
+
 def _offer(offer):
     _need(
         isinstance(offer, dict)
@@ -92,8 +82,10 @@ def _offer(offer):
         "assetId",
     )
     offers._offer_id(oid, "offer-" + a[7:], a)
-    _need(p == {"@id": oid, "@type": "Offer", "permission": _PERM}, "offer policy")
-    return a, oid
+    until = _until(p)
+    rule = offers.offered(until)
+    _need(p == {"@id": oid, "@type": "Offer", "permission": rule}, "offer policy")
+    return a, oid, until
 
 
 def _neg(d, side, asset):
@@ -117,7 +109,7 @@ def _neg(d, side, asset):
     return d
 
 
-def _agr(d, side, want_id, asset, buyer_id, supplier_id):
+def _agr(d, side, want_id, asset, buyer_id, supplier_id, until):
     d = offers._context(d, "resource")
     _need(set(d) == _AGR_KEYS, f"{side} agreement keys")
     _need(
@@ -151,7 +143,8 @@ def _agr(d, side, want_id, asset, buyer_id, supplier_id):
         f"{side} policy keys",
     )
     _need(
-        offers._one(n["odrl:permission"], f"{side} permission") == _ODRL_PERM,
+        offers._one(n["odrl:permission"], f"{side} permission")
+        == offers.permission(until),
         f"{side} permission",
     )
     n["odrl:permission"] = offers._one(n["odrl:permission"], "permission")
@@ -179,7 +172,7 @@ def _verify(
     buyer_by_neg,
     supplier_by_neg,
 ):
-    asset, oid = _offer(offer)
+    asset, oid, until = _offer(offer)
     c = _neg(consumer, "consumer", asset)
     p = _neg(provider, "provider", asset)
     _need(
@@ -192,10 +185,22 @@ def _verify(
         "local agreement ids must differ",
     )
     ba = _agr(
-        buyer_by_id, "buyerById", c["contractAgreementId"], asset, "buyer", "supplier"
+        buyer_by_id,
+        "buyerById",
+        c["contractAgreementId"],
+        asset,
+        "buyer",
+        "supplier",
+        until,
     )
     bn = _agr(
-        buyer_by_neg, "buyerByNeg", c["contractAgreementId"], asset, "buyer", "supplier"
+        buyer_by_neg,
+        "buyerByNeg",
+        c["contractAgreementId"],
+        asset,
+        "buyer",
+        "supplier",
+        until,
     )
     sa = _agr(
         supplier_by_id,
@@ -204,6 +209,7 @@ def _verify(
         asset,
         "buyer",
         "supplier",
+        until,
     )
     sn = _agr(
         supplier_by_neg,
@@ -212,6 +218,7 @@ def _verify(
         asset,
         "buyer",
         "supplier",
+        until,
     )
     _need(ba == bn, "buyer agreement reads differ")
     _need(sa == sn, "supplier agreement reads differ")
@@ -263,7 +270,11 @@ def verify(
 
 
 def request(offer):
-    a, oid = _offer(offer)
+    a, oid, until = _offer(offer)
+    rule = offers.permission(until)
+    limits = rule["odrl:constraint"]
+    if until is None:
+        rule["odrl:constraint"] = [limits]
     return {
         "@context": dict(CTX),
         "@type": "ContractRequest",
@@ -274,18 +285,7 @@ def request(offer):
             "@type": "odrl:Offer",
             "odrl:assigner": {"@id": "supplier"},
             "odrl:target": {"@id": a},
-            "odrl:permission": [
-                {
-                    "odrl:action": {"@id": "odrl:use"},
-                    "odrl:constraint": [
-                        {
-                            "odrl:leftOperand": {"@id": "urn:studio:recipient"},
-                            "odrl:operator": {"@id": "odrl:eq"},
-                            "odrl:rightOperand": "buyer",
-                        }
-                    ],
-                }
-            ],
+            "odrl:permission": [rule],
             "odrl:prohibition": [],
             "odrl:obligation": [],
         },

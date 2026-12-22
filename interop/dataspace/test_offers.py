@@ -466,3 +466,64 @@ def test_the_other_participant_may_see_no_offer_at_all():
     with pytest.raises(O.OfferError, match="denied sees offer"):
         O._catalog(Leaky(), "denied", REV, PRD)
     assert O._catalog(Leaky(), "buyer", REV, PRD) is None
+
+
+# --- the end of access -------------------------------------------------------
+
+UNTIL = "2027-01-31T12:00:00Z"
+ENDS = {"leftOperand": "odrl:dateTime", "operator": "lteq", "rightOperand": UNTIL}
+
+
+def limited():
+    """The catalogue as the supplier's connector wrote it in the lab."""
+    c = catalog()
+    _ds(c)["hasPolicy"][0]["permission"][0]["constraint"].append(dict(ENDS))
+    return c
+
+
+def test_an_offer_with_an_end_is_the_one_that_was_approved():
+    got = O.catalog_offer(limited(), REV, PRD, UNTIL)
+    assert got["policy"]["permission"] == O.offered(UNTIL)
+    for cat, until in (
+        (limited(), None),
+        (catalog(), UNTIL),
+        (limited(), "2027-01-31T12:00:01Z"),
+    ):
+        with pytest.raises(O.OfferError, match="offer permission"):
+            O.catalog_offer(cat, REV, PRD, until)
+
+
+@pytest.mark.parametrize(
+    "change", [{"operator": "gteq"}, {"leftOperand": "dateTime"}, {"rightOperand": ""}]
+)
+def test_an_end_in_other_words_is_refused(change):
+    c = limited()
+    _ds(c)["hasPolicy"][0]["permission"][0]["constraint"][1].update(change)
+    with pytest.raises(O.OfferError):
+        O.catalog_offer(c, REV, PRD, UNTIL)
+
+
+def test_the_address_of_the_file_ends_with_the_offer():
+    base = spec()["assets"]["dataAddress"]["baseUrl"]
+    got = O.specifications(REV, PRD, UNTIL)["assets"]["dataAddress"]["baseUrl"]
+    assert got == f"{base}/1801396800"
+
+
+@pytest.mark.parametrize(
+    "until",
+    [
+        "",
+        "2027-01-31",
+        "2027-01-31T12:00:00",
+        "2027-01-31T12:00:00+01:00",
+        "2027-01-31T12:00:00.000Z",
+        "2027-02-30T12:00:00Z",
+        "2027-01-31T12:00:00Z\n",
+        "٢٠٢٧-01-31T12:00:00Z",
+        1801396800,
+    ],
+)
+def test_an_end_has_one_spelling(until):
+    for refuse in (O.ends, O.offered, lambda u: O.specifications(REV, PRD, u)):
+        with pytest.raises(O.OfferError, match="end of access"):
+            refuse(until)

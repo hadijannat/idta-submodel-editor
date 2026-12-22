@@ -6,6 +6,8 @@ BaSyx and the registry did in the lab. The connectors are simulated.
 """
 
 import copy
+import time
+import uuid
 from dataclasses import replace
 
 import pytest
@@ -935,3 +937,133 @@ def test_a_claimed_step_stops_when_a_withdrawal_arrives(pair):
     before = len(shop.services.repository.changes)
     assert W.run(shop.site, claim)["outcome"] == "waiting"
     assert len(shop.services.repository.changes) == before and shop.stored(b)
+
+
+# --- the end of access -------------------------------------------------------
+
+
+def limited(shop, seconds):
+    """A new revision whose approved access ends this long from now."""
+    pins = shop.make(postcode("10115"))
+    until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(shop.clock + seconds))
+    terms = {**W.TERMS, "policy": W.UNTIL, "until": until}
+    shop.submit(pins, shop.first["revision"], terms=terms)
+    # Connectors number every request anew.
+    shop.far.agreement = {**shop.far.agreement, "buyerNegotiationId": str(uuid.uuid4())}
+    shop.far.summary = {**shop.far.summary, "transferId": str(uuid.uuid4())}
+    return pins, until
+
+
+def spy(monkeypatch, name):
+    seen, real = [], getattr(W.offers, name)
+    monkeypatch.setattr(
+        W.offers, name, lambda *a, **k: (seen.append(a[3:]), real(*a, **k))[1]
+    )
+    return seen
+
+
+def test_the_offer_and_its_withdrawal_name_the_approved_end(shop, monkeypatch):
+    shop.upto("withdraw")
+    offered, withdrawn = spy(monkeypatch, "offer"), spy(monkeypatch, "withdraw")
+    pins, until = limited(shop, 600)
+    shop.run("store", "discover", "offer")
+    shop.stop(pins)
+    while (shop.ops(pins)[-1][0], shop.ops(pins)[-1][2]) != ("withdraw", "confirmed"):
+        assert shop.tick(wait=60)
+    assert offered == [(until,)] and withdrawn == [(until,)] * len(withdrawn)
+    assert withdrawn
+
+
+@pytest.mark.parametrize(
+    "last", ["store", "discover", "offer", "negotiate", "transfer", "receive"]
+)
+def test_a_step_after_the_end_is_refused_once_and_for_all(shop, last):
+    shop.upto("withdraw")
+    pins, until = limited(shop, 600)
+    before = operations.STEP[: operations.STEP.index(last)]
+    shop.run(*before)
+    calls = len(shop.far.calls)
+    shop.clock = W.offers.ends(until)  # that very second is too late already
+    out = shop.tick()
+    if last == "discover":  # tells nobody about access, and the offer comes next
+        assert out["outcome"] == "confirmed"
+        out = shop.tick()
+    else:
+        assert len(shop.far.calls) == calls  # nobody was asked
+    assert (out["outcome"], out["error"]) == (
+        "conflict",
+        "The approved access has ended.",
+    )
+    shop.clock += 900
+    assert shop.tick() is None
+    # It can still be taken back.
+    if last != "store":
+        shop.stop(pins)
+        while shop.ops(pins)[-1][2] != "confirmed":
+            assert shop.tick(wait=60)
+        assert shop.ops(pins)[-1][0] == "withdraw" and not shop.found(pins)
+
+
+def test_a_request_that_was_sent_before_the_end_is_still_reconciled(shop):
+    shop.upto("withdraw")
+    pins, _ = limited(shop, 600)
+    shop.run("store", "discover", "offer")
+    shop.far.fail["negotiate"] = TransportError("lost")
+    assert shop.tick()["outcome"] == "waiting"
+    del shop.far.fail["negotiate"]
+    shop.clock += 600
+    assert shop.tick()["outcome"] == "confirmed"
+    assert shop.tick()["outcome"] == "conflict"  # but no new transfer
+
+
+def test_received_bytes_are_inspected_after_the_end_too(shop, monkeypatch):
+    shop.upto("withdraw")
+    pins, until = limited(shop, 600)
+    product, seen = shop.products[pins["revision"]], []
+    got = product, {"size": len(product)}
+    monkeypatch.setattr(W.pull_checks, "receive", lambda *a: got)
+    monkeypatch.setattr(shop.buyer, "candidate", lambda body: pins)
+
+    def inspected(*args):
+        seen.append(args[3]["policy"]["odrl:permission"])
+        raise Killed
+
+    monkeypatch.setattr(W.evidence, "evidence", inspected)
+    shop.run("store", "discover", "offer", "negotiate", "transfer", "receive")
+    shop.clock += 600
+    with pytest.raises(Killed):
+        shop.tick()
+    assert seen == [[W.evidence.permission(until)]]
+
+
+@pytest.mark.parametrize("how", ["kill", "lose"])
+def test_a_replacement_that_has_begun_is_finished_after_the_end(shop, how):
+    shop.upto("withdraw")
+    pins, until = limited(shop, 600)
+    shop.services.repository.changes.clear()
+    setattr(shop.services.repository, how, 2)
+    if how == "kill":
+        with pytest.raises(Killed):
+            shop.tick()
+    else:
+        assert shop.tick()["outcome"] == "waiting"
+    setattr(shop.services.repository, how, None)
+    assert not shop.stored(shop.first)  # the former package is gone already
+    wait = W.TTL.get("store", 180) + operations.SKEW + 1  # until its lease is over
+    shop.clock = max(W.offers.ends(until), shop.clock + wait)
+    shop.run("store", "discover")
+    assert shop.stored(pins) and shop.found(pins)
+    # Nobody gets access through it.
+    assert shop.tick()["error"] == "The approved access has ended."
+
+
+def test_an_end_under_the_name_of_the_other_policy_is_refused(shop):
+    shop.upto("withdraw")
+    pins = shop.make(postcode("10115"))
+    terms = {**W.TERMS, "until": "2099-01-01T00:00:00Z"}
+    shop.submit(pins, shop.first["revision"], terms=terms)
+    out = shop.tick()
+    assert (out["outcome"], out["error"]) == (
+        "conflict",
+        "The approval is for other terms.",
+    )

@@ -38,6 +38,7 @@ const revision = (change: Partial<Revision> = {}): Revision => ({
   stages: stages({ stored: 'confirmed' }),
   current: true,
   canWithdraw: true,
+  until: null,
   ...change,
 });
 const proposal = (change: Partial<Proposal> = {}): Proposal => ({
@@ -48,8 +49,18 @@ const proposal = (change: Partial<Proposal> = {}): Proposal => ({
   revision: REV,
   shell: 'urn:shell',
   replaces: null,
-  terms: { provider: 'supplier', recipient: 'buyer', policy: 'recipient-equality/1' },
-  product: { sha256: 'd1', size: 2048, format: 'aasx-json', target: '3.1', exceptions: [] },
+  terms: {
+    provider: 'supplier',
+    recipient: 'buyer',
+    policy: 'recipient-equality/1',
+  },
+  product: {
+    sha256: 'd1',
+    size: 2048,
+    format: 'aasx-json',
+    target: '3.1',
+    exceptions: [],
+  },
   order: { sha256: 'd2' },
   events: [{ event: 'proposed', by: 'ann', at: 1_766_000_000 }],
   ...change,
@@ -61,8 +72,15 @@ const last = () => asked[asked.length - 1].path;
 const posts = () => asked.filter((a) => a.init.method === 'POST');
 
 function Page({ candidate, close = () => {} }: { candidate?: Candidate; close?: () => void }) {
-  const [session, setSession] = useState<Session | null>({ token: 'tok', until: 0 });
-  const login = { issuer: 'https://id.test', clientId: 'studio', audience: 'x' };
+  const [session, setSession] = useState<Session | null>({
+    token: 'tok',
+    until: 0,
+  });
+  const login = {
+    issuer: 'https://id.test',
+    clientId: 'studio',
+    audience: 'x',
+  };
   return <Exchange access={{ login, session, setSession }} candidate={candidate} close={close} />;
 }
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
@@ -146,7 +164,9 @@ describe('exchange', () => {
     fireEvent.click(await button(/^Approve…/));
     const confirm = await button('Approve this revision');
     expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: ' Checked ' } });
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: ' Checked ' },
+    });
     fireEvent.click(confirm);
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].path).toBe(`/proposals/${proposal().id}/decision`);
@@ -183,7 +203,9 @@ describe('exchange', () => {
     refuse = { status: 409, message: 'Refused: terms changed.' };
     render(<Page />);
     fireEvent.click(await button(/^Approve…/));
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'ok' } });
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'ok' },
+    });
     fireEvent.click(await button('Approve this revision'));
     expect(await screen.findByText(/recipient or the policy has changed/)).toBeInTheDocument();
     expect(asked[asked.length - 1].path).toBe('/overview');
@@ -229,6 +251,181 @@ describe('exchange', () => {
     const form = posts()[0].init.body as FormData;
     expect(await (form.get('original') as File).text()).toBe('{ }');
     expect((form.get('file') as File).size).toBe(3);
+    // Every rule of the Policy Builder that nobody enforces here stays away.
+    expect(JSON.parse(await (form.get('policy') as File).text())).toEqual({
+      access_type: 'restricted',
+    });
+  });
+
+  it('proposes a fixed end of access and shows it in universal time', async () => {
+    const data = new Uint8Array([1]);
+    render(<Page candidate={{ name: 'pump.aasx', sha256: 'digest', data }} />);
+    const propose = await button('Propose for approval');
+    const request = new File(['{ }'], 'order.json');
+    fireEvent.change(document.querySelector('input[type=file]')!, {
+      target: { files: [request] },
+    });
+    expect(propose).toBeEnabled();
+    expect(screen.getByText(/No fixed end/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Until a fixed time'));
+    expect(propose).toBeDisabled(); // no end chosen yet
+    fireEvent.change(screen.getByLabelText(/Access ends/), {
+      target: { value: '2027-01-31T13:00' },
+    });
+    const until = new Date('2027-01-31T13:00').toISOString().slice(0, 19) + 'Z';
+    expect(screen.getByText(until)).toBeInTheDocument();
+    expect(screen.getByText('recipient-until/1')).toBeInTheDocument();
+    fireEvent.click(propose);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const form = posts()[0].init.body as FormData;
+    expect(JSON.parse(await (form.get('policy') as File).text())).toEqual({
+      access_type: 'restricted',
+      valid_until: until,
+    });
+  });
+
+  it('approves the end of access that was shown', async () => {
+    const terms = {
+      provider: 'supplier',
+      recipient: 'buyer',
+      policy: 'recipient-until/1',
+      until: '2027-01-31T12:00:00Z',
+    };
+    state.proposals = [proposal({ terms })];
+    render(<Page />);
+    expect(await screen.findByText(terms.until)).toBeInTheDocument();
+    fireEvent.click(await button(/^Approve…/));
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'ok' },
+    });
+    fireEvent.click(await button('Approve this revision'));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(JSON.parse(String(posts()[0].init.body)).terms).toEqual(terms);
+  });
+
+  it('says that a third participant was refused only where a real step proved it', async () => {
+    const steps = {
+      discoverable: 'confirmed',
+      offered: 'confirmed',
+      withdrawn: 'confirmed',
+    } as const;
+    const shown = stages(steps);
+    shown[1].evidence = { denied: true };
+    shown[2].evidence = { offerId: 'o' };
+    shown[6].evidence = { offer: 'withdrawn' };
+    state.revisions = [revision({ stages: shown })];
+    const { unmount } = render(<Page />);
+    expect(await screen.findByText(/searched for it and found nothing/)).toBeInTheDocument();
+    expect(screen.getByText(/was shown none/)).toBeInTheDocument();
+    expect(screen.getByText(/Neither the recipient nor/)).toBeInTheDocument();
+    unmount();
+    state.revisions = [revision({ stages: stages(steps) })]; // as a simulated worker reports
+    render(<Page />);
+    await screen.findByRole('list');
+    expect(screen.queryByText(/third participant/)).toBeNull();
+  });
+
+  const PAST = '2020-01-01T00:00:00Z';
+  const FUTURE = '2099-01-01T00:00:00Z';
+  /** The text of the only revision with these stages and this end. */
+  async function card(made: Partial<Revision>) {
+    state.revisions = [revision(made)];
+    state.proposals = [proposal({ state: 'carried out' })];
+    const { unmount } = render(<Page />);
+    const text = (await screen.findByRole('article', { name: /^Revision/ })).textContent!;
+    const buttons = screen.queryAllByRole('button').map((b) => b.textContent);
+    unmount();
+    return { text, buttons };
+  }
+
+  it('offers no request after the end, whenever the former one was ended', async () => {
+    const retry = 'e'.repeat(64);
+    const failed = stages({ stored: 'confirmed', negotiated: 'failed' }, { retry });
+    // The connector ended it long before the end, and only now the end has passed.
+    failed[3].at = Date.parse(PAST) / 1000 - 60;
+    const after = await card({ stages: failed, until: PAST });
+    expect(after.text).toMatch(/nobody can ask again/);
+    expect(after.buttons).not.toContain('Ask again');
+    expect(after.buttons).toContain('Withdraw…');
+    const before = await card({ stages: failed, until: FUTURE });
+    expect(before.text).toMatch(/An approver can ask again/);
+    expect(before.buttons).toContain('Ask again');
+  });
+
+  it('does not publish again after the end', async () => {
+    const lost = stages({ offered: 'lost' });
+    const again = 'Publish approved revision';
+    expect((await card({ stages: lost, until: PAST })).buttons).not.toContain(again);
+    expect((await card({ stages: lost, until: FUTURE })).buttons).toContain(again);
+  });
+
+  it('says what a step after the end means', async () => {
+    const at = (made: Partial<Record<StageName, StageState>>) => {
+      const got = stages(made);
+      got.forEach((s) => s.state === 'failed' && (s.at = Date.parse(PAST) / 1000));
+      return got;
+    };
+    const stored = await card({ stages: at({ stored: 'failed' }), until: PAST });
+    expect(stored.text).toMatch(/ended before this step was done/);
+    const received = await card({ stages: at({ transferred: 'failed' }), until: PAST });
+    expect(received.text).toMatch(/If the transfer had begun, the recipient may have the file/);
+  });
+
+  it('claims access and listing only where they exist', async () => {
+    const live = stages({ discoverable: 'confirmed', offered: 'confirmed' });
+    expect((await card({ stages: live, until: FUTURE })).text).toMatch(/can get the file until/);
+    for (const offered of ['none', 'failed', 'lost'] as const) {
+      const { text } = await card({ stages: stages({ offered }), until: FUTURE });
+      expect(text).toMatch(/Access is approved until/);
+      expect(text).not.toMatch(/can get the file/);
+    }
+    expect((await card({ stages: live, until: PAST })).text).toMatch(
+      /ended on .*stays listed.*Publish a new revision/
+    );
+    const former = stages({ discoverable: 'replaced', offered: 'confirmed' });
+    const { text } = await card({ stages: former, until: PAST, current: false });
+    expect(text).toMatch(/approved access ended on/);
+    expect(text).not.toMatch(/stays listed|Publish a new/);
+    const gone = stages({ discoverable: 'ended', offered: 'ended', withdrawn: 'confirmed' });
+    expect((await card({ stages: gone, until: PAST })).text).not.toMatch(/approved access ended/);
+  });
+
+  it('does not offer to approve or publish what has already ended', async () => {
+    const terms = { ...state.terms, policy: 'recipient-until/1', until: PAST };
+    state.proposals = [proposal({ terms })];
+    const { unmount } = render(<Page />);
+    expect(await screen.findByText(/an approver has to reject it first/)).toBeInTheDocument();
+    expect(await button('Reject…')).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Approve…' })).toBeNull();
+    unmount();
+    state.proposals = [proposal({ terms, state: 'approved' })];
+    render(<Page />);
+    await screen.findByText(/end of access has passed/);
+    expect(screen.getByText('Approval no longer valid')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Publish approved revision' })).toBeNull();
+  });
+
+  it('survives every value a date field gives while someone types', async () => {
+    const data = new Uint8Array([1]);
+    render(<Page candidate={{ name: 'pump.aasx', sha256: 'digest', data }} />);
+    const propose = await button('Propose for approval');
+    fireEvent.change(document.querySelector('input[type=file]')!, {
+      target: { files: [new File(['{ }'], 'order.json')] },
+    });
+    fireEvent.click(screen.getByLabelText('Until a fixed time'));
+    expect(screen.getByText('Choose a time below.')).toBeInTheDocument();
+    expect(screen.queryByText(/No fixed end/)).toBeNull();
+    const field = screen.getByLabelText(/Access ends/) as HTMLInputElement;
+    // jsdom clears such a value, Chromium does not.
+    field.type = 'text';
+    for (const value of ['20271-01-31T13:00', '202713-01-31T00:00', '0002-01-31T13:00']) {
+      fireEvent.change(field, { target: { value } });
+      expect(propose).toBeDisabled();
+    }
+    expect(screen.getByText('Choose a time in the future.')).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: '2099-01-31T13:00' } });
+    expect(propose).toBeEnabled();
+    expect(screen.queryByText('Choose a time in the future.')).toBeNull();
   });
 
   it('withdraws only after a reason, and says what cannot be recalled', async () => {
@@ -237,7 +434,9 @@ describe('exchange', () => {
     fireEvent.click(await button('Withdraw…'));
     expect(screen.getByText(/Copies the buyer already has stay/)).toBeInTheDocument();
     expect(posts()).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Wrong value' } });
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'Wrong value' },
+    });
     fireEvent.click(await button('Withdraw this revision'));
     await waitFor(() => expect(posts()[0]?.path).toBe(`/revisions/${REV}/withdraw`));
   });
@@ -245,12 +444,16 @@ describe('exchange', () => {
   it('asks again for a request that a connector ended', async () => {
     const retry = 'e'.repeat(64);
     state.revisions = [
-      revision({ stages: stages({ stored: 'confirmed', negotiated: 'failed' }, { retry }) }),
+      revision({
+        stages: stages({ stored: 'confirmed', negotiated: 'failed' }, { retry }),
+      }),
     ];
     render(<Page />);
     expect(await screen.findByText(/An approver can ask again/)).toBeTruthy();
     fireEvent.click(await button('Ask again'));
-    fireEvent.change(screen.getByLabelText('Why ask again?'), { target: { value: 'Collision' } });
+    fireEvent.change(screen.getByLabelText('Why ask again?'), {
+      target: { value: 'Collision' },
+    });
     fireEvent.click(screen.getAllByRole('button', { name: 'Ask again' }).pop()!);
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(JSON.parse(String(posts()[0].init.body))).toEqual({
@@ -268,7 +471,11 @@ describe('exchange', () => {
     unmount();
     state.revisions = [
       revision({ stages: stages({ stored: 'reconciling', offered: 'lost' }) }),
-      revision({ revision: OLD, current: false, stages: stages({ stored: 'replaced' }) }),
+      revision({
+        revision: OLD,
+        current: false,
+        stages: stages({ stored: 'replaced' }),
+      }),
     ];
     render(<Page />);
     expect(await screen.findByText('Earlier revision')).toBeInTheDocument();
@@ -345,7 +552,9 @@ describe('exchange', () => {
     render(<Page candidate={{ name: 'p.aasx', sha256: 'x', data: new Uint8Array([1]) }} />);
     await button('Propose for approval');
     const file = new File(['{}'], 'order-of-bob.json');
-    fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } });
+    fireEvent.change(document.querySelector('input[type=file]')!, {
+      target: { files: [file] },
+    });
     refuse = { status: 409, message: 'Refused: already proposed.' };
     fireEvent.click(await button('Propose for approval'));
     await screen.findByRole('alert');
@@ -365,7 +574,9 @@ describe('exchange', () => {
     state.proposals = [proposal()];
     render(<Page />);
     fireEvent.click(await button(/^Approve…/));
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'ok' } });
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'ok' },
+    });
     vi.mocked(fetch).mockImplementationOnce(never);
     fireEvent.click(await button('Approve this revision'));
     fireEvent.click(await button('Forget sign-in'));
@@ -378,7 +589,9 @@ describe('exchange', () => {
     state.proposals = [proposal()];
     render(<Page />);
     fireEvent.click(await button(/^Approve…/));
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'ok' } });
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'ok' },
+    });
     vi.mocked(fetch).mockImplementationOnce(never);
     fireEvent.click(await button('Approve this revision'));
     state.proposals = [];
@@ -451,9 +664,14 @@ describe('exchange', () => {
     fireEvent.click(await button('Cancel'));
     expect(await button('Withdraw…')).toHaveFocus();
     fireEvent.click(await button('Withdraw…'));
-    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'x' } });
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'x' },
+    });
     state.revisions = [
-      revision({ canWithdraw: false, stages: stages({ offered: 'ended', withdrawn: 'waiting' }) }),
+      revision({
+        canWithdraw: false,
+        stages: stages({ offered: 'ended', withdrawn: 'waiting' }),
+      }),
     ];
     fireEvent.click(await button('Withdraw this revision'));
     await waitFor(() => expect(screen.getByRole('article')).toHaveFocus());
@@ -466,7 +684,11 @@ describe('exchange', () => {
     Object.assign(state, { revisions: [revision()], more: 1 });
     render(<Page />);
     const older = await button('Older revisions: 1');
-    Object.assign(state, { revisions: [revision({ revision: OLD })], skipped: 1, more: 0 });
+    Object.assign(state, {
+      revisions: [revision({ revision: OLD })],
+      skipped: 1,
+      more: 0,
+    });
     fireEvent.click(older);
     fireEvent.click(await button('Newest revisions'));
     await waitFor(() => expect(asked[asked.length - 1].path).toBe('/overview'));

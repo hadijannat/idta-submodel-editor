@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import type { ProposalState, StageName, StageState, Text } from './types';
+import type { ProposalState, Stage, StageName, StageState, Text } from './types';
 
 export const stageName = (name: StageName, t: Text) =>
   ({
@@ -32,6 +32,30 @@ export const proposalName = (state: ProposalState, t: Text) =>
     'carried out': t('Approved', 'Freigegeben'),
     refused: t('Approval no longer valid', 'Freigabe nicht mehr gültig'),
   })[state];
+
+/**
+ * What the worker had to see of the participant without rights before it confirmed a step.
+ * Only the evidence of real connectors says so, not that of a simulated worker.
+ */
+export function outsider({ stage, evidence }: Stage, t: Text) {
+  if (stage === 'discoverable' && evidence?.denied === true)
+    return t(
+      'A third participant without access searched for it and found nothing.',
+      'Ein dritter Teilnehmer ohne Zugriff hat danach gesucht und nichts gefunden.'
+    );
+  // These two results exist only after the same look into the catalogue.
+  if (stage === 'offered' && typeof evidence?.offerId === 'string')
+    return t(
+      'A third participant without access asked for the offers and was shown none.',
+      'Ein dritter Teilnehmer ohne Zugriff hat die Angebote abgefragt und keines gesehen.'
+    );
+  if (stage === 'withdrawn' && evidence?.offer === 'withdrawn')
+    return t(
+      'Neither the recipient nor a third participant sees the offer any more.',
+      'Weder der Empfänger noch ein dritter Teilnehmer sieht das Angebot noch.'
+    );
+  return undefined;
+}
 
 /** What our server refuses or cannot do, in words that say what to do next. */
 export function refusal(message: string, t: Text) {
@@ -89,6 +113,14 @@ export function refusal(message: string, t: Text) {
     'terms changed': t(
       'The recipient or the policy has changed. Propose this file again.',
       'Empfänger oder Richtlinie haben sich geändert. Bitte erneut vorschlagen.'
+    ),
+    'access has ended': t(
+      'The approved end of access has passed. If this proposal is still waiting, an approver has to reject it first. Then propose the file again with a later time. A published revision needs a new one.',
+      'Das vorgesehene Ende des Zugriffs ist vorbei. Wartet dieser Vorschlag noch, muss ihn zuerst eine freigebende Person ablehnen. Danach bitte die Datei mit einem späteren Zeitpunkt erneut vorschlagen. Eine veröffentlichte Version braucht eine neue.'
+    ),
+    'the end of access is fixed': t(
+      'This revision was published with another end of access. Propose a new revision to change it.',
+      'Diese Version wurde mit einem anderen Ende des Zugriffs veröffentlicht. Zum Ändern bitte eine neue Version vorschlagen.'
     ),
     'approval is for another product': other,
     'product is known, name the revision it replaces': outOfDate,
@@ -171,5 +203,13 @@ export function refusal(message: string, t: Text) {
       'Der Anmeldedienst hat eine andere Identität als eingestellt. Bitte den Betreiber fragen.'
     ),
   };
+  const beyond = /^The connectors do not enforce: (.+)\.$/.exec(message);
+  if (beyond)
+    return (
+      t(
+        'The connectors do not enforce these terms, so they cannot be offered: ',
+        'Diese Bedingungen setzen die Konnektoren nicht durch, sie können daher nicht angeboten werden: '
+      ) + beyond[1]
+    );
   return known[message.replace(/^Refused: |\.$/g, '')] ?? message;
 }

@@ -16,6 +16,7 @@ from .store import (
     scope,
     sha,
 )
+from .inspection import instant
 from .material import Blobs
 
 _UUID4 = re.compile(
@@ -312,6 +313,9 @@ def retry(store: Store, org: str, oid: str, why: dict, now: int) -> str:
                 "SELECT 1 FROM operations WHERE org=? AND id=?", (org, new)
             ).fetchone():
                 return new
+            until = access_end(c, org, rev)
+            if until is not None and instant(until) <= now:
+                raise Conflict("access has ended")
             _prior(c, org, rev, kind, d["intent"], epoch, now)
             text = canonical(d["intent"])
             return _insert(c, org, rev, kind, text, epoch, attempt, why, now)
@@ -742,6 +746,30 @@ def _unnamed(c, org) -> bool:
     )
 
 
+def end_of(approval: dict) -> str | None:
+    """When access ends by the terms of an approval. Older ones name no terms."""
+    return (approval.get("terms") or {}).get("until")
+
+
+def _ends(c, org, rev) -> set[str | None]:
+    rows = c.execute(
+        "SELECT intent FROM operations WHERE org=? AND revision=? AND kind='store'",
+        (scope(org), check_digest(rev)),
+    ).fetchall()
+    return {end_of(parse(r[0])["approval"]) for r in rows}
+
+
+def access_end(c, org, rev) -> str | None:
+    """When access to a revision ends, if ever. All its approvals agree on that."""
+    return next(iter(_ends(c, org, rev)), None)
+
+
+def keep_end(c, org, rev, until: str | None) -> None:
+    """The connectors keep one offer for each revision, and agreements refer to it."""
+    if _ends(c, org, rev) - {until}:
+        raise Conflict("the end of access is fixed")
+
+
 def _decide(c, org, rev, old, approval, new, epoch, now) -> None:
     """Accept a decision only if it was made with the present state in view."""
     shell = approval["shell"]
@@ -752,6 +780,7 @@ def _decide(c, org, rev, old, approval, new, epoch, now) -> None:
         if _unnamed(c, org):
             raise Conflict("approve older products again first")
         return
+    keep_end(c, org, rev, end_of(approval))
     revs = family(c, org, old if new else rev)
     top = latest(c, org, revs)
     if top is None:

@@ -119,6 +119,8 @@ export default function Exchange({
   }>();
   const [order, setOrder] = useState<File>();
   const [orderError, setOrderError] = useState('');
+  const [limited, setLimited] = useState(false);
+  const [end, setEnd] = useState('');
   const [sent, setSent] = useState(false);
   const [owner, setOwner] = useState(access.session);
   if (owner !== access.session) {
@@ -127,6 +129,8 @@ export default function Exchange({
     setSent(false);
     setOrder(undefined);
     setOrderError('');
+    setLimited(false);
+    setEnd('');
   }
   // A form that closes takes the focus with it. Give it back to where the person was.
   const body = useRef<HTMLDivElement>(null);
@@ -145,7 +149,19 @@ export default function Exchange({
     )?.focus();
   }, [at, sent]);
   const when = (at: number) => new Date(at * 1000).toLocaleString(t('en-GB', 'de-DE'));
+  const ends = (until: string) =>
+    new Date(until).toLocaleString(t('en-GB', 'de-DE'), {
+      dateStyle: 'medium',
+      timeStyle: 'long',
+    });
+  // The field has the time of this computer. Everybody else gets the exact UTC time.
+  // While someone types, it can hold a year with too many digits, which is no date.
+  const chosen = limited ? new Date(end).getTime() : NaN;
+  const until = isNaN(chosen) ? '' : new Date(chosen).toISOString().slice(0, 19) + 'Z';
   const open = (what: string, id: string) => asking?.what === what && asking.id === id;
+
+  /** What the clock of this computer says. The connectors decide by theirs. */
+  const over = (until?: string | null) => !!until && Date.parse(until) <= Date.now();
 
   function chooseOrder([file]: File[]) {
     const large = file.size > REQUEST_LIMIT;
@@ -161,6 +177,9 @@ export default function Exchange({
     const form = new FormData();
     form.set('original', order, 'request.json');
     form.set('file', new Blob([candidate.data]), candidate.name);
+    // In the form of the Policy Builder. The recipient is the one the server is set up for.
+    const policy = { access_type: 'restricted', ...(limited && { valid_until: until }) };
+    form.set('policy', new Blob([JSON.stringify(policy)]), 'policy.json');
     if (await act((token, signal) => ask('/proposals', token, signal, form))) setSent(true);
   }
   async function post(path: string, body: object = {}) {
@@ -199,6 +218,30 @@ export default function Exchange({
               )}{' '}
               <span className="mono">{p.terms.policy}</span>
             </small>
+          </dd>
+        </div>
+        <div>
+          <dt>{t('End of access', 'Ende des Zugriffs')}</dt>
+          <dd>
+            {p.terms.until ? (
+              <>
+                {ends(p.terms.until)}
+                <small>
+                  <span className="mono">{p.terms.until}</span>{' '}
+                  {t(
+                    'From then on the connectors refuse new contracts, transfers and downloads. Copies the recipient has by then stay with them.',
+                    'Danach verweigern die Konnektoren neue Verträge, Übertragungen und Abrufe. Kopien, die der Empfänger bis dahin hat, bleiben bei ihm.'
+                  )}
+                </small>
+              </>
+            ) : p.terms.until === '' ? (
+              t('Choose a time below.', 'Bitte unten einen Zeitpunkt wählen.')
+            ) : (
+              t(
+                'No fixed end. Access ends when you withdraw.',
+                'Kein festes Ende. Der Zugriff endet mit Ihrem Rückzug.'
+              )
+            )}
           </dd>
         </div>
       </>
@@ -277,6 +320,7 @@ export default function Exchange({
             {t('Buyer request', 'Kundenanfrage')}
           </button>
         </div>
+        {over(p.terms.until) && <Feedback kind="hint" message={refusal('access has ended', t)} />}
         {!o.may.approve || own ? (
           <Feedback
             kind="hint"
@@ -316,15 +360,17 @@ export default function Exchange({
             >
               {t('Reject…', 'Ablehnen…')}
             </button>
-            <button
-              className="button primary"
-              data-asks={'approved ' + p.id}
-              disabled={working}
-              onClick={() => setAsking({ what: 'approved', id: p.id })}
-            >
-              <Icon name="shield" />
-              {t('Approve…', 'Freigeben…')}
-            </button>
+            {!over(p.terms.until) && (
+              <button
+                className="button primary"
+                data-asks={'approved ' + p.id}
+                disabled={working}
+                onClick={() => setAsking({ what: 'approved', id: p.id })}
+              >
+                <Icon name="shield" />
+                {t('Approve…', 'Freigeben…')}
+              </button>
+            )}
           </div>
         )}
       </article>
@@ -342,13 +388,20 @@ export default function Exchange({
       >
         <header className="row spread">
           <h4>{t('Revision ', 'Version ') + short(p.revision)}</h4>
-          <span className="badge neutral">{proposalName(p.state, t)}</span>
+          <span className="badge neutral">
+            {proposalName(p.state === 'approved' && over(p.terms.until) ? 'refused' : p.state, t)}
+          </span>
         </header>
         <p className="caption">
           {last.by} · {when(last.at)}
           {last.reason && ' · ' + refusal(last.reason, t)}
         </p>
-        {p.state === 'approved' && publishAgain(p, o)}
+        {p.state === 'approved' &&
+          (over(p.terms.until) ? (
+            <Feedback kind="hint" message={refusal('access has ended', t)} />
+          ) : (
+            publishAgain(p, o)
+          ))}
       </article>
     );
   }
@@ -373,6 +426,8 @@ export default function Exchange({
     const pending = r.stages.some((s) => s.state === 'waiting' || s.state === 'reconciling');
     const lost = r.stages.some((s) => s.state === 'lost');
     const ended = r.stages.find((s) => s.stage === 'withdrawn')!.state;
+    const confirmed = (stage: string) =>
+      r.stages.some((s) => s.stage === stage && s.state === 'confirmed');
     return (
       <article
         key={r.revision}
@@ -407,7 +462,44 @@ export default function Exchange({
             )}
           </p>
         )}
+        {r.until && ended === 'none' && (
+          <Feedback
+            kind="hint"
+            message={
+              over(r.until)
+                ? [
+                    t(
+                      `The approved access ended on ${ends(r.until)}.`,
+                      `Der freigegebene Zugriff endete am ${ends(r.until)}.`
+                    ),
+                    confirmed('discoverable') &&
+                      t(
+                        'The product stays listed until you withdraw it.',
+                        'Das Produkt bleibt verzeichnet, bis Sie es zurückziehen.'
+                      ),
+                    r.current &&
+                      t(
+                        'Publish a new revision to give access again.',
+                        'Für neuen Zugriff bitte eine neue Version veröffentlichen.'
+                      ),
+                  ]
+                    .filter(Boolean)
+                    .join(' ')
+                : confirmed('offered')
+                  ? t(
+                      `The recipient can get the file until ${ends(r.until)}.`,
+                      `Der Empfänger kann die Datei bis ${ends(r.until)} abrufen.`
+                    )
+                  : t(
+                      `Access is approved until ${ends(r.until)}.`,
+                      `Der Zugriff ist bis ${ends(r.until)} freigegeben.`
+                    )
+            }
+          />
+        )}
         <Stages
+          until={r.until}
+          over={over(r.until)}
           stages={r.stages}
           when={when}
           disabled={working}
@@ -426,7 +518,13 @@ export default function Exchange({
             )}
           />
         )}
-        {from && r.current && lost && !pending && ended === 'none' && publishAgain(from, o)}
+        {from &&
+          r.current &&
+          lost &&
+          !pending &&
+          !over(r.until) &&
+          ended === 'none' &&
+          publishAgain(from, o)}
         {open('again', r.revision) && (
           <Reason
             label={t('Why ask again?', 'Warum erneut anfragen?')}
@@ -536,8 +634,64 @@ export default function Exchange({
                       <small className="mono">SHA-256 · {candidate.sha256}</small>
                     </dd>
                   </div>
-                  {terms(overview)}
+                  {terms({
+                    terms: limited
+                      ? {
+                          ...overview.terms,
+                          policy: 'recipient-until/1',
+                          until,
+                        }
+                      : overview.terms,
+                  })}
                 </dl>
+                <fieldset className="exchangeEnd">
+                  <legend>
+                    {t(
+                      'How long may the recipient get the file?',
+                      'Wie lange darf der Empfänger die Datei abrufen?'
+                    )}
+                  </legend>
+                  <label>
+                    <input
+                      type="radio"
+                      name="exchange-end"
+                      checked={!limited}
+                      onChange={() => setLimited(false)}
+                    />
+                    {t('Until you withdraw it', 'Bis Sie sie zurückziehen')}
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="exchange-end"
+                      checked={limited}
+                      onChange={() => setLimited(true)}
+                    />
+                    {t('Until a fixed time', 'Bis zu einem festen Zeitpunkt')}
+                  </label>
+                  {limited && (
+                    <label className="field">
+                      <span>
+                        {t('Access ends (your local time)', 'Zugriff endet (Ihre Ortszeit)')}
+                      </span>
+                      <input
+                        type="datetime-local"
+                        required
+                        max="9999-12-31T23:59"
+                        value={end}
+                        onChange={(e) => setEnd(e.target.value)}
+                      />
+                    </label>
+                  )}
+                  {over(until) && (
+                    <Feedback
+                      message={t(
+                        'Choose a time in the future.',
+                        'Bitte einen Zeitpunkt in der Zukunft wählen.'
+                      )}
+                    />
+                  )}
+                </fieldset>
                 <p className="caption">
                   {t(
                     'Choose the original request file you received from the buyer. The receipt is bound to its exact bytes.',
@@ -556,7 +710,12 @@ export default function Exchange({
                   />
                   <button
                     className="button primary"
-                    disabled={working || !order || !overview.may.propose}
+                    disabled={
+                      working ||
+                      !order ||
+                      (limited && (!until || over(until))) ||
+                      !overview.may.propose
+                    }
                     onClick={() => void propose()}
                   >
                     <Icon name="arrow" />

@@ -45,7 +45,7 @@ async function open(browser: Browser, person: string) {
   return page;
 }
 
-async function propose(page: Page) {
+async function propose(page: Page, end = '') {
   const { report } = await review(page);
   expect(report.ready).toBe(true);
   await button(page, 'Propose for exchange').click();
@@ -54,12 +54,23 @@ async function propose(page: Page) {
   await expect(again.or(chooser).first()).toBeAttached();
   if (await again.isVisible()) await signIn(page, 'ann.author');
   await chooser.setInputFiles(request);
+  if (end) {
+    await exchange(page).getByLabel('Until a fixed time').check();
+    await expect(button(page, 'Propose for approval')).toBeDisabled();
+    const field = exchange(page).getByLabel(/^Access ends/);
+    // Without a limit Chromium takes six digits for the year. The unit tests cover such values.
+    await field.focus();
+    await page.keyboard.type('01012099000000', { delay: 20 });
+    await expect(exchange(page).getByRole('heading', { name: 'Propose this file' })).toBeVisible();
+    await expect(field).toHaveValue(/^\d{4}-/);
+    await field.fill(end);
+  }
   await button(page, 'Propose for approval').click();
   await expect(exchange(page).getByText(/Another person can approve/)).toBeVisible();
   return report.sha256 as string;
 }
 
-async function approve(page: Page, digest: string) {
+async function approve(page: Page, digest: string, terms: string) {
   await page.reload();
   await page
     .getByRole('banner')
@@ -67,6 +78,7 @@ async function approve(page: Page, digest: string) {
     .click();
   await signIn(page, 'ben.approver');
   const card = exchange(page).getByRole('article').filter({ hasText: digest });
+  await expect(card.getByText(terms)).toBeVisible();
   await card.getByRole('button', { name: 'Approve…' }).click();
   await card.getByLabel('Reason').fill('Checked against the order');
   await card.getByRole('button', { name: 'Approve this revision' }).click();
@@ -129,7 +141,7 @@ test('author, approver and outsider take a product from draft to withdrawal', as
   await expect(outsider.getByText(first)).toHaveCount(0);
 
   const approver = await open(browser, 'ben.approver');
-  await approve(approver, first);
+  await approve(approver, first, 'No fixed end');
   await expect(revisions(approver)).toHaveCount(1);
   const one = revisions(approver).first();
   for (const name of [
@@ -141,6 +153,9 @@ test('author, approver and outsider take a product from draft to withdrawal', as
     'Verified by the recipient',
   ])
     await reaches(approver, one, name, 'Confirmed');
+  // Only real connectors ever asked a participant without rights.
+  await expect(stage(one, 'Discoverable').getByText(/found nothing/)).toHaveCount(real ? 1 : 0);
+  await expect(stage(one, 'Offered').getByText(/was shown none/)).toHaveCount(real ? 1 : 0);
   await approver.screenshot({ path: test.info().outputPath('verified.png') });
 
   // A changed value makes a new revision. The former approval does not cover it.
@@ -152,13 +167,17 @@ test('author, approver and outsider take a product from draft to withdrawal', as
   const values = await postcode.evaluateAll((all) => all.map((i) => (i as HTMLInputElement).value));
   await postcode.nth(values.indexOf('52062')).fill('52070');
   await saved(page);
-  const second = await propose(page);
+  // Its access ends at a fixed time, which the approver sees as the exact UTC time.
+  const end = '2099-01-01T12:00';
+  const second = await propose(page, end);
   expect(second).not.toBe(first);
-  await approve(approver, second);
+  await approve(approver, second, new Date(end).toISOString().slice(0, 19) + 'Z');
   await expect(revisions(approver)).toHaveCount(2);
   const current = revisions(approver).filter({ hasText: 'Current' });
   const former = revisions(approver).filter({ hasText: 'Earlier revision' });
   await reaches(approver, current, 'Verified by the recipient', 'Confirmed');
+  await expect(current.getByText(/can get the file until/)).toBeVisible();
+  await expect(former.getByText(/can get the file until/)).toHaveCount(0);
   await expect(says(former, 'Verified by the recipient', 'Confirmed')).toBeVisible();
   for (const name of ['Stored in the repository', 'Discoverable'])
     await expect(says(former, name, 'Replaced by a newer revision')).toBeVisible();
@@ -183,6 +202,7 @@ test('author, approver and outsider take a product from draft to withdrawal', as
   await reaches(approver, withdrawn.first(), 'Withdrawn', 'Confirmed');
   for (const name of ['Discoverable', 'Offered'])
     await expect(says(withdrawn.first(), name, 'Ended by withdrawal')).toBeVisible();
+  await expect(withdrawn.first().getByText(/Neither the recipient nor/)).toHaveCount(real ? 1 : 0);
   // A replaced revision is history. A withdrawn one is not "replaced" by anything.
   await expect(withdrawn.first().getByText(/Replaced by/)).toHaveCount(0);
   await approver.screenshot({ path: test.info().outputPath('withdrawn.png') });

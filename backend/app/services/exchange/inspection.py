@@ -4,10 +4,13 @@
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
 from typing import Any
 
 WHEEL = "c26133b5070757665ef211902a3341c8f7f068f96181bd877157b8005bb20228"
 POLICY = "recipient-equality/1"
+UNTIL = "recipient-until/1"  # the same, and access ends at a fixed time
+_TIME = re.compile(r"[0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}Z", re.ASCII)
 _HEX = re.compile(r"[0-9a-f]{64}")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -19,6 +22,45 @@ class Refused(ValueError):
 def require(cond, code):
     if not cond:
         raise Refused(code)
+
+
+def instant(text) -> int:
+    """The seconds of an exact UTC time such as 2027-01-31T12:00:00Z."""
+    require(isinstance(text, str) and _TIME.fullmatch(text), "time")
+    try:
+        at = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        raise Refused("time") from None
+    return int(at.replace(tzinfo=timezone.utc).timestamp())
+
+
+def permission(until: str | None = None) -> dict:
+    """The only two rules an exchange can have."""
+    who = {
+        "odrl:leftOperand": {"@id": "urn:studio:recipient"},
+        "odrl:operator": {"@id": "odrl:eq"},
+        "odrl:rightOperand": "buyer",
+    }
+    if until is None:
+        return {"odrl:action": {"@id": "odrl:use"}, "odrl:constraint": who}
+    instant(until)
+    end = {
+        "odrl:leftOperand": {"@id": "odrl:dateTime"},
+        "odrl:operator": {"@id": "odrl:lteq"},
+        "odrl:rightOperand": until,
+    }
+    return {"odrl:action": {"@id": "odrl:use"}, "odrl:constraint": [who, end]}
+
+
+def _end(rule) -> str | None:
+    """The end of access a rule names. The rule itself is compared as a whole later."""
+    limits = rule.get("odrl:constraint") if isinstance(rule, dict) else None
+    if not isinstance(limits, list):
+        return None
+    require(len(limits) == 2 and isinstance(limits[1], dict), "permission")
+    until = limits[1].get("odrl:rightOperand")
+    instant(until)
+    return until
 
 
 def _walk(v):
@@ -264,14 +306,8 @@ def evidence(pins: dict, a: dict, tr: dict, policy: dict) -> dict:
         and p["odrl:obligation"] == [],
         "policy type/duties",
     )
-    perm = {
-        "odrl:action": {"@id": "odrl:use"},
-        "odrl:constraint": {
-            "odrl:leftOperand": {"@id": "urn:studio:recipient"},
-            "odrl:operator": {"@id": "odrl:eq"},
-            "odrl:rightOperand": "buyer",
-        },
-    }
+    until = _end(p["odrl:permission"])
+    perm = permission(until)
     require(p["odrl:permission"] == perm, "permission")
     require(
         p["odrl:assignee"] == "buyer"
@@ -297,6 +333,7 @@ def evidence(pins: dict, a: dict, tr: dict, policy: dict) -> dict:
     st = tr["startedAt"]
     require(_int(st) and 10**11 <= st < 10**14, "startedAt millis")
     require(st >= sig * 1000, "transfer before signing")
+    require(until is None or st <= instant(until) * 1000, "transfer after the end")
     return {
         "pins": pins,
         "parties": {"buyer": "buyer", "supplier": "supplier"},
@@ -304,6 +341,6 @@ def evidence(pins: dict, a: dict, tr: dict, policy: dict) -> dict:
         "transfer": tr,
         "agreementSha256": digest(a),
         "policy": policy,
-        "policyVersion": POLICY,
+        "policyVersion": POLICY if until is None else UNTIL,
         "policySha256": digest(policy),
     }

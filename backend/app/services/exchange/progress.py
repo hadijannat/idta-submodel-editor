@@ -180,6 +180,7 @@ def _one(c, org: str, revision: str, epoch, facts: dict) -> dict:
         "stages": stages,
         "current": facts["top"] == revision,
         "canWithdraw": registered and withdrawal is None,
+        "until": operations.access_end(c, org, revision),
     }
 
 

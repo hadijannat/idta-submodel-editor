@@ -21,11 +21,14 @@ export interface Revision {
   stages: Stage[];
   current: boolean;
   canWithdraw: boolean;
+  /** When access ends by the approved terms, as an exact UTC time. */
+  until: string | null;
 }
 export interface Terms {
   provider: string;
   recipient: string;
   policy: string;
+  until?: string;
 }
 export type ProposalState = 'proposed' | 'approved' | 'rejected' | 'carried out' | 'refused';
 export interface Proposal {

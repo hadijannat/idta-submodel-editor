@@ -119,7 +119,7 @@ def test_java_identity_checks(tmp_path):
         check=False,
     )
     assert p.returncode == 0, p.stderr[-2000:]
-    assert p.stdout.strip() == "18"
+    assert p.stdout.strip() == "37"
     log = p.stdout + p.stderr
     for r in keys.ROLES:
         jwk = json.loads((root / r / "private.json").read_bytes())
