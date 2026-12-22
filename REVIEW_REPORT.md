@@ -79,7 +79,7 @@ The first review requested changes with 17 findings (2 high, 7 medium, 8 low). T
 
 ### DS4c, new keys and passwords · 2026-12-22
 
-**Verdict** Approved in the second independent review.
+**Verdict** Approved in the second independent review. One low point is open: the search for tokens could miss a side file that is removed and created again between two reads.
 
 The first review requested changes with 11 findings, one high and five medium. It found no leak and no fault in the new functions. Most findings said that the text claimed more than the run had shown.
 
@@ -104,7 +104,7 @@ The first review requested changes with 12 findings, three of them high.
 3. **The download could hold the language chosen before (high)** Corrected. Nothing can be saved until the answer for the chosen language is there.
 4. **A server error for a field of the wrong kind (medium)** Corrected. The field stays unresolved with that reason.
 5. **Two identifiers of one type (medium)** Corrected. A copy made as a product type has a new asset identifier beside the old type identifier. The part type stays unresolved until a person decides.
-6. **Tests that passed without the rule (medium)** Corrected. 19 of 20 rules now make a test fail when they are removed. The last one repeats a check of the request helper.
+6. **Tests that passed without the rule (medium)** Corrected. 20 of 21 rules now make a test fail when they are removed. After the last correction two of them no longer did. A further test, not reviewed, closed that gap. The last one repeats a check of the request helper.
 7. **Smaller points (low)** Corrected. They concerned names in the list, a lost `valueId`, an old error message, the keyboard focus, labels for screen readers and a size limit in the reference.
 
 ### DS4b, series of backups · 2026-12-22

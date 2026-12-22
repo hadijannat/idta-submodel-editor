@@ -336,7 +336,7 @@ If your operator has set up an exchange, **Review** offers **Propose for exchang
 
 ### Pass the product type on in the Catena-X model
 
-When the package is ready, the review can also show the product as a Catena-X part type. It names every value that the model cannot hold and lets you download the JSON. You need a product type ID for it. See [Catena-X part type](../reference/catena-x-part-type.md).
+When the package is ready, the review can also show the product as a Catena-X part type. It names the values of the asset and its elements that the model cannot hold, and lets you download the JSON. You need a product type ID for it. See [Catena-X part type](../reference/catena-x-part-type.md).
 
 ## What to share
 

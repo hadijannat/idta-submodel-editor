@@ -468,6 +468,23 @@ def test_what_is_left_out_is_named_as_a_person_knows_it(pump):
     assert any("[0]" in name for name in names.values())
 
 
+def test_long_names_of_elements_that_are_not_listed_count_too(pump):
+    # Empty collections say nothing, but their names would fill the memory.
+    inner = [
+        {"modelType": "SubmodelElementCollection", "idShort": f"C{i}"}
+        for i in range(2000)
+    ]
+    pump["submodels"][0]["submodelElements"].append(
+        {
+            "modelType": "SubmodelElementCollection",
+            "idShort": "N" * 50_000,
+            "value": inner,
+        }
+    )
+    with pytest.raises(StudioError, match="too long"):
+        part_type(pump)
+
+
 def test_languages_cannot_grow_a_small_file_either(pump):
     field = element(pump, "ManufacturerProductDesignation")
     field["idShort"] = "N" * 5000
