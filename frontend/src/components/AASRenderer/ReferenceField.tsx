@@ -4,13 +4,12 @@
  * Allows users to enter reference identifiers (IRIs, IRDIs, etc.).
  */
 
-import React, { useState } from 'react';
-import { useFormContext, Controller, useWatch } from 'react-hook-form';
+import React from 'react';
+import { useFormContext, Controller } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
 import DescriptionText from './DescriptionText';
 import { useFormOptions } from './FormOptionsContext';
-import SemanticChip from '../semantic/SemanticChip';
-import SemanticLookupModal from '../semantic/SemanticLookupModal';
+import SemanticField from '../semantic/SemanticField';
 
 interface ReferenceFieldProps {
   /** Form path for the reference value */
@@ -53,14 +52,9 @@ export const ReferenceField: React.FC<ReferenceFieldProps> = ({
   required,
   showSemantic = true,
 }) => {
-  const { control, setValue } = useFormContext();
-  const [isSemanticOpen, setSemanticOpen] = useState(false);
+  const { control } = useFormContext();
   const { showSemantic: semanticEnabled } = useFormOptions();
   const basePath = path.replace(/\.value$/, '');
-  const semanticId = useWatch({
-    control,
-    name: `${basePath}.semanticId`,
-  }) as string | null | undefined;
 
   return (
     <div className="aas-field aas-field-reference">
@@ -73,16 +67,7 @@ export const ReferenceField: React.FC<ReferenceFieldProps> = ({
       </label>
 
       {showSemantic && semanticEnabled && (
-        <div className="semantic-row">
-          <span className="aas-sublabel">Semantic</span>
-          <SemanticChip
-            semanticId={semanticId}
-            onOpen={() => setSemanticOpen(true)}
-            onClear={() =>
-              setValue(`${basePath}.semanticId`, null, { shouldDirty: true })
-            }
-          />
-        </div>
+        <SemanticField name={`${basePath}.semanticId`} given={schema.semanticId} elementType={schema.modelType} valueType={schema.valueType} />
       )}
 
       <DescriptionText description={schema.description} schema={schema} path={path} />
@@ -122,19 +107,6 @@ export const ReferenceField: React.FC<ReferenceFieldProps> = ({
         Enter a URI/IRI or IRDI (e.g., ECLASS identifier) to reference another element.
       </p>
 
-      {showSemantic && semanticEnabled && (
-        <SemanticLookupModal
-          isOpen={isSemanticOpen}
-          onClose={() => setSemanticOpen(false)}
-          onApply={(value) =>
-            setValue(`${basePath}.semanticId`, value, { shouldDirty: true })
-          }
-          currentSemanticId={semanticId ?? undefined}
-          elementType={schema.modelType}
-          valueType={schema.valueType}
-          defaultKind="property"
-        />
-      )}
     </div>
   );
 };

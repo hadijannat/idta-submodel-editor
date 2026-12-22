@@ -6,12 +6,11 @@
  */
 
 import React, { useState, useCallback } from 'react';
-import { useFormContext, Controller, useWatch } from 'react-hook-form';
+import { useFormContext, Controller } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
 import DescriptionText from './DescriptionText';
 import { useFormOptions } from './FormOptionsContext';
-import SemanticChip from '../semantic/SemanticChip';
-import SemanticLookupModal from '../semantic/SemanticLookupModal';
+import SemanticField from '../semantic/SemanticField';
 import {
   getLanguageLabel,
   getLanguageInfo,
@@ -61,13 +60,8 @@ export const MultiLangField: React.FC<MultiLangFieldProps> = ({
     ])
   );
   const [activeTab, setActiveTab] = useState(0);
-  const [isSemanticOpen, setSemanticOpen] = useState(false);
   const { showSemantic: semanticEnabled } = useFormOptions();
   const basePath = path.replace(/\.value$/, '');
-  const semanticId = useWatch({
-    control,
-    name: `${basePath}.semanticId`,
-  }) as string | null | undefined;
 
   // Watch all language values to show indicators
   const values = watch(path) as Record<string, string> | undefined;
@@ -125,14 +119,7 @@ export const MultiLangField: React.FC<MultiLangFieldProps> = ({
       </div>
 
       {semanticEnabled && (
-        <div className="semantic-row">
-          <span className="aas-sublabel">Semantic</span>
-          <SemanticChip
-            semanticId={semanticId}
-            onOpen={() => setSemanticOpen(true)}
-            onClear={() => setValue(`${basePath}.semanticId`, null, { shouldDirty: true })}
-          />
-        </div>
+        <SemanticField name={`${basePath}.semanticId`} given={schema.semanticId} elementType={schema.modelType} valueType={schema.valueType} />
       )}
 
       <DescriptionText description={schema.description} schema={schema} path={path} />
@@ -223,17 +210,6 @@ export const MultiLangField: React.FC<MultiLangFieldProps> = ({
         })}
       </div>
 
-      <SemanticLookupModal
-        isOpen={isSemanticOpen}
-        onClose={() => setSemanticOpen(false)}
-        onApply={(value) =>
-          setValue(`${basePath}.semanticId`, value, { shouldDirty: true })
-        }
-        currentSemanticId={semanticId ?? undefined}
-        elementType={schema.modelType}
-        valueType={schema.valueType}
-        defaultKind="property"
-      />
     </div>
   );
 };

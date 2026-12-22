@@ -77,6 +77,26 @@ The first review requested changes with 17 findings (2 high, 7 medium, 8 low). T
 
 **Scope** Fictional participants, synthetic orders, a local sign-in service, SQLite on one host.
 
+### SEM8 · 2026-12-22
+
+**Verdict** Approved in the second independent review. Its ten remaining points were corrected afterwards as the reviewer described, each with a test where one was possible. Those corrections were not reviewed again.
+
+The first review requested changes with 22 findings. The second confirmed 20 as closed, found one still open and accepted one as documented.
+
+1. **Licensed text after signing out (first review)** Corrected. While a source was slow, the text of the former person could stay on the screen. Each answer now belongs to the exact sources that gave it, so signing out, expiry and a change of person all remove it at once.
+2. **A damaged release blocked the way back (first review)** Corrected. The healthy releases are listed, and a person can switch to one of them.
+3. **Unusable and not found were the same (first review)** Corrected, from the store up to the screen.
+4. **Money (first review)** Corrected. A request to the web service needs a confirmation for exactly this identifier. The confirmation ends with the request, and a double click sends one.
+5. **Given identifiers (first review)** Corrected. A reference with several parts is shown whole before it is replaced, and the text no longer claims that a template gave what a person may have chosen.
+6. **One badly kept folder hid both dictionaries (medium, second review)** Corrected. It came with the correction of item 2.
+7. **The browser job in CI could not pass (medium, both reviews)** Corrected. The runner built the pages for another server. The exchange job had the same fault. Both commands passed locally with the settings of the runner. The workflow itself has not run on GitHub.
+8. **A paid answer could vanish (low, second review)** Corrected. It stays readable if the service stops.
+9. **Smaller points (low, second review)** Corrected. They concerned the keyboard focus, a message when a sign-in ends, the version beside a source, texts with a zero byte, a readable log beside a damaged pointer, the search text of the former person and two rules without a test.
+
+**Accepted** The older public ECLASS route has no confirmation and no budget. It works only in development with its own switch, no editor names it, and the documentation says so.
+
+**Scope** Fictional releases, a local sign-in and a local web service. No licensed dictionary, no live request and no screen reader.
+
 ### DS1g · 2026-12-22
 
 **Verdict** Approved in the fourth independent review. The same reviewer then confirmed one addition to the last correction. The approval covers the code and tests. The run on real connectors was checked separately.

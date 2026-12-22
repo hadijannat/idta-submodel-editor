@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ask, ExchangeError, findLogin } from './api';
-import { signIn, type Login, type Session } from './signIn';
+import { signIn, type Login, type Session } from '../../shared/signIn';
 import type { Overview, Text } from './types';
 
 const POLL = 5000;

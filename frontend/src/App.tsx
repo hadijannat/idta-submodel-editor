@@ -158,6 +158,11 @@ function App() {
         )
       : null;
 
+  const templateFile =
+    selectedTemplate && templateSource
+      ? templateDocumentUrl(selectedTemplate.name, 'aasx', templateStatus, selectedVersion)
+      : null;
+
   // Requirements stated in the specification PDF are loaded in the
   // background: extracting them can take a few seconds the first time.
   const specTemplateName = selectedTemplate?.name;
@@ -188,8 +193,8 @@ function App() {
   }, [specTemplateName, hasSpecification, templateStatus, selectedVersion]);
 
   const formOptions = useMemo(
-    () => ({ showSemantic, specNotes, specificationUrl }),
-    [showSemantic, specNotes, specificationUrl]
+    () => ({ showSemantic, specNotes, specificationUrl, templateFile }),
+    [showSemantic, specNotes, specificationUrl, templateFile]
   );
 
   const requiredRemaining = Math.max(completion.required - completion.completed, 0);

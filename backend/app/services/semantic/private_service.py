@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.schemas.semantic import SemanticKind
+from app.schemas.semantic import SemanticEntry, SemanticKind
 from app.services.semantic.apply import preview_application
 from app.services.semantic.releases import (
     ReleaseStore,
@@ -24,6 +24,10 @@ from app.services.semantic.sqlite_provider import SQLiteSemanticProvider
 
 class PrivateLookupError(Exception):
     """Generic failure; message never echoes input, paths or parser details."""
+
+
+class ReleaseUnavailable(PrivateLookupError):
+    """The release cannot answer. That says nothing about the identifier."""
 
 
 class PrivateLookup(BaseModel):
@@ -48,6 +52,8 @@ class PrivateLookup(BaseModel):
             raise ValueError("identifier required")
         if self.identifier is not None and self.identifier != self.identifier.strip():
             raise ValueError("identifier must be exact")
+        if "\0" in (self.query or "") + (self.identifier or ""):
+            raise ValueError("no text")  # SQLite would refuse it as a fault
         if self.releaseId is not None:
             safe_id(self.releaseId)
         return self
@@ -210,6 +216,14 @@ def _suggest_classes(
     return hits[offset : offset + limit], len(hits)
 
 
+def preview(
+    entry: SemanticEntry, element_type: str | None, value_type: str | None
+) -> dict[str, Any]:
+    """What to know before a field cites this concept."""
+    names = ("semanticId", "elementType", "valueType", "warnings", "notes")
+    return dict(zip(names, preview_application(entry, element_type, value_type, False)))
+
+
 def lookup(
     store: ReleaseStore, org: str, query: PrivateLookup, *, history: bool = False
 ) -> dict[str, Any]:
@@ -219,21 +233,24 @@ def lookup(
         try:
             act = store.active(org, prov)
         except Exception:
-            raise PrivateLookupError("release unavailable") from None
+            raise ReleaseUnavailable("release unavailable") from None
         active_id = act[0].release_id if act else None
         if query.releaseId is None or query.releaseId == active_id:
             if act is None:
-                raise PrivateLookupError("release unavailable")
+                raise ReleaseUnavailable("release unavailable")
             meta, db = act
             status = "active"
         else:
             if not history:
                 raise PrivateLookupError("release not permitted")
-            meta, db = store.load(org, prov, safe_id(query.releaseId), current=True)
+            try:
+                meta, db = store.load(org, prov, safe_id(query.releaseId))
+            except FileNotFoundError:
+                raise PrivateLookupError("not found") from None
             status = "readonly"
         sp = _ImmutableProvider(prov, prov, db)
         if sp.status()[0] != "ready":
-            raise PrivateLookupError("release unavailable")
+            raise ReleaseUnavailable("release unavailable")
 
         out: dict[str, Any] = {
             "releaseId": meta.release_id,
@@ -267,7 +284,7 @@ def lookup(
                 isinstance(k, str) and type(v) is int and v >= 0
                 for k, v in loss.items()
             ):
-                raise PrivateLookupError("release unavailable")
+                raise ReleaseUnavailable("release unavailable")
             out["sourceFormat"] = kv["adapter"]
             out["projectionLoss"] = loss
         if query.op == "search":
@@ -308,16 +325,7 @@ def lookup(
                 raise PrivateLookupError("not found")
             entries, total = [e], 1
             if query.op == "preview":
-                sid, et, vt, warns, notes = preview_application(
-                    e, query.elementType, query.valueType, False
-                )
-                out["preview"] = {
-                    "semanticId": sid,
-                    "elementType": et,
-                    "valueType": vt,
-                    "warnings": warns,
-                    "notes": notes,
-                }
+                out["preview"] = preview(e, query.elementType, query.valueType)
         out["results"] = [x.model_dump(exclude_none=True) for x in entries]
         out["total"] = total
         out["semantic_details"] = _details(db, [x.canonicalId for x in entries])
@@ -326,4 +334,4 @@ def lookup(
     except PrivateLookupError:
         raise
     except Exception:
-        raise PrivateLookupError("lookup failed") from None
+        raise ReleaseUnavailable("lookup failed") from None

@@ -2,14 +2,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Exchange, { type Candidate } from './Exchange';
 import { findLogin } from './api';
-import { signIn, type Session } from './signIn';
+import { signIn, type Session } from '../../shared/signIn';
 import { refusal } from './words';
 import { useState } from 'react';
 import { download } from '../downloads';
 import { Language } from '../locale';
 import type { Overview, Proposal, Revision, Stage, StageName, StageState } from './types';
 
-vi.mock('./signIn', () => ({ signIn: vi.fn() }));
+vi.mock('../../shared/signIn', () => ({ signIn: vi.fn() }));
 vi.mock('../downloads', () => ({ download: vi.fn() }));
 
 const REV = 'a'.repeat(64);

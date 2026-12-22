@@ -48,7 +48,7 @@ PEOPLE = {
 }
 
 
-def sign_in_service(issuer, studio, org):
+def sign_in_service(issuer, studio, org, people=PEOPLE):
     """Authorization code with PKCE. A person is chosen instead of a password."""
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     jwk = {**RSAAlgorithm.to_jwk(key.public_key(), as_dict=True), "kid": "k1"}
@@ -80,12 +80,12 @@ def sign_in_service(issuer, studio, org):
                 f'<p><a href="?{urlencode({**q, "person": p})}">{p}</a></p>'.replace(
                     "&", "&amp;"
                 )
-                for p in PEOPLE
+                for p in people
             )
             return HTMLResponse(
                 f"<title>Test sign-in</title><h1>Sign in as</h1>{links}"
             )
-        if who not in PEOPLE:
+        if who not in people:
             return JSONResponse({"error": "access_denied"}, 403)
         code = secrets.token_urlsafe()
         codes[code] = who, q.get("code_challenge")
@@ -105,7 +105,7 @@ def sign_in_service(issuer, studio, org):
             "sub": who,
             "org": org,
             "exp": int(time.time()) + 3600,
-            "permissions": PEOPLE[who],
+            "permissions": people[who],
         }
         made = jwt.encode(claims, key, algorithm="RS256", headers={"kid": "k1"})
         return JSONResponse({"access_token": made, "expires_in": 3600})

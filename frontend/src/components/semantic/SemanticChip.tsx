@@ -2,6 +2,8 @@ import React from 'react';
 
 interface SemanticChipProps {
   semanticId?: string | null;
+  /** What the template or the opened file says. It can be restored, not cleared. */
+  given?: string | null;
   onOpen: () => void;
   onClear?: () => void;
 }
@@ -13,9 +15,11 @@ const truncate = (value: string, max = 28) => {
 
 export const SemanticChip: React.FC<SemanticChipProps> = ({
   semanticId,
+  given,
   onOpen,
   onClear,
 }) => {
+  const changed = !!given && semanticId !== given;
   return (
     <div className="semantic-chip-row">
       {semanticId ? (
@@ -25,17 +29,18 @@ export const SemanticChip: React.FC<SemanticChipProps> = ({
       ) : (
         <span className="semantic-chip semantic-chip-empty">No semantic ID</span>
       )}
+      {changed && (
+        <span className="semantic-changed" title={given}>
+          Differs from the template or file
+        </span>
+      )}
       <div className="semantic-chip-actions">
         <button type="button" className="semantic-btn" onClick={onOpen}>
-          {semanticId ? 'Change' : 'Add'}
+          {semanticId ? 'Look up' : 'Add'}
         </button>
-        {semanticId && onClear && (
-          <button
-            type="button"
-            className="semantic-btn semantic-btn-ghost"
-            onClick={onClear}
-          >
-            Clear
+        {onClear && (changed || (semanticId && !given)) && (
+          <button type="button" className="semantic-btn semantic-btn-ghost" onClick={onClear}>
+            {changed ? 'Restore' : 'Clear'}
           </button>
         )}
       </div>

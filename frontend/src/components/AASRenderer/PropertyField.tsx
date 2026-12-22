@@ -2,14 +2,13 @@
  * PropertyField component for rendering Property elements.
  */
 
-import React, { useId, useState } from 'react';
+import React, { useId } from 'react';
 import { useFormContext, Controller, useWatch } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
 import FieldGuidance from './FieldGuidance';
 import FieldLabel from './FieldLabel';
 import { useFormOptions } from './FormOptionsContext';
-import SemanticChip from '../semantic/SemanticChip';
-import SemanticLookupModal from '../semantic/SemanticLookupModal';
+import SemanticField from '../semantic/SemanticField';
 import {
   fieldOptions,
   fieldPlaceholder,
@@ -56,16 +55,11 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
   required,
   showSemantic = true,
 }) => {
-  const { control, setValue } = useFormContext();
+  const { control } = useFormContext();
   const formOptions = useFormOptions();
   const semanticVisible = showSemantic && formOptions.showSemantic;
-  const [isSemanticOpen, setSemanticOpen] = useState(false);
   const listId = useId();
   const basePath = path.replace(/\.value$/, '');
-  const semanticId = useWatch({
-    control,
-    name: `${basePath}.semanticId`,
-  }) as string | null | undefined;
   const currentValue = useWatch({ control, name: path });
   const holdsExample = isTemplateExample(schema, currentValue);
   const inputType = schema.inputType || 'text';
@@ -102,25 +96,11 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
   };
 
   const semanticControls = semanticVisible && (
-    <div className="semantic-row">
-      <span className="aas-sublabel">Semantic</span>
-      <SemanticChip
-        semanticId={semanticId}
-        onOpen={() => setSemanticOpen(true)}
-        onClear={() => setValue(`${basePath}.semanticId`, null, { shouldDirty: true })}
-      />
-    </div>
-  );
-
-  const semanticModal = semanticVisible && (
-    <SemanticLookupModal
-      isOpen={isSemanticOpen}
-      onClose={() => setSemanticOpen(false)}
-      onApply={(value) => setValue(`${basePath}.semanticId`, value, { shouldDirty: true })}
-      currentSemanticId={semanticId ?? undefined}
+    <SemanticField
+      name={`${basePath}.semanticId`}
+      given={schema.semanticId}
       elementType={schema.modelType}
       valueType={schema.valueType}
-      defaultKind="property"
     />
   );
 
@@ -155,7 +135,6 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
           )}
         />
         <FieldGuidance schema={schema} path={basePath} hideExample />
-        {semanticModal}
       </div>
     );
   }
@@ -291,7 +270,6 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
       />
 
       <FieldGuidance schema={schema} path={basePath} hideExample={holdsExample} />
-      {semanticModal}
     </div>
   );
 };

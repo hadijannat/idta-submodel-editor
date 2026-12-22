@@ -802,6 +802,13 @@ def test_review_through_the_routes(web, caplog):
         assert CANARY not in text
 
 
+@pytest.mark.parametrize("has", [(), (PROPOSE,), (REVIEW,), (PROPOSE, REVIEW)])
+def test_the_list_says_who_asks_and_what_they_may_do(web, has):
+    seen = web[0].get(f"{BASE}/mappings", headers=who("ann", *has)).json()
+    assert seen["person"] == "ann"
+    assert seen["may"] == {"propose": PROPOSE in has, "review": REVIEW in has}
+
+
 def test_a_mapping_must_name_what_the_active_release_contains(web, roots):
     c, metas, _ = web
     url, head = f"{BASE}/mappings", who("ann", PROPOSE)

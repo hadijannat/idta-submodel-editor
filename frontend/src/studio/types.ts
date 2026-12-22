@@ -1,4 +1,7 @@
+import type { Locale } from '../shared/locale';
 import clientRelease from './clientRelease.json';
+
+export type { Locale };
 
 export type QuickCode = keyof typeof clientRelease.quickStarts;
 export const guideCodes: readonly QuickCode[] = Object.keys(
@@ -6,7 +9,6 @@ export const guideCodes: readonly QuickCode[] = Object.keys(
 ) as QuickCode[];
 export type PublishedCode = `${string}@${string}`;
 export type Code = QuickCode | PublishedCode;
-export type Locale = 'en' | 'de';
 export type Format = 'aasx-json' | 'aasx-xml' | 'json' | 'xml';
 export type Target = '3.1' | '3.0';
 export type Rule =
@@ -35,13 +37,7 @@ export interface BasicBuyer extends PackageTerms {
   schemaVersion: 1;
 }
 export type Operator =
-  | 'present'
-  | 'https'
-  | 'equals'
-  | 'oneOf'
-  | 'between'
-  | 'mediaTypes'
-  | 'languages';
+  'present' | 'https' | 'equals' | 'oneOf' | 'between' | 'mediaTypes' | 'languages';
 // A compact read-only projection of an exact installed guide. Field paths
 // are opaque identifiers. Only the server interprets bindings in an AAS.
 export interface BuyerField {

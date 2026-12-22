@@ -54,6 +54,13 @@ export const examples: BasicBuyer[] = [
   },
 ];
 
+/** Cite a concept by its identifier alone. Its definition stays in the dictionary. */
+export function cite(e: Element, identifier: string) {
+  e.semanticId = {
+    type: 'ExternalReference',
+    keys: [{ type: 'GlobalReference', value: identifier }],
+  };
+}
 export const semantic = (e?: Element) => e?.semanticId?.keys[0]?.value || '';
 export const keyFor = (guide: Guide) => ('key' in guide ? guide.key : guide.number);
 export function codeOf(catalogue: Catalogue, s?: Submodel): Code | undefined {

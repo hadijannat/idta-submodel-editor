@@ -5,12 +5,11 @@
  * Conditionally uses virtualization for lists exceeding VIRTUALIZATION_THRESHOLD.
  */
 
-import React, { useState, useCallback } from 'react';
-import { useFormContext, useFieldArray, useWatch } from 'react-hook-form';
+import React, { useCallback } from 'react';
+import { useFormContext, useFieldArray } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
 import { getListItemBounds } from '../../types/aas-elements';
-import SemanticChip from '../semantic/SemanticChip';
-import SemanticLookupModal from '../semantic/SemanticLookupModal';
+import SemanticField from '../semantic/SemanticField';
 import { VirtualizedList } from './VirtualizedList';
 import { createDefaultItem } from './elementDefaults';
 import FieldGuidance from './FieldGuidance';
@@ -45,12 +44,7 @@ export const ListField: React.FC<ListFieldProps> = ({
   depth,
   renderItem,
 }) => {
-  const { control, setValue } = useFormContext();
-  const [isSemanticOpen, setSemanticOpen] = useState(false);
-  const semanticIdListElement = useWatch({
-    control,
-    name: `${path}.semanticIdListElement`,
-  }) as string | null | undefined;
+  const { control } = useFormContext();
 
   const { fields, append, remove, move } = useFieldArray({
     control,
@@ -232,16 +226,7 @@ export const ListField: React.FC<ListFieldProps> = ({
       </div>
 
       {semanticEnabled && (
-        <div className="semantic-row">
-          <span className="aas-sublabel">List semantic</span>
-          <SemanticChip
-            semanticId={semanticIdListElement}
-            onOpen={() => setSemanticOpen(true)}
-            onClear={() =>
-              setValue(`${path}.semanticIdListElement`, null, { shouldDirty: true })
-            }
-          />
-        </div>
+        <SemanticField caption="List semantic" name={`${path}.semanticIdListElement`} given={schema.semanticIdListElement} elementType={schema.modelType} valueType={schema.valueTypeListElement} />
       )}
 
       <FieldGuidance schema={schema} path={path} hideExample />
@@ -264,17 +249,6 @@ export const ListField: React.FC<ListFieldProps> = ({
         )}
       </div>
 
-      <SemanticLookupModal
-        isOpen={isSemanticOpen}
-        onClose={() => setSemanticOpen(false)}
-        onApply={(value) =>
-          setValue(`${path}.semanticIdListElement`, value, { shouldDirty: true })
-        }
-        currentSemanticId={semanticIdListElement ?? undefined}
-        elementType={schema.modelType}
-        valueType={schema.valueTypeListElement ?? undefined}
-        defaultKind="property"
-      />
     </div>
   );
 };

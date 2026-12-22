@@ -12,6 +12,8 @@ export interface FormOptions {
   specNotes: Record<string, SpecificationNote>;
   /** URL of the specification PDF, if available. */
   specificationUrl: string | null;
+  /** The package of the selected template, for the concepts it describes. */
+  templateFile?: string | null;
 }
 
 export const DEFAULT_FORM_OPTIONS: FormOptions = {

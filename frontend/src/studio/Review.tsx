@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { buyerArchive, check } from './api';
 import { bytes, filename, size } from './fileData';
 import { download, saveJson } from './downloads';
@@ -23,6 +23,9 @@ import type {
 } from './types';
 import { ReviewHeading } from './ReviewHeading';
 import { ChangeList } from './ChangeList';
+import { standalone } from './runtime';
+
+const Meaning = lazy(() => import('../semantic/Meaning'));
 
 interface Props {
   catalogue?: Catalogue;
@@ -331,6 +334,12 @@ export default function Review({
             />
           )}
           {errors.length > 0 && <Problems items={errors} fix={fix} />}
+          {/* The desktop app serves the Studio routes only. */}
+          {!standalone && (
+            <Suspense fallback={null}>
+              <Meaning environment={draft.environment} />
+            </Suspense>
+          )}
           <dl className="facts reviewFacts">
             <div>
               <dt>{t('Model check', 'Modellprüfung')}</dt>

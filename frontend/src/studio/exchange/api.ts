@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 /** The exchange routes of our own server. The browser never reaches a connector. */
 import { API_BASE_URL } from '../../services/apiBase';
-import { send } from '../http';
+import { send } from '../../shared/http';
 import { standalone } from '../runtime';
-import type { Login } from './signIn';
+import type { Login } from '../../shared/signIn';
 
 const base = API_BASE_URL + '/api/exchange';
 

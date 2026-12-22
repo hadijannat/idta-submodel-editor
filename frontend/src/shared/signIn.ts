@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
- * Sign-in for the exchange: authorization code with PKCE in a second window.
+ * Sign-in for the exchange and for licensed dictionaries: authorization code with PKCE in a second window.
  *
  * The token stays in the memory of this page. It is never stored, so a reload asks
  * for a new sign-in, which most services answer without a password.
  */
-import { send } from '../http';
-import type { Text } from './types';
+import { send } from './http';
+import type { Text } from './locale';
 
 export interface Login {
   issuer: string;

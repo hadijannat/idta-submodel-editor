@@ -1,0 +1,22 @@
+.semantic-dialog {
+  width: min(920px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 20px 24px 24px;
+  border: 0;
+  border-radius: 14px;
+  box-shadow: 0 20px 60px #142e4040;
+}
+.semantic-dialog::backdrop {
+  background: #142e4066;
+}
+.semantic-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.semantic-dialog h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}

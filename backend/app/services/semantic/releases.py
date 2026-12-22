@@ -8,6 +8,7 @@ import json
 import os
 import sqlite3
 import stat
+import time
 from pathlib import Path
 
 from app.services.semantic.release_meta import (
@@ -54,6 +55,19 @@ def _fsync_dir(p: Path) -> None:
         os.fsync(dfd)
     finally:
         os.close(dfd)
+
+
+class Changed(ValueError):
+    """Another release became active since the person looked."""
+
+
+class Unreadable(ValueError):
+    """The record of the active release, or of its changes, is damaged."""
+
+
+_ANY = object()
+_LOG = ".changes.jsonl"
+_LOG_LIMIT = 4 << 20
 
 
 class ReleaseStore:
@@ -230,14 +244,23 @@ class ReleaseStore:
             shutil.rmtree(work, ignore_errors=True)
             raise
 
-    def list(self, org: str, provider: str) -> list[ReleaseMeta]:
+    def list(
+        self, org: str, provider: str, damaged: list[str] | None = None
+    ) -> list[ReleaseMeta]:
+        """Every release. With `damaged`, one that cannot be read is named there."""
         base = self._base(org, provider)
         out = []
         for name in os.listdir(base):
             if name.startswith(".") or name == "active.json":
                 continue
-            meta, _ = self.load(org, provider, name, current=False)
-            out.append(meta)
+            try:
+                meta, _ = self.load(org, provider, name, current=False)
+            except (ValueError, OSError, sqlite3.Error):
+                if damaged is None:
+                    raise
+                damaged.append(name)
+            else:
+                out.append(meta)
         out.sort(key=lambda m: (m.built_at, m.release_id), reverse=True)
         return out
 
@@ -263,19 +286,112 @@ class ReleaseStore:
             safe_id(prev) if prev is not None else None,
         )
 
-    def _switch(self, org: str, provider: str, release_id: str | None) -> ReleaseMeta:
+    def _note(self, base: Path, entry: dict) -> None:
+        """Add one line to the log of changes, durably and before the change."""
+        fd = os.open(
+            base / _LOG,
+            os.O_RDWR
+            | os.O_CREAT
+            | os.O_APPEND
+            | os.O_NOFOLLOW
+            | getattr(os, "O_CLOEXEC", 0),
+            0o600,
+        )
+        try:
+            try:
+                _private(os.fstat(fd), False, _LOG)
+            except ValueError as e:
+                raise Unreadable(_LOG) from e
+            size = os.fstat(fd).st_size
+            # A crash can leave half a line. It stays, and ours starts a new one.
+            torn = size > 0 and os.pread(fd, 1, size - 1) != b"\n"
+            line = json.dumps(entry, sort_keys=True).encode() + b"\n"
+            _write_all(fd, (b"\n" if torn else b"") + line)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        _fsync_dir(base)
+
+    def changes(self, org: str, provider: str, limit: int = 50) -> list[dict]:
+        """Who switched releases, newest first. `done` is false if it never happened.
+
+        It is None for all if nobody can read which release is active.
+        """
         base = self._base(org, provider)
         lfd = self._lock(base)
         try:
-            cur, prev = self._pointer(base)
+            readable, current = True, None
+            try:
+                current, _ = self._pointer(base)
+            except (OSError, ValueError):
+                readable = False
+            try:
+                fd = os.open(base / _LOG, _NOFOLLOW)
+            except FileNotFoundError:
+                return []
+            try:
+                _private(os.fstat(fd), False, _LOG)
+                start = max(0, os.fstat(fd).st_size - _LOG_LIMIT)
+                raw = os.pread(fd, _LOG_LIMIT, start)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(lfd)
+        lines = raw.split(b"\n")[1 if start else 0 :]
+        out: list[dict] = []
+        after = current
+        for line in reversed([x for x in lines if x]):
+            try:
+                entry = strict_json(line)
+                known = {k: entry[k] for k in ("at", "by", "from", "to", "reason")}
+            except (ValueError, KeyError, TypeError):
+                out.append({"unreadable": True})
+            else:
+                done = known["to"] == after if readable else None
+                out.append({**known, "done": done})
+                after = known["from"]
+            if len(out) == limit:
+                break
+        return out
+
+    def _switch(
+        self,
+        org: str,
+        provider: str,
+        release_id: str | None,
+        *,
+        by: str = "local operator",
+        reason: str | None = None,
+        expected: object = _ANY,
+    ) -> ReleaseMeta:
+        base = self._base(org, provider)
+        lfd = self._lock(base)
+        try:
+            try:
+                cur, prev = self._pointer(base)
+            except (ValueError, OSError) as e:
+                raise Unreadable("active.json") from e
+            if expected is not _ANY and expected != cur:
+                raise Changed("another release is active")
             target = prev if release_id is None else safe_id(release_id)
             if target is None:
                 raise ValueError("no previous release to roll back to")
             meta, _ = self.load(org, provider, target)  # validate before write
             if target == cur:
                 return meta  # no-op: preserve history
+            self._note(
+                base,
+                {
+                    "at": int(time.time()),
+                    "by": by,
+                    "from": cur,
+                    "to": target,
+                    "reason": reason,
+                },
+            )
             raw = json.dumps({"current": target, "previous": cur}).encode()
-            tmp = base / f".active.{os.getpid()}.tmp"
+            tmp = base / ".active.tmp"
+            tmp.unlink(missing_ok=True)  # left by a crash: we hold the lock
             fd = os.open(
                 tmp,
                 os.O_WRONLY
@@ -303,8 +419,10 @@ class ReleaseStore:
         finally:
             os.close(lfd)  # releases flock
 
-    def activate(self, org: str, provider: str, release_id: str) -> ReleaseMeta:
-        return self._switch(org, provider, safe_id(release_id))
+    def activate(
+        self, org: str, provider: str, release_id: str, **why: object
+    ) -> ReleaseMeta:
+        return self._switch(org, provider, safe_id(release_id), **why)  # type: ignore[arg-type]
 
     def rollback(self, org: str, provider: str) -> ReleaseMeta:
         return self._switch(org, provider, None)
@@ -318,7 +436,18 @@ class ReleaseStore:
         cur, _ = self._pointer(base)
         if cur is None:
             return None
-        return self.load(org, provider, cur)
+        try:
+            return self.load(org, provider, cur)
+        except FileNotFoundError:
+            # It was chosen, so its files are lost. Nothing chosen is another case.
+            raise ValueError("files of the active release are missing") from None
+
+    def selected(self, org: str, provider: str) -> str | None:
+        """The release that was made active, also if it cannot be used any more."""
+        try:
+            return self._pointer(self._base(safe_org(org), safe_provider(provider)))[0]
+        except FileNotFoundError:
+            return None
 
     def health(self, org: str, provider: str) -> str:
         from app.services.semantic.release_meta import Expired

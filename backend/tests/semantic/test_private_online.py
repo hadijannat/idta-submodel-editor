@@ -78,7 +78,14 @@ def env(tmp_path, monkeypatch):
 
     def resolve(r, org, prov, ident, rel):
         calls.append((r, org, prov, ident, rel))
-        return {"provider": prov, "identifier": ident, "release": rel, "org": org}
+        entry = {"canonicalId": ident, "datatypeHint": "REAL_MEASURE"}
+        return {
+            "provider": prov,
+            "identifier": ident,
+            "release": rel,
+            "org": org,
+            "entry": entry,
+        }
 
     def status(r, org, prov):
         return {
@@ -105,6 +112,20 @@ def test_success_private_headers_and_root_pinned(env):
     assert r.status_code == 200 and r.json()["org"] == "org-a"
     _priv(r)
     assert calls == [(root, "org-a", "eclass", BODY["identifier"], "r1")]
+
+
+def test_the_field_is_compared_but_never_sent(env):
+    c, _, root, calls = env
+    field = {"elementType": "Property", "valueType": "xs:string"}
+    r = c.post(ON, json={**BODY, **field}, headers=_h()).json()
+    assert r["preview"]["semanticId"] == BODY["identifier"]
+    assert r["preview"]["warnings"] == [
+        "Dictionary datatype suggests valueType xs:double"
+    ]
+    assert calls == [(root, "org-a", "eclass", BODY["identifier"], "r1")]
+    assert c.post(ON, json=BODY, headers=_h()).json()["preview"]["warnings"] == []
+    long = {**BODY, "valueType": "x" * 65}
+    assert c.post(ON, json=long, headers=_h()).status_code == 422 and len(calls) == 2
 
 
 def test_defaults_closed(env, monkeypatch):

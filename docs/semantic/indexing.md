@@ -159,11 +159,11 @@ The raw source copy is deleted after parsing. Only the SQLite index and `release
 
 ## Private release lookup
 
-Private lookup serves one organisation's validated dictionary release over authenticated routes. It is offline and read-only. The data is never fetched from ECLASS or IEC CDD, and results are not an authoritative dictionary source.
+Private lookup serves one organisation's validated dictionary release over authenticated routes. It is offline. It writes only the choice of the active release and the record of who chose it. Choosing needs a permission of its own. The data is never fetched from ECLASS or IEC CDD, and results are not an authoritative dictionary source.
 
 ### Settings
 
-Configure the following settings. Both routes return 404 if any enable flag is off or the root is unset.
+Configure the following settings. The routes return 404 if any enable flag is off or the root is unset.
 
 ```bash
 SEMANTIC_ENABLED=true
@@ -171,10 +171,13 @@ SEMANTIC_RELEASES_ENABLED=true
 SEMANTIC_RELEASE_ROOT=/srv/semantic-releases
 OIDC_ENABLED=true
 OIDC_ISSUER_URL=https://idp.example.com
+OIDC_CLIENT_ID=<public client of the editors>
 OIDC_AUDIENCE=semantic-api
 ```
 
-`SEMANTIC_RELEASE_ROOT` must be absolute. A relative root returns 503. Releases are published and activated with the SEM4a operator CLI.
+The screens offer a sign-in only if issuer, client and audience are set. The identity provider needs a public client with PKCE and the redirect address `<address of the editors>/studio-assets/signed-in.html`.
+
+`SEMANTIC_RELEASE_ROOT` must be absolute. A relative root returns 503. Releases are published with the SEM4a operator CLI. They are activated with it or in the [lookup screens](../features/semantic-lookup.md#releases-and-mappings).
 
 ### Token claims and permissions
 
@@ -191,6 +194,16 @@ Adding `semantic:private:history` lets the caller list older unexpired releases 
 
 - `GET /api/semantic/private/releases` lists the active release per provider, plus `history` with the history permission.
 - `POST /api/semantic/private/lookup` accepts `application/json` up to 16 KiB.
+- `GET /api/semantic/private/login` tells the screens whether private dictionaries are set up and where to sign in. It needs no token and returns no secret.
+- `POST /api/semantic/private/releases/active` makes another imported release the active one, also an earlier one. It needs `semantic:private:release`.
+
+A switch names what was active when the person decided, or `null` if nothing was. It returns 409 if another release has been activated since, or if the chosen one is expired or damaged. The account and the reason are recorded. If the record itself (`active.json` or `.changes.jsonl`) is damaged, every switch is refused until an operator has repaired it.
+
+A lookup returns 404 if the release works but does not have the identifier. It returns 409 if the release cannot be used.
+
+```json
+{"provider": "eclass", "releaseId": "<releaseId>", "expected": "<active releaseId>", "reason": "New contract"}
+```
 
 Resolve against the active release.
 
@@ -546,7 +559,7 @@ Purge removes cached rows while preserving quota counters. Secure erasure and ba
 
 ### Legacy gateway deprecation
 
-The legacy `eclass_online` gateway is deprecated and limited to dev and demo use. It runs only with `env = development`, `semantic_demo_enabled`, `semantic_eclass_online_enabled` and OIDC disabled.
+The legacy `eclass_online` gateway is deprecated and limited to dev and demo use. It runs only with `env = development`, `semantic_demo_enabled`, `semantic_eclass_online_enabled` and OIDC disabled. It is asked only when a request names `provider=eclass_online`, never as part of a search over all sources, and neither editor names it. It does not ask for a confirmation before a request that may cost money, and it keeps no budget. Use the private online lookup for a contract that charges per request.
 
 ## Per-organisation online stop control
 

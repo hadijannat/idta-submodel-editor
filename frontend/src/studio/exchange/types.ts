@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-export type Text = (en: string, de: string) => string;
+export type { Text } from '../../shared/locale';
 
 export type StageName =
   'stored' | 'discoverable' | 'offered' | 'negotiated' | 'transferred' | 'verified' | 'withdrawn';

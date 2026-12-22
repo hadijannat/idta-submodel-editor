@@ -1,0 +1,233 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Used in Studio and in the Classic Editor, so it brings its own values along. */
+.concepts {
+  --line: #d7e2e5;
+  --muted: #597382;
+  --teal: #086f62;
+  --tint: #edf7f5;
+  --amber: #904905;
+  display: grid;
+  gap: 12px;
+  color: #142e40;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.concepts :is(h3, p, ul, dl, dd, fieldset) {
+  margin: 0;
+  padding: 0;
+}
+.concepts h4 {
+  margin: 6px 0 2px;
+  font-size: 14px;
+}
+.concepts h3 {
+  font-size: 15px;
+}
+.concepts ul {
+  list-style: none;
+}
+.concepts code,
+.concepts .mono {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.concepts button {
+  font: inherit;
+  color: var(--teal);
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.concepts button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.concepts :is(button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid #79bcb2;
+  outline-offset: 2px;
+}
+.concepts [role='alert'] {
+  color: #ac3330;
+}
+.concepts .conceptPrimary,
+.concepts .conceptOnline > button {
+  justify-self: start;
+  padding: 9px 14px;
+  border: 1px solid var(--teal);
+  border-radius: 8px;
+  text-decoration: none;
+}
+.concepts .conceptPrimary:not(:disabled) {
+  color: #fff;
+  background: var(--teal);
+}
+.concepts .conceptOnline > button:disabled,
+.concepts .conceptPrimary:disabled {
+  border-color: var(--line);
+}
+.conceptSources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 13px;
+}
+.conceptSources li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.conceptSources li:not(.ready) {
+  color: var(--muted);
+}
+.conceptSearch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-auto-flow: column;
+  grid-template-rows: auto auto;
+  gap: 4px 12px;
+}
+.conceptSearch label {
+  font-size: 13px;
+}
+.conceptSearch :is(input, select) {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1px solid #8ba2ae;
+  border-radius: 8px;
+}
+.conceptStatus {
+  color: var(--muted);
+}
+.conceptColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.conceptHits {
+  display: grid;
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.conceptHits li + li {
+  border-top: 1px solid var(--line);
+}
+.concepts .conceptHits button {
+  display: grid;
+  width: 100%;
+  padding: 10px 12px;
+  color: inherit;
+  text-decoration: none;
+}
+.concepts .conceptHits button:hover,
+.concepts .conceptHits button[aria-pressed='true'] {
+  background: var(--tint);
+}
+.concepts .conceptHits button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--teal);
+}
+.concepts .conceptHits button:focus-visible {
+  outline-offset: -3px;
+}
+.conceptHits span,
+.conceptReplace small,
+.conceptDetails dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.conceptDetails,
+.conceptDetails article,
+.conceptApply,
+.conceptOnline {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.conceptDetails article + article,
+.conceptApply,
+.conceptOnline {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.conceptDetails dl {
+  display: grid;
+  gap: 6px;
+}
+.conceptValues {
+  display: grid;
+  gap: 4px;
+  max-height: 260px;
+  overflow: auto;
+  padding-top: 6px !important;
+}
+.conceptWarning {
+  color: var(--amber);
+}
+.conceptApply fieldset {
+  display: flex;
+  gap: 14px;
+  border: 0;
+}
+.conceptReplace {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+}
+.conceptReplace small {
+  display: block;
+}
+@media (max-width: 560px) {
+  .conceptSearch {
+    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+    grid-template-rows: none;
+  }
+}
+.conceptAccount {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.conceptAdmin {
+  display: grid;
+  gap: 12px;
+}
+.conceptForm {
+  display: grid;
+  gap: 6px;
+  max-width: 640px;
+  padding: 12px;
+  background: var(--tint);
+  border-radius: 8px;
+}
+.conceptForm :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px;
+  font: inherit;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+}
+.conceptMapping {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+@media print {
+  .conceptMeaning {
+    display: none;
+  }
+}

@@ -22,6 +22,7 @@ from app.services.semantic.errors import SemanticRateLimitError
 
 
 DEMO_PROVIDER_ID = "demo"
+ONLINE_PROVIDER_ID = "eclass_online"
 SQLITE_SUFFIXES = (".sqlite", ".db", ".sqlite3")
 
 
@@ -39,7 +40,7 @@ class SemanticService:
 
         enabled = settings.semantic_enabled
         self._providers: dict[str, SemanticProvider] = {
-            "eclass_online": EclassOnlineProvider(
+            ONLINE_PROVIDER_ID: EclassOnlineProvider(
                 base_url=settings.eclass_api_base,
                 search_url=settings.eclass_search_url,
                 resolve_url=settings.eclass_resolve_url,
@@ -203,8 +204,12 @@ class SemanticService:
         if provider:
             selected = self._providers.get(provider)
             return [selected] if selected else []
+        # A web service may charge for each request, so it only answers when a person
+        # names it. Fictional examples never mix with real entries.
         return [
-            prov for pid, prov in self._providers.items() if pid != DEMO_PROVIDER_ID
+            prov
+            for pid, prov in self._providers.items()
+            if pid not in (DEMO_PROVIDER_ID, ONLINE_PROVIDER_ID)
         ]
 
 

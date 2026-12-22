@@ -63,10 +63,6 @@ export async function request<T>(path: string, init?: RequestInit, sha256?: stri
   }
 }
 
-/** For the exchange, which has its own errors and never sends cookies. */
-export const send = (url: string | URL, init: RequestInit) =>
-  fetch(url, { ...init, credentials: 'omit' });
-
 export async function exampleFile(name: string, signal?: AbortSignal) {
   const r = await fetch('/studio-assets/' + name, { signal });
   if (!r.ok) throw new Error('Could not load the example file.');

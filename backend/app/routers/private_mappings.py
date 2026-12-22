@@ -160,7 +160,15 @@ async def list_mappings(p: _Person) -> JSONResponse:
 
     def work() -> dict[str, Any]:
         found, head = mappings.state(store, p.org)
-        return {"mappings": found, "head": head}
+        return {
+            "mappings": found,
+            "head": head,
+            "person": p.sub,
+            "may": {
+                "propose": _PROPOSE in p.permissions,
+                "review": _REVIEW in p.permissions,
+            },
+        }
 
     return await _run(p, work)
 
