@@ -153,9 +153,6 @@ test('author, approver and outsider take a product from draft to withdrawal', as
     'Verified by the recipient',
   ])
     await reaches(approver, one, name, 'Confirmed');
-  // Only real connectors ever asked a participant without rights.
-  await expect(stage(one, 'Discoverable').getByText(/found nothing/)).toHaveCount(real ? 1 : 0);
-  await expect(stage(one, 'Offered').getByText(/was shown none/)).toHaveCount(real ? 1 : 0);
   await approver.screenshot({ path: test.info().outputPath('verified.png') });
 
   // A changed value makes a new revision. The former approval does not cover it.
@@ -202,7 +199,6 @@ test('author, approver and outsider take a product from draft to withdrawal', as
   await reaches(approver, withdrawn.first(), 'Withdrawn', 'Confirmed');
   for (const name of ['Discoverable', 'Offered'])
     await expect(says(withdrawn.first(), name, 'Ended by withdrawal')).toBeVisible();
-  await expect(withdrawn.first().getByText(/Neither the recipient nor/)).toHaveCount(real ? 1 : 0);
   // A replaced revision is history. A withdrawn one is not "replaced" by anything.
   await expect(withdrawn.first().getByText(/Replaced by/)).toHaveCount(0);
   await approver.screenshot({ path: test.info().outputPath('withdrawn.png') });

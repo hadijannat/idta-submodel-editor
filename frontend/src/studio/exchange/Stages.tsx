@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { Icon, type IconName } from '../ui';
 import { useText } from '../locale';
-import { outsider, stageName, stateName } from './words';
+import { stageName, stateName } from './words';
 import type { Stage, StageState } from './types';
 
 const icons: Record<StageState, IconName> = {
@@ -49,7 +49,6 @@ export function Stages({
         .filter((s) => s.stage !== 'withdrawn' || s.state !== 'none')
         .map((s) => {
           const known = facts(s.evidence);
-          const seen = outsider(s, t);
           const late = until !== null && s.at !== undefined && s.at * 1000 >= Date.parse(until);
           return (
             <li key={s.stage} className={s.state}>
@@ -62,7 +61,6 @@ export function Stages({
                     ' · ' + (past(s) ? t('was confirmed ', 'war bestätigt ') : '') + when(s.at)}
                   {!!s.attempt && ' · ' + t('attempt ', 'Versuch ') + (s.attempt + 1)}
                 </span>
-                {seen && <small>{seen}</small>}
                 {known.length > 0 && (
                   <details>
                     <summary>{t('Evidence', 'Nachweis')}</summary>

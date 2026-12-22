@@ -303,26 +303,21 @@ describe('exchange', () => {
     expect(JSON.parse(String(posts()[0].init.body)).terms).toEqual(terms);
   });
 
-  it('says that a third participant was refused only where a real step proved it', async () => {
+  it('claims nothing about participants that nobody asked', async () => {
     const steps = {
       discoverable: 'confirmed',
       offered: 'confirmed',
       withdrawn: 'confirmed',
     } as const;
     const shown = stages(steps);
-    shown[1].evidence = { denied: true };
-    shown[2].evidence = { offerId: 'o' };
-    shown[6].evidence = { offer: 'withdrawn' };
+    // A supplier's worker acts for the supplier only. It cannot ask as anybody else.
+    shown[1].evidence = { shell: 'urn:s' };
+    shown[2].evidence = { assetId: 'a' };
+    shown[6].evidence = { offer: 'withdrawn', registration: 'withdrawn' };
     state.revisions = [revision({ stages: shown })];
-    const { unmount } = render(<Page />);
-    expect(await screen.findByText(/searched for it and found nothing/)).toBeInTheDocument();
-    expect(screen.getByText(/was shown none/)).toBeInTheDocument();
-    expect(screen.getByText(/Neither the recipient nor/)).toBeInTheDocument();
-    unmount();
-    state.revisions = [revision({ stages: stages(steps) })]; // as a simulated worker reports
     render(<Page />);
     await screen.findByRole('list');
-    expect(screen.queryByText(/third participant/)).toBeNull();
+    expect(screen.queryByText(/third participant|Neither the recipient/)).toBeNull();
   });
 
   const PAST = '2020-01-01T00:00:00Z';

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import type { ProposalState, Stage, StageName, StageState, Text } from './types';
+import type { ProposalState, StageName, StageState, Text } from './types';
 
 export const stageName = (name: StageName, t: Text) =>
   ({
@@ -32,30 +32,6 @@ export const proposalName = (state: ProposalState, t: Text) =>
     'carried out': t('Approved', 'Freigegeben'),
     refused: t('Approval no longer valid', 'Freigabe nicht mehr gültig'),
   })[state];
-
-/**
- * What the worker had to see of the participant without rights before it confirmed a step.
- * Only the evidence of real connectors says so, not that of a simulated worker.
- */
-export function outsider({ stage, evidence }: Stage, t: Text) {
-  if (stage === 'discoverable' && evidence?.denied === true)
-    return t(
-      'A third participant without access searched for it and found nothing.',
-      'Ein dritter Teilnehmer ohne Zugriff hat danach gesucht und nichts gefunden.'
-    );
-  // These two results exist only after the same look into the catalogue.
-  if (stage === 'offered' && typeof evidence?.offerId === 'string')
-    return t(
-      'A third participant without access asked for the offers and was shown none.',
-      'Ein dritter Teilnehmer ohne Zugriff hat die Angebote abgefragt und keines gesehen.'
-    );
-  if (stage === 'withdrawn' && evidence?.offer === 'withdrawn')
-    return t(
-      'Neither the recipient nor a third participant sees the offer any more.',
-      'Weder der Empfänger noch ein dritter Teilnehmer sieht das Angebot noch.'
-    );
-  return undefined;
-}
 
 /** What our server refuses or cannot do, in words that say what to do next. */
 export function refusal(message: string, t: Text) {
