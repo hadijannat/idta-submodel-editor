@@ -87,6 +87,41 @@ def test_file_modes_private(lab):
     assert all((p.stat().st_mode & 0o077) == 0 for p in files)
 
 
+def test_renewed_keys_replace_the_old_ones_everywhere(tmp_path):
+    root = tmp_path / "keys"
+    keys.provision(root)
+    keys.configure(root)
+
+    def snap():
+        return {p.relative_to(root): p.read_bytes() for p in root.rglob("*.*")}
+
+    before = snap()
+    (root / "buyer/.new-private.json").write_text("half")  # of a run that was killed
+    keys.renew(root, "buyer")
+    after = snap()
+    own = {f"buyer/{n}" for n in ("private.json", "transfer-key.pem")}
+    own |= {"buyer/transfer-cert.pem", "buyer/runtime.properties"}
+    peers = {f"{r}/buyer.public.json" for r in keys.ROLES}
+    assert set(after) == set(before)
+    assert {str(p) for p in after if after[p] != before[p]} == own | peers
+    private = json.loads((root / "buyer/private.json").read_bytes())
+    for r in keys.ROLES:
+        public = json.loads((root / r / "buyer.public.json").read_bytes())
+        assert public["n"] == private["n"] and "d" not in public
+    old, new = (
+        dict(line.split("=", 1) for line in s[p].decode().splitlines())
+        for s in (before, after)
+        for p in [Path("buyer/runtime.properties")]
+    )
+    assert {k for k in new if new[k] != old[k]} == {"web.http.management.auth.key"}
+    assert all(p.stat().st_mode & 0o077 == 0 for p in root.rglob("*"))
+    (root / "buyer/runtime.properties").write_text("other=1\n")
+    with pytest.raises(ValueError, match="no management key"):
+        keys.renew(root, "buyer")
+    kept = snap()
+    assert all(kept[p] == after[p] for p in kept if p.name != "runtime.properties")
+
+
 def test_provision_not_reusable(lab):
     with pytest.raises(FileExistsError):
         keys.provision(lab)

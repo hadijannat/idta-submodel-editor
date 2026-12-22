@@ -101,6 +101,25 @@ The command refuses a target that already holds an exchange. It compares every d
 
 Every transaction reads the file again, so nothing has to be restarted. In between, steps wait and are tried again. If the file stays wrong, they go on waiting: `exchange_store_up` is then 0.
 
+## Change the keys of a connector or the registry
+
+This was rehearsed in the laboratory while a contract was open, on one host and without a partner. Plan an interruption, because these services read their keys only at start.
+
+**Registry password.** Change it in the database, give the registry the new one and restart it. In between, steps that need the registry wait and are tried again. Its entries stay.
+
+**Connector.** Signing key, transfer key and management key:
+
+1. Agree on a time with every partner. Each connector of the laboratory knows one key for each partner. Your requests are refused until both sides have started with the new one, whoever begins.
+2. Write the new keys, pass on the new public key and restart both connectors.
+3. Give the worker the new management key.
+4. Try the old keys. The management address and the download must refuse them. Access that was given under the old transfer key ends too.
+
+The connectors of the laboratory keep their contracts in memory and forget them at the restart. The worker then stops, until someone registers the new lifetime as after a restore. An approver chooses **Publish approved revision** again.
+
+This worker does not support a connector that keeps its contracts across a restart. It stops, and the new lifetime is refused as long as the connector still lists them.
+
+The key that signs a buyer's receipts belongs to the buyer. Changing it was not rehearsed. Keep the old public key as long as its receipts have to be checked.
+
 ## Watch it
 
 `/metrics` has three values for the exchange. They are totals and name no organisation. Keep `/metrics` on a private network.

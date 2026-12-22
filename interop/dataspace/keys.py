@@ -4,6 +4,7 @@
 import datetime
 import json
 import os
+import re
 import secrets
 from pathlib import Path
 
@@ -30,6 +31,14 @@ def _write(p: Path, data: bytes) -> None:
     with os.fdopen(fd, "wb") as f:
         f.write(data)
     os.chmod(p, 0o600)
+
+
+def _replace(p: Path, data: bytes) -> None:
+    """Readers see the old file or the new one, never half of it."""
+    new = p.with_name(f".new-{p.name}")
+    new.unlink(missing_ok=True)  # of a run that was killed
+    _write(new, data)
+    os.replace(new, p)
 
 
 def _jwk(key, kid: str) -> bytes:
@@ -127,3 +136,28 @@ def configure(root: Path) -> None:
         }
         body = "".join(f"{k}={v}\n" for k, v in props.items())
         _write(root / role / "runtime.properties", body.encode())
+
+
+def renew(root: Path, role: str) -> None:
+    """New signing, transfer and management keys for one participant.
+
+    Workers read them for every request. A connector reads its own keys and those of its
+    peers only when it starts.
+    """
+    root = Path(root)
+    path = root / role / "runtime.properties"
+    text, found = re.subn(
+        r"(?m)^(web\.http\.management\.auth\.key)=.*$",
+        lambda m: f"{m[1]}={secrets.token_hex(32)}",
+        path.read_text("utf-8"),
+    )
+    if found != 1:
+        raise ValueError("no management key to renew")
+    signing, transfer = _key(), _key()
+    _replace(root / role / "private.json", _jwk(signing, role))
+    for peer in ROLES:
+        public = _jwk(signing.public_key(), role)
+        _replace(root / peer / f"{role}.public.json", public)
+    _replace(root / role / "transfer-key.pem", _pkcs8(transfer))
+    _replace(root / role / "transfer-cert.pem", _cert(transfer, f"{role}-transfer"))
+    _replace(path, text.encode())

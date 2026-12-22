@@ -334,6 +334,7 @@ The qualification runs at most three labs at the same time. `--only` runs one pl
 - `crashes` kills the worker process at each point in the table and drops replies.
 - `lifetimes` races three workers, lets a lease run out, ends a transfer on the supplier's side, restarts one connector and then both, repeats a complete exchange after another restart, and withdraws after only the supplier restarted.
 - `silences` pauses the supplier for 75 seconds during a negotiation and during a transfer.
+- `rotation` changes the database password of the registry and every key of both connectors while a contract is open. It then tries the old management keys, the buyer's old signing key and the supplier's old transfer key, and each is refused. The contract is lost with the connectors' memory, and the approved revision is exchanged again.
 
 Use `Lab.ready()` after restarting a connector container, before the first request. In 3 of 300 starts that were polled from the beginning, the polled health address kept answering 404 on a working connector. None of 300 starts showed this when the connector's own ready message came first. A container health check that polls during the start can meet the same problem.
 
@@ -341,7 +342,7 @@ Use `Lab.ready()` after restarting a connector container, before the first reque
 
 - The worker reads each connector's list in one request and refuses 1,000 entries or more. A larger connector needs a filter by asset.
 - One worker acts for both lab participants. A real supplier and buyer each run their own.
-- The connectors keep their state in memory, so a restart loses it.
+- The connectors keep their state in memory, so a restart loses it. The worker depends on that: it treats every restart as a new lifetime and refuses it while a connector still lists work of ours. With connectors that keep their contracts it would stop.
 - SQLite on one host. PostgreSQL and several hosts belong to DS4.
 
 ## DS1g revisions of one product

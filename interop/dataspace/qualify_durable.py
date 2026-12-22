@@ -11,6 +11,10 @@ run at the same time:
 - `lifetimes`: one lease expires in real time, workers race for each step, the supplier
   ends a transfer, and both connectors lose their state in two restarts.
 - `silences`: the supplier stops answering during a negotiation and during a transfer.
+- `rotation`: while a contract is open, the registry gets a new database password and
+  both connectors get new signing, transfer and management keys. The old management
+  keys, the buyer's old signing key and the supplier's old transfer key are refused.
+  Then the approved revision is exchanged again.
 - `revisions`: a second revision replaces the first and is itself replaced, with
   workers killed during it. Then every service and connector restarts.
 - `database`: records in PostgreSQL, whose processes are killed and whose password is
@@ -27,6 +31,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -36,11 +41,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import jwt
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "backend"))
 
 
 import delivery  # noqa: E402
+import keys  # noqa: E402
 import offers  # noqa: E402
 import preflight  # noqa: E402
 import registry  # noqa: E402
@@ -154,6 +162,21 @@ def patient(act):
     need(False, "the database did not come back")
 
 
+def contents(*folders):
+    """Every file in these folders.
+
+    SQLite removes its side files when the last worker closes the database, and what
+    they held is then in a file that was read before. So all of it is read again.
+    """
+    for _ in range(20):
+        try:
+            files = [p for d in folders for p in d.rglob("*") if p.is_file()]
+            return [p.read_bytes() for p in files]
+        except FileNotFoundError:
+            time.sleep(0.1)
+    need(False, "the files never stood still")
+
+
 def work(job):
     """Run one step, or as many as there are. Prints what each one came to."""
     root, buyer = Path(job["exchange"]), Buyer(Path(job["kit"]), b"")
@@ -207,8 +230,7 @@ def work(job):
             out = [W.tick(site, job["owner"])]
         except Unavailable:
             out = [{"kind": None, "outcome": "store-busy"}]
-    kept = [p for d in (root, Path(job["ledgers"])) for p in d.rglob("*")]
-    data = [p.read_bytes() for p in kept if p.is_file()]
+    data = contents(root, Path(job["ledgers"]))
     if database:
 
         def rows():
@@ -846,6 +868,113 @@ def silences(b):
         return got
 
 
+def rotation(b):
+    """New keys and a new password while a contract is open and the file not yet sent."""
+    from qualify_receipt import supplier_forbidden
+
+    t, root = b.lab.t, b.lab.root / "keys"
+    with Buyer(b.kit, (FIX / "json.request.json").read_bytes()) as b.buyer:
+        b.begin("one-json")
+        b.step("store")
+
+        def between():
+            out = b.tick()[0]
+            need((out["kind"], out["outcome"]) == ("discover", "waiting"), f"{out}")
+            log = subprocess.run(
+                ["docker", "logs", b.services._owned["postgres"]],
+                capture_output=True,
+                timeout=30,
+            ).stderr
+            refused = b'password authentication failed for user "registry"' in log
+            need(refused, "the registry was not refused")
+            b.log.append({"registryWithOldPassword": out["reason"]})
+            b.later(LEASE)
+
+        b.services.renew_registry_password(between)
+        b.step("discover")
+        b.together("transfer")
+        # Once more, now that there is an entry and a contract.
+        b.services.renew_registry_password(lambda: None)
+        need(b.listed(), "the registry lost the entry")
+
+        old = b.tmp / "old-keys"
+        for role in ("supplier", "buyer"):
+            shutil.copytree(root / role, old / role)
+        before = Transport(t._container, old)
+        for role in ("supplier", "buyer"):
+            keys.renew(root, role)
+        b.forbidden = sorted({*b.forbidden, *supplier_forbidden(b.lab.root)})
+        # The buyer signs with its new key, and the supplier still expects the old one.
+        runtime.docker(["restart", b.lab._owned["buyer"]])
+        b.lab.ready()
+        refused = None
+        try:
+            t.management("buyer", "POST", "/v3/catalog/request", preflight.CAT_REQ)
+        except TransportError as exc:
+            refused = str(exc).rsplit(" ", 1)[1]
+        need(refused == "502", f"the buyer with an unknown key: {refused}")
+        # The supplier does answer a participant whose key it knows.
+        t.management("denied", "POST", "/v3/catalog/request", preflight.CAT_REQ)
+        need(b.tick() == [None], "worked against an unknown connector")
+        for role in ("supplier", "denied"):
+            runtime.docker(["restart", b.lab._owned[role]])
+        b.lab.ready()
+        need(preflight.verify(t).get("ok") is True, "new keys")
+        path = "/v3/assets/request"
+        for role in ("supplier", "buyer"):
+            try:
+                before.management(role, "POST", path, preflight.QUERY)
+            except TransportError as exc:
+                need(str(exc).endswith(("HTTP 401", "HTTP 403")), f"old key: {exc}")
+            else:
+                need(False, f"{role} still accepts its old management key")
+        lost = b.tick(adopt=True)[0]
+        need(len(lost.get("adopted", [])) == 1, f"adopt: {lost}")
+        b.log.append({"buyerWithUnknownKey": refused, "givenUp": 1, "at": b.age()})
+
+        b.submit()
+        b.together("transfer")
+        history = operations.history(b.store, ORG, b.revision)["operations"]
+        item = [o["remote"] for o in history if o["kind"] == "transfer"][-1]
+        address = f"/v3/edrs/{item}/dataaddress"
+        token = transfers._m(t, "buyer", "GET", address)["authorization"]
+
+        def fetch(token, signer):
+            proof = delivery.proof(signer, token, b.revision, b.pins["productSha256"])
+            code, _, got = delivery.fetch(t, token, proof)
+            need((code == 200) == (got == b.product), "wrong bytes")
+            need(code == 200 or b.product not in got, "wrapped product")
+            return code
+
+        def signed(keyring):
+            return jwt.encode(
+                jwt.decode(token, options={"verify_signature": False}),
+                (keyring / "supplier/transfer-key.pem").read_bytes(),
+                algorithm="RS256",
+                headers=jwt.get_unverified_header(token),
+            )
+
+        got = {
+            "old signing key": fetch(token, old),
+            "old transfer key": fetch(signed(old), root),
+            "new keys": fetch(signed(root), root),
+        }
+        wanted = {"old signing key": 403, "old transfer key": 403, "new keys": 200}
+        need(got == wanted, f"download: {got}")
+        b.log.append({"download": got})
+        b.together("inspect")
+        b.withdraw()
+        b.together("withdraw")
+        need(b.closed(), "still reachable after withdrawal")
+        got = b.summary()
+        need(got["receipts"] == {"supplier": 1, "buyer": 1}, "receipts")
+        need((got["sent"]["upload"], got["sent"]["register"]) == (1, 1), "stored twice")
+        for kind in ("negotiate", "transfer"):
+            asked = sum(1 for x in got["log"] if x.get("askedAgain") == kind)
+            need(got["sent"][kind] == 2 + asked, f"sent: {got['sent']}")
+        return got
+
+
 def changed(product, order, postcode):
     """The same product, one value different: same identifiers, another revision."""
     rb = repository.readback
@@ -1048,7 +1177,7 @@ def asked_again(b, kind):
 
 
 DATABASE = None
-PLANS = {p.__name__: p for p in (crashes, lifetimes, silences, revisions)}
+PLANS = {p.__name__: p for p in (crashes, lifetimes, silences, rotation, revisions)}
 
 
 def bench(plan, kit):

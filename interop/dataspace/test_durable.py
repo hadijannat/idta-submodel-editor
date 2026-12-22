@@ -141,3 +141,20 @@ def test_lease_outlives_the_transport_timeout():
 
     limits = re.findall(r"timeout=(\d+)", inspect.getsource(transport))
     assert limits and journal.LEASE > max(map(int, limits))
+
+
+def test_the_search_for_tokens_starts_again_when_a_file_vanishes(tmp_path, monkeypatch):
+    import qualify_durable
+
+    (tmp_path / "a.db").write_bytes(b"old")
+    (tmp_path / "b.db-wal").write_bytes(b"token")
+    real = Path.read_bytes
+
+    def read(path):
+        if path.name == "b.db-wal":  # SQLite moves its content and removes it
+            (tmp_path / "a.db").write_bytes(b"old token")
+            path.unlink()
+        return real(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    assert qualify_durable.contents(tmp_path) == [b"old token"]

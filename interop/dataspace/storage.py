@@ -73,19 +73,6 @@ class Storage(runtime.Lab):
                 "POSTGRES_PASSWORD": pw,
             },
         )
-        dtr_env = self._envfile(
-            "dtr",
-            {
-                "SPRING_PROFILES_ACTIVE": "local",
-                "SERVER_PORT": "8080",
-                "SPRING_DATASOURCE_URL": "jdbc:postgresql://postgres:5432/dtr",
-                "SPRING_DATASOURCE_DRIVERCLASSNAME": "org.postgresql.Driver",
-                "SPRING_DATASOURCE_USERNAME": "registry",
-                "SPRING_DATASOURCE_PASSWORD": rpw,
-                "SPRING_H2_CONSOLE_ENABLED": "false",
-                "REGISTRY_IDM_OWNINGTENANTID": TENANT,
-            },
-        )
         del pw
         self.run(
             "postgres",
@@ -100,43 +87,14 @@ class Storage(runtime.Lab):
             pg_env,
         )
         self._wait("postgres")
-        sql = (
-            "SET log_statement='none';SET log_min_error_statement=panic;"
-            "SET log_min_messages=panic;"
+        self._sql(
             "CREATE ROLE registry LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE"
             f" NOREPLICATION NOBYPASSRLS PASSWORD '{rpw}';"
             "CREATE DATABASE dtr OWNER registry;"
-            "REVOKE ALL ON DATABASE dtr FROM PUBLIC;\n"
-        ).encode()
-        del rpw
-        try:
-            self.exec(
-                "postgres",
-                "psql",
-                "-X",
-                "-qAt",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                data=sql,
-            )
-        except LabError:
-            raise LabError("registry role provisioning failed") from None
-        finally:
-            del sql
-        self.run(
-            "dtr",
-            DTR,
-            "--platform",
-            "linux/amd64",
-            "--network-alias",
-            "dtr",
-            "--env-file",
-            dtr_env,
+            "REVOKE ALL ON DATABASE dtr FROM PUBLIC;"
         )
+        self._registry(rpw)
+        del rpw
         # internal net only, no published ports; image-declared /data/db + /data/configdb anonymous volumes persist across restart
         self.run(
             "mongo",
@@ -165,6 +123,70 @@ class Storage(runtime.Lab):
         self.run("basyx", BASYX, "--network-alias", "basyx", "--env-file", bx_env)
         self._wait("dtr")
         self._wait("basyx")
+
+    def _sql(self, statements) -> None:
+        """As the owner of the server, without a trace of the passwords in its log."""
+        sql = (
+            "SET log_statement='none';SET log_min_error_statement=panic;"
+            f"SET log_min_messages=panic;{statements}\n"
+        ).encode()
+        try:
+            self.exec(
+                "postgres",
+                "psql",
+                "-X",
+                "-qAt",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                "postgres",
+                data=sql,
+            )
+        except LabError:
+            raise LabError("registry role change failed") from None
+
+    def _registry(self, password) -> None:
+        env = self._envfile(
+            f"dtr-{secrets.token_hex(4)}",
+            {
+                "SPRING_PROFILES_ACTIVE": "local",
+                "SERVER_PORT": "8080",
+                "SPRING_DATASOURCE_URL": "jdbc:postgresql://postgres:5432/dtr",
+                "SPRING_DATASOURCE_DRIVERCLASSNAME": "org.postgresql.Driver",
+                "SPRING_DATASOURCE_USERNAME": "registry",
+                "SPRING_DATASOURCE_PASSWORD": password,
+                "SPRING_H2_CONSOLE_ENABLED": "false",
+                "REGISTRY_IDM_OWNINGTENANTID": TENANT,
+            },
+        )
+        self.run(
+            "dtr",
+            DTR,
+            "--platform",
+            "linux/amd64",
+            "--network-alias",
+            "dtr",
+            "--env-file",
+            env,
+        )
+
+    def renew_registry_password(self, between) -> None:
+        """Change it in the database, then in the registry, which takes it at start.
+
+        `between` runs while the registry still holds the old one.
+        """
+        password = secrets.token_hex(32)
+        self._sql(
+            f"ALTER ROLE registry PASSWORD '{password}';"
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+            " WHERE usename = 'registry';"
+        )
+        between()
+        self.remove("dtr")
+        self._registry(password)
+        self._wait("dtr")
 
     def _wait(self, role) -> None:
         deadline = time.monotonic() + BOUND
