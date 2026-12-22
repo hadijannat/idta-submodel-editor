@@ -194,9 +194,10 @@ needs the test of requirement VAL-2.
 | FE-DS-5 | Label simulations on every screen and receipt. Disable unverified actions with an explanation. No real credentials or recipients in sandbox | ADR-006 | DS-R2, DS-R5 |
 
 The first version is described in [Exchange with a Buyer](../features/supplier-exchange.md).
-The terms use the format of the Policy Builder. Two forms are qualified, access
-for the recipient without and with a fixed end. The server refuses all other
-rules by name. The stages show what the participant without rights got. Usage
+The proposal has a form of its own for the terms and stores them in the format of
+the Policy Builder. The Policy Builder screen itself is not connected to the
+exchange. Two forms are qualified, access for the recipient without and with a
+fixed end. The server refuses all other rules by name. The stages show what the participant without rights got. Usage
 obligations beyond access are open, because no connector here can enforce them.
 
 Test keyboard and screen-reader access, reload during transfer, revoked roles,

@@ -77,6 +77,51 @@ The first review requested changes with 17 findings (2 high, 7 medium, 8 low). T
 
 **Scope** Fictional participants, synthetic orders, a local sign-in service, SQLite on one host.
 
+### DS4c, new keys and passwords · 2026-12-22
+
+**Verdict** Approved in the second independent review.
+
+The first review requested changes with 11 findings, one high and five medium. It found no leak and no fault in the new functions. Most findings said that the text claimed more than the run had shown.
+
+1. **A connector that keeps its contracts stops the worker (high)** The guide now says so, and the work is in the plan. The worker treats every restart as a new lifetime and refuses it while a connector still lists work of ours.
+2. **Claims beyond the run (medium)** The run now tries the supplier's old transfer key too, changes the registry password again while a contract is open and checks that the entry stays.
+3. **A check that accepted any failure (medium)** Only the refusal by the supplier counts now, and a participant with a known key has to get an answer in the same minute.
+4. **The order with a partner (medium)** The guide asks for an agreed time. Requests are refused until both sides have started with the new key.
+5. **Smaller points (low)** Corrected. A missing key is noticed before anything is replaced, and a killed run leaves nothing that blocks the next.
+
+**Found in the lab** The second run failed in the test script, not in the worker. Its search for tokens read a side file that SQLite had just removed. It now reads everything again.
+
+**Scope** One host, fictional participants, no partner.
+
+### DS3b, part type in Supplier Studio · 2026-12-22
+
+**Verdict** Approved in the third independent review. Its two low points are open: the limit counts characters, so a crafted file of 28 KB can still give an answer of 36 MB, and a package full of large pictures takes about five seconds on every upload route.
+
+The first review requested changes with 12 findings, three of them high.
+
+1. **A small file could keep the service busy for minutes (high)** Corrected. 1,000 sections and fields took 26 seconds. 5,000 now take 0.3 seconds.
+2. **Long names made a huge answer (high, first and second review)** Corrected. A file of 0.4 MB gave 100 MB, and after the first correction 251 MB with many languages. All names in the list together now have a limit.
+3. **The download could hold the language chosen before (high)** Corrected. Nothing can be saved until the answer for the chosen language is there.
+4. **A server error for a field of the wrong kind (medium)** Corrected. The field stays unresolved with that reason.
+5. **Two identifiers of one type (medium)** Corrected. A copy made as a product type has a new asset identifier beside the old type identifier. The part type stays unresolved until a person decides.
+6. **Tests that passed without the rule (medium)** Corrected. 19 of 20 rules now make a test fail when they are removed. The last one repeats a check of the request helper.
+7. **Smaller points (low)** Corrected. They concerned names in the list, a lost `valueId`, an old error message, the keyboard focus, labels for screen readers and a size limit in the reference.
+
+### DS4b, series of backups · 2026-12-22
+
+**Verdict** Approved in the first independent review, and again after the corrections. The four low points of the second check concern the guide and one test. They were corrected and not reviewed again.
+
+The first review found no way to lose a good backup or to publish a bad one. It killed a run and filled the disk at 42 points.
+
+1. **Records left outside the protected folder (medium)** Corrected. A killed run left a readable copy of the records in the folder for temporary files. The copy now lies inside the unfinished backup, and the next run removes it.
+2. **One old backup that cannot be removed stopped all later ones (medium)** Corrected. The new backup is written first. The command then ends with an error that names the old folder.
+3. **Eleven safety rules without a test (medium)** Corrected. Each of 14 deliberate faults now makes a test fail.
+4. **A damaged backup reported as a damaged exchange (low)** Corrected. The last backup is compared with its own digests first.
+5. **Folders of others removed, folder open to others accepted (low)** Corrected. Only exact names are removed, and the folder must be private.
+6. **Missing advice (low)** Added to the guide: a clock that ran ahead, the timer after a restore, a check of the copy on another host, one host for each folder, and the space for one more copy.
+
+**Also found** The tests of the PostgreSQL store itself were skipped by the documented command and by the CI job. Both now run them in a second step.
+
 ### DS2b, terms of access · 2026-12-22
 
 **Verdict** Approved in the second independent review. Its five low points were corrected afterwards as the reviewer described or more simply, and were not reviewed again.

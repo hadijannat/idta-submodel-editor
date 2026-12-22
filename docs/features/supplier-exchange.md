@@ -66,7 +66,7 @@ Publishing an approved revision again repeats the decision of the approver who m
 - If the end passes while the buyer receives the file, **Transferred** can end as **Failed** although the buyer has it. There is no receipt then.
 - If a proposal waits past its end, an approver has to reject it before the same file can be proposed with a later time.
 - Copies that the buyer already has stay with the buyer. The registry entry stays until you withdraw the revision.
-- These are the only two forms. Other rules of the Policy Builder, such as a purpose, a start time or parts of a product, have no counterpart in the connectors. The server refuses them by name and never leaves one out silently.
+- These are the only two forms. They are set here and not in the Policy Builder. Its other rules, such as a purpose, a start time or parts of a product, have no counterpart in the connectors. The server refuses each of them by name and never leaves one out silently.
 
 With real connectors, **Discoverable**, **Offered** and **Withdrawn** also say what a third participant without rights got when it asked.
 
