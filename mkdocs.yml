@@ -59,6 +59,7 @@ nav:
       - Benchmarks and interoperability checks: reference/benchmarks-interoperability.md
       - Licensing and distribution: reference/licensing.md
       - Offline buyer inspection: reference/offline-inspection.md
+      - Catena-X part type: reference/catena-x-part-type.md
       - Releasing: reference/releasing.md
       - Review Playbook: reference/review-playbook.md
   - Planning:

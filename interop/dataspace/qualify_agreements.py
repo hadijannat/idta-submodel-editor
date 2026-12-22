@@ -39,8 +39,9 @@ def counts(t, role):
     }
 
 
-def check_retired(t, off):
+def check_retired(t, off, agreed=1):
     """After withdrawal, a correct buyer request must TERMINATE with no agreement.
+    `agreed` is how many agreements the lab holds, before and after.
     Returns a parent-safe status string only; never exposes errorDetail."""
     import time
 
@@ -54,7 +55,7 @@ def check_retired(t, off):
 
     try:
         pre = ags()
-        if [len(pre[r]) for r in roles] != [1, 1, 0]:
+        if [len(pre[r]) for r in roles] != [agreed, agreed, 0]:
             return "retired:fail:precount"
         ack = agreements._m(
             t, "buyer", "POST", agreements._NEG, agreements.request(off)
@@ -68,7 +69,7 @@ def check_retired(t, off):
         if n.get("contractAgreementId") is not None:
             return "retired:fail:agreement"
         post = ags()
-        if post != pre or [len(post[r]) for r in roles] != [1, 1, 0]:
+        if post != pre or [len(post[r]) for r in roles] != [agreed, agreed, 0]:
             return "retired:fail:agreements"
         return "retired:ok"
     except Exception:

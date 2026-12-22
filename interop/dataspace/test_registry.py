@@ -358,3 +358,57 @@ def test_minimal_projection_env_unchanged():
     bad = copy.deepcopy(d)
     bad["submodelDescriptors"][0]["administration"] = {"version": "1"}
     assert not G._match(bad, d)
+
+
+def _more(*names):
+    env = copy.deepcopy(ENV)
+    env["submodels"][0]["supplementalSemanticIds"] = [
+        {"type": "ExternalReference", "keys": [{"type": "GlobalReference", "value": n}]}
+        for n in names
+    ]
+    return G.descriptor(env, REV1)
+
+
+class ShufflingDTR(FakeDTR):
+    """The real registry keeps additional semantic ids as a set, in its own order."""
+
+    def request(self, method, url, body=b"", headers=None):
+        status, head, raw = super().request(method, url, body, headers)
+        if method == "GET" and status == 200:
+            d = json.loads(raw)
+            for s in d["submodelDescriptors"]:
+                if "supplementalSemanticId" in s:
+                    s["supplementalSemanticId"].reverse()
+            raw = json.dumps(d).encode()
+        return status, head, raw
+
+
+def test_additional_semantic_ids_may_come_back_in_another_order():
+    t, wanted = ShufflingDTR(), _more("urn:x:1", "urn:x:2", "urn:x:3")
+    G.register(t, wanted)
+    G.discover(t, wanted)
+    G.register(t, wanted)  # again: nothing to do
+    assert methods(t).count("POST") == 2  # the entry and the buyer's lookup
+    G.withdraw(t, wanted)
+    assert t.db == {}
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("urn:x:1",),
+        ("urn:x:1", "urn:x:2", "urn:x:3"),
+        ("urn:x:1",) * 2,
+        ("urn:x:1", "urn:x:2", "urn:x:2"),
+    ],
+)
+def test_other_additional_semantic_ids_are_another_entry(names):
+    assert G._match(_more("urn:x:2", "urn:x:1"), _more("urn:x:1", "urn:x:2"))
+    assert not G._match(_more(*names), _more("urn:x:1", "urn:x:2"))
+    assert not G._match(_more("urn:x:1", "urn:x:2"), _more(*names))
+
+
+def test_the_order_of_the_keys_in_one_reference_counts():
+    keys = [{"type": "Submodel", "value": "a"}, {"type": "Property", "value": "b"}]
+    ref = {"type": "ModelReference", "keys": keys}
+    assert G._keys(ref) != G._keys(ref | {"keys": keys[::-1]})

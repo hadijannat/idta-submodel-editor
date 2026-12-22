@@ -119,6 +119,25 @@ The first review requested changes with 20 findings (3 high, 7 medium, 10 low). 
 
 **Scope** PostgreSQL 16 on one host, fictional participants, a local sign-in service. A real failover was not run.
 
+### DS3a · 2026-12-22
+
+**Verdict** Approved in the second independent review. Its six low points were corrected afterwards, each with a test. Those corrections were not reviewed again.
+
+The first review requested changes with 11 findings, two of them high.
+
+1. **The second package was never stored (high, first review)** Corrected. The XML package had the same content as the JSON one, so nothing was sent to BaSyx and the XML path was not proven. The XML package is now a changed second issue, and the lab counts one upload and nine removals.
+2. **The list of values left out was incomplete (high, first review)** Corrected. It now names all 28 values of the pump, and tests cover each kind of element.
+3. **A badly stored registry entry stayed (first and second review)** Corrected. An entry that cannot be read back is removed, but only if this run created it. An answer that the entry already exists removes nothing.
+4. **An ambiguous source (second review)** Corrected. More than one general section is refused with that reason, and nothing is picked.
+5. **The replaced offer (second review)** Corrected in the lab and the text. The offer of the first package stays open after the replacement and after the withdrawal of the second. The lab checks both.
+6. **Smaller points (low, both reviews)** Corrected. They concerned exact counts instead of lower limits, values with surrounding spaces, the text of the reference page and tests that would have missed six deliberate faults.
+
+**Found in the lab** BaSyx fills in list order flags that a package leaves out. The registry adds a creation time and returns identifiers in its own order. Both are handled, and the first is refused unless the package states the flags.
+
+**Gate** The local part only. The gate of DS3 needs a partner who operates the other side.
+
+**Scope** Fictional participants, one host. Schema, example and model come from the official Tractus-X repository, unchanged and with their licence.
+
 ### DS1g · 2026-12-22
 
 **Verdict** Approved in the fourth independent review. The same reviewer then confirmed one addition to the last correction. The approval covers the code and tests. The run on real connectors was checked separately.

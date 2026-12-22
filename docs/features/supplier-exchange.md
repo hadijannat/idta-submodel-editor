@@ -18,6 +18,7 @@ An author cannot approve their own proposal, whatever permissions the account ha
 ## From draft to receipt
 
 1. **Propose.** Studio sends the file it has just checked and the original buyer request. The server checks both again and refuses a product that does not meet the request.
+   If the repository is BaSyx Java, first tick the [list order checkbox](supplier-studio.md#export-for-basyx-java) in the review. Without it BaSyx changes some products while storing them. The worker notices this, removes the product and **Stored** ends as **Failed**.
 2. **Approve.** The approver sees the shell ID, the revision it replaces, both digests, accepted exceptions, provider, recipient and access policy. If any of them has changed since, the approval is refused.
 3. **Follow.** Each stage has its own evidence and time.
 

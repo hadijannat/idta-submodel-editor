@@ -191,7 +191,8 @@ def _keys(ref):
 
 
 def _skeys(refs):
-    return [_keys(r) for r in refs or []]
+    """Additional semantic ids. The registry returns them in an order of its own."""
+    return sorted((_keys(r) for r in refs or []), key=repr)
 
 
 def _sa(d):
