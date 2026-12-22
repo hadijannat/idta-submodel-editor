@@ -116,6 +116,10 @@ Clients that display all v2 rules must add `buyerSchema=2` when opening a reques
 
 The browser's **Find by local file** comparison stays on the device. Calling `/open` sends the file to the configured backend.
 
+### Map a finished product to a Catena-X part type
+
+`POST /api/studio/part-type` accepts one multipart file field `file`, an AASX up to 20 MiB or a JSON or XML file. The model itself may have up to 6 MiB. The query parameter `target` is `3.1` or `3.0` and applies to JSON. `language` picks the language of the name if the product states several. The answer holds the digest of the file, the `payload` of the released model or null, the reason for every unresolved value and every value left out. See [Catena-X part type](catena-x-part-type.md). Nothing is stored or sent on.
+
 ### Inspect a received delivery
 
 `POST /api/studio/inspect` accepts exactly two multipart file fields. The buyer supplies `original`, a v1 or v2 JSON request up to 64 KiB, separately from `file`, a single product up to 20 MiB or a single-product Studio buyer ZIP up to 22 MiB. The server upload limit and the existing archive, model and attachment limits still apply. The service stores no draft or selection.

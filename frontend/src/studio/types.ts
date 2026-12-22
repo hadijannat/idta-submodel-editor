@@ -161,6 +161,8 @@ export interface Shell {
   assetInformation: {
     assetKind: string;
     globalAssetId?: string;
+    /** The identifier of the product type that this unit belongs to. */
+    assetType?: string;
     defaultThumbnail?: { path: string; contentType?: string };
   };
   modelType: 'AssetAdministrationShell';
@@ -370,6 +372,19 @@ export interface Report {
   size?: number;
   data?: string;
 }
+/** What the server makes of a finished file for CX-0126, and what it leaves out. */
+export interface PartType {
+  sha256: string;
+  standard: string;
+  semanticId: string;
+  payload: Record<string, unknown> | null;
+  values: Partial<Record<PartTypeField, string>>;
+  languages: string[];
+  mapped: { target: PartTypeField; path: string; semanticId: string }[];
+  unresolved: { target: PartTypeField; reason: string }[];
+  notCarried: { path: string; name: string; language?: string }[];
+}
+export type PartTypeField = 'globalAssetId' | 'manufacturerPartId' | 'nameAtManufacturer';
 interface FileDigest {
   sha256: string;
   size: number;

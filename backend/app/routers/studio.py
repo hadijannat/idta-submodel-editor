@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable
+from hashlib import sha256
 from pathlib import Path
 from threading import BoundedSemaphore
-from typing import Literal
+from typing import Annotated, Literal
 
 from anyio import from_thread
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -22,6 +23,7 @@ from app.services.studio.handoff import deliver, open_delivery
 from app.services.studio.inspection import inspect_receipt
 from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
+from app.services.studio.part_type import part_type
 from app.services.studio.product_checks import read_product
 from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV2
 from app.services.studio.requirements import validate_for_issue, validate_requirements
@@ -297,6 +299,30 @@ async def inspect_delivery(request: Request, response: Response) -> dict:
         )
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc
+    except StudioError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _part_type(data: bytes, fmt: str, target: str, language: str | None) -> dict:
+    found = part_type(read_product(data, fmt, target).environment, language)
+    return {"sha256": sha256(data).hexdigest(), **found}
+
+
+@router.post("/part-type", openapi_extra=_file_schema("file"))
+async def catena_x_part_type(
+    request: Request,
+    response: Response,
+    target: Literal["3.0", "3.1"] = "3.1",
+    language: Annotated[str | None, Query(max_length=40)] = None,
+) -> dict:
+    """The Catena-X part type of a finished file, and every value it leaves out."""
+    response.headers["Cache-Control"] = "no-store"
+    name, data = (await _uploads(request, {"file": MAX_TOTAL}))["file"]
+    fmt = Path(name).suffix.lower().removeprefix(".")
+    if fmt not in ("aasx", "json", "xml"):
+        raise HTTPException(422, "Choose an AASX, JSON or XML file.")
+    try:
+        return await run_in_threadpool(_part_type, data, fmt, target, language)
     except StudioError as exc:
         raise HTTPException(422, str(exc)) from exc
 

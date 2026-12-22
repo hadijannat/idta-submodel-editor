@@ -13,6 +13,7 @@ import {
   type Code,
   type FieldCatalogue,
   type Opened,
+  type PartType,
   type RestoredDraft,
   type Sheet,
   type TextSource,
@@ -22,6 +23,7 @@ import {
   type Plan,
   type PublishedGuide,
   type Report,
+  type Target,
 } from './types';
 import { identities } from './model';
 import { hash } from './integrity';
@@ -261,6 +263,25 @@ export async function inspectDelivery(
   signal.throwIfAborted();
   await verifyInspection(report, original, file, signal, catalogue);
   return report;
+}
+
+export async function partType(
+  file: File,
+  sha256: string,
+  target: Target,
+  language: string,
+  signal: AbortSignal
+) {
+  const body = new FormData();
+  body.set('file', file);
+  const query = '?target=' + target + (language && '&language=' + encodeURIComponent(language));
+  const result = await request<PartType>('/part-type' + query, { method: 'POST', body, signal });
+  if (result.sha256 !== sha256)
+    throw new BuyerProblem(
+      'The service read another file than the checked one. Run the checks again.',
+      'Der Dienst hat eine andere als die geprüfte Datei gelesen. Erneut prüfen.'
+    );
+  return result;
 }
 
 export const attachment = (file: File, signal?: AbortSignal) =>

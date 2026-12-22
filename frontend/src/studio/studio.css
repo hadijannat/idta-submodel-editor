@@ -1921,6 +1921,11 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
 .changes + .changes {
   margin-top: 10px;
 }
+.leftOut {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.7;
+}
 .change {
   padding: 12px 0;
   font-size: 13px;
@@ -2711,6 +2716,10 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
   .topInner .fullLink {
     padding: 5px 7px;
     font-size: 11px;
+    line-height: 1.2;
+    text-align: center;
+    white-space: normal;
+    min-width: 0;
   }
   .topInner .fullLink .icon,
   .topInner .reviewTop .icon,

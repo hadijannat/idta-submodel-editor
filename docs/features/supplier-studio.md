@@ -334,6 +334,10 @@ See [what the checks cover](#how-to-read-the-checks) and [what to share](#what-t
 
 If your operator has set up an exchange, **Review** offers **Propose for exchange** once the product meets the applied buyer request. Another person approves it. See [Exchange with a Buyer](supplier-exchange.md).
 
+### Pass the product type on in the Catena-X model
+
+When the package is ready, the review can also show the product as a Catena-X part type. It names every value that the model cannot hold and lets you download the JSON. You need a product type ID for it. See [Catena-X part type](../reference/catena-x-part-type.md).
+
 ## What to share
 
 | File | Contents | Intended recipient |

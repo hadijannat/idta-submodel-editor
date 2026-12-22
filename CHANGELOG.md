@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Supplier exchanges can give access until a fixed time. The supplier's connector then refuses offers, contracts, transfers and downloads. The screen also shows what a participant without rights got. [Terms of access](docs/features/supplier-exchange.md#terms-of-access)
-- A product with a type identifier can be passed on as a [Catena-X part type](docs/reference/catena-x-part-type.md). Every value that the model cannot hold is listed. This is no claim of Catena-X compliance
+- A product with a type identifier can be passed on as a [Catena-X part type](docs/reference/catena-x-part-type.md). The review in Supplier Studio shows it, names every value that the model cannot hold and saves the file. This is no claim of Catena-X compliance
 - Supplier exchanges can keep their records in PostgreSQL. A command saves and restores database and files. It can keep a series of backups for a timer and fails when the newest one is too old. `/metrics` shows whether steps wait. [Operating an exchange](docs/reference/exchange-operations.md)
 - [Licensed ECLASS and IEC CDD releases](docs/features/semantic-lookup.md) can be searched, compared and cited in Supplier Studio and the Classic Editor. Only the identifier enters the product
 - [Offline buyer inspection](docs/reference/offline-inspection.md) as a private Python wheel. `idta-smt inspect` uses the same original-order checks as Supplier Studio and ships the pinned guides and an outcome schema.
@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repeatable Supplier Studio benchmarks and read-back comparisons with fictional products (`backend/scripts/studio_benchmark.py`, `backend/scripts/studio_interop.py`, `npm run bench:studio`). Receiver probes are opt-in
 
 ### Fixed
+- On narrow screens the header of Supplier Studio fits again when the exchange is switched on
 - The optional Kubernetes dataspace component keeps the existing editor selectors and Service prefixes, starts the registry and connector with their database roles, and runs its own queue, worker and scheduler. Render checks reject unknown hosts, wrong namespaces and incorrect ports.
 - The oldest release of a template was loaded instead of the newest
 - Only the first part of multi-part templates could be opened

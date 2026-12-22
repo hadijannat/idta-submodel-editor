@@ -5,6 +5,7 @@ import copy
 import hashlib
 import io
 import json
+import time
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -159,8 +160,89 @@ def test_the_original_pump_has_no_type_identifier(pump):
     assert reasons(part_type(pump)) == {"globalAssetId": "assetType is no UUID"}
     asset["globalAssetId"] = TYPE  # one item, so this says nothing about the type
     assert part_type(pump)["payload"] is None
+    asset["assetType"] = TYPE.removeprefix("urn:uuid:").upper()  # still the same one
+    assert reasons(part_type(pump)) == {
+        "globalAssetId": "assetType is the globalAssetId of the unit"
+    }
     asset["assetKind"] = "Type"
     assert part_type(pump)["payload"]["globalAssetId"] == TYPE
+    del asset["assetType"]
+    assert part_type(pump)["payload"]["globalAssetId"] == TYPE
+
+
+def test_a_type_with_two_identifiers_is_left_to_a_person(pump):
+    # As after a copy of a unit is made a product type: the copy has a new asset ID.
+    asset = pump["assetAdministrationShells"][0]["assetInformation"]
+    asset.update(assetKind="Type", globalAssetId=TYPE[:-1] + "1")
+    assert reasons(part_type(pump)) == {
+        "globalAssetId": "globalAssetId and assetType differ"
+    }
+
+
+@pytest.mark.parametrize(
+    "name", ["ManufacturerArticleNumber", "ManufacturerProductDesignation"]
+)
+@pytest.mark.parametrize(
+    ("kind", "value"),
+    [
+        ("File", "/a.pdf"),
+        ("Blob", "YQ=="),
+        ("ReferenceElement", {"type": "ExternalReference", "keys": []}),
+        ("SubmodelElementCollection", [{"modelType": "Property", "idShort": "A"}]),
+        ("SubmodelElementList", [{"modelType": "Property"}]),
+    ],
+)
+def test_a_field_that_is_no_text_is_not_read(pump, name, kind, value):
+    element(pump, name).update(modelType=kind, value=value)
+    assert list(reasons(part_type(pump)).values()) == ["wrong kind of field"]
+
+
+def test_the_coded_value_of_a_mapped_field_is_listed(pump):
+    code = {
+        "type": "ExternalReference",
+        "keys": [{"type": "GlobalReference", "value": "x"}],
+    }
+    field = element(pump, "ManufacturerArticleNumber")
+    before = part_type(pump)["notCarried"]
+    field["valueId"] = code
+    (more,) = [x for x in part_type(pump)["notCarried"] if x not in before]
+    assert more["path"].endswith(".valueId")
+    assert more["name"].endswith("› ManufacturerArticleNumber › valueId")
+
+
+def test_many_sections_and_fields_take_no_time(pump):
+    # 1,000 of each took 26 seconds when every pair was compared.
+    (sm,) = [s for s in pump["submodels"] if s["idShort"] == "TechnicalData"]
+    section = {k: v for k, v in sm["submodelElements"][0].items() if k != "value"}
+    field = element(pump, "ManufacturerArticleNumber")
+    for i in range(3000):
+        sm["submodelElements"] += [
+            {**section, "idShort": f"S{i}"},
+            {**field, "idShort": f"F{i}"},
+        ]
+    start = time.process_time()
+    got = part_type(pump)
+    assert time.process_time() - start < 5
+    assert reasons(got)["manufacturerPartId"] == "more than one general section"
+
+
+@pytest.mark.parametrize(("depth", "length"), [(1, 50_000), (28, 128)])
+def test_long_names_cannot_grow_a_small_file(pump, depth, length):
+    inner = [
+        {"modelType": "Property", "idShort": f"P{i}", "value": "x"} for i in range(5000)
+    ]
+    for _ in range(depth):
+        inner = [
+            {
+                "modelType": "SubmodelElementCollection",
+                "idShort": "N" * length,
+                "value": inner,
+            }
+        ]
+    pump["submodels"][0]["submodelElements"] += inner
+    assert len(json.dumps(pump)) < 1_000_000
+    with pytest.raises(StudioError, match="too long"):
+        part_type(pump)
 
 
 @pytest.mark.parametrize("bad", ["\n", " ", "x"])
@@ -316,3 +398,133 @@ def test_two_shells_are_refused(pump):
     pump["assetAdministrationShells"] *= 2
     with pytest.raises(StudioError):
         part_type(pump)
+
+
+# --- the route of Supplier Studio --------------------------------------------------
+
+
+@pytest.fixture
+def ask():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+
+    def post(data, name="pump.json", **query):
+        return client.post(
+            "/api/studio/part-type", files={"file": (name, data)}, params=query
+        )
+
+    return post
+
+
+def test_the_route_maps_the_finished_file_and_names_its_digest(pump, ask):
+    data = json.dumps(pump).encode()
+    got = ask(data)
+    assert got.status_code == 200 and got.headers["cache-control"] == "no-store"
+    body = got.json()
+    assert body.pop("sha256") == hashlib.sha256(data).hexdigest()
+    assert body == part_type(pump) and problems(body["payload"]) == []
+    assert len(body["notCarried"]) > 20
+
+
+def test_the_route_reads_a_package_and_says_what_is_missing(ask):
+    data = (FIX / "p402/five-json.aasx").read_bytes()
+    body = ask(data, "pump.aasx").json()
+    assert body["payload"] is None and set(body["values"]) == {
+        "manufacturerPartId",
+        "nameAtManufacturer",
+    }
+    assert [u["target"] for u in body["unresolved"]] == ["globalAssetId"]
+
+
+def test_a_person_chooses_the_language(pump, ask):
+    name = element(pump, "ManufacturerProductDesignation")
+    name["value"] = [
+        {"language": "en", "text": "Pump"},
+        {"language": "de", "text": "Pumpe"},
+    ]
+    data = json.dumps(pump).encode()
+    body = ask(data).json()
+    assert body["languages"] == ["de", "en"] and body["payload"] is None
+    body = ask(data, language="de").json()
+    assert body["values"]["nameAtManufacturer"] == "Pumpe"
+    (left,) = [x for x in body["notCarried"] if "language" in x]
+    assert left == {
+        "path": body["mapped"][1]["path"],
+        "language": "en",
+        "name": "TechnicalData › GeneralInformation › ManufacturerProductDesignation",
+    }
+
+
+def test_what_is_left_out_is_named_as_a_person_knows_it(pump):
+    names = {x["path"]: x["name"] for x in part_type(pump)["notCarried"]}
+    start = "assetAdministrationShells[0].assetInformation."
+    assert names[start + "globalAssetId"] == "globalAssetId"
+    assert "Nameplate › AddressInformation › CityName" in names.values()
+    assert all(names.values()) and len(set(names.values())) == len(names)
+    # An entry of a list has no name of its own.
+    assert any("[0]" in name for name in names.values())
+
+
+def test_languages_cannot_grow_a_small_file_either(pump):
+    field = element(pump, "ManufacturerProductDesignation")
+    field["idShort"] = "N" * 5000
+    field["value"] = [{"language": f"x-{i}", "text": "a"} for i in range(2000)]
+    assert len(json.dumps(pump)) < 300_000
+    with pytest.raises(StudioError, match="too long"):
+        part_type(pump, "x-0")
+
+
+def test_the_name_starts_at_the_nearest_element_above(pump):
+    speed = {"modelType": "Property", "idShort": "Speed", "value": "3"}
+    plain = {"modelType": "Property", "value": "3"}
+    definition = {
+        "dataSpecification": {"type": "ExternalReference", "keys": []},
+        "dataSpecificationContent": {"modelType": "DataSpecificationIec61360"},
+    }
+    pump["submodels"][0]["submodelElements"].append(
+        {
+            "modelType": "Operation",
+            "idShort": "Start",
+            "inputVariables": [{"value": speed}, {"value": plain}],
+            "embeddedDataSpecifications": [definition],
+        }
+    )
+    asset = pump["assetAdministrationShells"][0]["assetInformation"]
+    asset["specificAssetIds"] = [{"name": "batch", "value": "7"}]
+    left = part_type(pump)["notCarried"]
+    top = pump["submodels"][0]["idShort"]
+    assert [x["name"] for x in left if "Start" in x["name"]] == [
+        f"{top} › Start",
+        f"{top} › Start › Speed",
+        f"{top} › Start › value",
+    ]
+    assert "specificAssetIds[0]" in [x["name"] for x in left]
+    assert not any("dataSpecification" in x["path"] for x in left)  # it only defines
+
+
+@pytest.mark.parametrize(
+    ("name", "query"),
+    [
+        ("pump.aasx", {}),
+        ("pump.exe", {}),
+        ("pump.json", {"target": "2.0"}),
+        ("pump.json", {"target": "3.0"}),  # this pump needs AAS 3.1
+        ("pump.json", {"language": "x" * 41}),
+    ],
+)
+def test_the_route_refuses_what_it_cannot_read(pump, ask, name, query):
+    data = json.dumps(pump).encode()
+    assert ask(data, "pump.json", target="3.1", language="x" * 40).status_code == 200
+    assert ask(data, name, **query).status_code == 422
+    assert ask(b"{}", "pump.json").status_code == 422
+
+
+def test_a_file_with_two_products_has_no_part_type(pump, ask):
+    second = copy.deepcopy(pump["assetAdministrationShells"][0])
+    second["id"] += ":2"
+    pump["assetAdministrationShells"].append(second)
+    got = ask(json.dumps(pump).encode())
+    assert got.status_code == 422 and "exactly one shell" in got.text

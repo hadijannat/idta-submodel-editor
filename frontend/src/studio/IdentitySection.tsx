@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { useState } from 'react';
 import { useText } from './locale';
 import { changeId, makeShell, shellOf, subRef, titleFor, uuid } from './model';
 import { Icon } from './ui';
@@ -16,14 +17,16 @@ function IdField({
   name,
   title,
   value,
-  part,
+  hint,
+  change,
   mutate,
   problem,
 }: {
   name: string;
   title: string;
   value: string | undefined;
-  part: number | 'asset' | 'shell';
+  hint?: string;
+  change: (draft: Draft, value: string) => void;
   mutate: Mutate;
   problem?: { message: string };
 }) {
@@ -36,7 +39,7 @@ function IdField({
         <button
           className="textButton small"
           onClick={() =>
-            mutate((next) => changeId(next, part, uuid()), t('Generated ', 'Erstellt ') + title)
+            mutate((next) => change(next, uuid()), t('Generated ', 'Erstellt ') + title)
           }
         >
           <Icon name="refresh" size={14} />
@@ -47,10 +50,12 @@ function IdField({
         id={'studio-' + name}
         className="mono"
         value={value ?? ''}
+        aria-describedby={hint && 'studio-' + name + '-hint'}
         onChange={(e) =>
-          mutate((next) => changeId(next, part, e.target.value), t('Edited ', 'Geändert ') + title)
+          mutate((next) => change(next, e.target.value), t('Edited ', 'Geändert ') + title)
         }
       />
+      {hint && <small id={'studio-' + name + '-hint'}>{hint}</small>}
       {problem && <small className="errorText">{problem.message}</small>}
     </div>
   );
@@ -60,6 +65,7 @@ function IdField({
 export function IdentitySection({ draft: d, catalogue, mutate, problems }: Props) {
   const t = useText();
   const shell = shellOf(d);
+  const [inTypeId, setInTypeId] = useState(false);
   return (
     <>
       <div>
@@ -113,7 +119,7 @@ export function IdentitySection({ draft: d, catalogue, mutate, problems }: Props
             name="shell"
             title={t('Shell ID', 'Shell-ID')}
             value={shell.id}
-            part="shell"
+            change={(next, id) => changeId(next, 'shell', id)}
             mutate={mutate}
             problem={problems.get('shell')}
           />
@@ -121,10 +127,37 @@ export function IdentitySection({ draft: d, catalogue, mutate, problems }: Props
             name="asset"
             title={t('Global asset ID', 'Globale Asset-ID')}
             value={shell.assetInformation.globalAssetId}
-            part="asset"
+            change={(next, id) => changeId(next, 'asset', id)}
             mutate={mutate}
             problem={problems.get('asset')}
           />
+          {/* A type needs no second ID. An emptied field stays until the focus has left it. */}
+          {(shell.assetInformation.assetKind !== 'Type' ||
+            shell.assetInformation.assetType ||
+            inTypeId) && (
+            <div
+              onFocus={() => setInTypeId(true)}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget)) setInTypeId(false);
+              }}
+            >
+              <IdField
+                name="assetType"
+                title={t('Product type ID', 'Produkttyp-ID')}
+                hint={t(
+                  'Optional. Use the same ID for every unit of this type. A Catena-X part type needs it as a UUID.',
+                  'Optional. Für alle Einheiten dieses Typs dieselbe ID verwenden. Ein Catena-X-Part-Type braucht sie als UUID.'
+                )}
+                value={shell.assetInformation.assetType}
+                change={(next, id) => {
+                  const asset = shellOf(next)!.assetInformation;
+                  if (id) asset.assetType = id;
+                  else delete asset.assetType;
+                }}
+                mutate={mutate}
+              />
+            </div>
+          )}
         </>
       ) : (
         <button
@@ -152,7 +185,7 @@ export function IdentitySection({ draft: d, catalogue, mutate, problems }: Props
             name={name}
             title={titleFor(catalogue, item) + ' ID'}
             value={item.id}
-            part={i}
+            change={(next, id) => changeId(next, i, id)}
             mutate={mutate}
             problem={problems.get(name)}
           />

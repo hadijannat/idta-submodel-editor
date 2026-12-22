@@ -217,8 +217,16 @@ test('author, approver and outsider take a product from draft to withdrawal', as
 });
 
 test('the exchange works with the keyboard on a narrow screen', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 740 });
+  // The exchange adds a control to the header. The longest words still have to fit.
+  await page.setViewportSize({ width: 320, height: 740 });
   await page.goto('/studio');
+  await page.getByRole('button', { name: 'Switch to German' }).click();
+  await expect(page.getByRole('link', { name: 'Vollständiger Editor' })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: 'Auf Englisch wechseln' }).click();
+  await page.setViewportSize({ width: 375, height: 740 });
   const open = page
     .getByRole('banner')
     .getByRole('button', { name: 'Exchange with a buyer', exact: true });

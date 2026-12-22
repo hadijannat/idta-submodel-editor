@@ -7,6 +7,7 @@ import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats } from './language';
 import { useText } from './locale';
 import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
+import { PartType } from './PartType';
 import { Problems } from './Problems';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import { buyerFeedback } from './buyerRequest';
@@ -112,6 +113,10 @@ export default function Review({
   const errors = report?.issues.filter((p) => p.severity === 'error') ?? [];
   const warnings = report?.issues.filter((p) => p.severity === 'warning') ?? [];
   const name = filename(draft.label) + '.' + fmt.split('-')[0];
+  const file = useMemo(
+    () => (report?.ready && report.data ? new File([bytes(report.data)], name) : undefined),
+    [report, name]
+  );
   const modelError = errors.some((e) => e.group === 'model');
   async function currentReview() {
     const controller = reviewRequest.current;
@@ -490,6 +495,15 @@ export default function Review({
               </div>
               <div className="mono digest">SHA-256 · {report.sha256}</div>
             </div>
+          )}
+          {file && (
+            <PartType
+              key={report.sha256}
+              file={file}
+              sha256={report.sha256!}
+              target={target}
+              name={filename(draft.label)}
+            />
           )}
           {draft.example && (
             <span className="printOnly printSample">
