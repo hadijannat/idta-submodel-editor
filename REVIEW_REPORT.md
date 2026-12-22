@@ -138,6 +138,25 @@ The first review requested changes with 11 findings, two of them high.
 
 **Scope** Fictional participants, one host. Schema, example and model come from the official Tractus-X repository, unchanged and with their licence.
 
+### SEM9 · 2026-12-22
+
+**Verdict** Approved in the third independent review. The approval covers the code, the tests and the recorded lab result. The reviewer did not repeat the run.
+
+The first review requested changes with 11 findings, four of them high. The second closed ten and named one medium and four low points. The third found only five sentences in the records to tighten.
+
+1. **Products refused by the exchange (high, first review)** Corrected. The drive, valve and controller shared one identity, and guides define some concepts differently. Each now has its own identifiers and its own lab.
+2. **Definitions not stored twice (high, first review)** Corrected. The definitions of the first package stayed in BaSyx, so the second format was compared with them. BaSyx is now emptied in between.
+3. **Misused field not reported (high, first review)** Corrected. One of two misused fields was not reported, and the check hid that. Each is now tried alone with its exact place and reason.
+4. **Changes that could be missed (high, first review)** Corrected. The comparison read a chosen list of properties. It now reads all of them, reports a second record at the same place, and requires the exact order as well.
+5. **A check that could not fail (medium, second review)** Corrected. It asked whether a release holds an identifier but knew only one of the two answers for "no". A version that the release does not hold now has to be reported.
+6. **Smaller points (medium and low, both reviews)** Corrected. They concerned the pump's own comparison, attachment paths, units, the dictionary release, digests in the result, wording and the position of a step in CI.
+
+**Found in the lab** BaSyx writes out the default kind of a qualifier. This is counted and not hidden. That stopped the first run. The next two stopped because of errors in the script itself, and a fourth was ended by hand when the first review asked for changes. The fifth passed before the last corrections, and the sixth is the evidence.
+
+**Gate** Q4 in the lab. Q5 needs licensed releases and at least 100 authorised models.
+
+**Scope** Fictional releases and participants on one host. The new CI step has not run on GitHub.
+
 ### DS1g · 2026-12-22
 
 **Verdict** Approved in the fourth independent review. The same reviewer then confirmed one addition to the last correction. The approval covers the code and tests. The run on real connectors was checked separately.

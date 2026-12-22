@@ -39,6 +39,7 @@ These rows are recorded results from [qualification evidence](09-qualification-e
 | SEM5b2 | The TSTM import subset passed with synthetic BIFF8 fixtures only |
 | SEM7 | Product checks and reviewed mappings are verified locally with synthetic releases |
 | SEM8 | Both editors are verified locally with synthetic releases in a real browser. Import and online settings have no screen |
+| SEM9 | Meaning is verified in the lab from the dictionary to the buyer's receipt for five product classes with synthetic releases. Three of the classes are guides filled with placeholders |
 
 No authoritative release, live access or external IdP has been tested.
 

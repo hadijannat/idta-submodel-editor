@@ -184,6 +184,9 @@ jobs:
           name: backend-coverage
           path: coverage.xml
 
+      - name: Run the unit tests of the connector and receiver labs
+        run: PYTHONPATH=backend pytest interop
+
   backend-python314:
     runs-on: ubuntu-latest
     needs: changes

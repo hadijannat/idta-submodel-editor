@@ -43,7 +43,11 @@ class ComputeChangedPathsTests(unittest.TestCase):
                 self.assertTrue(self.module.classify_changed_files([path])["backend"])
 
     def test_the_database_job_starts_for_the_worker_and_its_server(self) -> None:
-        for path in ("interop/dataspace/worker.py", "interop/postgres/up.py"):
+        for path in (
+            "interop/dataspace/worker.py",
+            "interop/postgres/up.py",
+            "interop/semantic/meaning.py",
+        ):
             with self.subTest(path=path):
                 self.assertTrue(self.module.classify_changed_files([path])["backend"])
 
