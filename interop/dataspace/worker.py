@@ -10,9 +10,11 @@ signing key stays in the buyer's container and its bytes and receipts are kept a
 from the supplier's.
 """
 
+import sqlite3
 import sys
 import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -28,7 +30,14 @@ import repository  # noqa: E402
 import transfers  # noqa: E402
 from app.services.exchange import claims, operations  # noqa: E402
 from app.services.exchange.material import Blobs  # noqa: E402
-from app.services.exchange.store import Conflict, Store, Unavailable, canonical, sha  # noqa: E402
+from app.services.exchange.store import (  # noqa: E402
+    Conflict,
+    Store,
+    Unavailable,
+    canonical,
+    database_fault,
+    sha,
+)
 from inspection import claims as evidence  # noqa: E402
 from inspection import signature  # noqa: E402
 from inspection.box import Buyer  # noqa: E402
@@ -72,6 +81,16 @@ FAILURES = {
     Unavailable: "store-busy",
     OSError: "local",  # after TimeoutError, which is one too
 }
+
+
+@contextmanager
+def _reading(site):
+    """Look into the store. One that cannot be read now is `Unavailable`."""
+    try:
+        with site.store.tx(False) as c:
+            yield c
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
 
 
 class Waiting(Exception):
@@ -193,7 +212,7 @@ class Work:
         return operations.relatives(site.store, site.org, self.revision)
 
     def withdrawing(self):
-        with self.site.store.tx(False) as c:
+        with _reading(self.site) as c:
             return operations.withdrawing(c, self.site.org, self.revision) is not None
 
 
@@ -437,7 +456,7 @@ def _withdraw(w):
 
     attempt(delivery.retire, w.site.root, w.revision, w.product)
     attempt(offers.withdraw, w.connectors, w.revision, w.product)
-    with w.site.store.tx(False) as c:
+    with _reading(w.site) as c:
         # Read before the transfers: no step can open again once none is open.
         pending = operations.open_access(c, w.site.org, w.revision)
     settled = _settled(w)  # before looking, so a later copy cannot be missed
@@ -628,7 +647,7 @@ def adopt(site):
     never reconciled again, and a half-restarted pair cannot start a clean exchange.
     """
     life = site.epoch()
-    with site.store.tx(False) as c:
+    with _reading(site) as c:
         known = operations.current_epoch(c, site.org)
     if known == life:
         return []

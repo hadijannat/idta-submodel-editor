@@ -3,10 +3,12 @@
 
 import inspect
 import re
+import sqlite3
 import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -23,7 +25,7 @@ import transport  # noqa: E402
 import worker as W  # noqa: E402
 from app.services.exchange import claims, operations  # noqa: E402
 from app.services.exchange.material import Blobs  # noqa: E402
-from app.services.exchange.store import Conflict, Store, sha  # noqa: E402
+from app.services.exchange.store import Conflict, Store, Unavailable, sha  # noqa: E402
 from inspection import signature  # noqa: E402
 from inspection import claims as evidence  # noqa: E402
 from inspection.ledger import Ledger  # noqa: E402
@@ -455,6 +457,30 @@ def test_one_failure_does_not_keep_the_other_ways_open(lab, broken):
     assert lab.far.calls == ["retire", "unoffer", "stop", "unregister"]
     assert lab.states()["withdraw"] == "requested"
     lab.far.fail.clear()
+    assert lab.tick(wait=15)["outcome"] == "confirmed"
+
+
+def test_a_store_that_cannot_be_read_now_is_only_a_wait(lab, monkeypatch):
+    """A database on another host can be away at any moment, for reading too."""
+    away = sqlite3.OperationalError("away")
+    away.sqlite_errorcode = sqlite3.SQLITE_BUSY
+
+    def fail(*_):
+        raise away
+
+    lab.upto("withdraw")
+    lab.withdraw()
+    with monkeypatch.context() as patch:
+        # Only what the worker itself reads. The claims have their own guard.
+        broken = {k: fail for k in ("open_access", "withdrawing", "current_epoch")}
+        own = SimpleNamespace(**{**vars(operations), **broken})
+        patch.setattr(W, "operations", own)
+        assert lab.tick()["reason"] == "store-busy"
+        with pytest.raises(Unavailable):
+            W.Work.withdrawing(SimpleNamespace(site=lab.site, revision=lab.revision))
+        with pytest.raises(Unavailable):
+            W.adopt(lab.site)
+    assert W.adopt(lab.site) == []
     assert lab.tick(wait=15)["outcome"] == "confirmed"
 
 

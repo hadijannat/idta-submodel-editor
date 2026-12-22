@@ -22,6 +22,9 @@ aas-test-engines>=1.0.3,<2.0.0
 PyJWT>=2.13.0,<3.0.0
 cryptography>=50.0.0,<51.0.0
 
+# Exchange records in PostgreSQL (optional)
+pg8000==1.31.8
+
 # PDF generation (optional)
 # Keep >=68.0 to include upstream CVE-2025-68616 fix.
 weasyprint>=69.0,<70.0

@@ -97,6 +97,28 @@ The first review requested changes with 22 findings. The second confirmed 20 as 
 
 **Scope** Fictional releases, a local sign-in and a local web service. No licensed dictionary, no live request and no screen reader.
 
+### DS4a · 2026-12-22
+
+**Verdict** Approved in the second independent review. Its nine remaining points were corrected afterwards as the reviewer described, each with a test where one was possible. Those corrections were not reviewed again.
+
+The first review requested changes with 20 findings (3 high, 7 medium, 10 low). The second confirmed all high ones as closed and named 2 medium and 7 low points, some of them left over from the first.
+
+1. **A refused restore changed a live exchange (high, first review)** Corrected. The target is now checked before anything is written.
+2. **An empty backup was reported as good (high, first review)** Corrected. A folder without an exchange, or files without records, is refused. A backup replays its own history before it gets its name.
+3. **A silent database blocked all metrics (high, first review)** Corrected. The exchange values give up after three seconds, and the end of the process no longer waits for the database either.
+4. **Server settings could weaken a decision (medium, first review)** Corrected. Each transaction sets its own isolation level, so a read cannot be older than its lock.
+5. **A changed table could go unnoticed (medium, both reviews)** Corrected. Defaults, rules, functions, row security, changed columns and doubled constraints are compared.
+6. **The service could have more rights than intended (medium, both reviews)** Corrected. Rights through a group, `PUBLIC` or a role it can take on now stop the service, and `prepare` names them.
+7. **Temporary faults looked final (medium and low, both reviews)** Corrected for a settings file being replaced, a refused sign-in, a missing database and a standby server.
+8. **Backups said too little (low, second review)** Corrected. A damaged file or history is named, reading creates no file, and a folder of a former SQLite exchange is not reused.
+9. **Documentation, paths and tests (medium and low, both reviews)** Corrected. Of 23 deliberate faults in the corrected places, the tests catch all.
+
+**Found in the lab** A worker ended with an error instead of waiting while the password was being changed. It waits now, and a test covers it.
+
+**Gate** Partly met. Still missing are the independent security assessment, a restore on an operator's own systems, tracing across the connectors and an audit copy outside the operator's reach.
+
+**Scope** PostgreSQL 16 on one host, fictional participants, a local sign-in service. A real failover was not run.
+
 ### DS1g · 2026-12-22
 
 **Verdict** Approved in the fourth independent review. The same reviewer then confirmed one addition to the last correction. The approval covers the code and tests. The run on real connectors was checked separately.

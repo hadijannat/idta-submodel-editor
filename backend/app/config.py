@@ -102,6 +102,8 @@ class Settings(BaseSettings):
     # the worker; this application only records proposals, approvals and progress.
     exchange_enabled: bool = False
     exchange_root: Path | None = None
+    # Private file that says where the PostgreSQL is. Without it, SQLite in the folder.
+    exchange_database: Path | None = None
     exchange_provider: str = ""
     exchange_recipient: str = ""
 

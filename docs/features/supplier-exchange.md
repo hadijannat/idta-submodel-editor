@@ -64,6 +64,7 @@ A changed product is a new revision and needs its own proposal and approval. The
 |---|---|---|
 | `EXCHANGE_ENABLED` | Offer the exchange in Studio | `false` |
 | `EXCHANGE_ROOT` | Existing private folder (mode `0700`) for the records. The worker uses the same one | unset |
+| `EXCHANGE_DATABASE` | Private file with the PostgreSQL settings. See [Operate the Exchange](../reference/exchange-operations.md) | unset, SQLite |
 | `EXCHANGE_PROVIDER` | Participant that provides the product. The laboratory worker accepts only `supplier` | unset |
 | `EXCHANGE_RECIPIENT` | Participant that receives it. The laboratory worker accepts only `buyer` | unset |
 
@@ -81,4 +82,4 @@ The [laboratory notes](https://github.com/hadijannat/idta-submodel-editor/blob/m
 - One product with one shell for each proposal, one buyer for each installation.
 - The policy identifies the recipient. What the recipient does with the file afterwards needs an agreement between the parties.
 - Two accounts of one person cannot be told apart. The identity provider has to ensure that.
-- The records are in SQLite on one host.
+- The records are in SQLite on one host unless [PostgreSQL](../reference/exchange-operations.md) is set up.

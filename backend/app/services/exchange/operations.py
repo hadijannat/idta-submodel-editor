@@ -699,7 +699,8 @@ def _approval(approval, rev, now) -> str | None:
         raise Conflict("invalid approval")
     canonical(approval)
     old, names = approval["replaces"], (approval["by"], approval["shell"])
-    if not all(isinstance(n, str) and n.strip() for n in names):
+    # PostgreSQL cannot read a text with a zero byte back out of a record.
+    if not all(isinstance(n, str) and n.strip() and "\0" not in n for n in names):
         raise Conflict("invalid approval")
     if clock(approval["at"]) > now + SKEW:
         raise Conflict("invalid approval")
@@ -719,7 +720,8 @@ def _shells(c, org) -> list[tuple[str, str | None]]:
     return c.execute(
         "SELECT o.revision, json_extract(o.intent, '$.approval.shell') AS shell"
         " FROM operations o WHERE o.org=? AND o.kind='store'"
-        " AND (o.state IN ('requested','confirmed') OR shell IS NULL OR EXISTS"
+        " AND (o.state IN ('requested','confirmed') "
+        " OR json_extract(o.intent, '$.approval.shell') IS NULL OR EXISTS"
         " (SELECT 1 FROM events e WHERE e.org=o.org AND e.id=o.id"
         " AND e.event='started'))",
         (org,),
@@ -871,6 +873,20 @@ def due(
     except Exception as exc:
         raise Conflict("read failed") from exc
     return [dict(zip(("id", "revision", "kind", "epoch"), r)) for r in rows]
+
+
+def load(store: Store, now: int) -> tuple[dict[str, int], int]:
+    """How many steps are in each state, and for how long the oldest one nobody holds
+    has been due. Totals only: they name no organisation and no product."""
+    with store.tx(False) as c:
+        found = c.execute("SELECT state, count(*) FROM operations GROUP BY state")
+        states = {row[0]: row[1] for row in found.fetchall()}
+        first = c.execute(
+            "SELECT min(due) FROM operations JOIN outbox USING (org, id)"
+            " WHERE until_at IS NULL OR until_at<=?",
+            (now,),
+        ).fetchone()[0]
+    return states, 0 if first is None else max(0, now - first)
 
 
 def revision(store: Store, org: str, rev: str) -> dict:

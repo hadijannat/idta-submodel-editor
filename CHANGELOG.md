@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Supplier exchanges can keep their records in PostgreSQL. A command saves and restores database and files, and `/metrics` shows whether steps wait. [Operating an exchange](docs/reference/exchange-operations.md)
 - [Licensed ECLASS and IEC CDD releases](docs/features/semantic-lookup.md) can be searched, compared and cited in Supplier Studio and the Classic Editor. Only the identifier enters the product
 - [Offline buyer inspection](docs/reference/offline-inspection.md) as a private Python wheel. `idta-smt inspect` uses the same original-order checks as Supplier Studio and ships the pinned guides and an outcome schema.
 - [Signed releases](docs/reference/releasing.md) for the backend and frontend include source, checksums, SPDX inventories and build provenance. The recipient checks both images and the complete download against a trusted tag and commit.

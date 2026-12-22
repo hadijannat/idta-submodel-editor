@@ -8,6 +8,7 @@ store and read its history; the operator's worker does the rest.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -17,6 +18,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Security
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from fastapi.security import HTTPAuthorizationCredentials
+from prometheus_client import REGISTRY
+from prometheus_client.core import GaugeMetricFamily
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.config import get_settings
@@ -31,9 +34,9 @@ from app.routers.private_semantic import (
 )
 from app.routers.semantic_body import _read_limited, _strict_json
 from app.routers.studio import MAX_REQUEST, MAX_TOTAL, _uploads, inspect_for_exchange
-from app.services.exchange import inspection, operations, progress, proposals
+from app.services.exchange import backup, inspection, operations, progress, proposals
 from app.services.exchange.material import Blobs
-from app.services.exchange.store import Conflict, Store
+from app.services.exchange.store import Conflict
 
 router = APIRouter(prefix="/api/exchange", include_in_schema=False)
 
@@ -75,16 +78,16 @@ def _skipped(request: Request) -> int:
 
 
 class _Site:
-    """The stores of one exchange, in one private folder."""
+    """The stores of one exchange. Its files are always in one private folder."""
 
-    def __init__(self, root: Path) -> None:
-        self.store, self.blobs = Store(root), Blobs(root)
-        self.proposals = proposals.ProposalStore(root)
+    def __init__(self, root: Path, database: Path | None = None) -> None:
+        self.blobs = Blobs(root)
+        self.store, self.proposals = backup.stores(root, database)
 
 
 @lru_cache(maxsize=2)
-def _open(root: Path) -> _Site:
-    return _Site(root)
+def _open(root: Path, database: Path | None = None) -> _Site:
+    return _Site(root, database)
 
 
 def _terms() -> dict[str, str]:
@@ -117,12 +120,68 @@ def _ready() -> None:
 
 
 def _site() -> _Site:
-    root = get_settings().exchange_root
+    s = get_settings()
     try:
-        assert root is not None
-        return _open(Path(root))
+        assert s.exchange_root is not None
+        return _open(Path(s.exchange_root), s.exchange_database)
     except Exception:
         raise _fail(503, "Exchange store unavailable.") from None
+
+
+# Prometheus gives up after 10 s, and would then lose the other values as well.
+_PATIENCE = 3
+_LOOKING = threading.Lock()  # one at a time, however long the database is silent
+
+
+class _Load:
+    """What `/metrics` says about the exchange. Read anew for each scrape."""
+
+    def describe(self) -> list[Any]:
+        return []  # do not read anything while the application starts
+
+    def collect(self) -> Any:
+        if not _configured():
+            return
+        states: dict[str, int] = {}
+        waiting, up = 0, 1
+        found: list[Any] = []
+
+        def look() -> None:
+            try:
+                found.append(operations.load(_site().store, int(time.time())))
+            except Exception:
+                pass  # shown as a store that is not up
+            finally:
+                _LOOKING.release()
+
+        until = time.monotonic() + _PATIENCE
+        if _LOOKING.acquire(timeout=_PATIENCE):
+            # A daemon: the end of the process does not wait for a silent database.
+            seen = threading.Thread(target=look, name="exchange-metrics", daemon=True)
+            seen.start()
+            seen.join(max(0, until - time.monotonic()))
+        if found:
+            states, waiting = found[0]
+        else:
+            up = 0
+        yield GaugeMetricFamily(
+            "exchange_store_up", "Whether the exchange store answers", value=up
+        )
+        if up:
+            steps = GaugeMetricFamily(
+                "exchange_steps", "Steps of all exchanges by state", labels=["state"]
+            )
+            for state, number in sorted(states.items()):
+                steps.add_metric([state], number)
+            yield steps
+            yield GaugeMetricFamily(
+                "exchange_oldest_due_step_seconds",
+                "How long the oldest step that nobody works on has been due",
+                value=waiting,
+            )
+
+
+REGISTRY.register(_Load())
 
 
 async def require_exchange(

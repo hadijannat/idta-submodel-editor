@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Drive whole exchanges with real workers, real services and real crashes.
 
-Usage: python qualify_durable.py --kit KIT [--output FILE] [--only PLAN]
+Usage: python qualify_durable.py --kit KIT [--output FILE] [--only PLAN] [--database DIR]
 
 Every worker is its own process. Each plan has its own isolated lab, and at most three
 run at the same time:
@@ -13,6 +13,9 @@ run at the same time:
 - `silences`: the supplier stops answering during a negotiation and during a transfer.
 - `revisions`: a second revision replaces the first and is itself replaced, with
   workers killed during it. Then every service and connector restarts.
+- `database`: records in PostgreSQL, whose processes are killed and whose password is
+  changed while workers run. Then all of it is lost and an older backup restored. It
+  runs only with `--database`, the folder that `interop/postgres/up.py` fills.
 
 Apart from that one lease, waiting is simulated: workers get a clock that starts in the
 past and is moved forward.
@@ -23,7 +26,9 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -43,9 +48,14 @@ import repository  # noqa: E402
 import runtime  # noqa: E402
 import transfers  # noqa: E402
 import worker as W  # noqa: E402
-from app.services.exchange import claims, operations  # noqa: E402
+from app.services.exchange import backup, claims, operations, postgres  # noqa: E402
 from app.services.exchange.material import Blobs  # noqa: E402
-from app.services.exchange.store import Conflict, Store, canonical, sha  # noqa: E402
+from app.services.exchange.store import (  # noqa: E402
+    Conflict,
+    Unavailable,
+    canonical,
+    sha,
+)
 from inspection import claims as evidence  # noqa: E402
 from inspection.box import Buyer  # noqa: E402
 from inspection.ledger import Ledger  # noqa: E402
@@ -134,14 +144,25 @@ def arm(fault, wires, log):
 COLLISION = "the connectors collided"
 
 
+def patient(act):
+    """Do this as soon as the database answers again. A worker itself does not wait."""
+    for _ in range(120):
+        try:
+            return act()
+        except (sqlite3.OperationalError, Unavailable):
+            time.sleep(0.5)
+    need(False, "the database did not come back")
+
+
 def work(job):
     """Run one step, or as many as there are. Prints what each one came to."""
     root, buyer = Path(job["exchange"]), Buyer(Path(job["kit"]), b"")
     buyer.volume, buyer.trusted = job["buyer"]["volume"], job["buyer"]["trusted"]
     buyer.public_pem = job["buyer"]["pem"].encode()
     lab, services = Path(job["lab"]), Path(job["services"])
+    database = job["database"] and Path(job["database"])
     site = W.Site(
-        store=Store(root),
+        store=patient(lambda: backup.stores(root, database)[0]),
         blobs=Blobs(root),
         org=ORG,
         recipient=RECIPIENT,
@@ -182,9 +203,19 @@ def work(job):
             out += [one] if one else []
             time.sleep(0 if one else 0.3)
     else:
-        out = [W.tick(site, job["owner"])]
+        try:
+            out = [W.tick(site, job["owner"])]
+        except Unavailable:
+            out = [{"kind": None, "outcome": "store-busy"}]
     kept = [p for d in (root, Path(job["ledgers"])) for p in d.rglob("*")]
     data = [p.read_bytes() for p in kept if p.is_file()]
+    if database:
+
+        def rows():
+            with site.store.tx(False) as c:
+                return [backup._rows(c, table) for table in backup.TABLES]
+
+        data += patient(rows)
     leaked = any(t in d for t in tokens for d in data)
     print(json.dumps({"steps": out, "tokens": len(tokens), "leaked": leaked}))
 
@@ -223,12 +254,16 @@ class Bench:
         self.tmp, self.services, self.lab, self.kit = tmp, services, lab, kit
         self.behind, self.tokens, self.log = PAST, 0, []
         self.started = time.monotonic()
-        (tmp / "exchange").mkdir(mode=0o700)
-        self.store, self.blobs = Store(tmp / "exchange"), Blobs(tmp / "exchange")
+        self.open(tmp / "exchange", None)
         self.containers = [lab._owned[r] for r in ("supplier", "buyer")]
         import qualify_receipt
 
         self.forbidden = sorted(qualify_receipt.supplier_forbidden(lab.root))
+
+    def open(self, root, database):
+        root.mkdir(mode=0o700, exist_ok=True)
+        self.root, self.database = root, database
+        self.store, self.blobs = backup.stores(root, database)[0], Blobs(root)
 
     def now(self):
         return int(time.time()) - self.behind
@@ -240,9 +275,12 @@ class Bench:
         self.behind -= seconds
         need(self.behind > 0, "the simulated clock caught up with the real one")
 
-    def begin(self, case, replaces=None):
-        self.order = (FIX / f"{case.split('-')[1]}.request.json").read_bytes()
-        self.product = (FIX / f"{case}.aasx").read_bytes()
+    def begin(self, case, replaces=None, files=None):
+        """`files` is an order and a product. Without them `case` names a pump."""
+        self.order, self.product = files or (
+            (FIX / f"{case.split('-')[1]}.request.json").read_bytes(),
+            (FIX / f"{case}.aasx").read_bytes(),
+        )
         report = repository.readback.inspect_receipt(self.product, "aasx", self.order)
         self.pins = evidence.snapshot(self.order, self.product, report)
         self.revision = self.pins["revision"]
@@ -332,7 +370,8 @@ class Bench:
 
     def spawn(self, owner="w", **extra):
         job = {
-            "exchange": str(self.tmp / "exchange"),
+            "exchange": str(self.root),
+            "database": self.database and str(self.database),
             "ledgers": str(self.ledgers),
             "log": str(self.changes),
             "lab": str(self.lab.root),
@@ -906,6 +945,109 @@ def revisions(b):
         return got
 
 
+def database(b):
+    folder = DATABASE
+    admin, service = folder / "admin.json", folder / "service.json"
+    container = (folder / "container").read_text()
+
+    def owner(*statements):
+        raw = postgres._open(admin)
+        for s in statements:
+            raw.cursor().execute(s)
+        raw.commit()
+        raw.close()
+
+    def crash():
+        """The server loses all its processes and recovers from its log."""
+        runtime.docker(["exec", container, "pkill", "-9", "-f", "checkpointer"])
+
+    def rotate():
+        """For two seconds the workers hold a password that is no longer valid."""
+        new = secrets.token_hex(24)
+        owner(
+            f"ALTER ROLE service PASSWORD '{new}'",
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity"
+            " WHERE usename = 'service'",
+        )
+        time.sleep(2)
+        fd = os.open(folder / ".new", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(postgres.settings(service) | {"password": new}, f)
+        os.replace(folder / ".new", service)
+
+    def through(until, harm):
+        """Workers go on while the database fails, until this step is confirmed."""
+        struck, seen = 0, []
+        for n in range(24):
+            if state_of(until) == "confirmed":
+                break
+            p = b.spawn()
+            time.sleep(1 + n % 6 * 0.4)
+            if p.poll() is None and struck < 6:
+                harm()
+                struck += 1
+            out = b.result(p)[0]
+            seen.append((out or {}).get("reason") or (out or {}).get("outcome"))
+            if out and out.get("reason") == "ended" and b.collided(out["kind"]):
+                b.again(out["kind"], COLLISION)
+            b.later(LEASE)
+        need(state_of(until) == "confirmed", f"{until} through {harm}: {seen}")
+        need(struck > 0, "nothing happened to the database")
+        b.log.append(
+            {harm.__name__: struck, "until": until, "came": seen, "at": b.age()}
+        )
+
+    def state_of(kind):
+        return patient(b.states).get(kind, [None])[-1]
+
+    owner("DROP SCHEMA IF EXISTS exchange CASCADE")
+    need(postgres.prepare(admin, "exchange", "service") == "created", "tables")
+    b.open(b.root, service)
+    with Buyer(b.kit, (FIX / "json.request.json").read_bytes()) as b.buyer:
+        b.begin("one-json")
+        approval = operations.history(b.store, ORG, b.revision)["operations"][0]
+        approval = approval["intent"]["approval"]
+        through("offer", crash)
+        through("negotiate", rotate)
+        running = b.spawn()  # a backup does not wait for the workers
+        saved = backup.save(b.root, b.tmp / "backup", service)
+        b.result(running)
+        b.later(LEASE)
+        b.together("inspect")
+        need(b.receipts() == {"supplier": 1, "buyer": 1}, "receipts")
+        sent = b.sent()
+        need(sent["negotiate"] == 1 + asked_again(b, "negotiate"), f"sent: {sent}")
+        need(sent["transfer"] == 1 + asked_again(b, "transfer"), f"sent: {sent}")
+
+        # The database and the files are gone. The backup knows no transfer yet.
+        owner("DROP SCHEMA exchange CASCADE")
+        need(postgres.prepare(admin, "exchange", "service") == "created", "tables")
+        restored = b.tmp / "restored"
+        restored.mkdir(mode=0o700)
+        need(backup.restore(b.tmp / "backup", restored, admin) == saved, "restored")
+        b.open(restored, service)
+        need("inspect" not in b.states(), "the backup is not older")
+        for c in b.containers:
+            runtime.docker(["restart", c])
+        b.lab.ready()
+        need(preflight.verify(b.lab.t).get("ok") is True, "restart")
+        lost = b.tick(adopt=True)
+        need("adopted" in lost[0], f"new lifetime refused: {lost}")
+        b.submit(approval)
+        b.together("inspect")
+        need(b.receipts() == {"supplier": 2, "buyer": 2}, "receipts")
+        b.withdraw()
+        b.together("withdraw")
+        need(b.closed(), "still reachable after withdrawal")
+        return b.summary() | {"backup": saved}
+
+
+def asked_again(b, kind):
+    """How often a person asked again, because the two connectors had collided."""
+    return sum(1 for x in b.log if x.get("askedAgain") == kind)
+
+
+DATABASE = None
 PLANS = {p.__name__: p for p in (crashes, lifetimes, silences, revisions)}
 
 
@@ -945,9 +1087,10 @@ def sources(*more):
 
 def main(kit, output, only=None):
     started = time.monotonic()
-    plans = [only] if only else PLANS
+    known = PLANS | ({"database": database} if DATABASE else {})
+    plans = [only] if only else known
     with ThreadPoolExecutor(3) as pool:
-        runs = {n: pool.submit(bench, PLANS[n], kit) for n in plans}
+        runs = {n: pool.submit(bench, known[n], kit) for n in plans}
     failed = [str(r.exception()) for r in runs.values() if r.exception()]
     if failed:
         raise SystemExit("\n".join(failed))
@@ -965,11 +1108,14 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--kit", type=Path)
     p.add_argument("--output")
-    p.add_argument("--only", choices=PLANS)
+    p.add_argument("--only", choices=[*PLANS, "database"])
+    p.add_argument("--database", type=Path)
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = p.parse_args()
     if a.worker:
         work(json.load(sys.stdin))
     else:
         need(a.kit is not None, "--kit is required")
+        need(a.only != "database" or a.database is not None, "--database is required")
+        DATABASE = a.database and a.database.resolve()
         main(a.kit.resolve(), a.output, a.only)

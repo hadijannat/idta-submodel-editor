@@ -4,6 +4,7 @@
 import json
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -134,6 +135,46 @@ def published(web):
 def test_the_inspection_code_is_the_buyers(web):
     lab = Path(__file__).resolve().parents[3] / "interop/dataspace/inspection/claims.py"
     assert Path(inspection.__file__).read_bytes() == lab.read_bytes()
+
+
+def test_the_monitoring_sees_waiting_steps_and_names_nobody(web, monkeypatch):
+    def seen():
+        text = web.http.get("/metrics").text
+        return {
+            line.rsplit(" ", 1)[0]: float(line.rsplit(" ", 1)[1])
+            for line in text.splitlines()
+            if line.startswith("exchange_")
+        }, text
+
+    published(web)
+    values, text = seen()
+    assert values["exchange_store_up"] == 1
+    assert values['exchange_steps{state="requested"}'] >= 1
+    assert "alpha" not in text
+    later = time.time() + 3600
+    monkeypatch.setattr(routes.time, "time", lambda: later)
+    assert seen()[0]["exchange_oldest_due_step_seconds"] >= 3500
+
+    def broken_store(*_):
+        raise OSError("the store cannot be read")
+
+    monkeypatch.setattr(routes.operations, "load", broken_store)
+    broken, text = seen()  # the other values of the application are still there
+    assert broken == {"exchange_store_up": 0} and "python_info" in text
+
+
+def test_a_silent_store_does_not_take_the_other_values_away(web, monkeypatch):
+    silent = threading.Event()
+    monkeypatch.setattr(routes, "_PATIENCE", 0.2)
+    monkeypatch.setattr(routes.operations, "load", lambda *_: silent.wait(20))
+    try:
+        for _ in range(2):  # the second one finds the first still waiting
+            began = time.monotonic()
+            text = web.http.get("/metrics").text
+            assert time.monotonic() - began < 5
+            assert "exchange_store_up 0" in text and "python_info" in text
+    finally:
+        silent.set()
 
 
 def test_nothing_answers_without_an_exchange(web):
