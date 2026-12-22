@@ -37,6 +37,7 @@ These rows are recorded results from [qualification evidence](09-qualification-e
 | SEM5a | The ECLASS JSON v1 envelope adapter is verified with synthetic fixtures only |
 | SEM5b1 | IEC identifier handling is implemented and tested offline only |
 | SEM5b2 | The TSTM import subset passed with synthetic BIFF8 fixtures only |
+| SEM7 | Product checks and reviewed mappings are verified locally with synthetic releases |
 
 No authoritative release, live access or external IdP has been tested.
 

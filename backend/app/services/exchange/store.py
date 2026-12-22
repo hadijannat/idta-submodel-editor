@@ -12,7 +12,7 @@ import sqlite3
 import stat
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, ClassVar, NoReturn
 from urllib.parse import quote
 
 VERSION = 2
@@ -243,6 +243,10 @@ def _require_schema(conn: sqlite3.Connection, expected: tuple[str, ...]) -> None
 
 
 class Store:
+    NAME: ClassVar[str] = "exchange"
+    SCHEMA: ClassVar[tuple[str, ...]] = SCHEMA
+    VERSION: ClassVar[int] = VERSION
+
     def __init__(self, directory: Path) -> None:
         directory = Path(directory)
         if not directory.is_absolute() or os.path.realpath(directory) != str(directory):
@@ -254,9 +258,9 @@ class Store:
             or info.st_mode & 0o077
         ):
             raise PermissionError("directory must be owner-only")
-        self.path = directory / "exchange.db"
+        self.path = directory / f"{self.NAME}.db"
         self._uri = f"file:{quote(str(self.path))}?mode=rw"
-        self._lock = directory / "exchange.lock"
+        self._lock = directory / f"{self.NAME}.lock"
         self._start(self._lock)
 
     def _open_lock(self) -> int:
@@ -335,9 +339,11 @@ class Store:
                     raise sqlite3.DatabaseError("database lost after initialization")
                 if conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]:
                     raise sqlite3.DatabaseError("unversioned database is not empty")
-                for statement in SCHEMA:
+                for statement in self.SCHEMA:
                     conn.execute(statement)
-                conn.execute(f"PRAGMA user_version={VERSION}")
+                conn.execute(f"PRAGMA user_version={self.VERSION}")
+            elif version == self.VERSION:
+                _require_schema(conn, self.SCHEMA)
             elif version == 1:
                 _require_schema(conn, V1_SCHEMA)
                 if conn.execute(
@@ -354,8 +360,6 @@ class Store:
                 for statement in (REMOTE_INDEX, WITHDRAWAL_INDEX, *EPOCHS):
                     conn.execute(statement)
                 conn.execute(f"PRAGMA user_version={VERSION}")
-            elif version == VERSION:
-                _require_schema(conn, SCHEMA)
             else:
                 raise sqlite3.DatabaseError(f"unsupported schema version {version}")
             conn.execute("COMMIT")

@@ -224,6 +224,91 @@ List the live properties of a class, or the classes that use a property.
 
 Public and project routes use separate providers and never consult the private release store. Private routes read only the active or pinned release of the token's organisation. That data is licensed for internal use and must not be embedded in exported models.
 
+## Check a model against its concepts
+
+The check compares the elements of a model with the concepts they cite. It is advisory: it changes nothing and blocks nothing by itself.
+
+| Route | Answers from | Needs |
+|---|---|---|
+| `POST /api/semantic/project/validate` | The ConceptDescriptions in the model itself | Nothing. It works offline and reads no release |
+| `POST /api/semantic/private/validate` | The active releases of the token's organisation, approved mappings, then the model itself | `semantic:private:read`. A release that is not active also needs `semantic:private:history` |
+
+Both take `{"environment": {...}}` with at most 8 MiB, 5,000 ConceptDescriptions and 500,000 value list entries. A list counts once for each value type it is compared with. A reference has at most 256 keys, and no key value, identifier or language tag is longer than 4,096 characters. More is refused with 422. The private route also takes `"releases": {"eclass": "<releaseId>"}` to choose an older release.
+
+### Findings and unknowns
+
+A finding (`SEM-…`) is something the check could decide. An unknown (`UNK-…`) is something it could not decide, and is never reported as an error.
+
+| Code | Meaning |
+|---|---|
+| `SEM-DEPRECATED` | The release has withdrawn the concept. `replaced` says if it names a successor |
+| `SEM-TYPE-INCOMPATIBLE`, `SEM-ELEMENT-KIND` | The value type or the kind of element cannot hold what the concept describes |
+| `SEM-VALUE-NOT-ALLOWED`, `SEM-VALUEID-MISMATCH` | The value is not in the closed list, or its identifier names another value |
+| `SEM-DATA-TYPE-MISMATCH`, `SEM-UNIT-MISMATCH` | The definition in the model contradicts the release |
+| `SEM-CONCEPT-CONFLICT`, `SEM-CONCEPT-AMBIGUOUS`, `SEM-CONCEPT-DUPLICATE` | The model defines one identifier more than once |
+| `SEM-LANG-…`, `SEM-RANGE-…`, `SEM-LIST-…` | Languages, bounds and list entries do not fit together |
+| `UNK-NOT-IN-RELEASE` | Only the model itself defines the concept |
+| `UNK-LIST-NOT-IN-RELEASE`, `UNK-UNIT-NOT-IN-RELEASE` | The release has the concept, but not the value list or the unit identifier the model states |
+| `UNK-CONCEPT-NOT-FOUND` | Nothing defines the concept |
+| `UNK-NO-VALUE-ID` | Nothing confirms the `valueId` of an element |
+
+- Identifiers are matched exactly. Two spellings of one IRDI are two identifiers.
+- An entry of a list without a `semanticId` is checked against the concept in `semanticIdListElement`. Whether the concept is known, unambiguous and in a release is reported once, at the list. The rest is reported at each entry.
+- A concept that a list, collection or file cites for itself cannot be compared with a single value. If it has a number, date, time or boolean type, or a value list, that stays open.
+- A unit that the model states only as text is unknown, because text identifies no unit.
+- A value of more than 4,096 characters is not read as a number, date or address. What depends on it stays unknown.
+- Qualifiers, extensions and asset identifiers are checked as well. Their path ends in `@qualifiers[0]`, for example.
+- A release may list a code where the author wrote its text. So only the identifier of a value can prove that it is not allowed, and only if a release has that identifier exactly as written. Another spelling is unknown, not wrong. The same holds for units.
+- What the release leaves open is checked against the model's own definition. Such a finding has no `releaseId`, and the open point stays among the unknowns.
+- `STRING` and `STRING_TRANSLATABLE` do not contradict each other. A plain property for translatable text gives `SEM-ELEMENT-KIND` as information, because the IEC 61360 template allows it (AASc-3a-004).
+- Each list in a report has at most 5,000 entries and about 4 MB. `stats.omitted` counts the others, and such a report is never `verified`.
+- Data types of a release are used when they are among the published words, such as `Real (measure)`. Any other word leaves the type open.
+- A report has no names, definitions, units or allowed values from a release. It says which release answered, with both digests.
+- `verified` is true only if a release answered every reference and nothing stayed unknown. It says nothing about elements without a reference, or about whether a value such as `abc` is a valid number. The AAS check in the export covers the latter. Findings can still be present. Models with concepts of their own, such as most IDTA templates, are therefore not `verified`.
+
+## Reviewed mappings between dictionaries
+
+A mapping says that a concept in one dictionary corresponds to a concept in a release. People decide that. The software never derives it from names, spelling or `isCaseOf`.
+
+Set `semantic_mapping_root` to an existing private directory (mode `0700`) in addition to the release settings. Without it these routes return 404 and the check works without mappings.
+
+| Route | Permission besides `semantic:private:read` |
+|---|---|
+| `GET /api/semantic/private/mappings` | None |
+| `GET /api/semantic/private/mappings/{id}/history` | None |
+| `POST /api/semantic/private/mappings` | `semantic:private:mapping:propose` |
+| `POST /api/semantic/private/mappings/{id}/decision` | `semantic:private:mapping:review` |
+
+```json
+{"from": "0112//2///61360_7#ZZZ001#001", "to": "0112/2///61360_7#ZZZ001#001", "relation": "exact",
+ "fromRelease": null, "toRelease": {"provider": "iec_cdd", "releaseId": "<releaseId>"},
+ "justification": "Same entry, other spelling of the prefix"}
+```
+
+### Rules
+
+- Two people have to approve, and neither may be the one who proposed.
+- A decision is `approved`, `rejected` or `revoked` and needs a reason. A closed mapping stays closed. Propose it again to start over without the old approvals.
+- Both ends must exist in the active releases the mapping names, when it is proposed and at each approval. Rejecting and revoking need no release.
+- A mapping has a direction and is bound to its releases. After a new release is activated it is no longer used until it has been reviewed for that release.
+- Only `exact` mappings lend facts to a check. The finding then carries the `mappingId`.
+- A mapping never changes the model. The element keeps the identifier it has.
+- If approved mappings lead to different concepts, none is used.
+- A mapping hides nothing. If the project defines the concept itself, its own data type and value list are still checked, and what they leave open is reported. If its unit is not the one of the mapped concept, the unit is reported as unknown.
+- If an approved mapping fits a concept that no element cites, the report lists it as unused with the reason `not cited`.
+- If a release answers for the concept itself, no mapping is needed. The report then lists the mapping as unused with the reason `answered directly`.
+- An organisation can have 1,000 undecided proposals. Decide some to make room.
+
+The report lists the mappings it `used`, those it did not use with the reason, and links the model itself `stated` through `isCaseOf`. Stated links are only a reason to propose a mapping.
+
+### Storage and limits
+
+- Events are append-only and chained by hash per organisation. The chain is checked at each access. It finds accidental damage and single changes, and the organisation's mappings and private checks then answer 503 until the file is restored.
+- The chain has no secret key. Someone who can write the file can compute a new chain, and an old backup is a valid chain too. `head` in the list of mappings is the hash of the newest event. Compare it with a copy kept elsewhere.
+- If the file lacks one of its tables or triggers, it is refused for every organisation.
+- Names come from the `sub` claim. That two accounts belong to two people has to be ensured by the identity provider.
+- All tests use fictional releases. No licensed release has been checked.
+
 ## Import ECLASS GET responses
 
 The SEM5a adapter turns captured ECLASS JSON v1 single GET responses into a private release. It covers a narrow verified subset of the published schemas and makes no claim of full conformance. The reference schemas are [ECLASS_Download_JSON 1.4.2](https://app.swaggerhub.com/apis-docs/ECLASS_Standard/ECLASS_Download_JSON/1.4.2) and the shared domain [ECLASS_JSON 1.0.9](https://api.swaggerhub.com/domains/ECLASS_Standard/ECLASS_JSON/1.0.9). The units endpoint links domain version 1.0.7, which was confirmed identical to 1.0.9 for the fields used here. Confirm rights to use and store the selected content under the [ECLASS licence terms](https://eclass.eu/en/eclass-standard/licenses).

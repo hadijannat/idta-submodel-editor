@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     semantic_demo_enabled: bool = False
     semantic_releases_enabled: bool = False
     semantic_release_root: Path | None = None
+    semantic_mapping_root: Path | None = None
     semantic_online_enabled: bool = False
     semantic_online_root: Path | None = None
     semantic_prefer_iri: bool = True

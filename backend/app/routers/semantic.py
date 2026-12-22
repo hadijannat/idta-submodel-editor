@@ -10,9 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
-from app.routers import private_semantic
+from app.routers import private_mappings, private_semantic
 from app.routers.semantic_body import _fail, _NO_STORE, _strict_json, _read_limited
 from app.services.semantic.project_index import ProjectIndex
+from app.services.semantic.validate import validate
 
 
 from fastapi import APIRouter, Depends, Query
@@ -229,6 +230,28 @@ async def project_lookup(request: Request) -> Response:
     return await _lookup(env, payload)
 
 
+class _ProjectValidateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    environment: dict
+
+
+@router.post("/project/validate")
+async def project_validate(request: Request) -> Response:
+    """Check a model against the concepts it carries itself (offline only)."""
+    _require_enabled()
+    raw = await _read_limited(request, _JSON_LIMIT)
+    try:
+        environment = _ProjectValidateBody.model_validate(_strict_json(raw)).environment
+        report = await run_in_threadpool(validate, environment)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise _fail(422, "The model could not be checked.") from None
+    return Response(
+        json.dumps(report, ensure_ascii=False, separators=(",", ":")),
+        media_type="application/json",
+        headers=_NO_STORE,
+    )
+
+
 @router.post("/project/file")
 async def project_file(request: Request) -> Response:
     """Look up concepts in an uploaded AASX/XML/JSON model (raw body)."""
@@ -254,3 +277,4 @@ async def project_file(request: Request) -> Response:
 
 
 router.include_router(private_semantic.router)
+router.include_router(private_mappings.router)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 from pathlib import Path
 
 
@@ -30,12 +31,20 @@ def _finite_float(text):
 
 
 def strict_json(raw):
-    return json.loads(
+    if isinstance(raw, bytes):
+        # json.loads would let half a surrogate pair pass.
+        raw = raw.decode("utf-8-sig")
+    value = json.loads(
         raw,
         object_pairs_hook=_reject_duplicates,  # applies to nested objects too
         parse_constant=_reject_constant,  # NaN, Infinity, -Infinity
         parse_float=_finite_float,  # e.g. 1e999 -> inf
     )
+    if re.search(r"\\u[dD][89a-fA-F]", raw):
+        # Half of a surrogate pair is no character and cannot be written again.
+        # The error of the encoder is a ValueError as well.
+        json.dumps(value, ensure_ascii=False).encode("utf-8")
+    return value
 
 
 VALID_KINDS = {"property", "class", "unit", "value"}

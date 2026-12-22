@@ -30,6 +30,21 @@ Use this file to record prioritized review findings and remediation status for e
 
 **Scope** A pure function with no route or user interface. It never changes an identifier and puts no dictionary text in a report.
 
+### SEM7b · 2026-12-22
+
+**Verdict** Approved in the fourth independent review. Its two low remarks were corrected afterwards as the reviewer described and were not reviewed again.
+
+Three reviews requested changes. The first had 17 findings and one open question, the second 4 and the third 6. All were corrected.
+
+1. **Small requests with large effects (critical and high, reviews 1 to 3)** Corrected. The public check needs no token. Repeated texts, many equal findings, long language tags and invalid characters could keep it busy for 45 seconds, use 280 MB for good or end in a server error. Reports, texts and tags now have limits, and repeated findings use up the same budget. The slowest request of the third review now takes under one second.
+2. **`verified` although something was open (high, reviews 1 to 3)** Corrected. Units missing from a release, entries of a list, concepts for one value on a list or file, and a project's own data type beside a mapping now appear as unknown.
+3. **False alarms (medium, first review)** Corrected. Another spelling of a value identifier, or a unit written as text, is no longer called a contradiction.
+4. **Mappings that never took effect (medium, first review)** Corrected. A mapping names the releases of both ends, and the report says why an approved mapping was not used.
+5. **Documentation claimed too much (medium, reviews 1, 3 and 4)** Corrected. The hash chain finds damage, not a deliberate rewrite by someone who can write the file. The text also names what `verified` does not cover.
+6. **Smaller points (low, reviews 1, 2 and 4)** Corrected. They concerned status codes, control characters, names with surrounding spaces, the permission for the active release, and lists that name one concept twice.
+
+**Scope** Fictional releases only. No licensed ECLASS or IEC CDD release has been checked. The software never derives a mapping, and it cannot tell whether two accounts belong to two people.
+
 ### DS1g · 2026-12-22
 
 **Verdict** Approved in the fourth independent review. The same reviewer then confirmed one addition to the last correction. The approval covers the code and tests. The run on real connectors was checked separately.

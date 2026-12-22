@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 import copy
+import datetime
 import json
+import time
 import random
 from collections import Counter
 from pathlib import Path
@@ -221,7 +223,8 @@ def test_translatable_concept_as_plain_property_and_the_reverse():
     assert report["findings"] == [
         {
             "code": "SEM-ELEMENT-KIND",
-            "severity": "warning",
+            # AASc-3a-004 admits this type for a property.
+            "severity": "info",
             "submodelId": SM,
             "path": "p",
             "semanticId": ref(CID),
@@ -629,6 +632,225 @@ def test_p402_json_and_xml_give_the_same_report(p402):
     assert json.dumps(as_json, sort_keys=True) == json.dumps(as_xml, sort_keys=True)
 
 
+def test_attached_entries_cite_concepts_too():
+    concept = [cd(dataType="INTEGER_COUNT")]
+    good = {"type": "t", "valueType": "xs:int", "semanticId": ref(CID)}
+    wrong = {**good, "valueType": "xs:string"}
+    item = {"name": "n", "value": "v", "semanticId": ref(CID)}
+    missing = {**item, "supplementalSemanticIds": [ref("urn:x")]}
+    model = env(
+        [
+            prop("p", "xs:int", qualifiers=[good, wrong]),
+            prop("q", "xs:int", extensions=[wrong]),
+            el("Entity", "e", None, specificAssetIds=[missing], statements=[]),
+        ],
+        concept,
+    )
+    model["assetAdministrationShells"] = [
+        {
+            "id": "urn:shell",
+            "extensions": [missing],
+            "assetInformation": {"specificAssetIds": [item, missing]},
+        }
+    ]
+    report = validate(model)
+    assert [
+        (f["code"], f.get("submodelId") or f["shellId"], f["path"])
+        for f in report["findings"] + report["unknowns"]
+    ] == [
+        ("SEM-TYPE-INCOMPATIBLE", SM, "p@qualifiers[1]"),
+        ("SEM-TYPE-INCOMPATIBLE", SM, "q@extensions[0]"),
+        # A text without a declared type may or may not denote a count.
+        ("UNK-CONCEPT-NOT-FOUND", SM, "e@specificAssetIds[0]"),
+        ("UNK-NO-TYPE-RULE", SM, "e@specificAssetIds[0]"),
+        ("UNK-CONCEPT-NOT-FOUND", "urn:shell", "@extensions[0]"),
+        ("UNK-NO-TYPE-RULE", "urn:shell", "@extensions[0]"),
+        ("UNK-NO-TYPE-RULE", "urn:shell", "assetInformation@specificAssetIds[0]"),
+        ("UNK-CONCEPT-NOT-FOUND", "urn:shell", "assetInformation@specificAssetIds[1]"),
+        ("UNK-NO-TYPE-RULE", "urn:shell", "assetInformation@specificAssetIds[1]"),
+    ]
+    for broken in (
+        {"qualifiers": {}},
+        {"extensions": [1]},
+        {"qualifiers": [{**good, "supplementalSemanticIds": [None]}]},
+        {"qualifiers": [{**good, "value": 5}]},
+    ):
+        with pytest.raises(ValueError):
+            validate(env([prop(**broken)]))
+    for shell in ({}, {"id": "s", "assetInformation": []}, 5):
+        with pytest.raises(ValueError):
+            validate({"assetAdministrationShells": [shell]})
+
+
+LISTED = {"valueReferencePairs": [{"value": "a", "valueId": ref("urn:a")}]}
+
+
+def test_closed_lists_are_checked_wherever_a_value_is_stated():
+    concept = [cd(dataType="STRING", valueList=LISTED)]
+    typed = {"type": "t", "valueType": "xs:string", "semanticId": ref(CID)}
+    good, bad = {**typed, "value": "a"}, {**typed, "value": "b"}
+    model = env([prop("p", value="a", qualifiers=[good, bad])], concept)
+    assert both(validate(model)) == (["SEM-VALUE-NOT-ALLOWED"], [])
+    bare = {"name": "n", "value": "b", "semanticId": ref(CID)}
+    model = env([prop("p", value="a", extensions=[bare])], concept)
+    assert both(validate(model)) == ([], ["UNK-NO-VALUE-RULE"])
+    text = [{"language": "en", "text": "b"}]
+    model = env([el("MultiLanguageProperty", "m", value=text)], concept)
+    assert both(validate(model)) == ([], ["UNK-NO-VALUE-RULE"])
+
+
+RED, BLUE, GREEN = "urn:red", "urn:blue", "urn:green"
+
+
+@pytest.mark.parametrize(
+    "listed,value,given,expected",
+    [
+        # The text matches no entry: only a known, unlisted identifier refutes it.
+        ([("red", RED)], "x", [GREEN], "SEM-VALUE-NOT-ALLOWED"),
+        ([("red", RED)], "x", ["urn:unknown"], "UNK-NO-VALUE-RULE"),
+        ([("red", RED)], "x", None, "UNK-NO-VALUE-RULE"),
+        ([("red", RED)], "x", [CID], "UNK-NO-VALUE-RULE"),
+        ([("red", RED)], "x", [RED], "UNK-NO-VALUE-RULE"),
+        ([("red", RED), ("blue", None)], "x", [GREEN], "UNK-NO-VALUE-RULE"),
+        # The text matches, but the identifier is another one.
+        ([("red", RED), ("blue", BLUE)], "red", [BLUE], "SEM-VALUEID-MISMATCH"),
+        ([("red", RED)], "red", [GREEN], "SEM-VALUEID-MISMATCH"),
+        ([("red", RED)], "red", ["urn:unknown"], "UNK-NO-VALUE-ID"),
+        ([("red", RED)], "red", [CID], "UNK-NO-VALUE-ID"),
+        ([("red", RED)], "red", [GREEN, "more"], "UNK-NO-VALUE-ID"),
+        ([("red", None)], "red", [GREEN], "UNK-NO-VALUE-ID"),
+        ([("red", CID)], "red", [GREEN], "UNK-NO-VALUE-ID"),
+        ([("red", RED)], "red", [RED], None),
+    ],
+)
+def test_what_an_identifier_says_about_a_dictionary_value(
+    listed, value, given, expected
+):
+    allowed = tuple((text, i and ref(i)) for text, i in listed)
+    facts = ConceptFacts("STRING", allowed=allowed, refuted_by_id=True, release="r")
+    element = prop(value=value)
+    if given is not None:
+        element["valueId"] = ref(given[0])
+        element["valueId"]["keys"] += [
+            {"type": "FragmentReference", "value": more} for more in given[1:]
+        ]
+    report = validate(
+        env([element]),
+        lambda identifier: facts if identifier == CID else None,
+        (),
+        exists=lambda identifier: identifier in (CID, RED, BLUE, GREEN),
+    )
+    found = codes(report["findings"]) + codes(report["unknowns"])
+    assert found == ([expected] if expected else [])
+
+
+def test_a_code_that_may_be_another_entry_leaves_its_identifier_open():
+    pairs = [{"value": "01", "valueId": ref(RED)}, {"value": "1", "valueId": ref(BLUE)}]
+    own = cd(dataType="STRING", valueList={"valueReferencePairs": pairs})
+    element = prop(value_type="xs:int", value="1", valueId=ref(RED))
+    findings, unknowns = both(validate(env([element], [own])))
+    assert findings == [] and "UNK-NO-VALUE-ID" in unknowns
+
+
+def test_extensions_of_a_concept_are_checked_too():
+    wrong = {"name": "n", "valueType": "xs:string", "semanticId": ref(CID)}
+    concept = {**cd(dataType="INTEGER_COUNT"), "extensions": [wrong]}
+    (finding,) = validate(env([], [concept]))["findings"]
+    assert finding["code"] == "SEM-TYPE-INCOMPATIBLE"
+    assert (finding["conceptId"], finding["path"]) == (CID, "@extensions[0]")
+
+
+@pytest.mark.parametrize(
+    "value_type,data_type,listed,value,expected",
+    [
+        ("xs:double", "REAL_MEASURE", "1.0", "1", ([], [])),
+        ("xs:int", "INTEGER_COUNT", "01", "1", ([], [])),
+        ("xs:int", "INTEGER_COUNT", "2", "1", (["SEM-VALUE-NOT-ALLOWED"], [])),
+        # Two codes that one number type reads as the same number.
+        (
+            "xs:int",
+            "STRING",
+            "01",
+            "1",
+            ([], ["UNK-NO-TYPE-RULE", "UNK-NO-VALUE-RULE"]),
+        ),
+        ("xs:string", "STRING", "01", "1", (["SEM-VALUE-NOT-ALLOWED"], [])),
+        ("xs:dateTime", "TIMESTAMP", "2026-01-01T00:00:00Z", None, ([], [])),
+        (
+            "xs:dateTime",
+            "TIMESTAMP",
+            "2026-01-01T00:00:00Z",
+            "2026-01-01T01:00:00+01:00",
+            ([], ["UNK-NO-VALUE-RULE"]),
+        ),
+    ],
+)
+def test_one_value_in_several_forms(value_type, data_type, listed, value, expected):
+    pairs = {"valueReferencePairs": [{"value": listed, "valueId": ref("urn:v")}]}
+    more = {} if value is None else {"value": value}
+    model = env(
+        [prop("p", value_type, **more)], [cd(dataType=data_type, valueList=pairs)]
+    )
+    assert both(validate(model)) == expected
+
+
+def test_a_report_stays_small_and_says_what_it_leaves_out(monkeypatch):
+    monkeypatch.setattr(validate_module, "ROOM", 20_000)
+    wide = "x" * 200
+    model = env(
+        [prop(f"{wide}{i}", "xs:string") for i in range(500)],
+        [cd(dataType="INTEGER_COUNT")],
+    )
+    report = validate(model)
+    size = len(json.dumps(report["findings"], ensure_ascii=False))
+    assert 0 < size < 25_000
+    assert len(report["findings"]) + report["stats"]["omitted"] == 500
+    # An idShort of any length is not repeated: the position names the element.
+    (finding,) = validate(
+        env([prop("y" * 5000, "xs:string")], [cd(dataType="INTEGER_COUNT")])
+    )["findings"]
+    assert len(finding["path"]) < 50
+    for part in ("submodels", "conceptDescriptions"):
+        with pytest.raises(ValueError, match="oversized"):
+            validate({part: [{"id": "x" * 5000}]})
+
+
+def test_a_report_with_omissions_is_not_verified(monkeypatch):
+    model = env([prop(f"p{i}", "xs:string") for i in range(3)])
+    facts = ConceptFacts(data_type="INTEGER_COUNT", release="r")
+    assert validate(model, lambda _: facts, ())["verified"]
+    monkeypatch.setattr(validate_module, "LIMIT", 2)
+    report = validate(model, lambda _: facts, ())
+    assert len(report["findings"]) == 2 and report["stats"]["omitted"] == 1
+    assert report["unknowns"] == [] and not report["verified"]
+
+
+def test_work_grows_with_the_model_and_not_with_its_square(monkeypatch):
+    # Reading a value is what the former version did once per entry and element.
+    read = []
+    real = validate_module._parse
+
+    def counting(*args):
+        read.append(args)
+        return real(*args)
+
+    monkeypatch.setattr(validate_module, "_parse", counting)
+    pairs = {"valueReferencePairs": [{"value": str(i)} for i in range(400)]}
+    elements = [prop(f"p{i}", "xs:int", value="-1") for i in range(400)]
+    validate(env(elements, [cd(dataType="INTEGER_COUNT", valueList=pairs)]))
+    assert 0 < len(read) < 3000
+    # One list read as three types counts three times.
+    monkeypatch.setattr(validate_module, "MAX_ENTRIES", 1000)
+    mixed = [prop(t[3:], t, value="1") for t in ("xs:int", "xs:long", "xs:double")]
+    listed = cd(dataType="INTEGER_COUNT", valueList=pairs)
+    validate(env(mixed[:2], [listed]))
+    with pytest.raises(ValueError, match="too many"):
+        validate(env(mixed, [listed]))
+    monkeypatch.setattr(validate_module, "MAX_CONCEPTS", 2)
+    with pytest.raises(ValueError, match="too many"):
+        validate(env([], [cd(f"urn:{i}") for i in range(3)]))
+
+
 def test_p402_report(p402):
     report = validate(p402[0])
     assert report["verified"] is False
@@ -636,11 +858,19 @@ def test_p402_report(p402):
     # concept that states STRING. That is official content, so nothing fires.
     assert report["findings"] == []
     assert Counter(codes(report["unknowns"])) == {
-        "UNK-CONCEPT-NOT-FOUND": 38,
+        "UNK-CONCEPT-NOT-FOUND": 38 + 20,
         "UNK-NO-DATA-TYPE": 11,
     }
+    # The 20 are the concepts of qualifiers, none of which the file defines.
+    attached = [u for u in report["unknowns"] if "@qualifiers[" in u["path"]]
+    assert codes(attached) == ["UNK-CONCEPT-NOT-FOUND"] * 20
     stats = report["stats"]
-    assert stats == {"elements": 82, "references": 123, "resolved": 85, "omitted": 0}
+    assert stats == {
+        "elements": 82,
+        "references": 123 + 20,
+        "resolved": 85,
+        "omitted": 0,
+    }
     unresolved = [u for u in report["unknowns"] if u["code"] in REFERENCE_UNKNOWNS]
     assert stats["references"] - stats["resolved"] == len(unresolved)
     keys = [
@@ -654,9 +884,9 @@ def test_p402_every_element_has_its_own_path(p402, monkeypatch):
     seen = []
     node = validate_module._Walk.node
 
-    def record(self, element, at, model_type):
+    def record(self, element, at, *rest):
         seen.append(at)
-        node(self, element, at, model_type)
+        node(self, element, at, *rest)
 
     monkeypatch.setattr(validate_module._Walk, "node", record)
     assert validate(p402[0])["stats"]["elements"] == 82
@@ -677,3 +907,160 @@ def test_p402_witnesses_stay_as_modelled(p402):
         # xs:anyURI on a STRING concept is compatible.
         for tail in ("CBA055", "CBA056", "CBA057", "CBA032"):
             assert _cited(report, f"0112//2///61360_7#{tail}#001") == []
+
+
+def listing(children, **more):
+    fields = {"typeValueListElement": "Property", "valueTypeListElement": "xs:string"}
+    return el("SubmodelElementList", "l", sid=None, value=children, **fields, **more)
+
+
+def test_an_entry_of_a_list_has_the_concept_the_list_names():
+    concept = cd(
+        "urn:c",
+        dataType="STRING",
+        valueList={"valueReferencePairs": [{"value": "red"}]},
+    )
+    child = {"modelType": "Property", "valueType": "xs:string", "value": "purple"}
+    named = listing([child], semanticIdListElement=ref("urn:c"))
+    report = validate(env([named], [concept]))
+    assert [(f["code"], f["path"]) for f in report["findings"]] == [
+        ("SEM-VALUE-NOT-ALLOWED", "l[0]")
+    ]
+    # A concept of its own is the one that counts.
+    other = listing(
+        [child | {"semanticId": ref("urn:d")}], semanticIdListElement=ref("urn:c")
+    )
+    report = validate(env([other], [concept, cd("urn:d", dataType="STRING")]))
+    assert codes(report["findings"]) == ["SEM-LIST-SEMID-MISMATCH"]
+    # What is unknown about the concept is said once, not for every entry.
+    unknown = listing([child] * 3, semanticIdListElement=ref("urn:none"))
+    report = validate(env([unknown]))
+    assert codes(report["unknowns"]) == ["UNK-CONCEPT-NOT-FOUND"]
+    # Several keys do not name one concept.
+    keys = ref("urn:c")["keys"] * 2
+    several = listing([child], semanticIdListElement={**ref("urn:c"), "keys": keys})
+    report = validate(env([several], [concept]))
+    assert not report["findings"]
+
+
+@pytest.mark.parametrize("name", ["valueId", "semanticId", "semanticIdListElement"])
+@pytest.mark.parametrize(
+    "keys", [[{"value": "z"}] * 257, [{"value": "z" * 4097}]], ids=["many", "long"]
+)
+def test_a_reference_of_impossible_size_is_refused(name, keys):
+    huge = {"type": "ExternalReference", "keys": keys}
+    element = listing([]) | {name: huge}
+    with pytest.raises(ValueError, match="too many keys|oversized reference"):
+        validate(env([element]))
+
+
+def test_a_very_long_literal_is_left_open():
+    """The pattern of an address needs more than a hundred bytes per character."""
+    long = "a" * 4097
+    report = validate(
+        env([el("Range", "r", sid=None, valueType="xs:anyURI", min=long)])
+    )
+    assert not report["findings"]
+    assert codes(report["unknowns"]) == ["UNK-NO-RANGE-RULE"]
+    listed = {"valueReferencePairs": [{"value": "1"}, {"value": "1" * 4098}]}
+    concept = cd("urn:c", dataType="REAL_COUNT", valueList=listed)
+    for value, found, unknown in (
+        ("1" * 4097, [], ["UNK-NO-VALUE-RULE"]),
+        ("1" * 4098, [], []),
+        ("1.0", [], []),
+        ("2", [], ["UNK-NO-VALUE-RULE"]),
+    ):
+        report = validate(
+            env([prop("p", "xs:decimal", sid="urn:c", value=value)], [concept])
+        )
+        assert codes(report["findings"]) == found, value[:9]
+        assert codes(report["unknowns"]) == unknown, value[:9]
+
+
+def test_a_very_long_value_is_not_called_wrong():
+    concept = cd(
+        dataType="REAL_COUNT", valueList={"valueReferencePairs": [{"value": "1"}]}
+    )
+    report = validate(env([prop("p", "xs:decimal", value="1" * 4097)], [concept]))
+    assert both(report) == ([], ["UNK-NO-VALUE-RULE"])
+
+
+def test_a_listed_date_with_the_wrong_identifier_is_a_contradiction():
+    day = "2026-01-01T00:00:00Z"
+    pairs = [
+        {"value": day, "valueId": ref("urn:a")},
+        {"value": "2026-01-02T00:00:00Z", "valueId": ref("urn:b")},
+    ]
+    more = {"value": day, "valueId": ref("urn:b")}
+    for listed, expected in (
+        (pairs[:1], ["SEM-VALUEID-MISMATCH"]),
+        (pairs, []),  # the other entry may denote the same time
+    ):
+        concept = cd(dataType="TIMESTAMP", valueList={"valueReferencePairs": listed})
+        report = validate(env([prop("p", "xs:dateTime", **more)], [concept]))
+        assert codes(report["findings"]) == expected
+
+
+def test_a_repeated_reference_is_checked_once(monkeypatch):
+    calls = []
+    real = validate_module._Walk.concept
+    monkeypatch.setattr(
+        validate_module._Walk,
+        "concept",
+        lambda self, *rest: calls.append(1) or real(self, *rest),
+    )
+    element = prop("p", sid="urn:c", supplementalSemanticIds=[ref("urn:c")] * 500)
+    report = validate(env([element], [cd("urn:c", dataType="STRING")]))
+    assert len(calls) == 1 and report["stats"]["references"] == 501
+
+
+@pytest.mark.parametrize("case", ["dates", "ids", "keys", "value"])
+def test_the_work_grows_with_the_input_and_no_faster(case):
+    """Each of these took from 38 to 80 seconds for a body below the limit."""
+
+    def body(n):
+        value, more, pairs = "a", {}, [{"value": "a"}]
+        if case == "dates":
+            first = datetime.date(1000, 1, 1)
+            days = [first + datetime.timedelta(i) for i in range(n)]
+            value, pairs = "2024-01-01", [{"value": str(d)} for d in days]
+        elif case == "ids":
+            pairs = [{"value": "a", "valueId": ref(f"urn:{i}")} for i in range(n)]
+            more["valueId"] = ref("urn:z")
+        else:
+            value = "a" if case == "keys" else "x" * n * 50
+            ids = [ref("urn:c")] * (n * 2)
+            more = {"supplementalSemanticIds": ids, "valueId": ref("urn:z")}
+        concept = cd("urn:c", valueList={"valueReferencePairs": pairs})
+        kind = "xs:date" if case == "dates" else "xs:string"
+        count = n if case in ("dates", "ids") else 1
+        items = [prop("p", kind, sid="urn:c", value=value, **more)] * count
+        return env(items, [concept])
+
+    def seconds(n):
+        given = body(n)
+        start = time.process_time()
+        validate(given)
+        return time.process_time() - start
+
+    seconds(200)
+    # Eight times the input: 64 times the work if it were quadratic.
+    small, large = min(seconds(1500) for _ in range(3)), seconds(12000)
+    assert large < 25 * max(small, 0.01)
+
+
+def test_repeated_findings_use_up_the_room():
+    """190 collections deep, one path has 48,000 characters. This took 25 s."""
+    items = [{"modelType": "X", "idShort": "p"}] * 60_000
+    for _ in range(190):
+        items = [el("SubmodelElementCollection", "n" * 256, sid=None, value=items)]
+    start = time.process_time()
+    report = validate(env(items))
+    assert len(report["unknowns"]) == 1 and report["stats"]["omitted"] > 50_000
+    assert time.process_time() - start < 5
+
+
+def test_an_impossible_language_tag_is_refused():
+    texts = [{"language": "x" + "-a" * 4096, "text": "t"}]
+    with pytest.raises(ValueError, match="oversized language"):
+        validate(env([el("MultiLanguageProperty", "m", value=texts)]))
