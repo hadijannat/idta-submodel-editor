@@ -281,6 +281,18 @@ def test_the_store_knows_what_the_repository_should_hold(shop):
     assert standing() == (A, [])
 
 
+def test_an_attempt_that_wrote_nothing_puts_nothing_back(shop):
+    shop.done(shop.submit(0))
+    second = shop.submit(1, replaces=A)
+    k = C.claim(shop.store, "alpha", second, "w", EPOCH, shop.at)
+    k.start(shop.at)
+    k.release(shop.at)
+    # The next attempt is refused before it touches the repository.
+    k = C.claim(shop.store, "alpha", second, "w", EPOCH, shop.at)
+    k.block(shop.at, "conflict")
+    assert O.standing(shop.store, "alpha", A) == (A, [B])
+
+
 def forge(shop, kind, change=None, why=None, state=None):
     """Write a second attempt that no function would, with a matching event."""
     found = O.history(shop.store, "alpha", A)["operations"]

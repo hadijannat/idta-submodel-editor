@@ -56,6 +56,17 @@ Notes:
 - Running Keycloak via compose profile does not by itself enforce auth.
 - Keycloak host port defaults to `8081` (`KEYCLOAK_HOST_PORT`) to avoid frontend collisions on `8080`.
 
+### Exchange with a Buyer
+
+| Variable | Description | Default |
+|---|---|---|
+| `EXCHANGE_ENABLED` | Offer the exchange in Supplier Studio. Needs OIDC and all values below | `false` |
+| `EXCHANGE_ROOT` | Existing private folder (mode `0700`) shared with the worker | unset |
+| `EXCHANGE_PROVIDER` | Participant that provides the product | unset |
+| `EXCHANGE_RECIPIENT` | Participant that receives it | unset |
+
+See [Exchange with a Buyer](../features/supplier-exchange.md).
+
 ### Semantic Lookup
 
 | Variable | Description | Default |

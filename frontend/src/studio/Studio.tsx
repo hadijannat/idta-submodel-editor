@@ -19,6 +19,8 @@ import { OpenDialog } from './OpenDialog';
 import { Language } from './locale';
 import { attachTemplate, createDraft, currentCitations, duplicate, keyFor } from './model';
 import Review from './Review';
+import Exchange, { type Candidate } from './exchange/Exchange';
+import { useLogin } from './exchange/useExchange';
 import { BatchDialog } from './BatchDialog';
 import { dialogTrigger } from './dialogTrigger';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
@@ -43,11 +45,14 @@ type Dialog =
   | 'datasheet'
   | 'delete'
   | 'batch'
+  | 'exchange'
   | 'help'
   | null;
 
 export default function Studio() {
   const [dialog, setDialog] = useState<Dialog>(null);
+  const access = useLogin();
+  const [candidate, setCandidate] = useState<Candidate>();
   const [batchIds, setBatchIds] = useState<ReadonlySet<string>>();
   const [preferred, setPreferred] = useState<Code>();
   const [pendingBuyer, setPendingBuyer] = useState<Buyer | null>(null);
@@ -387,6 +392,16 @@ export default function Studio() {
               <Icon name="globe" size={16} />
               {prefs.locale.toUpperCase()}
             </button>
+            {access.login && (
+              <Control
+                icon="link"
+                title={t('Exchange with a buyer', 'Austausch mit einem Kunden')}
+                onClick={dialogTrigger(() => {
+                  setCandidate(undefined);
+                  open('exchange');
+                })}
+              />
+            )}
             <Control
               icon="help"
               title={t('Help and sources', 'Hilfe und Quellen')}
@@ -673,7 +688,18 @@ export default function Studio() {
             definitions={() => open('definitions')}
             buyer={() => open('buyer')}
             mutate={mutate}
+            exchange={
+              access.login
+                ? (checked) => {
+                    setCandidate(checked);
+                    open('exchange');
+                  }
+                : undefined
+            }
           />
+        )}
+        {dialog === 'exchange' && access.login && (
+          <Exchange access={access} candidate={candidate} close={close} />
         )}
         {draft && dialog === 'history' && <History draft={draft} close={close} />}
         {draft && (dialog === 'inspect' || dialog === 'definitions') && (

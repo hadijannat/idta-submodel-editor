@@ -95,6 +95,7 @@ async def _authenticate(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None,
     validator: OIDCValidator | None,
+    needed: str = _READ,
 ) -> Principal:
     if request.query_params:
         raise _fail(400, "Invalid request.")
@@ -115,7 +116,7 @@ async def _authenticate(
         or exp <= int(time.time())
         or not isinstance(perms, list)
         or not all(isinstance(p, str) for p in perms)
-        or _READ not in perms
+        or needed not in perms
     ):
         raise _fail(403, "Forbidden.")
     try:

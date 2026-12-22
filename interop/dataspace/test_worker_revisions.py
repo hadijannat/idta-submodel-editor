@@ -13,7 +13,7 @@ import pytest
 import registry as G
 import repository as R
 import worker as W
-from app.services.exchange import claims, operations
+from app.services.exchange import claims, operations, progress
 from app.services.exchange.store import Conflict
 from inspection import claims as evidence
 from test_receipt import _load
@@ -384,6 +384,114 @@ def test_an_approval_has_to_name_the_shell_of_the_package(pair):
         (o["outcome"], o.get("error")) for o in out
     ]
     assert shop.stored(b)
+
+
+@pytest.mark.parametrize("name", ["provider", "recipient", "policy"])
+def test_an_approval_for_other_terms_changes_nothing(pair, name):
+    shop, a, b = pair
+    c, t = shop.make(postcode("10115")), shop.services.repository
+    before = copy.deepcopy((t.db, t.files))
+    shop.submit(c, b["revision"], terms={**W.TERMS, name: "other"})
+    out = [o for o in work(shop) if o and o.get("error")]
+    assert [(o["kind"], o["outcome"], o["error"]) for o in out] == [
+        ("store", "conflict", "The approval is for other terms.")
+    ]
+    assert (t.db, t.files) == before
+    assert not shop.found(c)
+
+
+def test_other_terms_after_a_write_began_do_not_hide_the_loss(shop, monkeypatch):
+    a = shop.first
+    shop.upto("withdraw")
+    b = shop.make(postcode("52070"))
+    shop.submit(b, a["revision"], terms=dict(W.TERMS))
+    t = shop.services.repository
+    t.changes.clear()
+    t.kill = 2
+    with pytest.raises(Killed):
+        shop.tick()
+    t.kill = None
+    shop.clock += 4000
+    monkeypatch.setitem(W.TERMS, "recipient", "someone else")
+    assert shop.tick()["outcome"] == "conflict"
+
+    def stored(pins):
+        found = progress.progress(shop.store, ORG, pins["revision"])
+        return found["stages"][0]["state"]
+
+    assert not shop.stored(a) and (stored(a), stored(b)) == ("lost", "failed")
+    # The next approval repairs it.
+    shop.submit(a, b["revision"], terms=dict(W.TERMS))
+    shop.run("store")
+    assert shop.stored(a) and stored(a) == "confirmed"
+
+
+@pytest.mark.parametrize("kill", [2, MAIN + 1])
+@pytest.mark.parametrize("then", ["refused", "restart", "withdraw"])
+def test_an_older_confirmation_does_not_hide_a_later_refusal(
+    shop, monkeypatch, kill, then
+):
+    a = shop.first
+    shop.upto("withdraw")
+    b, c = shop.make(postcode("52070")), shop.make(postcode("52071"))
+    terms = dict(W.TERMS)
+    shop.submit(b, a["revision"], terms=terms)
+    t = shop.services.repository
+    t.changes.clear()
+    t.kill = kill
+    with pytest.raises(Killed):
+        shop.tick()
+    t.kill = None
+    shop.clock += 1900
+
+    def stored():
+        found = progress.progress(shop.store, ORG, a["revision"])
+        return found["stages"][0]["state"]
+
+    # The first one again. The repository refuses it, so it is not there.
+    shop.submit(a, b["revision"], terms=terms)
+    raw, real = shop.products[a["revision"]], t.upload
+    with monkeypatch.context() as m:
+        m.setattr(t, "upload", lambda got: 400 if got == raw else real(got))
+        assert shop.tick()["outcome"] == "conflict"
+    assert not shop.stored(a) and stored() == "failed"
+
+    # Once more, but another decision comes before that step runs.
+    shop.submit(a, b["revision"], terms=terms)
+    if then == "withdraw":
+        shop.stop(a)
+    else:
+        shop.submit(c, a["revision"], terms=terms)
+    assert not shop.stored(a) and stored() == "failed"
+    if then == "refused":
+        with monkeypatch.context() as m:
+            m.setitem(W.TERMS, "recipient", "someone else")
+            assert shop.tick()["outcome"] == "conflict"
+    elif then == "restart":
+        operations.open_epoch(shop.store, ORG, NEXT, {"x": 1}, shop.clock)
+        shop.life = NEXT
+    else:
+        shop.clock += 1
+        shop.tick()
+    assert not shop.stored(a) and stored() == "failed"
+
+
+def test_an_approval_for_these_terms_is_carried_out(shop):
+    pins = shop.make(postcode("10115"))
+    shop.submit(pins, shop.first["revision"], terms=dict(W.TERMS))
+    out = work(shop)
+    assert "conflict" not in [o["outcome"] for o in out if o]
+    assert shop.stored(pins) and shop.found(pins)
+
+
+def test_the_offer_follows_the_newest_approval(shop, monkeypatch):
+    shop.run("store", "discover")
+    monkeypatch.setitem(W.TERMS, "recipient", "someone else")
+    store = operations.history(shop.store, ORG, shop.revision)["operations"][0]
+    monkeypatch.setitem(store["intent"]["approval"], "terms", {})
+    monkeypatch.setattr(W.Work, "steps", lambda self: [store])
+    out = shop.tick()
+    assert (out["kind"], out["outcome"]) == ("offer", "conflict")
 
 
 def test_a_withdrawn_revision_is_not_brought_back(pair):

@@ -193,6 +193,11 @@ needs the test of requirement VAL-2.
 | FE-DS-4 | Withdraw offers, show affected rights and report a fresh denial test. Explain that previously delivered copies remain with the buyer | ADR-006 | DS-R4 |
 | FE-DS-5 | Label simulations on every screen and receipt. Disable unverified actions with an explanation. No real credentials or recipients in sandbox | ADR-006 | DS-R2, DS-R5 |
 
+The first version is described in [Exchange with a Buyer](../features/supplier-exchange.md).
+Two points are open. Policy Builder cannot yet change the terms, because one
+recipient policy is qualified. The result of the denial test is in the evidence
+of the withdrawal, without a screen of its own.
+
 Test keyboard and screen-reader access, reload during transfer, revoked roles,
 a denied identity, changed terms and a missing receipt. Keep the existing
 Classic sandbox separate. Local authoring makes no connector requests.

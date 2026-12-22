@@ -381,7 +381,28 @@ So access ends at the supplier's file, not at the connector. A connector that sa
 - If the successor of a withdrawn revision cannot be held, the withdrawn package is put back into the repository. Its registration and offer stay withdrawn.
 - If a revision is withdrawn while it is being brought back, the place may stay empty or half filled. Approve the revision that should stand there once more.
 - The service may carry out a request after the lease has run out. The worker then finds the difference at its next check, but not before.
-- The approval is recorded, not authenticated. Roles and separate approvers belong to DS4.
+- The worker trusts the approval it finds in the store. Studio signs people in and requires a second person (see DS2). Anyone who can write to the private folder can bypass that.
+
+## DS2 Studio workflow
+
+Studio records proposals and decisions in the same private folder the worker uses. It never contacts a connector. A decision becomes an approved `store` operation, and the worker carries it out.
+
+- The proposal binds the product, the order, the shell, the revision it replaces, the parties and the policy. The worker refuses an approval for other parties or another policy, before it stores and before it offers.
+- An approval that was recorded but not handed over, for example after a crash, can be carried out again without a new decision.
+- The first start of the worker registers both connectors. Until then approvals wait.
+
+### Verification
+
+`studio_stand.py` serves the built Studio, the application and a small sign-in service with three made-up people. Its simulated worker reports each step as done, so it tests the workflow and not the exchange:
+
+    cd frontend && npm ci && npm run build
+    PYTHON=/path/to/python npx playwright test -c playwright.exchange.config.ts
+
+`qualify_studio.py` runs the same browser scenario against the real connectors, repository and registry of this lab:
+
+    PYTHONPATH=$PWD/backend python interop/dataspace/qualify_studio.py --kit /path/to/kit --output /absolute/new.json
+
+The sign-in service is for these tests only. It has no passwords.
 
 ## Named gates
 

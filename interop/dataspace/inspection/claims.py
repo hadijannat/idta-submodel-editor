@@ -4,6 +4,7 @@
 import hashlib
 import json
 import re
+from typing import Any
 
 WHEEL = "c26133b5070757665ef211902a3341c8f7f068f96181bd877157b8005bb20228"
 POLICY = "recipient-equality/1"
@@ -95,14 +96,14 @@ def snapshot(order: bytes, product: bytes, report: dict) -> dict:
     require(isinstance(report, dict), "report")
     _walk(report)
     require(report.get("passed") is True, "passed")
-    r = report.get("reader")
+    r: Any = report.get("reader")
     require(isinstance(r, dict), "reader")
     require(r.get("status") == "passed", "reader status")
     require(r.get("modelMatches") is True, "reader model")
     require(r.get("identifiersMatch") is True, "reader ids")
     require(r.get("attachmentsMatch") is True, "reader files")
     require(r.get("firstDifference") is None, "reader difference")
-    o = report.get("original")
+    o: Any = report.get("original")
     require(isinstance(o, dict), "original")
     require(o.get("sha256") == sha(order) and o.get("size") == len(order), "original")
     require(report.get("requestMatch") == "bare", "requestMatch")
@@ -125,16 +126,16 @@ def snapshot(order: bytes, product: bytes, report: dict) -> dict:
         isinstance(by, dict) and by.get("format") == fmt and by.get("target") == tgt,
         "expected format/target",
     )
-    ts = report.get("templateSources")
+    ts: Any = report.get("templateSources")
     require(isinstance(ts, list) and ts, "templates")
-    nums = report.get("templates")
+    nums: Any = report.get("templates")
     require(isinstance(nums, list) and len(nums) == len(ts), "template list")
     for n, t in zip(nums, ts):
         require(isinstance(t, dict) and t.get("number") == n, "template number")
         require(isinstance(t.get("version"), str) and t["version"], "template version")
         require(_hex(t.get("sha256")), "template sha")
         require(_int(t.get("submodel")), "template index")
-    parts = report.get("parts")
+    parts: Any = report.get("parts")
     require(isinstance(parts, list), "parts")
     seen = set()
     for p in parts:
@@ -147,7 +148,7 @@ def snapshot(order: bytes, product: bytes, report: dict) -> dict:
         require(_int(p.get("size")), "part size")
         require(_hex(p.get("sha256")), "part sha")
     require(r.get("attachments") == len(parts), "reader attachments")
-    iss = report.get("issues")
+    iss: Any = report.get("issues")
     require(isinstance(iss, list), "issues")
     for x in iss:
         require(isinstance(x, dict) and x.get("severity") == "warning", "issue")

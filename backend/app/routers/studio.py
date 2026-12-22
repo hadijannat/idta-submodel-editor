@@ -49,6 +49,16 @@ def read_model_file(data: bytes, fmt: str, target: str):
         raise ValueError("The file could not be read as a supported model.") from None
 
 
+def inspect_for_exchange(data: bytes, original: bytes) -> tuple[dict, list[str]]:
+    """The receipt check of a product, and its shells; for the exchange routes."""
+    try:
+        report = inspect_receipt(data, "aasx", original)
+        found = read_product(data, "aasx", report["target"]).environment
+    except StudioError as exc:
+        raise ValueError(str(exc)) from None
+    return report, [s["id"] for s in found["assetAdministrationShells"]]
+
+
 @router.get("/templates")
 def templates(guides: releases.Version = "v1") -> dict[str, dict]:
     """Return only the guides supported by the requested client version."""

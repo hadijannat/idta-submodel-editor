@@ -49,6 +49,9 @@ SETTLE = 65 + operations.SKEW + 25
 # Longer than the default for steps that read a whole repository or run containers.
 TTL = {"store": 600, "inspect": 600}
 
+# What `offers` publishes. An approval for anything else is not carried out.
+TERMS = {"provider": "supplier", "recipient": "buyer", "policy": evidence.POLICY}
+
 NEGOTIATIONS, TRANSFERS = agreements._NEG, transfers._TP
 PATHS = {"negotiate": NEGOTIATIONS, "transfer": TRANSFERS}
 OVER = agreements.OVER
@@ -203,7 +206,16 @@ def _identifiers(blobs, org, digest, target):
     return frozenset(k for k in routes if k[0] != repository.CONCEPTS)
 
 
+def _approved(w):
+    """Refuse an approval that a person gave for other participants or another policy."""
+    *_, newest = (s for s in w.steps() if s["kind"] == "store")
+    # Approvals from before the Studio workflow name no terms.
+    if newest["intent"]["approval"].get("terms", TERMS) != TERMS:
+        raise repository.Unfaithful("The approval is for other terms.")
+
+
 def _store(w):
+    _approved(w)
     get, org = w.site.blobs.get, w.site.org
     former = {
         p["revision"]: (get(org, p["productSha256"]), p["target"])
@@ -253,6 +265,7 @@ def _discover(w):
 
 
 def _offer(w):
+    _approved(w)
     w.connectors.check()
     delivery.stage(w.site.root, w.revision, w.product, w.blob("productSha256"))
     return offers.offer(w.connectors, w.revision, w.product)
@@ -609,15 +622,16 @@ def tick(site, owner):
 
 
 def adopt(site):
-    """Start a new connector lifetime after a restart lost the old one's state.
+    """Register the connectors, or their new lifetime after a restart lost their state.
 
     Refused while either connector still holds something of ours: work closed here is
     never reconciled again, and a half-restarted pair cannot start a clean exchange.
     """
     life = site.epoch()
     with site.store.tx(False) as c:
-        if operations.current_epoch(c, site.org) in (None, life):
-            return []
+        known = operations.current_epoch(c, site.org)
+    if known == life:
+        return []
     t = site.connectors
     for role in ("supplier", "buyer"):
         for path in (NEGOTIATIONS, TRANSFERS):
@@ -626,5 +640,9 @@ def adopt(site):
     _need(not any(x["@id"].startswith("offer-") for x in offered), "offer still live")
     _need(site.epoch() == life, "connectors restarted again")
     return operations.open_epoch(
-        site.store, site.org, life, {"observed": "connector-restart"}, site.now()
+        site.store,
+        site.org,
+        life,
+        {"observed": "connector-restart" if known else "connector-start"},
+        site.now(),
     )

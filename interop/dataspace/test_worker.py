@@ -5,6 +5,7 @@ import inspect
 import re
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -569,6 +570,18 @@ def test_nothing_runs_against_a_new_connector_until_it_is_adopted(lab):
     ]
     assert lab.states()["negotiate"] == "remote_lost"
     assert W.adopt(lab.site) == []
+
+
+def test_the_first_start_registers_the_connectors(tmp_path, lab):
+    (tmp_path / "new").mkdir(mode=0o700)
+    site = replace(lab.site, store=Store(tmp_path / "new"))
+    lab.far.lists["supplier", W.TRANSFERS] = [{"assetId": "studio-old"}]
+    with pytest.raises(OfferError, match="still holds"):
+        W.adopt(site)
+    lab.far.lists.clear()
+    assert W.adopt(site) == W.adopt(site) == []
+    with site.store.tx(False) as c:
+        assert operations.current_epoch(c, ORG) == LIFE
 
 
 @pytest.mark.parametrize("role", ["supplier", "buyer"])

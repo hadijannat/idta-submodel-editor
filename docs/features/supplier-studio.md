@@ -330,6 +330,10 @@ The service evaluates the received product directly. It runs the independent rea
 A matching receipt describes the file you opened. Confirm the sender separately.
 See [what the checks cover](#how-to-read-the-checks) and [what to share](#what-to-share).
 
+## Hand a product to a buyer
+
+If your operator has set up an exchange, **Review** offers **Propose for exchange** once the product meets the applied buyer request. Another person approves it. See [Exchange with a Buyer](supplier-exchange.md).
+
 ## What to share
 
 | File | Contents | Intended recipient |

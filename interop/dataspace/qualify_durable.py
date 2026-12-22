@@ -928,6 +928,21 @@ def bench(plan, kit):
                 storage.close()
 
 
+def sources(*more):
+    """Digests of the code this evidence is about."""
+    files = [
+        *(p for p in HERE.glob("*.py") if not p.name.startswith("test_")),
+        *(HERE / "inspection").glob("*.py"),
+        *Path(operations.__file__).parent.glob("*.py"),
+        *more,
+    ]
+    root = HERE.parents[1]
+    return {
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(files)
+    }
+
+
 def main(kit, output, only=None):
     started = time.monotonic()
     plans = [only] if only else PLANS
@@ -937,17 +952,7 @@ def main(kit, output, only=None):
     if failed:
         raise SystemExit("\n".join(failed))
     ev = {name: r.result() for name, r in runs.items()}
-    exchange = Path(operations.__file__).parent
-    files = [
-        *(p for p in HERE.glob("*.py") if not p.name.startswith("test_")),
-        *(HERE / "inspection").glob("*.py"),
-        *exchange.glob("*.py"),
-    ]
-    root = HERE.parents[1]
-    ev["sources"] = {
-        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in sorted(files)
-    }
+    ev["sources"] = sources()
     ev.update(ok=True, seconds=round(time.monotonic() - started))
     text = json.dumps(ev, sort_keys=True, indent=1)
     if output:

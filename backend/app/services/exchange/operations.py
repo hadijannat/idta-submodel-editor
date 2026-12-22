@@ -914,8 +914,8 @@ def relatives(store: Store, org: str, rev: str) -> list[dict]:
 def _writes(c, org, revs) -> tuple[str | None, list[str]]:
     """The revision last confirmed in the repository, and those begun since then."""
     rows = c.execute(
-        "SELECT o.id, o.revision, e.event FROM operations o"
-        " JOIN events e ON e.org=o.org AND e.id=o.id"
+        "SELECT o.id, o.revision, e.event, json_extract(e.details, '$.fence')"
+        " FROM operations o JOIN events e ON e.org=o.org AND e.id=o.id"
         " WHERE o.org=? AND o.kind='store'"
         " AND e.event IN ('started','confirmed','blocked')"
         f" AND o.revision IN ({_marks(revs)}) ORDER BY e.seq",
@@ -925,12 +925,13 @@ def _writes(c, org, revs) -> tuple[str | None, list[str]]:
         current(c, org, oid)  # replays the events it is about to trust
     last: str | None = None
     begun: list[str] = []
-    wrote = set()
-    for oid, rev, event in rows:
+    wrote = {}
+    for oid, rev, event, fence in rows:
         if event == "started":
-            wrote.add(oid)
+            wrote[oid] = fence
             begun.append(rev)
-        elif event == "confirmed" or oid in wrote:
+        # Only the attempt that wrote can have put the former package back.
+        elif event == "confirmed" or wrote.get(oid) == fence:
             begun = []
             last = rev if event == "confirmed" else last
     return last, begun
@@ -978,19 +979,21 @@ def neighbours(store: Store, org: str, rev: str) -> list[dict]:
         raise Conflict("read failed") from exc
 
 
+def _steps(c, org: str, rev: str) -> list[dict]:
+    """Every step of a revision as it is now, oldest first."""
+    rows = c.execute(
+        "SELECT id FROM operations JOIN events USING (org, id)"
+        " WHERE org=? AND revision=? GROUP BY id ORDER BY min(seq)",
+        (org, rev),
+    ).fetchall()
+    return [current(c, org, r[0]) for r in rows]
+
+
 def history(store: Store, org: str, rev: str) -> dict:
     try:
         org, rev = scope(org), check_digest(rev)
         with store.tx(False) as c:
-            ids = [
-                r[0]
-                for r in c.execute(
-                    "SELECT id FROM operations JOIN events USING (org, id)"
-                    " WHERE org=? AND revision=? GROUP BY id ORDER BY min(seq)",
-                    (org, rev),
-                ).fetchall()
-            ]
-            ops = [current(c, org, i) for i in ids]
+            ops = _steps(c, org, rev)
             events = []
             for o in ops:
                 for seq, oid, at, ev, det in c.execute(

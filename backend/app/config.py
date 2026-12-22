@@ -98,6 +98,13 @@ class Settings(BaseSettings):
     # File upload limits
     max_upload_size_mb: int = 50
 
+    # Exchange with a buyer over a dataspace. The operator runs the connectors and
+    # the worker; this application only records proposals, approvals and progress.
+    exchange_enabled: bool = False
+    exchange_root: Path | None = None
+    exchange_provider: str = ""
+    exchange_recipient: str = ""
+
     # OAuth2/OIDC
     oidc_enabled: bool = False
     allow_insecure_prod_auth: bool = False

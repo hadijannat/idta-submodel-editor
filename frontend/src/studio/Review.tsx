@@ -34,6 +34,8 @@ interface Props {
   mutate: Mutate;
   buyer: () => void;
   definitions: () => void;
+  /** Hand the checked file to the exchange. Absent if none is set up. */
+  exchange?: (file: { name: string; sha256: string; data: Uint8Array<ArrayBuffer> }) => void;
 }
 export default function Review({
   catalogue,
@@ -45,6 +47,7 @@ export default function Review({
   mutate,
   buyer,
   definitions,
+  exchange,
 }: Props) {
   const t = useText();
   const reviewRequest = useRef<AbortController | null>(null);
@@ -501,6 +504,15 @@ export default function Review({
                   'Der gespeicherte Bericht enthält private Quellhinweise und Änderungen.'
                 )}
           </small>
+          {report.ready && exchange && !draft.buyer && (
+            <Feedback
+              kind="hint"
+              message={t(
+                'To propose this file for exchange, apply the buyer request first.',
+                'Um diese Datei für den Austausch vorzuschlagen, zuerst die Kundenanfrage anwenden.'
+              )}
+            />
+          )}
           {saving && <Loading label={t('Preparing download…', 'Download vorbereiten…')} />}
           <Feedback message={bundleError} />
           <div className="actions wrap">
@@ -520,6 +532,20 @@ export default function Review({
               <button className="button light" disabled={saving} onClick={() => void submit(true)}>
                 <Icon name="inbox" />
                 {t('Buyer ZIP', 'Kunden-ZIP')}
+              </button>
+            )}
+            {report.ready && exchange && (
+              <button
+                className="button light"
+                disabled={saving || !draft.buyer}
+                onClick={async () => {
+                  const { data, sha256 } = report;
+                  if (data && sha256 && (await currentReview()))
+                    exchange({ name, sha256, data: bytes(data) });
+                }}
+              >
+                <Icon name="link" />
+                {t('Propose for exchange', 'Für Austausch vorschlagen')}
               </button>
             )}
             {report.ready ? (

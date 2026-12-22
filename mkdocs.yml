@@ -47,6 +47,7 @@ nav:
       - Template Operations: features/template-ops.md
       - PLC4X Bridge: features/plc4x-bridge.md
       - Dataspace Publishing: features/dataspace-publishing.md
+      - Exchange with a Buyer: features/supplier-exchange.md
   - Reference:
       - Guided IDTA templates: reference/studio-guides.md
       - Configuration: reference/configuration.md

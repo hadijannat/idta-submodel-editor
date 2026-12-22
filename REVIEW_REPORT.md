@@ -45,6 +45,38 @@ Three reviews requested changes. The first had 17 findings and one open question
 
 **Scope** Fictional releases only. No licensed ECLASS or IEC CDD release has been checked. The software never derives a mapping, and it cannot tell whether two accounts belong to two people.
 
+### DS2 · 2026-12-22
+
+**Verdict** Approved in the second independent review. The same reviewer then approved the corrections to its remaining points. The approval covers the code and tests. The runs on real connectors were checked separately.
+
+The first review requested changes with 17 findings (2 high, 7 medium, 8 low). The second had one medium and five low findings and one open question, the third three low findings. The check of their corrections found one medium regression.
+
+1. **Approval lost through a short delay (high, first review)** Corrected. If a step of the former revision was still running, the new approval was recorded as refused for good. Only reasons that no repetition can change now end an approval.
+2. **Withdrawn revision shown as replaced (high, first review)** Corrected. Open steps that a withdrawal ends are now shown as ended by withdrawal.
+3. **Package shown as stored although it was gone (medium, open question of the second review)** Corrected. If the terms changed while a package was being replaced, the next attempt was refused before it touched the repository. The screen took this as proof that the former package was back. Only the attempt that wrote can now prove that.
+4. **Data of the former person (medium and low, first and second review)** Corrected. After another person signed in, the former person's overview, open form, request file or last message could still be shown. The server had always checked each action.
+5. **Registration shown as confirmed while a newer one was open (medium, first review)** Corrected.
+6. **Stages that waited for good (medium, second review)** Corrected. In three sequences no step was left that could end the waiting. The screen now names the end or asks a person to act.
+7. **Cost of the overview (medium, first review)** Corrected. It took 7.5 s for 200 revisions of one product and now takes 0.11 s. It is read in pages, and the browser waits for one answer before it asks again.
+8. **Browser test without effect (medium, first review)** Corrected. The search for "Confirmed" also matched "was confirmed" in the text for a lost state. States are now compared exactly.
+9. **Test stand on a real store (medium, first review)** Corrected. The simulated worker could end the steps of a real exchange. It now refuses a folder that is in use.
+10. **Exchange half configured (medium, first review)** Corrected. Missing sign-in settings now switch it off.
+11. **Keyboard focus and announcements (medium, first review)** Corrected.
+12. **Damaged file (low, second and third review)** Corrected. The approval stayed open without a usable message. It now ends, and the text says that the operator has to act.
+13. **Sign-in blocked by an unanswered action (low, second review)** Corrected. Leaving now ends the request, and every action has a limit of five minutes.
+14. **Replaced although still in place (low, third review)** Corrected, with one accepted exception. After an interrupted write and a refused upload, the repository may hold a revision that is shown as replaced or failed. No success is claimed, and the next approval repairs it.
+15. **Lost although put back (low, third review)** Accepted. If a worker dies after it has put a package back but before it records this, the screen says the package may be gone.
+16. **Older confirmation shown after a refusal (medium, check of the corrections)** Corrected. The correction of item 14 passed over a later refusal of the same revision and showed an older confirmation. The package was gone. The newest step that ran now decides. The random histories had not found this, a directed test did.
+17. **Smaller points (low, all reviews)** Corrected. They concerned German texts, late answers, answers that mixed two moments, a check in the qualification script and single lines without a test.
+
+**Runs on real connectors** The Studio run and the revision run passed on the final sources. An earlier revision run on the same sources failed because the connectors ended a negotiation. It kept no connector log, so the cause is not proven. DS1g describes the message collision that it resembles.
+
+**Not proven on real connectors** Items 3, 6, 14, 15 and 16. They were shown with the real worker and repository code against simulated services, among them more than 1,000 random histories.
+
+**Gate** Partly met. The Policy Builder does not set the terms of the exchange, which are fixed in the lab. A buyer who is refused appears in the recorded evidence but not as a state of its own on the screen.
+
+**Scope** Fictional participants, synthetic orders, a local sign-in service, SQLite on one host.
+
 ### DS1g · 2026-12-22
 
 **Verdict** Approved in the fourth independent review. The same reviewer then confirmed one addition to the last correction. The approval covers the code and tests. The run on real connectors was checked separately.

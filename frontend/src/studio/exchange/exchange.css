@@ -1,0 +1,70 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+.exchangeCard {
+  margin: 12px 0 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.exchangeCard > * + * {
+  margin-top: 12px;
+}
+.exchangeCard .facts small {
+  display: block;
+  font-weight: 450;
+  overflow-wrap: anywhere;
+}
+.exchangeCard .mono {
+  overflow-wrap: anywhere;
+}
+/* Read aloud, not shown: the stages below show the same. */
+.exchangeNews {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.exchangeCard:focus,
+#exchange-waiting:focus {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+.exchangeStages {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+.exchangeStages li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  color: var(--body);
+}
+.exchangeStages strong,
+.exchangeStages span {
+  display: block;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.exchangeStages strong {
+  color: var(--ink);
+}
+.exchangeStages .confirmed > .icon {
+  color: var(--teal);
+}
+.exchangeStages :is(.failed, .lost) > .icon {
+  color: var(--danger);
+}
+.exchangeStages :is(.waiting, .reconciling) > .icon {
+  color: var(--amber);
+}
+.exchangeStages summary {
+  cursor: pointer;
+  width: max-content;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
