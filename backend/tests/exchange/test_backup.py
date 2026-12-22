@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """A backup has to bring back the same history, or say that it cannot."""
 
+import fcntl
 import json
 import os
 import sqlite3
@@ -10,7 +11,7 @@ import pytest
 from app.services.exchange import backup, operations, proposals
 from app.services.exchange.backup import BackupError
 from app.services.exchange.material import Blobs
-from app.services.exchange.store import Conflict, sha
+from app.services.exchange.store import Conflict, canonical, sha
 
 from .test_claims import C
 from .test_operations import EPOCH, approve, make, parts
@@ -334,3 +335,269 @@ def test_the_command_says_what_happened(filled, tmp_path, capsys):
     assert "already holds" in capsys.readouterr().err
     os.remove(tmp_path / "b" / "manifest.json")
     assert backup.main(["check", "--backup", b]) == 1
+
+
+@pytest.fixture
+def series(tmp_path, monkeypatch):
+    """A folder for a series and a clock that the test moves."""
+    now = [1_800_000_000]
+    monkeypatch.setattr(backup.time, "time", lambda: now[0])
+    real = backup.time.gmtime
+    monkeypatch.setattr(backup.time, "gmtime", lambda: real(now[0]))
+    return empty(tmp_path, "series"), now
+
+
+def names(folder):
+    return sorted(p.name for p in folder.iterdir() if p.name != ".lock")
+
+
+def test_a_series_keeps_the_newest_backups(filled, series, tmp_path):
+    folder, now = series
+    (folder / "20200101T000000Z").mkdir()  # not complete, so not ours to remove
+    (folder / "notes").mkdir()
+    made = []
+    for n in range(4):
+        now[0] += 600
+        told = backup.add(filled, folder, 2)
+        made.append(told["backup"])
+        assert told["removed"] == (1 if n >= 2 else 0)
+    assert names(folder) == ["20200101T000000Z", *made[-2:], "notes"]
+    new = empty(tmp_path)
+    backup.restore(folder / made[-1], new)
+    assert dump(new) == dump(filled)
+
+
+def test_an_exchange_that_lost_records_does_not_push_out_good_backups(
+    filled, series, tmp_path
+):
+    folder, now = series
+    good = backup.add(filled, folder, 1)["backup"]
+    fresh = empty(tmp_path, "fresh")
+    main, _ = backup.stores(fresh)
+    now[0] += 600
+    with pytest.raises(BackupError, match="lacks revisions"):
+        backup.add(fresh, folder, 1)
+    # The same products with another history are another exchange.
+    operations.open_epoch(main, "alpha", EPOCH, {"by": "x"}, 900)
+    for case in ("one-json", "five-json", "five-xml"):
+        make(fresh, case=case, store=main, blobs=Blobs(fresh))
+    with pytest.raises(BackupError, match="lacks events"):
+        backup.add(fresh, folder, 1)
+    assert names(folder) == [good]
+    backup.check(folder / good)
+
+
+@pytest.mark.parametrize("table", backup.LASTING)
+def test_each_lasting_table_is_compared(filled, series, table):
+    folder, now = series
+    last = folder / backup.add(filled, folder, 3)["backup"]
+    raw = (last / f"{table}.jsonl").read_bytes() + b"{}\n"
+    (last / f"{table}.jsonl").write_bytes(raw)
+    now[0] += 600
+    with pytest.raises(BackupError, match=f"{last.name} is damaged"):
+        backup.add(filled, folder, 3)
+    listed = json.loads((last / backup.MANIFEST).read_text())
+    listed["tables"][table] = sha(raw)
+    (last / backup.MANIFEST).write_text(canonical(listed))
+    with pytest.raises(BackupError, match=f"lacks {table}"):
+        backup.add(filled, folder, 3)
+    assert names(folder) == [last.name]
+
+
+def test_a_missing_file_is_noticed_against_the_last_backup(filled, series):
+    folder, now = series
+    last = folder / backup.add(filled, folder, 3)["backup"]
+    listed = json.loads((last / backup.MANIFEST).read_text())
+    listed["files"].append(["alpha", "0" * 64])
+    (last / backup.MANIFEST).write_text(canonical(listed))
+    now[0] += 600
+    with pytest.raises(BackupError, match="lacks files"):
+        backup.add(filled, folder, 3)
+    assert names(folder) == [last.name]
+
+
+@pytest.mark.parametrize("text", ["", "{}", "[]", '{"files":[1]}'])
+def test_a_last_backup_without_a_usable_list_is_named(filled, series, text, capsys):
+    folder, now = series
+    last = folder / backup.add(filled, folder, 3)["backup"]
+    (last / backup.MANIFEST).write_text(text)
+    now[0] += 600
+    args = ["add", "--root", str(filled), "--folder", str(folder), "--keep", "3"]
+    assert backup.main(args) == 1
+    assert f"{last.name} is damaged" in json.loads(capsys.readouterr().err)["error"]
+
+
+def test_the_newest_backup_is_the_one_to_continue(filled, series, tmp_path):
+    folder, now = series
+    old = empty(tmp_path, "old")
+    backup.restore(folder / backup.add(filled, folder, 3)["backup"], old)
+    main, _ = backup.stores(filled)
+    (due, *_) = operations.due(main, "alpha", EPOCH, 5000)
+    C.claim(main, "alpha", due["id"], "w2", EPOCH, 5000)
+    now[0] += 600
+    newest = backup.add(filled, folder, 3)["backup"]
+    now[0] += 600
+    with pytest.raises(BackupError, match=f"lacks events of the backup {newest}"):
+        backup.add(old, folder, 3)
+
+
+def test_a_backup_that_cannot_be_removed_stops_no_later_one(
+    filled, series, monkeypatch
+):
+    folder, now = series
+    first = backup.add(filled, folder, 1)["backup"]
+    real = backup.shutil.rmtree
+
+    def stuck(path, ignore_errors=False, **other):
+        if not str(path).endswith(f".part-{first}"):
+            real(path, ignore_errors, **other)
+        elif not ignore_errors:
+            raise PermissionError(13, "Permission denied")
+
+    with monkeypatch.context() as m:
+        m.setattr(backup.shutil, "rmtree", stuck)
+        for _ in range(2):
+            now[0] += 600
+            with pytest.raises(BackupError, match=f"complete, but .part-{first} stays"):
+                backup.add(filled, folder, 1)
+            (kept,) = backup._series(folder)  # the half removed one does not count
+            assert backup.age(folder, 0)["backup"] == kept.name
+    now[0] += 600
+    last = backup.add(filled, folder, 1)["backup"]
+    assert names(folder) == [last]
+
+
+def test_the_name_is_the_time_before_the_first_read(filled, series, monkeypatch):
+    folder, now = series
+    begun, real = now[0], backup.save
+
+    def slow(*args):
+        now[0] += 120
+        return real(*args)
+
+    monkeypatch.setattr(backup, "save", slow)
+    backup.add(filled, folder, 1)
+    assert backup.age(folder, 120)["seconds"] == now[0] - begun == 120
+
+
+def test_old_backups_go_only_after_the_new_one_is_on_disk(filled, series, monkeypatch):
+    folder, now = series
+    for _ in range(3):
+        backup.add(filled, folder, 3)
+        now[0] += 600
+    done, sync, rename = [], backup._sync, backup.os.rename
+    monkeypatch.setattr(backup, "_sync", lambda p: (sync(p), done.append(p.name)))
+    monkeypatch.setattr(
+        backup.os, "rename", lambda a, b: (rename(a, b), done.append(b.name))
+    )
+    told = backup.add(filled, folder, 1)
+    assert told["removed"] == 3
+    end = done.index(told["backup"])
+    assert done[end + 1] == folder.name
+    assert [n[:6] for n in done[end + 2 :]] == [".part-"] * 3
+    assert names(folder) == [told["backup"]]
+
+
+def test_other_folders_are_left_alone(filled, series):
+    folder, now = series
+    for name in ("manual", ".part-mine", ".old-20260101T000000Z"):
+        (folder / name).mkdir()
+        (folder / name / backup.MANIFEST).write_text("{}")
+    for _ in range(2):
+        now[0] += 600
+        last = backup.add(filled, folder, 1)["backup"]
+    assert names(folder) == [".old-20260101T000000Z", ".part-mine", last, "manual"]
+
+
+def test_a_series_needs_a_private_folder_and_a_lock_of_its_own(
+    filled, series, tmp_path
+):
+    folder, _ = series
+    folder.chmod(0o750)
+    with pytest.raises(BackupError, match="private"):
+        backup.add(filled, folder, 1)
+    folder.chmod(0o700)
+    (folder / ".lock").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(OSError):
+        backup.add(filled, folder, 1)
+    assert not (tmp_path / "elsewhere").exists()
+
+
+def test_a_killed_run_leaves_no_records_outside_the_folder(
+    filled, series, tmp_path, monkeypatch
+):
+    """The check of a new backup works on a copy of the records."""
+    folder, _ = series
+    seen, real = [], backup._fill
+
+    def fill(tables, main, asked):
+        seen.append(next(folder.glob(".part-*/*/exchange.db"), None))
+        real(tables, main, asked)
+
+    monkeypatch.setattr(backup, "_fill", fill)
+    backup.add(filled, folder, 1)
+    assert len(seen) == 1 and seen[0] is not None
+
+
+@pytest.mark.parametrize("fault", [OSError(28, "No space left"), KeyboardInterrupt()])
+def test_a_failed_or_killed_run_leaves_nothing_behind(
+    filled, series, monkeypatch, fault
+):
+    folder, now = series
+    first = backup.add(filled, folder, 1)["backup"]
+    killed = folder / ".part-20260101T000000Z"
+    killed.mkdir()
+    (killed / "events.jsonl").write_text("half")
+    now[0] += 600
+
+    def full(*_):
+        raise fault
+
+    with monkeypatch.context() as m:
+        m.setattr(backup, "_load", full)
+        with pytest.raises(type(fault)):
+            backup.add(filled, folder, 1)
+    assert names(folder) == [first]
+    second = backup.add(filled, folder, 1)["backup"]
+    assert names(folder) == [second]
+
+
+def test_only_one_run_at_a_time_and_only_forward(filled, series):
+    folder, now = series
+    first = backup.add(filled, folder, 5)["backup"]
+    with pytest.raises(BackupError, match="clock"):
+        backup.add(filled, folder, 5)
+    now[0] += 600
+    with (folder / ".lock").open() as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        part = folder / ".part-20260101T000000Z"
+        part.mkdir()  # the other run is writing this
+        with pytest.raises(BackupError, match="still running"):
+            backup.add(filled, folder, 5)
+        assert names(folder) == [part.name, first]
+    with pytest.raises(BackupError, match="at least one"):
+        backup.add(filled, folder, 0)
+
+
+def test_the_age_of_a_series_is_an_alarm(filled, series, capsys, monkeypatch):
+    folder, now = series
+    monkeypatch.chdir(folder.parent)
+
+    def ask():
+        code = backup.main(["age", "--folder", str(folder), "--limit", "900"])
+        said = capsys.readouterr()
+        return code, json.loads(said.out or said.err)
+
+    assert ask() == (1, {"ok": False, "error": "no complete backup in this folder"})
+    args = ["add", "--root", str(filled), "--folder", folder.name, "--keep", "3"]
+    assert backup.main(args) == 0  # a relative folder too
+    capsys.readouterr()
+    now[0] += 900
+    code, told = ask()
+    assert code == 0 and told["seconds"] == 900 and told["backups"] == 1
+    now[0] += 1
+    code, told = ask()
+    assert code == 1 and "901 s old" in told["error"]
+    now[0] -= 902
+    code, told = ask()
+    assert code == 1 and "future" in told["error"]

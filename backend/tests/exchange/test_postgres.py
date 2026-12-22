@@ -505,6 +505,8 @@ def test_an_exchange_moves_to_postgres_and_back(
     monkeypatch.setattr(postgres.PostgresStore.__init__, "__defaults__", (space, False))
     there, back = empty(tmp_path, "there"), empty(tmp_path, "back")
     told = backup.save(filled, tmp_path / "b1")
+    series = empty(tmp_path, "series")
+    first = backup.add(filled, series, 2)["backup"]
     with pytest.raises((sqlite3.OperationalError, Unavailable)):
         backup.restore(tmp_path / "b1", there, SERVICE)  # needs the owner's rights
     for f in (there / "material").rglob("*"):
@@ -516,6 +518,12 @@ def test_an_exchange_moves_to_postgres_and_back(
     (due, *_) = operations.due(main, "alpha", EPOCH, 5000)
     claims.claim(main, "alpha", due["id"], "w2", EPOCH, 5000)
     again = backup.save(there, tmp_path / "b2", SERVICE)
+    # A series goes on after the move, because nothing in it is missing.
+    monkeypatch.setattr(backup.time, "strftime", lambda *_: "29991231T235959Z")
+    args = ["add", "--root", str(there), "--database", str(SERVICE)]
+    assert backup.main([*args, "--folder", str(series), "--keep", "2"]) == 0
+    assert [p.name for p in backup._series(series)] == [first, "29991231T235959Z"]
+    assert backup.check(series / "29991231T235959Z") == again
     assert again["rows"]["events"] == told["rows"]["events"] + 1
     assert backup.restore(tmp_path / "b2", back) == again
     assert dump(back) == dump(there, SERVICE)

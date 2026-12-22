@@ -239,6 +239,12 @@ jobs:
           EXCHANGE_TEST_STORE: postgres
         run: PYTHONPATH=backend pytest backend/tests/exchange interop/dataspace/test_worker_postgres.py
 
+      # These compare SQLite with PostgreSQL, so they need the default store.
+      - name: Run the tests of the PostgreSQL store itself
+        env:
+          EXCHANGE_TEST_DATABASE: ${{ runner.temp }}/exchange-db
+        run: PYTHONPATH=backend pytest backend/tests/exchange/test_postgres.py backend/tests/exchange/test_postgres_faults.py
+
   backend-typecheck:
     runs-on: ubuntu-latest
     continue-on-error: true

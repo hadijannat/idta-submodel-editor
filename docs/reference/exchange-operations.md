@@ -49,11 +49,38 @@ python -m app.services.exchange.backup save --root "$EXCHANGE_ROOT" --backup /ba
 - A backup contains orders and products. Protect it like the exchange. It contains no passwords and no keys.
 - Signing keys, connector configuration and the received receipts of the worker are separate and need their own backup.
 
-What was decided after the last backup is lost with the database, so the interval decides how much that can be.
+### Back up on a schedule
+
+`add` writes the next backup of a series into one existing private folder and removes those beyond the newest `--keep`. Let cron or systemd start it:
+
+```text
+*/10 * * * * cd /app/backend && python -m app.services.exchange.backup add --root /srv/exchange --database /etc/idta/service.json --folder /backups/exchange --keep 36
+```
+
+This keeps the last six hours. Every backup is a full copy and is read again after writing. The new one is written before the oldest goes, so these 36 need a little more than 37 times the space of the exchange. Keep older ones with a second line, for example once a day into another folder with `--keep 30`. Measure one run first, and choose an interval that is clearly longer. On a Mac with a local disk and SQLite, 1,000 products of 1 MB took 6 s and 5,000 small ones 17 s.
+
+- The folder must be private (mode `0700`) and is for `add` alone. It removes old folders that are named like its own.
+- Only one run works at a time. A second one ends with an error. Run `add` for one folder from one host only, because not every network drive passes the lock on. A local disk is the safe choice. Copy the finished backups from there.
+- A failed run removes what it wrote and no older backup. What a killed run left is removed by the next one.
+- If an old backup cannot be removed, the new one is still written. The command ends with an error that names the folder, until you remove it.
+- A new backup must contain every revision, event, decision and file of the last one. If not, the exchange was lost or replaced. The run ends with an error and removes nothing, so a damaged exchange cannot push out the good backups.
+- `add` also compares the list and the four history tables of the last backup with their digests. If they are damaged, the error says so. First check that the exchange still has its newest decisions, because the next run cannot notice what only that backup held. Then move it away, and keep it. Only `check` reads everything in a backup.
+- The clock must be later than the last backup. If it once ran ahead, run `check` on that backup and then move it away, or start a new folder.
+- After you restore an older backup, start a new folder.
+
+**Alarm.** A schedule that stopped reports nothing by itself. Ask for the age from your monitoring, on the host that holds the backups:
+
+```bash
+python -m app.services.exchange.backup age --folder /backups/exchange --limit 1200
+```
+
+The command ends with 1 if the newest complete backup is older than the limit in seconds, if there is none, or if its time lies in the future. The age counts from the start of the backup, which is the time up to which all decisions are in it.
+
+What was decided after the last backup is lost with the database, so the interval decides how much that can be. Copy the folder to another host. A backup on the same disk is lost with it. `age` does not look inside a backup, so run `check` on the copy.
 
 ## Restore, or move to PostgreSQL
 
-1. Stop Studio and the worker.
+1. Stop Studio, the worker and the timer for backups.
 2. Create an empty private folder. For PostgreSQL, also create empty tables with `prepare`. Do not reuse a folder that held an exchange in SQLite.
 3. Restore. For PostgreSQL, add `--database owner.json`.
 
@@ -61,7 +88,7 @@ What was decided after the last backup is lost with the database, so the interva
     python -m app.services.exchange.backup restore --root NEW_FOLDER --backup /backups/2026-12-22
     ```
 
-4. Point `EXCHANGE_ROOT` and `EXCHANGE_DATABASE` to the new place and start again.
+4. Point `EXCHANGE_ROOT` and `EXCHANGE_DATABASE` to the new place. Change `--root` and `--database` of the timer too: it would go on saving the old exchange, and no alarm would tell you. Then start again.
 
 The command refuses a target that already holds an exchange. It compares every digest and replays each history before it writes anything. A backup from SQLite can be restored into PostgreSQL and the other way round.
 
@@ -112,4 +139,4 @@ The steps contain the identifiers of the contract negotiation, agreement and tra
 - One writer at a time for each exchange, as with SQLite.
 - The orders and products stay in a folder. Object storage is not supported.
 - There is no distributed tracing. One exchange is followed through its identifiers.
-- There is no built-in schedule for backups, and no point-in-time recovery beyond what PostgreSQL offers.
+- The timer for backups is yours, for example cron. Every backup is a full copy, and there is no point-in-time recovery beyond what PostgreSQL offers.
