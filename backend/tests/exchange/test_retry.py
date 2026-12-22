@@ -65,10 +65,13 @@ def test_only_a_proven_end_can_be_retried(tmp_path):
         change()
         with pytest.raises(Conflict, match="not an ended request"):
             O.retry(store, "alpha", neg, WHY, T)
-    k.finish({"buyerNegotiationId": U1}, T)
-    for done in (neg, oid):
-        with pytest.raises(Conflict, match="not an ended request"):
-            O.retry(store, "alpha", done, WHY, T)
+    tr = k.finish({"buyerNegotiationId": U1}, T)
+    with pytest.raises(Conflict, match="not an ended request"):
+        O.retry(store, "alpha", oid, WHY, T)
+    # An agreement whose file has arrived is never made again: see `test_sides.py`.
+    local(store, "alpha", remote(store, "alpha", tr, T, "transferId", U2), T)
+    with pytest.raises(Conflict, match="already received"):
+        O.retry(store, "alpha", neg, WHY, T)
 
 
 def test_an_unknown_outcome_is_never_retried(tmp_path):

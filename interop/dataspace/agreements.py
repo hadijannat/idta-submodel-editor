@@ -10,6 +10,7 @@ from offers import OfferError, _need
 from preflight import CTX, DSP, QUERY
 
 PROTO = "dataspace-protocol-http:2025-1"
+PAIR = "buyer", "supplier"
 BUYER_DSP = "http://buyer:8184/protocol/2025-1"
 _NEG_KEYS = {
     "@type",
@@ -269,6 +270,43 @@ def verify(
         raise OfferError("invalid negotiation or agreement") from None
 
 
+# How far the clocks of two companies may differ.
+SKEW = 30
+
+
+def own(side, asset, until, item, by_id, by_neg) -> dict:
+    """What one company can prove about an agreement with its own connector alone.
+
+    The signing date comes from the supplier's clock and `createdAt` from its own.
+    The partner's id of the agreement stays unknown.
+    """
+    try:
+        d = _neg(item, "consumer" if side == "buyer" else "provider", asset)
+        one, two = (
+            _agr(x, f"{side}{how}", d["contractAgreementId"], asset, *PAIR, until)
+            for x, how in ((by_id, "ById"), (by_neg, "ByNeg"))
+        )
+        _need(one == two, f"{side} agreement reads differ")
+        signed, made = one["contractSigningDate"], d["createdAt"] // 1000
+        _need(made - SKEW <= signed <= made + 3600, "signing date vs createdAt")
+        _need(d["@id"] != d["correlationId"], "negotiation ids must differ")
+        ids = d["@id"], d["correlationId"]
+        buyers, suppliers = ids if side == "buyer" else reversed(ids)
+        return {
+            "agreementId": one["agreementId"],
+            f"{side}AgreementId": d["contractAgreementId"],
+            "buyerNegotiationId": buyers,
+            "supplierNegotiationId": suppliers,
+            "assetId": asset,
+            "contractSigningDate": signed,
+            "policy": one["policy"],
+        }
+    except OfferError:
+        raise
+    except (TypeError, KeyError, AttributeError, ValueError, RecursionError):
+        raise OfferError("invalid negotiation or agreement") from None
+
+
 def request(offer):
     a, oid, until = _offer(offer)
     rule = offers.permission(until)
@@ -468,13 +506,33 @@ def _start(t, role, offer, ticket, reconcile_only):
     return nid
 
 
-def negotiate(t, offer, *, journal, timeout=40, reconcile_only=False):
-    _offer(offer)
+def reads(t, role, neg):
+    """The agreement of one item, read in both ways the connector offers."""
+    aid = _uuid(neg.get("contractAgreementId"), f"{role} agreement id", True)
+    by_id = _m(t, role, "GET", f"{_AGR}/{aid}")
+    by_neg = _m(t, role, "GET", f"{_NEG}/{neg['@id']}/agreement")
+    _need(isinstance(by_id, dict) and by_id.get("@id") == aid, "agreement by id")
+    _need(
+        isinstance(by_neg, dict) and by_neg.get("@id") == aid,
+        "agreement by negotiation",
+    )
+    return by_id, by_neg
+
+
+def negotiate(t, offer, *, journal, timeout=40, reconcile_only=False, alone=False):
+    """Ask for this offer once. `alone`, only the buyer's own connector is used.
+
+    Otherwise both sides are compared, which only the lab can do.
+    """
+    asset, oid, until = _offer(offer)
     deadline = time.monotonic() + timeout
     with action(journal, {"operation": "negotiate", "offer": offer}) as ticket:
         nid = _start(t, "buyer", offer, ticket, reconcile_only)
         con = _settle(t, "buyer", nid, deadline)
         _need(con["state"] == "FINALIZED", "negotiation TERMINATED; not reissuing")
+        if alone:
+            mine = own("buyer", asset, until, con, *reads(t, "buyer", con))
+            return dict(mine, offerId=oid)
 
         def _prov():
             hits = [x for x in _list(t, "supplier") if x.get("correlationId") == nid]
@@ -496,21 +554,8 @@ def negotiate(t, offer, *, journal, timeout=40, reconcile_only=False):
         _need(prov["state"] == "FINALIZED", "provider negotiation not FINALIZED")
         con = _settle(t, "buyer", nid, deadline)
 
-        def _agreements(role, neg):
-            aid = _uuid(neg.get("contractAgreementId"), f"{role} agreement id", True)
-            by_id = _m(t, role, "GET", f"{_AGR}/{aid}")
-            by_neg = _m(t, role, "GET", f"{_NEG}/{neg['@id']}/agreement")
-            _need(
-                isinstance(by_id, dict) and by_id.get("@id") == aid, "agreement by id"
-            )
-            _need(
-                isinstance(by_neg, dict) and by_neg.get("@id") == aid,
-                "agreement by negotiation",
-            )
-            return by_id, by_neg
-
-        b_id, b_neg = _agreements("buyer", con)
-        s_id, s_neg = _agreements("supplier", prov)
+        b_id, b_neg = reads(t, "buyer", con)
+        s_id, s_neg = reads(t, "supplier", prov)
         return verify(
             offer,
             con,

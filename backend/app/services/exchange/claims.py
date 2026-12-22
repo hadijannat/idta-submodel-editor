@@ -20,6 +20,7 @@ from .operations import (
     current_epoch,
     enqueue,
     family,
+    intent_after,
     newest,
     open_access,
     record,
@@ -84,6 +85,12 @@ def _one_registrar(c, org: str, row: dict, t: int) -> None:
             ).fetchone()
         ):
             raise Conflict("product entry in use")
+
+
+def _identity(value) -> str:
+    if not isinstance(value, str) or not _UUID4.fullmatch(value):
+        raise Conflict("invalid identity")
+    return value
 
 
 def _one(cur) -> None:
@@ -277,55 +284,57 @@ class Claim:
             self._set(c, t, "state=state", ())
             record(c, self.org, self.oid, t, "started", {"fence": self.fence})
 
+    def _prepared(self, c, t: int, text: str) -> None:
+        row = self.checked(c, t)
+        if row["kind"] not in _REMOTE or row["state"] != "requested":
+            raise Conflict("cannot prepare")
+        if canonical(row["intent"]) != text:
+            raise Conflict("intent mismatch")
+        _stop_publishing(c, self.org, row)
+        self._set(c, t, "state='prepared'", ())
+        details = {"fence": self.fence, "intent": sha(text.encode("utf-8"))}
+        record(c, self.org, self.oid, t, "prepared", details)
+
+    def _bound(self, c, t: int, identity: str) -> None:
+        row = self.checked(c, t)
+        if row["kind"] not in _REMOTE or row["state"] != "prepared" or row["remote"]:
+            raise Conflict("cannot bind")
+        try:
+            self._set(c, t, "state='bound', remote=?", (identity,))
+        except sqlite3.IntegrityError as exc:
+            raise Conflict("duplicate remote") from exc
+        details = {"fence": self.fence, "remote": identity}
+        record(c, self.org, self.oid, t, "bound", details)
+
     @_guard
     def prepare(self, intent: dict, now: Any) -> None:
-        t = clock(now)
-        text = canonical(intent)
+        t, text = clock(now), canonical(intent)
         with self.store.tx() as c:
-            row = self.checked(c, t)
-            if row["kind"] not in _REMOTE or row["state"] != "requested":
-                raise Conflict("cannot prepare")
-            if canonical(row["intent"]) != text:
-                raise Conflict("intent mismatch")
-            _stop_publishing(c, self.org, row)
-            self._set(c, t, "state='prepared'", ())
-            record(
-                c,
-                self.org,
-                self.oid,
-                t,
-                "prepared",
-                {"fence": self.fence, "intent": sha(text.encode("utf-8"))},
-            )
+            self._prepared(c, t, text)
 
     @_guard
     def bind(self, identity: str, now: Any) -> None:
-        if not isinstance(identity, str) or not _UUID4.fullmatch(identity):
-            raise Conflict("invalid identity")
-        t = clock(now)
+        t, identity = clock(now), _identity(identity)
         with self.store.tx() as c:
-            row = self.checked(c, t)
-            if (
-                row["kind"] not in _REMOTE
-                or row["state"] != "prepared"
-                or row["remote"]
-            ):
-                raise Conflict("cannot bind")
-            try:
-                self._set(c, t, "state='bound', remote=?", (identity,))
-            except sqlite3.IntegrityError as exc:
-                raise Conflict("duplicate remote") from exc
-            record(
-                c,
-                self.org,
-                self.oid,
-                t,
-                "bound",
-                {"fence": self.fence, "remote": identity},
-            )
+            self._bound(c, t, identity)
 
     @_guard
-    def finish(self, result: dict, now: Any) -> str | None:
+    def observe(self, identity: str, now: Any) -> None:
+        """Take over a request that the partner made, as if it had been sent here.
+
+        Nothing is sent, so nothing can be unknown: both records are made or neither.
+        """
+        t, identity = clock(now), _identity(identity)
+        with self.store.tx() as c:
+            self._prepared(c, t, canonical(self.checked(c, t)["intent"]))
+            self._bound(c, t, identity)
+
+    @_guard
+    def finish(self, result: dict, now: Any, follow: bool = True) -> str | None:
+        """Record the result and queue the next step.
+
+        Without `follow` the next one waits until `operations.follow` asks for it.
+        """
         if not isinstance(result, dict) or not result:
             raise Conflict("invalid result")
         t = clock(now)
@@ -351,13 +360,7 @@ class Claim:
                 succ, nxt = None, None
             else:
                 succ = STEP[STEP.index(kind) + 1]
-                if kind == "offer":
-                    nxt = {"operation": "negotiate", "offer": result}
-                elif kind == "negotiate":
-                    nxt = {"operation": "transfer", "agreement": result}
-                else:
-                    nxt = {"prior": self.oid, "resultSha256": digest}
-                canonical(nxt)
+                nxt = intent_after({"id": self.oid, "kind": kind, "result": result})
             self._set(
                 c, t, "state='confirmed', result=?, owner=NULL, until_at=NULL", (text,)
             )
@@ -374,8 +377,10 @@ class Claim:
                 "confirmed",
                 {"fence": self.fence, "resultSha256": digest},
             )
-            if succ is None or (
-                succ in ACCESS and withdrawing(c, self.org, row["revision"])
+            if (
+                not follow
+                or succ is None
+                or (succ in ACCESS and withdrawing(c, self.org, row["revision"]))
             ):
                 return None
             if succ == "offer" and newest(

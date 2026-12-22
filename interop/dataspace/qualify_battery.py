@@ -6,8 +6,9 @@ would keep what it has, and nothing would be proven about the XML.
 
 Usage: python qualify_battery.py --kit KIT [--output FILE]
 
-The battery, its maker and its buyer are fictional. Durable workers race for each step.
-The buyer inspects each package in its own container, against its own order.
+The battery, its maker and its buyer are fictional. Supplier and buyer have workers of
+their own, and those of one side race for each step. The buyer inspects each package in
+its own container, against its own order.
 """
 
 import argparse
@@ -15,11 +16,10 @@ import json
 import time
 from pathlib import Path
 
-import qualify_durable as Q
+import bench as Q
 from app.services.studio import writer_profiles
 from app.services.studio.model_data import nodes
 from app.services.studio.part_type import part_type
-from inspection.box import Buyer
 
 BASYX = writer_profiles.BASYX_JAVA
 GUIDES = [f"02035-{n}" for n in range(1, 8)] + ["02099-1"]
@@ -68,55 +68,58 @@ def packages():
 
 def refused(b, files):
     """This BaSyx release states `orderRelevant` where the package leaves it out."""
-    with Buyer(b.kit, files[0]) as b.buyer:
-        b.begin("battery-default", None, files)
-        (step,) = b.tick()
-        got = step["kind"], step["outcome"], step.get("error")
-        Q.need(got == ("store", "conflict", REMOVED), f"other end: {step}")
-        sent = b.sent()
-        Q.need(sent == {"upload": 1, "remove": MAIN}, f"sent: {sent}")
-        Q.need(b.tick() == [None], "a step is left")
-        Q.need(b.listed() is False, "the registry names it")
-        rev, prod = b.revision, b.pins["productSha256"]
-        Q.need(Q.offers._catalog(b.lab.t, "buyer", rev, prod) is None, "an offer")
-        Q.need(not any(b.remote().values()), "a contract or transfer")
-        _, routes = Q.repository._package(files[1], b.pins["target"])
-        main = {k: r for k, r in routes.items() if k[0] != Q.repository.CONCEPTS}
-        left = Q.repository._present(b.services.t, main)
-        Q.need(left == set(), f"{len(left)} records were left behind")
-        kept = {k: b.pins[k] for k in ("productSha256", "revision")}
-        return kept | {"step": got, "sent": sent}
+    b.begin("battery-default", None, files)
+    step = b.supplier.tick()
+    got = step["kind"], step["outcome"], step.get("error")
+    Q.need(got == ("store", "conflict", REMOVED), f"other end: {step}")
+    sent = b.sent()
+    Q.need(sent == {"upload": 1, "remove": MAIN}, f"sent: {sent}")
+    Q.need(b.supplier.tick() is None, "a step is left")
+    Q.need(b.listed() is False, "the registry names it")
+    rev, prod = b.revision, b.pins["productSha256"]
+    Q.need(Q.offers._catalog(b.lab.t, "buyer", rev, prod) is None, "an offer")
+    Q.need(not any(b.remote().values()), "a contract or transfer")
+    _, routes = Q.repository._package(files[1], b.pins["target"])
+    main = {k: r for k, r in routes.items() if k[0] != Q.repository.CONCEPTS}
+    left = Q.repository._present(b.services.t, main)
+    Q.need(left == set(), f"{len(left)} records were left behind")
+    kept = {k: b.pins[k] for k in ("productSha256", "revision")}
+    return kept | {"step": got, "sent": sent}
 
 
 def exchange(b, case, files, replaces, last=None):
-    """`last` is the digest of the package it replaces. This one is withdrawn then."""
-    with Buyer(b.kit, files[0]) as b.buyer:
-        b.begin(case, replaces, files)
-        guides = sorted(t["number"] for t in b.pins["templates"])
-        Q.need(guides == GUIDES, f"guides: {guides}")
-        media = sorted(a["media"] for a in b.pins["attachments"])
-        Q.need(media == MEDIA, f"attachments: {media}")
-        b.together("inspect")
-        Q.need(b.shared() == (True, True), "not in the shared places")
-        Q.need(b.receipts() == {"supplier": 1, "buyer": 1}, "receipts")
-        Q.need(b.closed() is False, "the offer should be live")
-        got = {k: b.pins[k] for k in ("orderSha256", "productSha256", "format")}
-        got |= {"templates": b.pins["templates"], "attachments": b.pins["attachments"]}
-        got |= {"exceptions": b.pins["exceptions"], "revision": b.revision}
-        if last:
-            former = Q.offers._catalog(b.lab.t, "buyer", replaces, last)
-            Q.need(former is not None, "replacing ended the former offer")
-            got["formerOffer"] = "still open"
-            b.withdraw()
-            b.together("withdraw")
-            Q.need(b.closed(), "still reachable after withdrawal")
-            former = Q.offers._catalog(b.lab.t, "buyer", replaces, last)
-            Q.need(former is not None, "the withdrawal ended the former offer")
-        want = dict(SECOND if last else FIRST)
-        for kind in ("negotiate", "transfer"):
-            want[kind] += Q.asked_again(b, kind)
-        Q.need(b.sent() == want, f"sent: {b.sent()}")
-        return got | b.summary()
+    """`last` is the digest of the package it replaces. This one is withdrawn then.
+
+    The buyer never saw the package that was refused, so it replaces nothing there.
+    """
+    b.begin(case, replaces, files)
+    guides = sorted(t["number"] for t in b.pins["templates"])
+    Q.need(guides == GUIDES, f"guides: {guides}")
+    media = sorted(a["media"] for a in b.pins["attachments"])
+    Q.need(media == MEDIA, f"attachments: {media}")
+    b.deal("inspect", replaces if last else None)
+    b.paired()
+    b.outsiders()
+    Q.need(b.shared() == (True, True), "not in the shared places")
+    Q.need(b.receipts() == {"supplier": 1, "buyer": 1}, "receipts")
+    Q.need(b.shut() is False, "the offer should be live")
+    got = {k: b.pins[k] for k in ("orderSha256", "productSha256", "format")}
+    got |= {"templates": b.pins["templates"], "attachments": b.pins["attachments"]}
+    got |= {"exceptions": b.pins["exceptions"], "revision": b.revision}
+    if last:
+        former = Q.offers._catalog(b.lab.t, "buyer", replaces, last)
+        Q.need(former is not None, "replacing ended the former offer")
+        got["formerOffer"] = "still open"
+        b.supplier.withdraw()
+        b.together("withdraw", sides=("supplier",))
+        Q.need(b.shut(), "still reachable after withdrawal")
+        former = Q.offers._catalog(b.lab.t, "buyer", replaces, last)
+        Q.need(former is not None, "the withdrawal ended the former offer")
+    want = dict(SECOND if last else FIRST)
+    for kind in ("negotiate", "transfer"):
+        want[kind] += b.asked_again(kind)
+    Q.need(b.sent() == want, f"sent: {b.sent()}")
+    return got | b.summary()
 
 
 def battery(b):

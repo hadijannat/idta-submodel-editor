@@ -109,6 +109,9 @@ def _state(step: dict, revision: str, epoch, facts, withdrawal) -> str:
     over = withdrawal is not None and withdrawal["state"] == "confirmed"
     if state == "replaced" and withdrawal and step["updated"] >= withdrawal["created"]:
         return "ended" if over else "reconciling"
+    if state == "replaced" and kind in ("transfer", "receive"):
+        # The request before it is being repeated.
+        return "waiting" if step["epoch"] == epoch else "lost"
     if state == "replaced":  # its own write may still be what stands there
         if kind == "store" and revision in facts["begun"]:
             return "reconciling" if facts["writing"] else "lost"
@@ -145,18 +148,19 @@ def _state(step: dict, revision: str, epoch, facts, withdrawal) -> str:
 def _one(c, org: str, revision: str, epoch, facts: dict) -> dict:
     steps = operations._steps(c, org, revision)
     withdrawal = next((s for s in steps if s["kind"] == "withdraw"), None)
+    again = {} if withdrawal else _repeatable(steps, epoch)
     stages = []
     for name, kind in STAGES:
         kinds = ("receive", "transfer") if kind == "receive" else (kind,)
         mine = [s for s in steps if s["kind"] in kinds]
-        step = max(mine, key=lambda s: _order(s, epoch, kinds), default=None)
+        step = _last(mine, epoch) if mine else None
         if step is not None and step["state"] == "superseded":
             # A repetition that never ran does not undo what an earlier one left.
             holds = {"store": facts["stored"], "discover": facts["registered"][0]}
             if holds.get(kind) == revision:
                 # The last one that ran, whatever its result: a refusal counts.
                 ran = [s for s in mine if s["state"] != "superseded"]
-                step = max(ran, key=lambda s: _order(s, epoch, kinds))
+                step = _last(ran, epoch)
         stage: dict = {"stage": name, "state": "none"}
         if step is not None:
             stage |= {
@@ -166,13 +170,8 @@ def _one(c, org: str, revision: str, epoch, facts: dict) -> dict:
                 "attempt": step["attempt"],
                 "evidence": step["result"] if step["state"] == "confirmed" else None,
             }
-            if (
-                step["state"] == "rejected"
-                and step["kind"] in operations._REMOTE
-                and step["epoch"] == epoch
-                and withdrawal is None
-            ):
-                stage["retry"] = step["id"]
+            if name in again:
+                stage["retry"] = again[name]
         stages.append(stage)
     registered = any(s["kind"] == "discover" for s in steps)
     return {
@@ -184,14 +183,28 @@ def _one(c, org: str, revision: str, epoch, facts: dict) -> dict:
     }
 
 
-def _order(step: dict, epoch: str | None, kinds: tuple[str, ...]) -> tuple:
-    """Newest connector lifetime first, then the later step, then the later attempt."""
-    return (
-        step["epoch"] == epoch,
-        step["created"],
-        -kinds.index(step["kind"]),
-        step["attempt"],
-    )
+def _repeatable(steps: list[dict], epoch: str | None) -> dict[str, str]:
+    """The requests a person may repeat, because the exchange ended at the last one.
+
+    If a transfer or a download was refused, the agreement may be what is not honoured
+    any more, so it can be asked for again as well.
+    """
+    asked = [
+        s
+        for s in steps
+        if s["epoch"] == epoch and s["kind"] in ("negotiate", "transfer", "receive")
+    ]
+    if not asked or asked[-1]["state"] != "rejected":
+        return {}
+    last = {s["kind"]: s["id"] for s in asked}
+    if asked[-1]["kind"] == "negotiate":
+        return {"negotiated": last["negotiate"]}
+    return {"negotiated": last["negotiate"], "transferred": last["transfer"]}
+
+
+def _last(steps: list[dict], epoch: str | None) -> dict:
+    """The newest one, but one of this connector lifetime before any other."""
+    return sorted(steps, key=lambda s: s["epoch"] == epoch)[-1]
 
 
 def revisions(store: Store, org: str) -> list[str]:

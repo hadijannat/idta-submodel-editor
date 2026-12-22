@@ -19,6 +19,10 @@ class Refused(ValueError):
     pass
 
 
+class Unfit(Refused):
+    """The inspection ran, and the product did not pass. Trying again changes nothing."""
+
+
 def require(cond, code):
     if not cond:
         raise Refused(code)
@@ -113,8 +117,10 @@ def parse(b: bytes):
         return json.loads(
             t, object_pairs_hook=_pairs, parse_float=_nofloat, parse_constant=_noconst
         )
-    except json.JSONDecodeError:
-        raise Refused("json")
+    except Refused:
+        raise
+    except (ValueError, RecursionError):  # also a number too long, or too deep
+        raise Refused("json") from None
 
 
 def sha(b: bytes) -> str:
@@ -212,21 +218,19 @@ def snapshot(order: bytes, product: bytes, report: dict) -> dict:
     }
 
 
+# What each company can read from its own connector. The local ids of the agreement, the
+# offer id and the time a transfer started are known to one side only.
 _AKEYS = {
     "agreementId",
-    "buyerAgreementId",
-    "supplierAgreementId",
     "buyerNegotiationId",
     "supplierNegotiationId",
     "assetId",
-    "offerId",
     "contractSigningDate",
     "policy",
 }
 _TKEYS = {
     "agreementId",
     "assetId",
-    "startedAt",
     "supplierTransferId",
     "transferId",
     "transferType",
@@ -244,6 +248,16 @@ _PKEYS = {
 
 def _uuid(x, code):
     require(isinstance(x, str) and _UUID.fullmatch(x) is not None, code)
+
+
+def shared(agreement: dict, transfer: dict) -> tuple[dict, dict]:
+    """The part of one side's records that the other side can check."""
+    for v, keys in ((agreement, _AKEYS), (transfer, _TKEYS)):
+        require(isinstance(v, dict) and keys <= set(v), "evidence shape")
+    return (
+        {k: v for k, v in agreement.items() if k in _AKEYS},
+        {k: v for k, v in transfer.items() if k in _TKEYS},
+    )
 
 
 def evidence(pins: dict, a: dict, tr: dict, policy: dict) -> dict:
@@ -283,19 +297,12 @@ def evidence(pins: dict, a: dict, tr: dict, policy: dict) -> dict:
     )
     asset = f"studio-{rev}"
     require(set(a) == _AKEYS, "agreement keys")
-    names = (
-        "agreementId",
-        "buyerAgreementId",
-        "supplierAgreementId",
-        "buyerNegotiationId",
-        "supplierNegotiationId",
-    )
+    names = ("agreementId", "buyerNegotiationId", "supplierNegotiationId")
     ids = [a[k] for k in names]
     for k, x in zip(names, ids):
         _uuid(x, f"{k[:-2]} id")
     require(len(set(ids)) == len(ids), "ids must differ")
     require(a["assetId"] == asset, "agreement asset")
-    require(isinstance(a["offerId"], str) and a["offerId"], "offerId")
     sig = a["contractSigningDate"]
     require(_int(sig) and 10**9 <= sig < 10**11, "signing seconds")
     p = a["policy"]
@@ -330,10 +337,7 @@ def evidence(pins: dict, a: dict, tr: dict, policy: dict) -> dict:
     tids = {tr["transferId"], tr["supplierTransferId"]}
     require(len(tids) == 2 and not (tids & set(ids)), "transfer ids must differ")
     require(tr["transferType"] == "HttpData-PULL", "transfer type")
-    st = tr["startedAt"]
-    require(_int(st) and 10**11 <= st < 10**14, "startedAt millis")
-    require(st >= sig * 1000, "transfer before signing")
-    require(until is None or st <= instant(until) * 1000, "transfer after the end")
+    require(until is None or sig <= instant(until), "signed after the end")
     return {
         "pins": pins,
         "parties": {"buyer": "buyer", "supplier": "supplier"},

@@ -27,12 +27,10 @@ sys.path[:0] = [str(ROOT / p) for p in ("interop/aasx-server", "interop/dataspac
 import qualify as aasx_server  # noqa: E402
 import dictionary_stand as stand  # noqa: E402
 import meaning  # noqa: E402
-import qualify_durable as Q  # noqa: E402
+import bench as Q  # noqa: E402
 from app.services.semantic import private_service, release_check  # noqa: E402
-from app.services.exchange import operations  # noqa: E402
 from app.services.semantic.releases import ReleaseStore  # noqa: E402
 from app.services.studio import writer_profiles  # noqa: E402
-from inspection.box import Buyer  # noqa: E402
 
 BASYX = writer_profiles.BASYX_JAVA
 PROPERTY, TEXT = "0173-1#02-AAO677#004", "0112/2///61360_7#CBA031#001"
@@ -298,29 +296,35 @@ def chain(b, image, name, kind, made, replaces):
     same(f"{name}: the package", wanted, opened)
     if replaces:
         emptied(b, product)
-    with Buyer(b.kit, order) as b.buyer:
-        b.begin(f"{name}-{kind}", replaces, (order, product))
-        b.together("store")
-        hops = {"basyx": in_basyx(b, product, wanted, kind)}
-        hops["aasxServer"] = in_aasx_server(image, product, wanted)
-        b.together("inspect")
-        need(b.receipts() == {"supplier": 1, "buyer": 1}, "receipts")
-        sent = b.sent()
-        # A new entry each time, because the former revision was withdrawn before.
-        want = {"upload": 1, "register": 1, "publish": 1}
-        for step in ("negotiate", "transfer"):
-            want[step] = 1 + Q.asked_again(b, step)
-        need(sent == want, f"sent: {sent}")
-        # The bytes the buyer's connector handed over, not the ones we sent.
-        history = operations.history(b.store, Q.ORG, b.revision)["operations"]
-        delivered = b.blobs.get(Q.RECIPIENT, b.pins["productSha256"])
-        need(delivered == product, "the buyer got something else")
-        got = rb.read_product(delivered, "aasx", "3.1").environment
-        same("the way to the buyer", wanted, got)
-        receipt = next(o for o in history if o["kind"] == "inspect")["result"]
-        b.withdraw()
-        b.together("withdraw")
-        need(b.closed(), "still reachable after withdrawal")
+    b.begin(f"{name}-{kind}", replaces, (order, product))
+    b.together("store", sides=("supplier",))
+    hops = {"basyx": in_basyx(b, product, wanted, kind)}
+    hops["aasxServer"] = in_aasx_server(image, product, wanted)
+    b.deal("inspect", replaces)
+    need(b.receipts() == {"supplier": 1, "buyer": 1}, "receipts")
+    b.paired()
+    sent = b.sent()
+    # Connectors may start a transfer twice. The supplier then ends the spare one, and
+    # `paired` has just shown that only the one in use is open.
+    spare = sent.pop("terminate", 0)
+    # A new entry each time, because the former revision was withdrawn before.
+    want = {"upload": 1, "register": 1, "publish": 1}
+    for step in ("negotiate", "transfer"):
+        want[step] = 1 + b.asked_again(step)
+    need(sent == want, f"sent: {sent}")
+    # The bytes the buyer's worker downloaded, not the ones we sent. They come from
+    # the buyer's own store, which no process of the supplier can reach.
+    delivered = b.buyer.blobs.get(b.buyer.role, b.pins["productSha256"])
+    need(delivered == product, "the buyer got something else")
+    got = rb.read_product(delivered, "aasx", "3.1").environment
+    same("the way to the buyer", wanted, got)
+    receipts = {c.ops("inspect")[-1]["result"]["receiptSha256"] for c in b.companies}
+    need(len(receipts) == 1, f"receipts differ: {receipts}")
+    for company in b.companies:
+        company.withdraw()
+    b.together("withdraw")
+    need(b.shut() and b.tidy(), "still reachable after withdrawal")
+    b.summary()  # The next package counts its repeated requests from zero.
     # The template of the pump spells the IEC identifier differently. It stays as it is.
     text = SPELLED if name == "pump" else TEXT
     uses = {i: meaning.uses(got, i) for i in (PROPERTY, text)}
@@ -354,7 +358,8 @@ def chain(b, image, name, kind, made, replaces):
         "meaning": meaning.digest(facts),
         "hops": hops,
         "sent": sent,
-        "receiptSha256": receipt["receiptSha256"],
+        "spareTransfersEnded": spare,
+        "receiptSha256": receipts.pop(),
     }
 
 
@@ -393,7 +398,7 @@ def plan(image, name, made):
         for kind, one in made.items():
             got.append(chain(b, image, name, kind, one, last))
             last = b.revision
-        return got
+        return {"products": got}
 
     return run
 
@@ -404,7 +409,10 @@ def qualify(image, kit):
         out, made = {"lookup": lookups(store)}, products(store)
     with ThreadPoolExecutor(2) as pool:
         runs = [pool.submit(Q.bench, plan(image, n, m), kit) for n, m in made.items()]
-        out["products"] = [one for r in runs for one in r.result()]
+        done = [r.result() for r in runs]
+    out["products"] = [one for d in done for one in d["products"]]
+    refused = [d["refusedByTheFront"] for d in done]
+    need(not any(any(r.values()) for r in refused), f"refused: {refused}")
     return out
 
 

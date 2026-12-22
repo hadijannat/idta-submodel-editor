@@ -9,7 +9,7 @@ from app.services.exchange import claims as C
 from app.services.exchange import operations as O
 from app.services.exchange.material import Blobs
 from app.services.exchange.store import Conflict, Store, canonical, sha
-from .test_claims import U1, local, remote, row
+from .test_claims import U1, U2, local, remote, row
 from .test_operations import EPOCH, approve, parts
 
 T, NEXT = 1000, sha(b"next life")
@@ -310,13 +310,18 @@ def forge(shop, kind, change=None, why=None, state=None):
         ("offer", {"prior": "other"}, None),
         ("store", None, None),
         ("discover", {"prior": "other"}, {"because": "forged"}),
-        ("negotiate", None, None),  # the first one was not refused
+        ("negotiate", None, None),  # its file was already received
+        ("transfer", None, None),
+        ("transfer", {"operation": "transfer", "agreement": {"other": 1}}, None),
+        ("receive", {"prior": "other"}, {"because": "repeated"}),
     ],
 )
 def test_a_second_attempt_needs_a_reason_to_exist(shop, kind, change, why):
     neg = shop.live(shop.submit(0))
-    if kind == "negotiate":
-        remote(shop.store, "alpha", neg, shop.at, "buyerNegotiationId", U1)
+    if kind in ("negotiate", "transfer", "receive"):
+        tr = remote(shop.store, "alpha", neg, shop.at, "buyerNegotiationId", U1)
+        rc = remote(shop.store, "alpha", tr, shop.at, "transferId", U2)
+        local(shop.store, "alpha", rc, shop.at)
     oid = forge(shop, kind, change, why)
     with pytest.raises(Conflict, match="without an ended request"):
         row(shop.store, "alpha", oid)

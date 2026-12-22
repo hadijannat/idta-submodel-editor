@@ -47,6 +47,15 @@ SHARED = ("store", "discover")
 # registry entry and the delivery marker are not connector state.
 LASTING = ("inspect", "withdraw")
 
+# Steps that begin again when the request before them was repeated, by how the former
+# attempt may have ended. A received file is never asked for again.
+FOLLOWING = {
+    "transfer": ("confirmed", "rejected", "superseded"),
+    "receive": ("rejected", "superseded"),
+}
+_RESTORED, _REPEATED = {"because": "restored"}, {"because": "repeated"}
+OBSERVED = {"because": "observed"}
+
 
 # Why a step was put back: a fixed code, never the text of an error.
 REASON = re.compile(r"[a-z][a-z-]{0,39}")
@@ -207,9 +216,13 @@ def enqueue(c, org, rev, kind, intent, epoch, now) -> str:
                 raise Conflict("operation ended")
             return last["id"]
         # A revision that was replaced and is wanted back takes its places again.
-        if kind not in SHARED or last["state"] in _QUEUED:
+        if kind in SHARED and last["state"] in _TERMINAL:
+            why = _RESTORED
+        elif last["state"] in FOLLOWING.get(kind, ()):
+            why = _REPEATED
+        else:
             raise Conflict("operation differs")
-        attempt, why = last["attempt"] + 1, {"because": "restored"}
+        attempt = last["attempt"] + 1
     oid = opid(org, rev, kind, epoch, attempt)
     if (
         c.execute(
@@ -285,11 +298,16 @@ def _marks(values) -> str:
 
 
 def retry(store: Store, org: str, oid: str, why: dict, now: int) -> str:
-    """Ask again for a negotiation or transfer that the connector has ended.
+    """Ask again for a negotiation or transfer.
 
-    Only a person decides this: the other side may have refused on purpose. The ended
-    request stays in the history, and the new one is a separate operation, so at most
-    one of them can be live.
+    Either the connector has ended it, or it was confirmed but its file was never
+    received, and the partner no longer honours it: after a loss of its contracts, or
+    with new keys. Only a person decides this: the other side may have refused on
+    purpose. The former request stays in the history, and the new one is a separate
+    operation. Steps that rest on the former one give way.
+
+    A side that only observes the partner's requests uses this as well, to record
+    that the partner has begun another one. That is a fact even after the access ended.
     """
     try:
         org, oid, now = scope(org), check_digest(oid), clock(now)
@@ -299,7 +317,7 @@ def retry(store: Store, org: str, oid: str, why: dict, now: int) -> str:
         with store.tx() as c:
             d = current(c, org, oid)
             rev, kind, epoch = d["revision"], d["kind"], d["epoch"]
-            if d["state"] != "rejected" or kind not in _REMOTE:
+            if d["state"] not in ("rejected", "confirmed") or kind not in _REMOTE:
                 raise Conflict("not an ended request")
             if current_epoch(c, org) != epoch:
                 raise Conflict("epoch is not current")
@@ -314,9 +332,10 @@ def retry(store: Store, org: str, oid: str, why: dict, now: int) -> str:
             ).fetchone():
                 return new
             until = access_end(c, org, rev)
-            if until is not None and instant(until) <= now:
+            if why != OBSERVED and until is not None and instant(until) <= now:
                 raise Conflict("access has ended")
             _prior(c, org, rev, kind, d["intent"], epoch, now)
+            _give_way(c, org, rev, kind, epoch, now)
             text = canonical(d["intent"])
             return _insert(c, org, rev, kind, text, epoch, attempt, why, now)
     except Conflict:
@@ -325,6 +344,44 @@ def retry(store: Store, org: str, oid: str, why: dict, now: int) -> str:
         database_fault(exc)
     except Exception as exc:
         raise Conflict("retry rejected") from exc
+
+
+def _give_way(c, org, rev, kind, epoch, now) -> None:
+    """Close what follows a request that is about to be repeated."""
+    for later in STEP[STEP.index(kind) + 1 : STEP.index("inspect")]:
+        d = newest(c, org, rev, later, epoch)
+        if d is None:
+            continue
+        if later == "receive" and d["state"] == "confirmed":
+            raise Conflict("already received")
+        if d["state"] in ("prepared", "bound", "conflict"):
+            raise Conflict("a later step is unreconciled")
+        if d["state"] == "requested" and not _close(
+            c, org, d["id"], now, "superseded", "superseded", {}
+        ):
+            raise Conflict("exchange step still leased")
+
+
+def follow(store: Store, org: str, rev: str, kind: str, epoch: str, now: int) -> str:
+    """Queue the step after a confirmed one, for a side that waits for its partner.
+
+    `Claim.finish(..., follow=False)` leaves it out: the partner may never take it.
+    """
+    try:
+        org, rev, now = scope(org), check_digest(rev), clock(now)
+        if _kind(kind) not in ("negotiate", "transfer", "receive"):
+            raise Conflict("invalid kind")
+        with store.tx() as c:
+            p = newest(c, org, rev, STEP[STEP.index(kind) - 1], epoch)
+            if p is None:
+                raise Conflict("unknown operation")
+            return enqueue(c, org, rev, kind, intent_after(p), epoch, now)
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("step rejected") from exc
 
 
 def withdrawing(c, org, rev) -> str | None:
@@ -496,10 +553,25 @@ def _integrity(c, org, oid, d) -> None:
 
 def _repeats(kind, state, intent, d, why) -> bool:
     """Whether this may be the attempt after one that ended like that."""
-    same = intent == canonical(d["intent"])
+    if intent == canonical(d["intent"]):
+        return kind in _REMOTE and state in ("rejected", "confirmed")
     if kind in SHARED:
-        return state in _TERMINAL and not same and why == {"because": "restored"}
-    return kind in _REMOTE and state == "rejected" and same
+        return state in _TERMINAL and why == _RESTORED
+    return state in FOLLOWING.get(kind, ()) and why == _REPEATED
+
+
+def _received_before(c, org, oid, d) -> bool:
+    """Whether the file was already there when this attempt was requested."""
+    return (
+        c.execute(
+            "SELECT 1 FROM operations o JOIN events e ON e.org=o.org AND e.id=o.id"
+            " WHERE o.org=? AND o.revision=? AND o.epoch=? AND o.kind='receive'"
+            " AND e.event='confirmed'"
+            " AND e.seq < (SELECT min(seq) FROM events WHERE org=? AND id=?)",
+            (org, d["revision"], d["epoch"], org, oid),
+        ).fetchone()
+        is not None
+    )
 
 
 def _evidence(c, org, oid, d) -> None:
@@ -532,8 +604,14 @@ def _evidence(c, org, oid, d) -> None:
                     "SELECT state, intent FROM operations WHERE org=? AND id=?",
                     (org, wanted["retryOf"]),
                 ).fetchone()
-                if before is None or not _repeats(
-                    kind, before[0], before[1], d, x.get("why")
+                if (
+                    before is None
+                    or not _repeats(kind, before[0], before[1], d, x.get("why"))
+                    or (
+                        kind in _REMOTE
+                        and before[0] == "confirmed"
+                        and _received_before(c, org, oid, d)
+                    )
                 ):
                     raise Conflict("retry without an ended request")
             ok = (
@@ -677,18 +755,29 @@ def _prior(c, org, rev, kind, intent, epoch, now) -> None:
         raise Conflict("prior stage not confirmed")
     if type(p["updated"]) is not int or now < p["updated"]:
         raise Conflict("clock regressed")
-    result = p["result"]
-    if kind == "negotiate":
-        expect = {"operation": "negotiate", "offer": result}
-    elif kind == "transfer":
-        expect = {"operation": "transfer", "agreement": result}
-    else:
-        expect = {
-            "prior": p["id"],
-            "resultSha256": sha(canonical(result).encode("utf-8")),
-        }
-    if canonical(intent) != canonical(expect):
+    if canonical(intent) != canonical(intent_after(p)):
         raise Conflict("intent not bound to prior result")
+    if kind == "receive":
+        made = newest(c, org, rev, "negotiate", epoch)
+        if (
+            made is None
+            or made["state"] != "confirmed"
+            or p["intent"] != intent_after(made)
+        ):
+            raise Conflict("transfer of a former agreement")
+
+
+def intent_after(p: dict) -> dict:
+    """What the step after this confirmed one is asked to do."""
+    result = p["result"]
+    if p["kind"] == "offer":
+        return {"operation": "negotiate", "offer": result}
+    if p["kind"] == "negotiate":
+        return {"operation": "transfer", "agreement": result}
+    return {
+        "prior": p["id"],
+        "resultSha256": sha(canonical(result).encode("utf-8")),
+    }
 
 
 def _approval(approval, rev, now) -> str | None:
@@ -838,42 +927,75 @@ def submit(
         if not isinstance(order, bytes) or not isinstance(product, bytes):
             raise Conflict("invalid material")
         pins = _check_pins(pins, order, product)
-        rev = pins["revision"]
-        old = _approval(approval, rev, now)
+        old = _approval(approval, pins["revision"], now)
         if (
             blobs.put(org, order) != pins["orderSha256"]
             or blobs.put(org, product) != pins["productSha256"]
         ):
             raise Conflict("blob digest mismatch")
-        ptext = canonical(pins)
-        with store.tx() as c:
-            row = c.execute(
-                "SELECT pins FROM revisions WHERE org=? AND revision=?", (org, rev)
-            ).fetchone()
-            if row is not None and row[0] != ptext:
-                raise Conflict("revision differs")
-            _decide(c, org, rev, old, approval, row is None, epoch, now)
-            if row is None:
-                c.execute(
-                    "INSERT INTO revisions (org, revision, product, request, parent, pins, created)"
-                    " VALUES (?,?,?,?,?,?,?)",
-                    (
-                        org,
-                        rev,
-                        pins["productSha256"],
-                        pins["orderSha256"],
-                        old,
-                        ptext,
-                        now,
-                    ),
-                )
-            return enqueue(c, org, rev, "store", {"approval": approval}, epoch, now)
+        return _accept(store, org, pins, old, approval, epoch, now)
     except Conflict:
         raise
     except sqlite3.OperationalError as exc:
         database_fault(exc)
     except Exception as exc:
         raise Conflict("submit rejected") from exc
+
+
+def _accept(store, org, pins, old, approval, epoch, now) -> str:
+    rev, ptext = pins["revision"], canonical(pins)
+    with store.tx() as c:
+        row = c.execute(
+            "SELECT pins FROM revisions WHERE org=? AND revision=?", (org, rev)
+        ).fetchone()
+        if row is not None and row[0] != ptext:
+            raise Conflict("revision differs")
+        _decide(c, org, rev, old, approval, row is None, epoch, now)
+        if row is None:
+            what = pins["productSha256"], pins["orderSha256"], old, ptext, now
+            c.execute(
+                "INSERT INTO revisions (org, revision, product, request, parent, pins, created)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (org, rev, *what),
+            )
+        return enqueue(c, org, rev, "store", {"approval": approval}, epoch, now)
+
+
+def obtain(
+    store: Store,
+    blobs: Blobs,
+    org: str,
+    order: bytes,
+    rev: str,
+    product: str,
+    approval: dict,
+    epoch: str,
+    now: int,
+) -> str:
+    """Carry out one buyer's decision to obtain this revision for this order.
+
+    The same rules as for `submit`, but the buyer has only the digest of the product
+    until it has received it. Whoever receives it has to compare it with both digests.
+    """
+    try:
+        org, epoch, now = scope(org), check_digest(epoch), clock(now)
+        if not isinstance(order, bytes):
+            raise Conflict("invalid material")
+        pins = {
+            "orderSha256": sha(order),
+            "productSha256": check_digest(product),
+            "revision": check_digest(rev),
+        }
+        old = _approval(approval, rev, now)
+        if blobs.put(org, order) != pins["orderSha256"]:
+            raise Conflict("blob digest mismatch")
+        return _accept(store, org, pins, old, approval, epoch, now)
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("decision rejected") from exc
 
 
 def due(
@@ -902,6 +1024,86 @@ def due(
     except Exception as exc:
         raise Conflict("read failed") from exc
     return [dict(zip(("id", "revision", "kind", "epoch"), r)) for r in rows]
+
+
+def expecting(store: Store, org: str, epoch: str) -> list[dict]:
+    """What a supplier's worker watches: revisions on offer whose file nobody confirmed.
+
+    Each comes with the last negotiation and transfer recorded for it.
+    """
+    try:
+        org, epoch = scope(org), check_digest(epoch)
+        with store.tx(False) as c:
+            rows = c.execute(
+                "SELECT DISTINCT o.revision FROM operations o WHERE o.org=? AND o.epoch=?"
+                " AND o.kind='offer' AND o.state='confirmed' AND NOT EXISTS"
+                " (SELECT 1 FROM operations x WHERE x.org=o.org AND x.revision=o.revision"
+                " AND (x.kind='withdraw' OR (x.kind='receive' AND x.epoch=o.epoch"
+                " AND x.state='confirmed'))) ORDER BY o.revision",
+                (org, epoch),
+            ).fetchall()
+            return [
+                {
+                    "revision": rev,
+                    **{kind: newest(c, org, rev, kind, epoch) for kind in _REMOTE},
+                }
+                for (rev,) in rows
+            ]
+    except Conflict:
+        raise
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    except Exception as exc:
+        raise Conflict("read failed") from exc
+
+
+def on_offer(store: Store, org: str, epoch: str) -> tuple[set[str], set[str]]:
+    """Revisions that a supplier's connector must offer now, and those it may offer."""
+    try:
+        with store.tx(False) as c:
+            rows = c.execute(
+                "SELECT revision, kind, state, attempt FROM operations WHERE org=?"
+                " AND ((kind='offer' AND epoch=?) OR kind='withdraw') ORDER BY attempt",
+                (scope(org), check_digest(epoch)),
+            ).fetchall()
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    offer = {rev: state for rev, kind, state, _ in rows if kind == "offer"}
+    gone = {rev: state for rev, kind, state, _ in rows if kind == "withdraw"}
+    may = {rev for rev in offer if gone.get(rev) != "confirmed"}
+    must = {rev for rev in may - set(gone) if offer[rev] == "confirmed"}
+    return must, may
+
+
+def relied_on(store: Store, org: str, epoch: str) -> dict[str, set[str]]:
+    """Remote ids of a buyer's requests that a step still to be done depends on."""
+    found: dict[str, set[str]] = {kind: set() for kind in _REMOTE}
+    try:
+        with store.tx(False) as c:
+            for kind, remote in c.execute(
+                "SELECT o.kind, o.remote FROM operations o WHERE o.org=? AND o.epoch=?"
+                " AND o.kind IN (?,?) AND o.state='confirmed' AND NOT EXISTS"
+                " (SELECT 1 FROM operations x WHERE x.org=o.org AND x.revision=o.revision"
+                " AND (x.kind='withdraw' OR (x.epoch=o.epoch AND (x.kind='receive' AND"
+                " x.state='confirmed' OR x.kind=o.kind AND x.attempt>o.attempt))))",
+                (scope(org), check_digest(epoch), *_REMOTE),
+            ).fetchall():
+                found[kind].add(remote)
+    except sqlite3.OperationalError as exc:
+        database_fault(exc)
+    return found
+
+
+def remotes(c, org, rev, epoch) -> dict[str, set[str]]:
+    """The remote ids of every request made in one connector lifetime, by kind."""
+    found: dict[str, set[str]] = {kind: set() for kind in _REMOTE}
+    for kind, remote in c.execute(
+        "SELECT kind, remote FROM operations WHERE org=? AND revision=? AND epoch=?"
+        " AND remote IS NOT NULL",
+        (scope(org), check_digest(rev), check_digest(epoch)),
+    ).fetchall():
+        found[kind].add(remote)
+    return found
 
 
 def load(store: Store, now: int) -> tuple[dict[str, int], int]:

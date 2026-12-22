@@ -5,6 +5,7 @@ import re
 import base64
 import binascii
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from preflight import CTX, DSP, CAT_REQ
 from transport import TransportError, strict_loads
@@ -273,6 +274,26 @@ def _one_of(ours, d):
     return any(a == b for a, b in zip(ours, map(d.get, ("@id", "id", "edc:revision"))))
 
 
+def described(cat, revision) -> tuple[str, str | None] | None:
+    """The product digest and the end of access that a catalogue names, unchecked.
+
+    A buyer learns them here. `catalog_offer` then compares the whole entry with them.
+    """
+    ds = cat.get("dataset", []) if isinstance(cat, dict) else None
+    ds = [ds] if isinstance(ds, dict) else ds
+    _need(isinstance(ds, list) and all(isinstance(d, dict) for d in ds), "dataset")
+    ds = [d for d in ds if d.get("@id") == f"studio-{revision}"]
+    if not ds:
+        return None
+    d = _one(ds, "exactly one dataset")
+    try:
+        (rule,) = _one(d["hasPolicy"], "exactly one hasPolicy")["permission"]
+        end = [x["rightOperand"] for x in rule["constraint"][1:]]
+        return d["edc:sha256"], end[0] if end else None
+    except (TypeError, KeyError, ValueError):
+        raise OfferError("dataset") from None
+
+
 def catalog_offer(cat, revision, product, until=None):
     spec = specifications(revision, product, until)
     asset, cdef = spec["assets"]["@id"], spec["contractdefinitions"]["@id"]
@@ -397,15 +418,19 @@ def _retire(t, spec) -> bool:
     return was
 
 
-def offer(t, revision, product, until=None) -> dict:
+def publish(t, revision, product, until=None, seen=lambda: None) -> dict:
+    """Offer a revision, using the supplier's own connector only.
+
+    The lab passes `seen` to check in between that a third participant sees nothing.
+    """
     spec = specifications(revision, product, until)
     have = [read(t, k, spec[k]) for k in _KINDS]
     _need(
         have in ([False] * 3, [True, False, False], [True, True, False], [True] * 3),
         f"inconsistent offer state {dict(zip(_KINDS, have))}; refusing",
     )
-    try:
-        _catalog(t, "denied", revision, product, until)
+    with _or_retire(t, spec):
+        seen()
         for k, h in zip(_KINDS, have):
             if not h:
                 # Single attempt; an ambiguous outcome propagates and the
@@ -414,13 +439,17 @@ def offer(t, revision, product, until=None) -> dict:
                     "supplier", "POST", f"/v3/{k}", spec[k], expected=(200, 201)
                 )
                 _need(read(t, k, spec[k]), f"{k}: missing after POST")
-                _catalog(t, "denied", revision, product, until)
-        got = _catalog(t, "buyer", revision, product, until)
-        _need(got is not None, "buyer sees no offer")
-        _catalog(t, "denied", revision, product, until)
+                seen()
         for k in _KINDS:
             _need(read(t, k, spec[k]), f"{k}: missing on final readback")
-        return got
+    return spec
+
+
+@contextmanager
+def _or_retire(t, spec):
+    """Take an offer back that could not be completed or verified."""
+    try:
+        yield
     except (OfferError, TransportError, OSError) as e:
         try:
             _retire(t, spec)
@@ -431,6 +460,27 @@ def offer(t, revision, product, until=None) -> dict:
                 "required"
             ) from c
         raise
+
+
+def offer(t, revision, product, until=None) -> dict:
+    """Publish, and compare what all three participants see. Only the lab can do that."""
+
+    def denied():
+        _catalog(t, "denied", revision, product, until)
+
+    spec = publish(t, revision, product, until, denied)
+    with _or_retire(t, spec):
+        got = _catalog(t, "buyer", revision, product, until)
+        _need(got is not None, "buyer sees no offer")
+        denied()
+        for k in _KINDS:
+            _need(read(t, k, spec[k]), f"{k}: missing on final readback")
+        return got
+
+
+def retire(t, revision, product, until=None) -> bool:
+    """Take the offer away, using the supplier's own connector only."""
+    return _retire(t, specifications(revision, product, until))
 
 
 def withdraw(t, revision, product, until=None) -> bool:

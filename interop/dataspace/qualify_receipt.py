@@ -25,12 +25,17 @@ def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def denied(f):
+def refused(f):
+    """The reason, or None if it was accepted."""
     try:
         f()
-    except claims.Refused:
-        return True
-    return False
+    except claims.Refused as e:
+        return str(e)
+    return None
+
+
+def denied(f):
+    return refused(f) is not None
 
 
 def supplier_forbidden(root):
@@ -79,8 +84,7 @@ def _run(pr, order, fixture, kit, out, keep):
             pol = offers.specifications(revision, product)["policydefinitions"]
             exp = claims.evidence(
                 pins,
-                agreement,
-                transfer,
+                *claims.shared(agreement, transfer),
                 {k: v for k, v in pol.items() if k != "@context"},
             )
             res = buyer.inspect(received, exp)
@@ -95,9 +99,15 @@ def _run(pr, order, fixture, kit, out, keep):
             )
             need(exp["pins"]["productSha256"] == sha(pr), "pinned product")
             changed_product = buyer.expect_refusal(chg, exp) == "received-digest"
-            bad_pins = dict(exp, pins={**exp["pins"], "orderSha256": sha(order + b"x")})
-            need(bad_pins["pins"] != exp["pins"], "changed pins")
-            changed_order = buyer.expect_refusal(received, bad_pins) == "pins-mismatch"
+            size = exp["pins"]["size"] + 1
+            bad_pins = dict(exp, pins={**exp["pins"], "size": size})
+            changed_pins = buyer.expect_refusal(received, bad_pins) == "pins-mismatch"
+            # An order the buyer never placed: the vault does not have it.
+            other = dict(exp, pins={**exp["pins"], "orderSha256": sha(order + b"x")})
+            changed_order = (
+                refused(lambda: buyer.inspect(received, other))
+                == "inspection: order-not-held"
+            )
             raw = claims.canonical(env)
             now = int(time.time())
             kw = dict(trusted=trusted, forbidden=forb, now=now)
@@ -149,6 +159,7 @@ def _run(pr, order, fixture, kit, out, keep):
                 "supplierForbidden": trusted not in forb,
                 "changedProductRefused": changed_product,
                 "changedOrderRefused": changed_order,
+                "changedPinsRefused": changed_pins,
             }
             flags.update(controls(exp, raw, pem, trusted, forb, now, keep))
             need(all(flags.values()), "receipt flags")

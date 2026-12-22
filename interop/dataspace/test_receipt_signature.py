@@ -76,13 +76,11 @@ def test_time_window(b, delta, ok):
         refused("future" if delta < 0 else "stale", verify, raw, b, now=NOW + delta)
 
 
-def test_signed_same_second_within_millis(b):
-    a = dict(b["agreement"], contractSigningDate=NOW)
-    tr = dict(b["transfer"], startedAt=NOW * 1000 + 500)
-    nb = rebuild(b, a=a, tr=tr)
-    verify(S.sign(KEY, nb, nb["pins"], now=NOW), nb, now=NOW)
-    tr2 = dict(b["transfer"], startedAt=(NOW + 1) * 1000)
-    fb = rebuild(b, a=a, tr=tr2)
+def test_a_receipt_is_not_signed_before_its_contract(b):
+    for ahead in (0, S.MAX_SKEW):  # the date comes from the supplier's clock
+        nb = rebuild(b, a=dict(b["agreement"], contractSigningDate=NOW + ahead))
+        verify(S.sign(KEY, nb, nb["pins"], now=NOW), nb, now=NOW)
+    fb = rebuild(b, a=dict(b["agreement"], contractSigningDate=NOW + S.MAX_SKEW + 1))
     refused("precedes-evidence", S.sign, KEY, fb, fb["pins"], now=NOW)
 
 
@@ -171,7 +169,7 @@ def test_unsigned_body_mutation(b):
         (lambda d: d.update(expiresAt=d["expiresAt"] + 1), "time-shape"),
         (lambda d: d.update(issuedAt=True), "time-shape"),
         (lambda d: d.update(scope="partial"), "schema"),
-        (lambda d: d.update(schema="studio-receipt/2"), "schema"),
+        (lambda d: d.update(schema="studio-receipt/1"), "schema"),
         (lambda d: d.pop("scope"), "body-shape"),
         (lambda d: d.update(extra=1), "body-shape"),
     ],
@@ -205,6 +203,25 @@ def test_duplicate_members(b):
 def test_resend_is_stateless(b):
     raw = sign(b)
     assert verify(raw, b) == verify(raw, b, now=NOW + 5)
+
+
+def test_a_receipt_of_the_former_format_is_refused(b):
+    """Both the name and what is signed changed, so neither can pass for the other."""
+    env = claims.parse(sign(b))
+    env["body"]["schema"] = "studio-receipt/1"
+    text = b"studio-receipt/1\x00signed-body\x00" + claims.canonical(env["body"])
+    env["signature"] = KEY.sign(text).hex()
+    refused("bad-signature", verify, claims.canonical(env), b)
+
+
+def test_a_genuine_receipt_is_not_yet_a_right_one(b):
+    raw, other = sign(b), copy.deepcopy(b)
+    other["transfer"]["transferId"] = "ddeb3075-0a93-4a51-a60c-5416c5146345"
+    trust = dict(trusted=FP, forbidden=set(), now=NOW)
+    assert S.genuine(raw, PEM, **trust)["binding"] == b
+    refused("wrong-binding", verify, raw, other)
+    refused("signer-pin", S.genuine, raw, OPEM, **trust)
+    refused("stale", S.genuine, raw, PEM, **dict(trust, now=NOW + S.MAX_AGE))
 
 
 def test_sign_twice(b):

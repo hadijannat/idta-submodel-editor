@@ -11,9 +11,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from .claims import canonical, parse, sha, digest, require, Refused, WHEEL, evidence
 from .attest import fingerprint
 
-SCHEMA = "studio-receipt/1"
+SCHEMA = "studio-receipt/2"
 ALG = "Ed25519"
-DOMAIN = b"studio-receipt/1\x00signed-body\x00"
+DOMAIN = b"studio-receipt/2\x00signed-body\x00"
 MAX_AGE = 600
 MAX_SKEW = 30
 PARTIES = {"buyer": "buyer", "supplier": "supplier"}
@@ -89,11 +89,12 @@ def _check_binding(binding):
 
 
 def _check_time(binding, issued):
-    a, tr = binding["agreement"], binding["transfer"]
-    require(isinstance(a, dict) and isinstance(tr, dict), "binding-shape")
-    signed, started = a.get("contractSigningDate"), tr.get("startedAt")
-    require(_int(signed) and _int(started), "binding-time")
-    require(signed <= issued and started // 1000 <= issued, "precedes-evidence")
+    a = binding["agreement"]
+    require(isinstance(a, dict), "binding-shape")
+    signed = a.get("contractSigningDate")
+    require(_int(signed), "binding-time")
+    # The supplier's clock gave the date of the contract, the buyer's signs this.
+    require(signed <= issued + MAX_SKEW, "precedes-evidence")
 
 
 def sign(key: Ed25519PrivateKey, binding: dict, observed: dict, *, now: int) -> bytes:
@@ -131,6 +132,21 @@ def verify(
     forbidden: set,
     now: int,
 ) -> dict:
+    """The body of a genuine and fresh receipt for exactly the `expected` exchange."""
+    body = genuine(raw, public_pem, trusted=trusted, forbidden=forbidden, now=now)
+    same = isinstance(expected, dict) and _same(body["binding"], expected)
+    require(same, "wrong-binding")
+    return body
+
+
+def genuine(
+    raw: bytes, public_pem: bytes, *, trusted: str, forbidden: set, now: int
+) -> dict:
+    """The body of a receipt that the pinned key signed just now, about any exchange.
+
+    Only for keeping one that arrived. It proves nothing before `verify` has compared
+    it with one's own records.
+    """
     require(isinstance(raw, bytes) and isinstance(public_pem, bytes), "input-type")
     require(_int(now) and _hex64(trusted), "input-type")
     require(
@@ -189,7 +205,6 @@ def verify(
 
     binding = body["binding"]
     _check_binding(binding)
-    require(isinstance(expected, dict) and _same(binding, expected), "wrong-binding")
     _check_time(binding, issued)
     op = digest(binding)
     require(body["operationId"] == op, "operation-id")

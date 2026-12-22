@@ -347,6 +347,46 @@ def test_remote_id_not_reused_across_revisions_same_org(tmp_path):
     k.bind(U2, NOW)
 
 
+def test_an_observed_request_is_recorded_whole_or_not_at_all(tmp_path):
+    store, org, oid, _ = setup(tmp_path)
+    _, _, oid2, _ = make(
+        tmp_path,
+        case="five-json",
+        org=org,
+        store=store,
+        blobs=None,
+    )
+    a, b = neg_for(store, org, oid), neg_for(store, org, oid2)
+    k = C.claim(store, org, a, "w1", EPOCH, NOW)
+    with pytest.raises(Conflict):
+        k.observe("not-a-uuid", NOW)
+    k.observe(U1, NOW)
+    events = [
+        e["event"]
+        for e in history(store, org, row(store, org, a)["revision"])["events"]
+        if e["id"] == a
+    ]
+    assert events == ["requested", "claimed", "prepared", "bound"]
+    with pytest.raises(Conflict):
+        k.observe(U1, NOW)
+    k2 = C.claim(store, org, b, "w1", EPOCH, NOW)
+    with pytest.raises(Conflict, match="duplicate remote"):
+        k2.observe(U1, NOW)  # already recorded for another step
+    assert row(store, org, b)["state"] == "requested"
+    k2.observe(U2, NOW)
+    assert k.finish({"buyerNegotiationId": U1}, NOW)
+
+
+def test_a_withdrawn_revision_records_no_new_request(tmp_path):
+    store, org, oid, pins = setup(tmp_path)
+    k = C.claim(store, org, neg_for(store, org, oid), "w1", EPOCH, NOW)
+    with store.tx() as c:
+        rev = pins["revision"], "withdraw", {"why": "qa"}, EPOCH
+        enqueue(c, org, *rev, NOW)
+    with pytest.raises(Conflict, match="withdrawal requested"):
+        k.observe(U1, NOW)
+
+
 def test_same_remote_id_valid_in_other_org(tmp_path):
     store, org, oid, _ = setup(tmp_path)
     _, _, oid2, _ = make(tmp_path, org="beta", store=store)

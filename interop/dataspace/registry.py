@@ -281,11 +281,12 @@ def _get(t, sid, bpn):
     return _load(raw)
 
 
-def register(t, wanted, former=()):
+def register(t, wanted, former=(), by=BUYER):
     """Create our entry, or replace the one of a `former` revision of this product.
 
     The registry has one entry per shell. It replaces it in one step, so a buyer sees
-    either the old entry or the new one.
+    either the old entry or the new one. The last look is made `by` a participant: a
+    supplier alone can only look as itself.
     """
     if not _valid(wanted) or not _match(wanted, wanted):
         raise RegistryError("invalid revision binding")
@@ -308,8 +309,8 @@ def register(t, wanted, former=()):
         cur = _get(t, wanted["id"], OWNER)
         if not _match(cur, wanted):
             raise RegistryError("read-back verification failed")
-    if any(_lookup(t, _rev(f), BUYER) for f in former):
-        raise RegistryError("BUYER lookup still returns the replaced revision")
+    if any(_lookup(t, _rev(f), by) for f in former):
+        raise RegistryError("lookup still returns the replaced revision")
     return cur
 
 
@@ -353,6 +354,18 @@ def discover(t, wanted):
     return got
 
 
+def seen(t, shell):
+    """The entry of a shell as the buyer sees it, and the revision it names."""
+    got = _get(t, shell, BUYER)
+    if got is None:
+        return None, None
+    if not _valid(got) or got["id"] != shell:
+        raise RegistryError("malformed entry")
+    if _lookup(t, _rev(got), BUYER) != [shell]:
+        raise RegistryError("lookup did not return exactly the expected shell")
+    return got, _rev(got)
+
+
 def verify_denied(t, wanted):
     ids = _lookup(t, _rev(wanted), DENIED)
     if ids:
@@ -362,7 +375,7 @@ def verify_denied(t, wanted):
     return True
 
 
-def withdraw(t, wanted):
+def withdraw(t, wanted, by=BUYER):
     cur = _get(t, wanted["id"], OWNER)
     if cur is None:
         return False
@@ -375,6 +388,6 @@ def withdraw(t, wanted):
         raise RegistryError(f"DELETE -> HTTP {st}")
     if _get(t, wanted["id"], OWNER) is not None:
         raise RegistryError("descriptor still present after delete")
-    if _lookup(t, _rev(wanted), BUYER):
-        raise RegistryError("BUYER lookup still returns shells after delete")
+    if _lookup(t, _rev(wanted), by):
+        raise RegistryError("lookup still returns shells after delete")
     return True

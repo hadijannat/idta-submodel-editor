@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
 """Supplier Studio in a browser, against real connectors, repository and registry.
 
-Every decision is made in the browser by three made-up people. This script only runs
-the worker, restarts the connectors when the scenario asks for it, and checks the
-stores and services afterwards. Build Studio first: `npm run build` in `frontend`.
+Every decision of the supplier is made in the browser by three made-up people. This
+script runs the workers of both companies, takes each offer as the buyer's person would,
+restarts the connectors when the scenario asks for it, and checks the stores and services
+afterwards. Build Studio first: `npm run build` in `frontend`.
 """
 
 import argparse
@@ -16,9 +17,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-import qualify_durable as Q
+import bench as Q
 from app.services.exchange import operations
-from inspection.box import Buyer
 
 FRONTEND = Q.HERE.parents[1] / "frontend"
 PORT = 18090
@@ -41,79 +41,99 @@ def ready(stand):
 def kept(b):
     """How many contracts and transfers of any product the connectors still know."""
     return sum(
-        len(Q.W._assets(b.lab.t, role, path, None))
+        len(Q.W.items(b.lab.t, role, path, None))
         for role in ("supplier", "buyer")
         for path in (Q.W.NEGOTIATIONS, Q.W.TRANSFERS)
     )
 
 
+def revisions(b):
+    with b.supplier.store.tx(False) as c:
+        rows = c.execute(
+            "SELECT revision FROM revisions WHERE org=? ORDER BY created", ("supplier",)
+        ).fetchall()
+    return [r for (r,) in rows]
+
+
+def look(b, revision):
+    """Turn to one revision that somebody made in the browser."""
+    s = b.supplier
+    pins = operations.revision(s.store, s.role, revision)
+    b.use(s.blobs.get(s.role, pins["productSha256"]))
+    Q.need(b.revision == revision, "revision")
+
+
+def take(b, taken):
+    """The buyer's person takes each new offer, and once more when all was lost."""
+    life = b.supplier.life()
+    for n, revision in enumerate(found := revisions(b)):
+        look(b, revision)
+        offered = [o for o in b.supplier.ops("offer") if o["epoch"] == life]
+        if not offered or offered[-1]["state"] != "confirmed":
+            continue
+        if (revision, life) not in taken:
+            # Studio cannot say what others see, so this looks itself.
+            b.outsiders(offered[-1]["result"]["until"])
+            b.obtain(found[n - 1] if n else None)
+            taken.add((revision, life))
+
+
 def serve(b, browser):
-    """Run the worker until the browser is done. Nothing is decided here."""
-    restart, done, restarts = b.tmp / "restart-connectors", [], 0
+    """Run the workers until the browser is done. The supplier decides nothing here."""
+    restart, done = b.supplier.root / "restart-connectors", []
+    taken, restarts = set(), 0
     while browser.poll() is None:
         if restart.exists():
             restart.unlink()
             Q.need(kept(b) > 0, "nothing was there to lose")
-            for c in b.containers:
-                Q.runtime.docker(["restart", c])
-            b.lab.ready()
-            Q.need(Q.preflight.verify(b.lab.t).get("ok") is True, "restart")
+            b.restart(*Q.SIDES)
             Q.need(kept(b) == 0, "state survived the restart")
-            done += b.tick(adopt=True)
+            done += [c.adopt() for c in b.companies]
             restarts += 1
-        out = b.tick()[0]
-        if out is None:
+        take(b, taken)
+        outs = [(c.role, c.tick()) for c in b.companies]
+        for role, out in outs:
+            if out is not None:
+                kept_ = {k: out.get(k) for k in ("kind", "outcome", "reason")}
+                done.append({"side": role} | kept_)
+        if not any(out for _, out in outs):
             time.sleep(1)
-        else:
-            done.append({k: out.get(k) for k in ("kind", "outcome", "reason")})
     return done, restarts
 
 
 def studio(b, shots):
-    order = (Q.FIX / "json.request.json").read_bytes()
-    b.behind, b.order = 0, order  # real time throughout
-    b.ledgers, b.changes = b.tmp / "ledgers", b.tmp / "changes"
-    b.ledgers.mkdir(mode=0o700)
-    b.changes.touch()
+    b.order = (Q.FIX / "json.request.json").read_bytes()
     env = {k: v for k, v in os.environ.items() if k != "DOCKER_HOST"}
-    here = str(Q.HERE / "studio_stand.py"), "--root", str(b.tmp / "exchange")
-    with Buyer(b.kit, order) as b.buyer:
-        b.revision = "0" * 64  # the browser has not made one yet
-        Q.need(b.tick(adopt=True) == [{"adopted": []}], "registration")
-        stand = subprocess.Popen(
-            [sys.executable, *here, "--worker", "lab", "--port", str(PORT)], env=env
-        )
+    folder = str(b.supplier.folder)
+    here = str(Q.HERE / "studio_stand.py"), "--root", folder
+    stand = subprocess.Popen(
+        [sys.executable, *here, "--worker", "lab", "--port", str(PORT)], env=env
+    )
+    try:
+        ready(stand)
+        test = "npx", "playwright", "test", "-c", "playwright.exchange.config.ts"
+        env |= {"STUDIO_STAND": STUDIO, "STUDIO_RESULTS": str(shots)}
+        browser = subprocess.Popen(test, cwd=FRONTEND, env=env)
         try:
-            ready(stand)
-            test = "npx", "playwright", "test", "-c", "playwright.exchange.config.ts"
-            env |= {"STUDIO_STAND": STUDIO, "STUDIO_RESULTS": str(shots)}
-            browser = subprocess.Popen(test, cwd=FRONTEND, env=env)
-            try:
-                steps, restarts = serve(b, browser)
-            finally:
-                browser.kill()
-            Q.need(browser.returncode == 0, "the browser scenario failed")
-            Q.need(restarts == 1, "one restart")
+            steps, restarts = serve(b, browser)
         finally:
-            stand.terminate()
-            stand.wait(30)
-        return dict(check(b), steps=steps, connectorRestarts=restarts)
+            browser.kill()
+        Q.need(browser.returncode == 0, "the browser scenario failed")
+        Q.need(restarts == 1, "one restart")
+    finally:
+        stand.terminate()
+        stand.wait(30)
+    return dict(check(b), steps=steps, connectorRestarts=restarts)
 
 
 def check(b):
     """What the stores and services say, without the browser."""
-    with b.store.tx(False) as c:
-        rows = c.execute(
-            "SELECT revision FROM revisions WHERE org=? ORDER BY created", (Q.ORG,)
-        ).fetchall()
-    Q.need(len(rows) == 2, "two revisions")
+    found, s = revisions(b), b.supplier
+    Q.need(len(found) == 2, "two revisions")
     out = {}
-    for name, (revision,) in zip(("first", "second"), rows):
-        pins = operations.revision(b.store, Q.ORG, revision)
-        b.use(b.blobs.get(Q.ORG, pins["productSha256"]))
-        Q.need(b.revision == revision, "revision")
-        steps = operations.history(b.store, Q.ORG, revision)["operations"]
-        given = [s["intent"]["approval"] for s in steps if s["kind"] == "store"]
+    for name, revision in zip(("first", "second"), found):
+        look(b, revision)
+        given = [o["intent"]["approval"] for o in s.ops("store")]
         Q.need({a["by"] for a in given} == {"ben.approver"}, "approver")
         # The person set an end for the second one only.
         until = {a["terms"].get("until") for a in given}
@@ -122,29 +142,29 @@ def check(b):
         Q.need(all(k == want for k in kept) and len(until) == 1, f"terms: {given}")
         Q.need((until == {None}) is (name == "first"), "end of access")
         until = until.pop()
-        agreed = [
-            s["intent"]["agreement"]["policy"]["odrl:permission"]
-            for s in steps
-            if s["kind"] == "transfer"
-        ]
         rule = Q.evidence.permission(until)
-        Q.need(agreed and all(x == rule for x in agreed), f"agreed: {agreed}")
+        for company in b.companies:
+            agreed = [
+                o["intent"]["agreement"]["policy"]["odrl:permission"]
+                for o in company.ops("transfer")
+            ]
+            Q.need(agreed and all(x == rule for x in agreed), f"agreed: {agreed}")
         Q.need(b.listed() is False, "still in the registry")
         out[name] = {
             "revision": revision,
             "until": until,
-            "states": b.states(),
+            "states": {c.role: c.states() for c in b.companies},
+            "receipts": b.receipts(),
             "shared": b.shared(),
-            "closed": b.closed(),
+            "shut": b.shut(),
         }
-    Q.need(out["second"]["closed"] is True, "the withdrawn revision is reachable")
-    Q.need(out["second"]["states"]["withdraw"] == ["confirmed"], "withdrawal")
-    Q.need(
-        out["second"]["states"]["inspect"].count("confirmed") == 2, "second receipts"
-    )
-    Q.need(out["first"]["states"]["inspect"] == ["confirmed"], "first receipt")
-    out["receipts"], out["sent"] = b.receipts(), b.sent()
-    Q.need(out["receipts"] == {"supplier": 3, "buyer": 3}, f"receipts: {out}")
+    Q.need(out["second"]["shut"] is True, "the withdrawn revision is reachable")
+    Q.need(out["second"]["states"]["supplier"]["withdraw"] == ["confirmed"], "gone")
+    for role in Q.SIDES:
+        times = [out[n]["states"][role]["inspect"].count("confirmed") for n in out]
+        Q.need(times == [1, 2], f"{role} inspected: {times}")
+        Q.need([out[n]["receipts"][role] for n in out] == [1, 2], f"receipts: {out}")
+    out["sent"] = b.sent()
     return out
 
 
@@ -156,7 +176,8 @@ def main():
     started = time.monotonic()
     shots = a.output.resolve().with_suffix("")
     with tempfile.TemporaryDirectory() as tmp:
-        ev = Q.bench(lambda b: studio(b, Path(tmp) / "results"), a.kit.resolve())
+        plan = lambda b: studio(b, Path(tmp) / "results")  # noqa: E731
+        ev = Q.bench(plan, a.kit.resolve(), behind=0)  # real time throughout
         shots.mkdir()
         for image in Path(tmp).rglob("*.png"):
             (shots / image.name).write_bytes(image.read_bytes())

@@ -7,52 +7,37 @@ BaSyx and the registry did in the lab. The connectors are simulated.
 
 import copy
 import time
-import uuid
-from dataclasses import replace
 
 import pytest
 
+import buyer as B
 import registry as G
 import repository as R
+import supplier as S
 import worker as W
 from app.services.exchange import claims, operations, progress
 from app.services.exchange.store import Conflict
 from inspection import claims as evidence
-from test_receipt import _load
-from test_replacement import MAIN, FakeBasyx, Killed, Registry, concept, postcode
+from simulated import LIFE, NEXT, Lab, approve
+from test_replacement import MAIN, FakeBasyx, Killed, concept, postcode
 from test_repository import interop, rb
-from test_worker import LIFE, NEXT, ORG, Lab, approve
-from transport import Transport, TransportError
+from transport import TransportError
 
-REAL = [
-    (R, "store"),
-    *[(G, n) for n in ("register", "discover", "verify_denied", "withdraw", "_get")],
-]
-REAL = [(owner, name, getattr(owner, name)) for owner, name in REAL]
-
-
-class Services(Transport):
-    def __init__(self):
-        self._container, self._keys = "lab", None
-        self.repository, self.registry = FakeBasyx(), Registry()
-
-    def request(self, method, url, body=b"", headers=None):
-        near = self.repository if url.startswith(R.BASE) else self.registry
-        return near.request(method, url, body, headers)
+ORG = "supplier"
 
 
 class Shop(Lab):
-    """The simulated lab, with a repository and a registry that keep content."""
+    """The supplier's side of the lab, with a repository that keeps content."""
 
     def __init__(self, tmp, patch):
-        super().__init__(tmp, patch)
-        for owner, name, real in REAL:
-            patch.setattr(owner, name, real)
-        self.services = Services()
-        self.site = replace(self.site, services=self.services)
-        self.order, first, _ = _load("one-json")
-        self.first = self.pins
-        self.products = {self.revision: first}
+        super().__init__(tmp, patch, repo=FakeBasyx())
+        self.first, self.products = self.pins, {self.revision: self.product}
+        self.store, self.blobs = self.supplier.store, self.supplier.blobs
+        self.site, self.tick = self.supplier.site, self.supplier.tick
+
+    def restart(self):
+        self.edc.lose("supplier")
+        self.supplier.life = NEXT
 
     def make(self, change):
         """Another reviewed package for the same order."""
@@ -64,6 +49,7 @@ class Shop(Lab):
         report = rb.inspect_receipt(product, "aasx", self.order)
         pins = evidence.snapshot(self.order, product, report)
         self.products[pins["revision"]] = product
+        self.signer.known[product] = pins
         return pins
 
     def submit(self, pins, replaces, epoch=LIFE, **more):
@@ -114,7 +100,7 @@ def shop(tmp_path, monkeypatch):
 
 def test_a_new_revision_takes_the_shared_places(shop):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     assert shop.stored(a) and shop.found(a)
     before = operations.history(shop.store, ORG, a["revision"])
     b = shop.make(postcode("52070"))
@@ -129,35 +115,35 @@ def test_a_new_revision_takes_the_shared_places(shop):
 
 def test_an_earlier_revision_is_brought_back(shop):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(postcode("52070"))
     shop.submit(b, a["revision"])
     shop.run("store", "discover", "offer")
     shop.submit(a, b["revision"], reason="wrong address")
-    calls = len(shop.far.calls)
+    calls = len(shop.edc.sent)
     for _ in range(9):
         shop.tick()
     assert shop.stored(a) and shop.found(a) and not shop.found(b)
     assert ("store", 1, "confirmed") in shop.ops(a)
     assert ("discover", 1, "confirmed") in shop.ops(a)
-    assert "offer" not in shop.far.calls[calls:]  # the earlier one still stands
+    assert shop.edc.sent[calls:] == []  # the earlier offer still stands
 
 
 def test_withdrawing_the_former_revision_leaves_the_new_one(shop):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(postcode("52070"))
     shop.submit(b, a["revision"])
     shop.run("store", "discover", "offer")
     shop.stop(a)
-    out = [shop.tick() for _ in range(4)]
+    out = [shop.tick(wait=60) for _ in range(6)]
     assert ("withdraw", "confirmed") in [(o["kind"], o["outcome"]) for o in out if o]
     assert shop.stored(b) and shop.found(b)
 
 
 def test_a_replacement_that_was_cut_short_is_finished(shop):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(postcode("52070"))
     shop.submit(b, a["revision"])
     shop.services.repository.changes.clear()
@@ -173,7 +159,7 @@ def test_a_replacement_that_was_cut_short_is_finished(shop):
 
 def test_a_package_the_repository_cannot_keep_ends_the_step(shop, monkeypatch):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(postcode("52070"))
     shop.submit(b, a["revision"])
     real = rb.read_back
@@ -193,7 +179,7 @@ def test_a_package_the_repository_cannot_keep_ends_the_step(shop, monkeypatch):
 
 def test_a_changed_shared_concept_never_reaches_the_repository(shop):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(concept)
     shop.submit(b, a["revision"])
     out = shop.tick()
@@ -207,11 +193,11 @@ def test_a_changed_shared_concept_never_reaches_the_repository(shop):
 
 def test_after_a_restart_the_former_revision_cannot_overwrite(shop):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(postcode("52070"))
     shop.submit(b, a["revision"])
     shop.run("store", "discover", "offer")
-    shop.life = NEXT
+    shop.restart()
     W.adopt(shop.site)
     with pytest.raises(Conflict, match="out of date"):
         shop.submit(a, None, epoch=NEXT)
@@ -224,7 +210,7 @@ def test_after_a_restart_the_former_revision_cannot_overwrite(shop):
 @pytest.fixture
 def pair(shop):
     """One revision in place, and its approved successor waiting to be stored."""
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(postcode("52070"))
     shop.submit(b, shop.first["revision"])
     shop.services.repository.changes.clear()
@@ -404,7 +390,7 @@ def test_an_approval_for_other_terms_changes_nothing(pair, name):
 
 def test_other_terms_after_a_write_began_do_not_hide_the_loss(shop, monkeypatch):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(postcode("52070"))
     shop.submit(b, a["revision"], terms=dict(W.TERMS))
     t = shop.services.repository
@@ -434,7 +420,7 @@ def test_an_older_confirmation_does_not_hide_a_later_refusal(
     shop, monkeypatch, kill, then
 ):
     a = shop.first
-    shop.upto("withdraw")
+    shop.exchange()
     b, c = shop.make(postcode("52070")), shop.make(postcode("52071"))
     terms = dict(W.TERMS)
     shop.submit(b, a["revision"], terms=terms)
@@ -471,7 +457,7 @@ def test_an_older_confirmation_does_not_hide_a_later_refusal(
             assert shop.tick()["outcome"] == "conflict"
     elif then == "restart":
         operations.open_epoch(shop.store, ORG, NEXT, {"x": 1}, shop.clock)
-        shop.life = NEXT
+        shop.restart()
     else:
         shop.clock += 1
         shop.tick()
@@ -517,7 +503,7 @@ def test_a_former_revision_that_was_never_registered_is_no_obstacle(shop):
             }
         ]
 
-    shop.upto("withdraw")
+    shop.exchange()
     b = shop.make(broken)
     shop.submit(b, shop.first["revision"])
     shop.run("store")
@@ -587,7 +573,7 @@ def never_sent(shop, patch):
 
 
 def test_a_repeated_write_leaves_another_product_alone(shop, monkeypatch):
-    shop.upto("withdraw")
+    shop.exchange()
     p = shop.make(sharing("11111", "urn:shell:p"))
     q = shop.make(sharing("22222", "urn:shell:q"))
     shop.submit(p, None, shell="urn:shell:p")
@@ -623,7 +609,7 @@ def busy(shop, patch):
 
 def test_an_interrupted_product_keeps_its_place(shop, monkeypatch):
     """Another one must not take identifiers that are free only for the moment."""
-    shop.upto("withdraw")
+    shop.exchange()
     t = shop.services.repository
     q = shop.make(sharing("22222", "urn:shell:q"))
     q2 = shop.make(sharing("33333", "urn:shell:q"))
@@ -646,7 +632,7 @@ def test_an_interrupted_product_keeps_its_place(shop, monkeypatch):
 
 
 def test_a_product_that_never_arrived_blocks_nobody_for_good(shop, monkeypatch):
-    shop.upto("withdraw")
+    shop.exchange()
     p = shop.make(sharing("11111", "urn:shell:p"))
     q = shop.make(sharing("22222", "urn:shell:q"))
     shop.submit(p, None, shell="urn:shell:p")
@@ -667,7 +653,7 @@ def test_a_product_that_never_arrived_blocks_nobody_for_good(shop, monkeypatch):
 
 
 def test_a_revision_that_wanted_a_taken_identifier_can_be_given_up(shop):
-    shop.upto("withdraw")
+    shop.exchange()
     p = shop.make(sharing("11111", "urn:shell:p"))
     q = shop.make(sharing("22222", "urn:shell:q", "urn:own:document"))
     q2 = shop.make(sharing("33333", "urn:shell:q"))
@@ -690,7 +676,7 @@ def test_a_revision_that_wanted_a_taken_identifier_can_be_given_up(shop):
 
 def test_an_identifier_taken_at_the_last_moment_is_not_waited_for(shop, monkeypatch):
     """A step that waits as a writer would block the product that was faster."""
-    shop.upto("withdraw")
+    shop.exchange()
     p = shop.make(sharing("11111", "urn:shell:p"))
     q = shop.make(sharing("22222", "urn:shell:q"))
     p2 = shop.make(sharing("33333", "urn:shell:p"))
@@ -715,7 +701,7 @@ def test_an_identifier_taken_at_the_last_moment_is_not_waited_for(shop, monkeypa
 
 
 def test_an_unfinished_write_stays_on_record_when_a_place_is_taken(shop, monkeypatch):
-    shop.upto("withdraw")
+    shop.exchange()
     a, b = shop.first, shop.make(postcode("52070"))
     shop.submit(b, a["revision"])
     t = shop.services.repository
@@ -770,7 +756,7 @@ def test_a_slip_does_not_forget_an_unfinished_write(pair, monkeypatch):
 
 
 def test_an_older_product_survives_a_slip_in_its_shell(shop):
-    shop.upto("withdraw")
+    shop.exchange()
     a, b = shop.first, shop.make(postcode("52070"))
     shop.submit(b, a["revision"])
     shop.run("store", "discover", "offer")
@@ -803,7 +789,7 @@ def test_a_later_revision_does_not_inherit_what_was_begun(pair):
 
 
 def test_a_refused_write_was_never_begun(shop):
-    shop.upto("withdraw")
+    shop.exchange()
     for shell, value in (("urn:shell:q", "22222"), ("urn:shell:p", "11111")):
         pins = shop.make(sharing(value, shell))
         shop.submit(pins, None, shell=shell)
@@ -827,7 +813,7 @@ def test_other_products_are_looked_up_again_once_nobody_else_writes(pair, monkey
 
 
 def test_a_former_package_that_came_back_altered_is_still_ours(shop, monkeypatch):
-    shop.upto("withdraw")
+    shop.exchange()
     a, b = shop.first, shop.make(sharing("44444"))
     shop.submit(b, a["revision"])
     altering(shop, b, monkeypatch)
@@ -858,7 +844,7 @@ def test_giving_back_leaves_another_product_alone(pair, monkeypatch):
     def take_back(t, routes, was, free):
         key = next(k for k in routes if k[0] == "submodels")
         shop.services.repository.db[routes[key]] = {"id": key[1]}
-        monkeypatch.setattr(W, "_identifiers", lambda *_: frozenset({key}))
+        monkeypatch.setattr(S, "_identifiers", lambda *_: frozenset({key}))
         monkeypatch.setattr(operations, "neighbours", lambda *_: [a])
         taken.append(routes[key])
         return real(t, routes, was, free)
@@ -906,7 +892,7 @@ def test_a_clear_difference_is_read_once(pair, monkeypatch):
 
 
 def test_a_collision_is_told_from_an_older_one(monkeypatch):
-    import qualify_durable as Q
+    import bench as Q
 
     busy = {"errorDetail": "item is already leased", "state": "TERMINATED"}
     run = Q.Bench.__new__(Q.Bench)
@@ -918,9 +904,9 @@ def test_a_collision_is_told_from_an_older_one(monkeypatch):
         ({"state": "TERMINATED", "errorDetail": "refused"}, False),
     ):
         items = [busy | {"createdAt": 1}, newest | {"createdAt": 2}]
-        monkeypatch.setattr(W, "_assets", lambda *_, items=items: items)
+        monkeypatch.setattr(W, "items", lambda *_, items=items: items)
         assert run.collided("negotiate") is expected
-    monkeypatch.setattr(W, "_assets", lambda *_: [])
+    monkeypatch.setattr(W, "items", lambda *_: [])
     assert run.collided("negotiate") is False
 
 
@@ -948,10 +934,11 @@ def limited(shop, seconds):
     until = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(shop.clock + seconds))
     terms = {**W.TERMS, "policy": W.UNTIL, "until": until}
     shop.submit(pins, shop.first["revision"], terms=terms)
-    # Connectors number every request anew.
-    shop.far.agreement = {**shop.far.agreement, "buyerNegotiationId": str(uuid.uuid4())}
-    shop.far.summary = {**shop.far.summary, "transferId": str(uuid.uuid4())}
+    shop.revision = pins["revision"]
     return pins, until
+
+
+OFFERED = ("store", "discover", "offer")
 
 
 def spy(monkeypatch, name):
@@ -963,10 +950,11 @@ def spy(monkeypatch, name):
 
 
 def test_the_offer_and_its_withdrawal_name_the_approved_end(shop, monkeypatch):
-    shop.upto("withdraw")
-    offered, withdrawn = spy(monkeypatch, "offer"), spy(monkeypatch, "withdraw")
+    shop.exchange()
+    offered, withdrawn = spy(monkeypatch, "publish"), spy(monkeypatch, "retire")
     pins, until = limited(shop, 600)
-    shop.run("store", "discover", "offer")
+    shop.run(*OFFERED)
+    assert B.on_offer(shop.buyer.site, approve(pins)["shell"])["until"] == until
     shop.stop(pins)
     while (shop.ops(pins)[-1][0], shop.ops(pins)[-1][2]) != ("withdraw", "confirmed"):
         assert shop.tick(wait=60)
@@ -974,26 +962,22 @@ def test_the_offer_and_its_withdrawal_name_the_approved_end(shop, monkeypatch):
     assert withdrawn
 
 
-@pytest.mark.parametrize(
-    "last", ["store", "discover", "offer", "negotiate", "transfer", "receive"]
-)
-def test_a_step_after_the_end_is_refused_once_and_for_all(shop, last):
-    shop.upto("withdraw")
+ENDED = "conflict", "The approved access has ended."
+
+
+@pytest.mark.parametrize("last", OFFERED)
+def test_a_suppliers_step_after_the_end_is_refused_for_good(shop, last):
+    shop.exchange()
     pins, until = limited(shop, 600)
-    before = operations.STEP[: operations.STEP.index(last)]
-    shop.run(*before)
-    calls = len(shop.far.calls)
+    shop.run(*OFFERED[: OFFERED.index(last)])
+    sent = len(shop.edc.sent)
     shop.clock = W.offers.ends(until)  # that very second is too late already
     out = shop.tick()
     if last == "discover":  # tells nobody about access, and the offer comes next
         assert out["outcome"] == "confirmed"
         out = shop.tick()
-    else:
-        assert len(shop.far.calls) == calls  # nobody was asked
-    assert (out["outcome"], out["error"]) == (
-        "conflict",
-        "The approved access has ended.",
-    )
+    assert (out["outcome"], out["error"]) == ENDED
+    assert len(shop.edc.sent) == sent  # nothing was offered
     shop.clock += 900
     assert shop.tick() is None
     # It can still be taken back.
@@ -1004,41 +988,74 @@ def test_a_step_after_the_end_is_refused_once_and_for_all(shop, last):
         assert shop.ops(pins)[-1][0] == "withdraw" and not shop.found(pins)
 
 
+@pytest.mark.parametrize("last", operations.STEP[:6])
+def test_a_buyers_step_after_the_end_is_refused_for_good(shop, last):
+    shop.exchange()
+    _, until = limited(shop, 600)
+    shop.run(*OFFERED)
+    shop.obtain(replaces=shop.first["revision"])
+    for kind in operations.STEP[: operations.STEP.index(last)]:
+        shop.buyer.do(kind)
+    sent = len(shop.edc.sent)
+    shop.clock = W.offers.ends(until)
+    out = shop.buyer.tick()
+    assert (out["kind"], out["outcome"], out["error"]) == (last, *ENDED)
+    assert len(shop.edc.sent) == sent
+    assert shop.buyer.tick(wait=900) is None
+    if last != "store":  # until then there is nothing to give up
+        shop.buyer.withdraw()
+        shop.buyer.finish()
+
+
+def test_the_supplier_still_records_what_was_agreed_before_the_end(shop):
+    shop.exchange()
+    limited(shop, 600)
+    shop.run(*OFFERED)
+    shop.obtain(replaces=shop.first["revision"])
+    for kind in operations.STEP[:6]:
+        shop.buyer.do(kind)
+    shop.clock += 900
+    assert shop.buyer.tick()["reason"] == "receipt-held"
+    shop.run("negotiate", "transfer", "receive", "inspect")
+    shop.buyer.finish("inspect")
+
+
 def test_a_request_that_was_sent_before_the_end_is_still_reconciled(shop):
-    shop.upto("withdraw")
-    pins, _ = limited(shop, 600)
-    shop.run("store", "discover", "offer")
-    shop.far.fail["negotiate"] = TransportError("lost")
-    assert shop.tick()["outcome"] == "waiting"
-    del shop.far.fail["negotiate"]
+    shop.exchange()
+    limited(shop, 600)
+    shop.run(*OFFERED)
+    shop.obtain(replaces=shop.first["revision"])
+    for kind in OFFERED:
+        shop.buyer.do(kind)
+
+    def lost(method, path):
+        if (method, path) == ("POST", W.NEGOTIATIONS):
+            raise TransportError("the answer was lost")
+
+    shop.edc.after = lost
+    assert shop.buyer.tick()["outcome"] == "waiting"
+    shop.edc.after = None
+    shop.buyer.do("negotiate", wait=600)
+    assert shop.buyer.tick()["outcome"] == "conflict"  # but no new transfer
+
+
+def test_received_bytes_are_inspected_after_the_end_too(shop):
+    shop.exchange()
+    _, until = limited(shop, 600)
+    shop.run(*OFFERED)
+    shop.obtain(replaces=shop.first["revision"])
+    for kind in operations.STEP[:6]:
+        shop.buyer.do(kind)
     shop.clock += 600
-    assert shop.tick()["outcome"] == "confirmed"
-    assert shop.tick()["outcome"] == "conflict"  # but no new transfer
-
-
-def test_received_bytes_are_inspected_after_the_end_too(shop, monkeypatch):
-    shop.upto("withdraw")
-    pins, until = limited(shop, 600)
-    product, seen = shop.products[pins["revision"]], []
-    got = product, {"size": len(product)}
-    monkeypatch.setattr(W.pull_checks, "receive", lambda *a: got)
-    monkeypatch.setattr(shop.buyer, "candidate", lambda body: pins)
-
-    def inspected(*args):
-        seen.append(args[3]["policy"]["odrl:permission"])
-        raise Killed
-
-    monkeypatch.setattr(W.evidence, "evidence", inspected)
-    shop.run("store", "discover", "offer", "negotiate", "transfer", "receive")
-    shop.clock += 600
-    with pytest.raises(Killed):
-        shop.tick()
-    assert seen == [[W.evidence.permission(until)]]
+    assert shop.buyer.tick()["reason"] == "receipt-held"
+    (raw,) = shop.outbox.about(shop.revision)
+    policy = evidence.parse(raw)["body"]["binding"]["policy"]
+    assert policy["policy"]["odrl:permission"] == [evidence.permission(until)]
 
 
 @pytest.mark.parametrize("how", ["kill", "lose"])
 def test_a_replacement_that_has_begun_is_finished_after_the_end(shop, how):
-    shop.upto("withdraw")
+    shop.exchange()
     pins, until = limited(shop, 600)
     shop.services.repository.changes.clear()
     setattr(shop.services.repository, how, 2)
@@ -1058,7 +1075,7 @@ def test_a_replacement_that_has_begun_is_finished_after_the_end(shop, how):
 
 
 def test_an_end_under_the_name_of_the_other_policy_is_refused(shop):
-    shop.upto("withdraw")
+    shop.exchange()
     pins = shop.make(postcode("10115"))
     terms = {**W.TERMS, "until": "2099-01-01T00:00:00Z"}
     shop.submit(pins, shop.first["revision"], terms=terms)

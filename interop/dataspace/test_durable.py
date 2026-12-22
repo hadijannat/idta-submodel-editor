@@ -144,7 +144,7 @@ def test_lease_outlives_the_transport_timeout():
 
 
 def test_the_search_for_tokens_starts_again_when_a_file_vanishes(tmp_path, monkeypatch):
-    import qualify_durable
+    import bench
 
     (tmp_path / "a.db").write_bytes(b"old")
     (tmp_path / "b.db-wal").write_bytes(b"token")
@@ -157,4 +157,4 @@ def test_the_search_for_tokens_starts_again_when_a_file_vanishes(tmp_path, monke
         return real(path)
 
     monkeypatch.setattr(Path, "read_bytes", read)
-    assert qualify_durable.contents(tmp_path) == [b"old token"]
+    assert bench.contents(tmp_path) == [b"old token"]

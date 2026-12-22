@@ -8,43 +8,21 @@ it. See `backend/tests/exchange/test_postgres.py` for `EXCHANGE_TEST_DATABASE`.
 
 import os
 import sqlite3
-from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-import test_worker as bench
+import worker as W
 from app.services.exchange import operations, postgres
 from app.services.exchange.store import Unavailable, sha
-from offers import OfferError
-from test_worker import LIFE, ORG, W
+from simulated import SIDES, Lab
 
 FOLDER = os.environ.get("EXCHANGE_TEST_DATABASE")
 pytestmark = pytest.mark.skipif(not FOLDER, reason="needs a real PostgreSQL")
 ADMIN, SERVICE = (Path(FOLDER or "/") / f"{n}.json" for n in ("admin", "service"))
-# How many writes one exchange and its withdrawal take. The last test checks it.
-WRITES = 23
-
-
-class Honest(bench.Far):
-    """Connectors that only find a request which really was sent."""
-
-    def __init__(self, patch):
-        super().__init__(patch)
-        self.sent = Counter()
-
-    def _remote(self, name, journal, intent, ident, result):
-        kind = "transfer" if name == "reopen" else name
-        with W.agreements.action(journal, intent) as ticket:
-            if not ticket.existing:
-                ticket.prepare()
-                self.sent[kind] += 1
-            if ticket.identity is None:
-                if not self.sent[kind]:
-                    raise OfferError("not listed")
-                ticket.bind(ident)
-        return result
+# How many writes one exchange and both withdrawals take. The last test checks it.
+WRITES = 60
 
 
 class Commits:
@@ -91,27 +69,39 @@ class Commits:
 
 @pytest.fixture
 def lab(tmp_path, monkeypatch):
-    space = "t" + sha(str(tmp_path).encode())[:20]
-    postgres.prepare(ADMIN, space, "service")
-    monkeypatch.setattr(
-        bench, "Store", lambda root: postgres.PostgresStore(SERVICE, space)
-    )
-    monkeypatch.setattr(bench, "Far", Honest)
-    yield bench.Lab(tmp_path, monkeypatch)
+    spaces = {r: r[0] + sha(str(tmp_path).encode())[:20] for r in SIDES}
+    for space in spaces.values():
+        postgres.prepare(ADMIN, space, "service")
+    stores = {
+        r: lambda root, space=space: postgres.PostgresStore(SERVICE, space)
+        for r, space in spaces.items()
+    }
+    yield Lab(tmp_path, monkeypatch, stores=stores)
     raw = postgres._open(ADMIN)
-    raw.cursor().execute(f"DROP SCHEMA {space} CASCADE")
+    for space in spaces.values():
+        raw.cursor().execute(f"DROP SCHEMA {space} CASCADE")
     raw.commit()
     raw.close()
 
 
-def go_on(lab, until, rounds=30):
+def again(act):
+    """What a person does: ask once more when the answer was lost."""
+    for _ in range(3):
+        try:
+            return act()
+        except (Unavailable, sqlite3.OperationalError):
+            pass
+    raise AssertionError("never done")
+
+
+def go_on(company, until, rounds=30):
     """Repeat as the operator's loop does. Whether this step gets confirmed."""
     wait = 0
     for _ in range(rounds):
-        if lab.states().get(until) == "confirmed":
+        if company.states().get(until) == "confirmed":
             return True
         try:
-            out, wait = lab.tick(wait=wait), 0
+            out, wait = company.tick(wait=wait), 0
         except Unavailable:
             wait = 700  # until the lease has ended
             continue
@@ -120,38 +110,47 @@ def go_on(lab, until, rounds=30):
     return False
 
 
-def withdraw(lab):
-    for _ in range(2):
-        try:
-            return lab.withdraw()
-        except sqlite3.OperationalError:  # the bench asks without the usual guard
-            pass
-    raise AssertionError("not withdrawn")
+def exchange(lab):
+    """Both workers side by side. Whether both hold the accepted receipt."""
+    assert go_on(lab.supplier, "offer")
+    again(lab.obtain)
+    for _ in range(4):
+        done = [go_on(c, "inspect", 12) for c in (lab.buyer, lab.supplier)]
+        if all(done):
+            return True
+    return False
+
+
+def asked(lab, kind):
+    return len([s for s in lab.edc.sent if s[2] == W.PATHS[kind]])
 
 
 @pytest.mark.parametrize("how", ["unseen", "stored"])
 @pytest.mark.parametrize("at", range(1, WRITES + 1))
 def test_a_lost_answer_never_repeats_or_loses_anything(lab, monkeypatch, at, how):
     writes = Commits(monkeypatch, at, how)
-    received = go_on(lab, "inspect")
-    open_ = {k: s for k, s in lab.states().items() if s != "confirmed"}
+    received = exchange(lab)
     if not received:
+        open_ = {k: s for k, s in lab.buyer.states().items() if s != "confirmed"}
         # The note "about to send" was stored, but nobody can prove that nothing was
         # sent. Only a person ends this, by withdrawing.
         assert how == "stored" and list(open_.values()) == ["prepared"], open_
         assert set(open_) <= {"negotiate", "transfer"}
-        assert lab.far.sent[next(iter(open_))] == 0
-    withdraw(lab)
-    assert go_on(lab, "withdraw"), lab.states()
+        assert asked(lab, next(iter(open_))) == 0
+    for company in (lab.supplier, lab.buyer):
+        again(company.withdraw)
+        assert go_on(company, "withdraw"), company.states()
     assert writes.count >= at
-    assert max(lab.far.sent.values(), default=0) <= 1
+    assert max(asked(lab, kind) for kind in W.PATHS) <= 1
     assert lab.outbox.count() == lab.inbox.count() == int(received)
-    operations.history(lab.store, ORG, lab.revision)  # replays every event
+    for company in (lab.supplier, lab.buyer):  # replays every event
+        operations.history(company.store, company.role, lab.revision)
 
 
 def test_the_number_of_writes_is_known(lab, monkeypatch):
     writes = Commits(monkeypatch)
-    assert go_on(lab, "inspect")
-    withdraw(lab)
-    assert go_on(lab, "withdraw")
-    assert writes.count == WRITES and lab.life == LIFE
+    assert exchange(lab)
+    for company in (lab.supplier, lab.buyer):
+        company.withdraw()
+        assert go_on(company, "withdraw")
+    assert writes.count == WRITES

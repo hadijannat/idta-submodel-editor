@@ -13,12 +13,15 @@ from pathlib import Path
 import runtime
 from runtime import LabError
 
+from .claims import Refused, Unfit
+
 IMAGE = "python@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf"
 SUMS = "3173cfa82e3bbf6d06bb4a92505fdd0476adb4d2427ee78320063762077227ab"
 PKG = Path(__file__).resolve().parent
 TIMEOUT = 600
 OWNER = "owner=studio-receipt"
 REASONS = frozenset({"received-digest", "pins-mismatch"})
+UNFIT = REASONS | {"not-passed"}
 SCRIPT = (
     f'test "$(sha256sum SHA256SUMS | cut -d" " -f1)" = {SUMS}\n'
     "sha256sum --check SHA256SUMS > /dev/null\n"
@@ -80,8 +83,19 @@ class Buyer:
             except LabError:
                 raise LabError(f"buyer volume cleanup failed: {v}") from None
 
-    def candidate(self, product: bytes) -> dict:
-        out = self._run("inspect-candidate", {"/input/product.aasx": product})
+    def hold(self, order: bytes) -> str:
+        """Add an order to those the buyer has placed."""
+        out = self._run("hold", {"/buyer/order.json": order}, rw=True)
+        if out != {"orderSha256": _sha(order)}:
+            raise LabError("hold: held order hash mismatch")
+        return out["orderSha256"]
+
+    def candidate(self, product: bytes, order: str | None = None) -> dict:
+        which = (order or _sha(self.original)).encode("ascii")
+        out = self._run(
+            "inspect-candidate",
+            {"/input/product.aasx": product, "/input/order.sha256": which},
+        )
         if not isinstance(out, dict) or set(out) != {"pins"}:
             raise LabError("candidate: unexpected output shape")
         return out["pins"]
@@ -163,6 +177,8 @@ class Buyer:
                 raise LabError(f"probe {cmd} failed to execute") from None
             if b"PRIVATE KEY" in p.stdout:
                 raise LabError(f"probe {cmd}: key material in output")
+            if p.returncode == 3 and not refuse:
+                raise self._refused(cmd, p.stdout)
             if p.returncode != (3 if refuse else 0):
                 # stderr deliberately not surfaced: may carry secrets
                 raise LabError(f"probe {cmd} failed (exit {p.returncode})")
@@ -179,6 +195,15 @@ class Buyer:
             return out
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    @staticmethod
+    def _refused(cmd, said):
+        try:
+            why = json.loads(said)["refused"]
+        except (ValueError, KeyError, TypeError):
+            return LabError(f"probe {cmd}: malformed output")
+        kind = Unfit if why in UNFIT else Refused
+        return kind(f"inspection: {str(why)[:40]}")
 
     @staticmethod
     def _kill(cname: str):

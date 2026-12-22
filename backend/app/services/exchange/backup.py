@@ -294,7 +294,18 @@ def _load(
     kept = Blobs(source)
     for org, digest in files:
         kept.get(org, digest)
-    named = [(r["org"], parse(r["pins"])) for r in tables["revisions"]]
+    # A buyer decides before it has the file. Its short pins name nothing else.
+    got = {
+        (r["org"], r["revision"])
+        for r in tables["operations"]
+        if r["kind"] == "receive" and r["state"] == "confirmed"
+    }
+    named = []
+    for row in tables["revisions"]:
+        pins = parse(row["pins"])
+        if "size" not in pins and (row["org"], row["revision"]) not in got:
+            pins["productSha256"] = pins["orderSha256"]
+        named.append((row["org"], pins))
     for row in tables["proposal_events"]:
         if row["event"] == "proposed":
             named.append((row["org"], parse(row["details"])["pins"]))

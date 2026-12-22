@@ -5,7 +5,7 @@ import time
 from journal import action
 from offers import OfferError, _need
 from agreements import _m, _uuid, _poll, _list, _live, _paired, PROTO, CTX, DSP
-from pull_checks import check
+from pull_checks import check, mine
 
 _TP = "/v3/transferprocesses"
 _BAD = {
@@ -88,14 +88,14 @@ def _start(t, a, ticket, reconcile_only):
     return tid
 
 
-def _run(t, a, journal, reconcile_only, timeout):
+def _run(t, a, journal, reconcile_only, timeout, alone):
     _need(isinstance(a, dict), "agreement")
     for k in (
         "agreementId",
         "buyerAgreementId",
-        "supplierAgreementId",
         "buyerNegotiationId",
         "supplierNegotiationId",
+        *(() if alone else ("supplierAgreementId",)),
     ):
         _uuid(a[k], f"agreement {k}", True)
     _need(
@@ -123,29 +123,31 @@ def _run(t, a, journal, reconcile_only, timeout):
             _paired(hits, pid)
             return _get(t, "supplier", pid)
 
-        prov = _poll(deadline, _prov)
+        prov = None if alone else _poll(deadline, _prov)
+        if prov is not None:
+            _need(
+                con["correlationId"] == prov["@id"]
+                and prov["correlationId"] == tid
+                and prov["@id"] != tid,
+                "reciprocal correlation",
+            )
+            _need(
+                con["type"] == "CONSUMER" and prov["type"] == "PROVIDER",
+                "transfer types",
+            )
+            _need(
+                con["contractId"] == a["buyerAgreementId"]
+                and prov["contractId"] == a["supplierAgreementId"],
+                "transfer contractId",
+            )
+            _need(con["assetId"] == prov["assetId"] == a["assetId"], "transfer asset")
+            _need(
+                con["transferType"] == prov["transferType"] == "HttpData-PULL",
+                "transferType",
+            )
+        last, con = con, _get(t, "buyer", tid)
         _need(
-            con["correlationId"] == prov["@id"]
-            and prov["correlationId"] == tid
-            and prov["@id"] != tid,
-            "reciprocal correlation",
-        )
-        _need(
-            con["type"] == "CONSUMER" and prov["type"] == "PROVIDER", "transfer types"
-        )
-        _need(
-            con["contractId"] == a["buyerAgreementId"]
-            and prov["contractId"] == a["supplierAgreementId"],
-            "transfer contractId",
-        )
-        _need(con["assetId"] == prov["assetId"] == a["assetId"], "transfer asset")
-        _need(
-            con["transferType"] == prov["transferType"] == "HttpData-PULL",
-            "transferType",
-        )
-        con = _get(t, "buyer", tid)
-        _need(
-            con is not None and con["correlationId"] == prov["@id"],
+            con is not None and con["correlationId"] == last["correlationId"],
             "buyer left STARTED",
         )
         es = [
@@ -183,13 +185,15 @@ def _run(t, a, journal, reconcile_only, timeout):
             "GET",
             f"/v3/edrs/{_uuid(tid, 'buyer transfer id', True)}/dataaddress",
         )
-        summary, secret = check(a, con, prov, es[0], edr)
-        return summary, secret
+        if alone:
+            return mine(a, con, es[0], edr)
+        return check(a, con, prov, es[0], edr)
 
 
-def authorize(t, agreement, *, journal, reconcile_only=False, timeout=40):
+def authorize(t, agreement, *, journal, reconcile_only=False, timeout=40, alone=False):
+    """Ask for one transfer. `alone`, only the buyer's own connector is used."""
     try:
-        return _run(t, agreement, journal, reconcile_only, timeout)
+        return _run(t, agreement, journal, reconcile_only, timeout, alone)
     except OfferError:
         raise
     except Exception:

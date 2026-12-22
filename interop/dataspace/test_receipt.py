@@ -49,7 +49,8 @@ def pins(case="one-json") -> dict:
     return claims.snapshot(order, pr, report)
 
 
-def _parts(case="one-json"):
+def _records(case="one-json"):
+    """Everything both sides know about one exchange, more than a receipt names."""
     p = pins(case)
     rev = p["revision"]
     spec = offers.specifications(rev, p["productSha256"])
@@ -80,6 +81,28 @@ def _parts(case="one-json"):
     return p, a, tr, pd
 
 
+def _parts(case="one-json"):
+    p, a, tr, pd = _records(case)
+    return (p, *claims.shared(a, tr), pd)
+
+
+def test_a_receipt_names_only_what_both_sides_can_check():
+    _, a, tr, _ = _records()
+    mine, moved = claims.shared(a, tr)
+    assert set(a) - set(mine) == {
+        "buyerAgreementId",
+        "supplierAgreementId",
+        "offerId",
+    }
+    assert set(tr) - set(moved) == {"startedAt"}
+    for key in mine:
+        with pytest.raises(Refused, match="evidence shape"):
+            claims.shared({k: v for k, v in a.items() if k != key}, tr)
+    for key in moved:
+        with pytest.raises(Refused, match="evidence shape"):
+            claims.shared(a, {k: v for k, v in tr.items() if k != key})
+
+
 def binding(case="one-json") -> dict:
     return claims.evidence(*_parts(case))
 
@@ -99,6 +122,12 @@ def binding(case="one-json") -> dict:
 def test_parse_refuses(raw, code):
     with pytest.raises(Refused, match=code):
         claims.parse(raw)
+
+
+def test_parse_refuses_what_a_partner_could_send_to_stop_a_worker():
+    for raw in (b"[" * 200_000, b"1" * 5000, b'{"a":' * 50_000):
+        with pytest.raises(Refused, match="json"):
+            claims.parse(raw)
 
 
 def test_canonical_roundtrip_and_tamper():
@@ -262,9 +291,10 @@ def test_a_receipt_names_the_terms_it_was_given_under():
         assert got["agreementSha256"] == claims.digest(parts[1])
 
 
-def test_no_receipt_for_a_transfer_after_the_end():
-    with pytest.raises(Refused, match="transfer after the end"):
-        claims.evidence(*_until(-1))
+def test_no_receipt_for_a_contract_after_the_end():
+    claims.evidence(*_until(-2))
+    with pytest.raises(Refused, match="signed after the end"):
+        claims.evidence(*_until(-3))
 
 
 @pytest.mark.parametrize("which", [1, 3])
