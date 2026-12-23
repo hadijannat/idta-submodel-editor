@@ -172,6 +172,21 @@ def test_a_save_keeps_a_copy_of_a_file_it_cannot_read(client, server, damage):
     assert "anthropic" in copy.read_text()
 
 
+@pytest.mark.parametrize(
+    ("provider", "model"), [("local", "chosen-model"), ("openrouter", "anthropic/claude-3.5-sonnet")]
+)
+def test_the_page_can_save_a_key_without_a_model(provider, model, client, monkeypatch):
+    async def accept(*args, **kwargs):
+        return True, "API key is valid"
+
+    monkeypatch.setattr("app.routers.settings._validate_provider_key", accept)
+    key = {"provider": provider, "api_key": "not-a-real-key"}
+
+    assert client.put("/api/settings/llm", json=key).json()["model"] == model
+    client.put("/api/settings/llm", json={"model": "their-model"})
+    assert client.put("/api/settings/llm", json=key).json()["model"] == "their-model"
+
+
 def test_saving_only_a_key_keeps_the_model(client, server):
     server.magic_import_llm_provider = "anthropic"
 

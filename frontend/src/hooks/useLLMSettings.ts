@@ -29,7 +29,7 @@ export interface UseLLMSettingsReturn {
   // Actions
   refresh: () => Promise<void>;
   setProvider: (provider: ProviderType) => Promise<void>;
-  setApiKey: (provider: ProviderType, apiKey: string) => Promise<void>;
+  setApiKey: (provider: ProviderType, apiKey: string, model?: string) => Promise<void>;
   setModel: (model: string) => Promise<void>;
   validateCredentials: (
     provider: ProviderType,
@@ -84,23 +84,20 @@ export function useLLMSettings(): UseLLMSettingsReturn {
     }
   }, []);
 
-  // Set API key for a provider
+  // Set API key for a provider. Without a model, the server keeps the chosen one
+  // or uses the default of a new provider.
   const setApiKey = useCallback(
-    async (provider: ProviderType, apiKey: string) => {
+    async (provider: ProviderType, apiKey: string, model?: string) => {
       setSaving(true);
       setError(null);
       setValidationStatus('validating');
 
       try {
-        // Get default model for this provider to include with validation and save.
-        const modelsResponse = await getProviderModels(provider);
-        const defaultModel = modelsResponse.default_model || modelsResponse.models[0];
-
         // Validate first
         const validation = await validateProvider({
           provider,
           api_key: apiKey,
-          model: defaultModel,
+          model,
         });
         setValidationMessage(validation.message);
 
@@ -111,11 +108,10 @@ export function useLLMSettings(): UseLLMSettingsReturn {
 
         setValidationStatus('valid');
 
-        // Save with provider, API key, AND default model
         const updated = await updateLLMSettings({
           provider,
           api_key: apiKey,
-          model: defaultModel,
+          model,
         });
         setSettings(updated);
       } catch (err) {
