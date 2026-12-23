@@ -40,6 +40,7 @@ export default function PCFPanel({ schema, form }: PCFPanelProps) {
     referenceQuantity,
     setReferenceQuantity,
     publicationDate,
+    publicationDateType,
     setPublicationDate,
     lifeCyclePhaseCount,
     addActivity,
@@ -74,6 +75,7 @@ export default function PCFPanel({ schema, form }: PCFPanelProps) {
           referenceQuantity={referenceQuantity}
           onReferenceQuantityChange={setReferenceQuantity}
           publicationDate={publicationDate}
+          publicationDateType={publicationDateType}
           onPublicationDateChange={setPublicationDate}
           lifeCyclePhaseCount={lifeCyclePhaseCount}
         />

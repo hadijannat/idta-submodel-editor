@@ -9,6 +9,7 @@ import {
   findFieldBySemanticId,
   findPcfCO2eqPath,
   findPcfActivityList,
+  findProductCarbonFootprintContainer,
   pathToFormPath,
   pathToFormItemsPath,
   buildActivityListItems,
@@ -138,6 +139,17 @@ describe('findFieldBySemanticId', () => {
     );
   });
 
+  it('names the position, not the template name, of a list item', () => {
+    const schema = createSchema('test', [
+      createListElement('Footprints', [
+        createElement('PcfCO2eq', PCF_SEMANTIC_IDS.PcfCO2eq),
+      ]),
+    ]);
+    expect(findFieldBySemanticId(schema, PCF_SEMANTIC_IDS.PcfCO2eq)).toBe(
+      'Footprints[0].PcfCO2eq'
+    );
+  });
+
   it('returns null when semantic ID not found', () => {
     const schema = createSchema('test', [createElement('Other', 'other-id')]);
     expect(findFieldBySemanticId(schema, PCF_SEMANTIC_IDS.PcfCO2eq)).toBe(null);
@@ -183,10 +195,11 @@ describe('pathToFormPath', () => {
   });
 
   it('handles array notation in path', () => {
-    // Array items have the form: elements.{list}.items.{index}.{field}
+    // A list item is a collection with its own elements, as in the form.
     expect(pathToFormPath('List[0].Field')).toBe(
-      'elements.List.items.0.Field.value'
+      'elements.List.items.0.elements.Field.value'
     );
+    expect(pathToFormPath('List[3]')).toBe('elements.List.items.3.value');
   });
 });
 
@@ -205,6 +218,9 @@ describe('pathToFormItemsPath', () => {
 
   it('handles array notation in path', () => {
     expect(pathToFormItemsPath('List[12]')).toBe('elements.List.items.12.items');
+    expect(pathToFormItemsPath('List[12].Inner')).toBe(
+      'elements.List.items.12.elements.Inner.items'
+    );
   });
 });
 
@@ -219,6 +235,33 @@ describe('findPcfActivityList', () => {
     const result = findPcfActivityList(schema);
     expect(result?.path).toBe('PCFActivities');
   });
+
+  it('names the position when the list is inside a list item', () => {
+    const inner = createListElement('PCFActivities', [
+      createElement('ActivityName'),
+      createElement('ActivityQuantity'),
+      createElement('ActivityUnit'),
+    ]);
+    const schema = createSchema('test', [createListElement('Outer', [inner])]);
+    expect(findPcfActivityList(schema)?.path).toBe('Outer[0].PCFActivities');
+  });
+});
+
+describe('findProductCarbonFootprintContainer', () => {
+  it.each(['list', 'collection'] as const)(
+    'names the position when the %s is inside a list item',
+    (kind) => {
+      const inner =
+        kind === 'list'
+          ? createListElement('ProductCarbonFootprints', [])
+          : { ...createElement('ProductCarbonFootprint'), modelType: 'SubmodelElementCollection' as const };
+      const schema = createSchema('test', [createListElement('Outer', [inner])]);
+      expect(findProductCarbonFootprintContainer(schema)).toMatchObject({
+        kind,
+        path: `Outer[0].${inner.idShort}`,
+      });
+    }
+  );
 });
 
 describe('buildActivityListItems', () => {

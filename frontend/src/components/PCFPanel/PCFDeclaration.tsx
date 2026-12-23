@@ -11,6 +11,7 @@ interface PCFDeclarationProps {
   referenceQuantity: string;
   onReferenceQuantityChange: (value: string) => void;
   publicationDate: string;
+  publicationDateType: string;
   onPublicationDateChange: (value: string) => void;
   lifeCyclePhaseCount: number;
 }
@@ -28,6 +29,7 @@ const PCFDeclaration: React.FC<PCFDeclarationProps> = ({
   referenceQuantity,
   onReferenceQuantityChange,
   publicationDate,
+  publicationDateType,
   onPublicationDateChange,
   lifeCyclePhaseCount,
 }) => {
@@ -102,7 +104,7 @@ const PCFDeclaration: React.FC<PCFDeclarationProps> = ({
           <label htmlFor="pcf-publication-date">Publication date</label>
           <input
             id="pcf-publication-date"
-            type="date"
+            type={publicationDateType}
             value={publicationDate}
             onChange={(event) => onPublicationDateChange(event.target.value)}
             disabled={isInstanceMissing}

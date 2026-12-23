@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repeatable Supplier Studio benchmarks and read-back comparisons with fictional products (`backend/scripts/studio_benchmark.py`, `backend/scripts/studio_interop.py`, `npm run bench:studio`). Receiver probes are opt-in
 
 ### Fixed
+- The carbon footprint panel reads and writes the chosen footprint in the list. Before, its values for CO2, unit, quantity and publication date were missing in the form and in the export. It no longer applies a result when the list has no footprint
 - On narrow screens the header of Supplier Studio fits again when the exchange is switched on
 - The optional Kubernetes dataspace component keeps the existing editor selectors and Service prefixes, starts the registry and connector with their database roles, and runs its own queue, worker and scheduler. Render checks reject unknown hosts, wrong namespaces and incorrect ports.
 - The oldest release of a template was loaded instead of the newest

@@ -9,6 +9,19 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Carbon footprint panel · 2026-12-23
+
+**Verdict** Approved in the second independent review. The first approved the paths and found item 2. Item 3 comes from the second review and was corrected afterwards as the reviewer described.
+
+1. **Values in the wrong place (high, on `main` before this branch)** Corrected. In IDTA 02023 the footprints are a list. The panel left out `elements` in the path of a list item, so CO2, unit, quantity and publication date never reached the form or the export. A unit test had stated the wrong path as correct.
+2. **Hidden footprint (medium)** Corrected. The panel counted the footprints once. After the last one was removed in the form, typing in the panel added an incomplete one. It now follows the list and applies no result when the list is empty.
+3. **Choice jumped to a new footprint (low)** Corrected. This happened after the chosen footprint was removed and another one added.
+4. **Publication date with a time (found while testing)** Corrected. The panel uses the same input type as the form.
+
+**Verification** The path tests failed on the old code. A run from template to export delivered the four values with the new code and none with the old. The panel was also used in Chromium with two footprints. Both runs used the repository's filled example, not the published template file.
+
+**Open** A footprint that is a single collection does not follow later changes in the form. IDTA 02023 uses a list. Magic Import has its own fallback for paths with the same missing part. It is used when the schema does not name the field.
+
 ### Text pattern memory · 2026-12-22
 
 **Verdict** Approved in an independent review.
