@@ -49,13 +49,31 @@ class LLMProviderConfig(BaseModel):
     updated_at: datetime | None = None
 
 
-class LLMSettings(BaseModel):
-    """Complete LLM settings including all providers."""
+def _server_provider() -> ProviderType:
+    """Provider from the server configuration."""
+    provider = getattr(get_settings(), "magic_import_llm_provider", None)
+    if provider not in {"openai", "anthropic", "openrouter", "local"}:
+        provider = "openai"
+    return provider
 
-    active_provider: ProviderType = "openai"
+
+class LLMSettings(BaseModel):
+    """
+    Complete LLM settings including all providers.
+
+    A value that nobody saved is the one from the server configuration. Only
+    fields that were set are stored, so assign them: changing ``providers`` in
+    place does not count as setting it.
+    """
+
+    active_provider: ProviderType = Field(default_factory=_server_provider)
     providers: dict[str, LLMProviderConfig] = Field(default_factory=dict)
-    confidence_threshold: float = 0.80
-    ocr_enabled: bool = True
+    confidence_threshold: float = Field(
+        default_factory=lambda: get_settings().magic_import_confidence_threshold
+    )
+    ocr_enabled: bool = Field(
+        default_factory=lambda: get_settings().magic_import_ocr_enabled
+    )
 
 
 class FeatureFlags(BaseModel):
@@ -253,11 +271,37 @@ def load_llm_settings() -> LLMSettings:
         return LLMSettings()
 
     try:
-        data = json.loads(path.read_text())
-        return LLMSettings.model_validate(data)
+        return _read_llm_settings(path)
     except Exception as e:
         logger.warning("Failed to load LLM settings: %s", e)
         return LLMSettings()
+
+
+def _read_llm_settings(path: Path) -> LLMSettings:
+    return LLMSettings.model_validate(json.loads(path.read_text()))
+
+
+def _replace_file(path: Path, text: str) -> None:
+    """
+    Write a file that only its owner can read.
+
+    Other processes read this file while it is replaced, so a reader must see
+    either the old content or the new, never a partial write.
+    """
+    # mkstemp creates the file readable by its owner only.
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
 
 
 def save_llm_settings(settings: LLMSettings) -> None:
@@ -265,9 +309,18 @@ def save_llm_settings(settings: LLMSettings) -> None:
     path = _get_settings_path()
 
     try:
-        path.write_text(settings.model_dump_json(indent=2))
-        # Restrict permissions
-        os.chmod(path, 0o600)
+        if path.exists():
+            try:
+                _read_llm_settings(path)
+            except Exception:
+                # These settings do not contain what is in the file, and it may
+                # hold API keys, so keep it. Another process may have moved it
+                # already.
+                copy = path.with_name(f"{path.name}.damaged-{time.time_ns()}")
+                with contextlib.suppress(FileNotFoundError):
+                    os.replace(path, copy)
+                logger.warning("Kept unreadable LLM settings as %s", copy)
+        _replace_file(path, settings.model_dump_json(indent=2, exclude_unset=True))
     except Exception as e:
         logger.error("Failed to save LLM settings: %s", e)
         raise
@@ -314,22 +367,7 @@ def save_feature_flags(flags: FeatureFlags, settings: object | None = None) -> N
     path = _get_feature_flags_path(settings, create_dir=True)
 
     try:
-        # Other processes read this file while it is replaced, so a reader
-        # must see either the old content or the new, never a partial write.
-        # mkstemp creates the file readable by its owner only.
-        fd, tmp_name = tempfile.mkstemp(
-            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-        )
-        try:
-            with os.fdopen(fd, "w") as handle:
-                handle.write(flags.model_dump_json(indent=2))
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp_name, path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_name)
-            raise
+        _replace_file(path, flags.model_dump_json(indent=2))
         _FEATURE_FLAGS_CACHE.pop(str(path), None)
     except Exception as e:
         logger.error("Failed to save feature flags: %s", e)
@@ -406,13 +444,13 @@ def update_provider_config(
         provider=provider,
         api_key_encrypted=_encrypt_api_key(api_key) if api_key else (existing.api_key_encrypted if existing else None),
         base_url=base_url if base_url is not None else (existing.base_url if existing else None),
-        model=model or (existing.model if existing else _get_default_model(provider)),
+        model=model or get_effective_model(provider),
         is_active=is_active,
         created_at=existing.created_at if existing else datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
 
-    settings.providers[provider] = config
+    settings.providers = {**settings.providers, provider: config}
     save_llm_settings(settings)
 
     return config
@@ -439,11 +477,7 @@ def get_effective_provider() -> ProviderType:
     """
     if has_llm_settings():
         return get_active_provider()
-    env_settings = get_settings()
-    provider = getattr(env_settings, "magic_import_llm_provider", None)
-    if provider not in {"openai", "anthropic", "openrouter", "local"}:
-        provider = "openai"
-    return provider
+    return _server_provider()
 
 
 def get_effective_confidence_threshold() -> float:
@@ -539,6 +573,17 @@ def get_effective_api_key(provider: ProviderType) -> str | None:
     return None
 
 
+def get_server_model(provider: ProviderType, settings: object) -> str:
+    """Get the model that the server configuration means for its provider."""
+    model = getattr(settings, "magic_import_llm_model", None)
+    # The variable is preset to the OpenAI model, so another provider with this
+    # value means that only the provider was configured.
+    preset = provider != "openai" and model == _get_default_model("openai")
+    if isinstance(model, str) and model and not preset:
+        return model
+    return _get_default_model(provider)
+
+
 def get_effective_model(provider: ProviderType) -> str:
     """
     Get the effective model for a provider.
@@ -549,14 +594,8 @@ def get_effective_model(provider: ProviderType) -> str:
     if config and config.model:
         return config.model
 
-    env_settings = get_settings()
-    if not has_llm_settings():
-        env_provider = get_effective_provider()
-        if provider == env_provider:
-            env_model = getattr(env_settings, "magic_import_llm_model", None)
-            if isinstance(env_model, str) and env_model:
-                return env_model
-            return _get_default_model(provider)
+    if provider == _server_provider():
+        return get_server_model(provider, get_settings())
 
     return _get_default_model(provider)
 

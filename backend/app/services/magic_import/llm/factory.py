@@ -56,7 +56,7 @@ def get_provider(settings: Settings | None = None) -> LLMProvider:
         base_url = settings_service.get_effective_base_url(provider_name)
     else:
         provider_name = getattr(settings, "magic_import_llm_provider", "openai").lower()
-        model = getattr(settings, "magic_import_llm_model", settings_service._get_default_model(provider_name))
+        model = settings_service.get_server_model(provider_name, settings)
         api_key = None
         base_url = None
         if provider_name == "openai":

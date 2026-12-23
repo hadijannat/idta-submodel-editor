@@ -214,12 +214,13 @@ async def update_llm_settings(
             raise HTTPException(status_code=400, detail=message)
 
     # Update provider config (handles its own load/save)
-    settings_service.update_provider_config(
-        provider=provider,
-        api_key=request.api_key,
-        model=request.model,
-        base_url=base_url,
-    )
+    if request.api_key or request.model or base_url is not None:
+        settings_service.update_provider_config(
+            provider=provider,
+            api_key=request.api_key,
+            model=request.model,
+            base_url=base_url,
+        )
 
     # Update active provider if specified (handles its own load/save)
     if request.provider:
