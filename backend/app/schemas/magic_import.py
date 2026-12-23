@@ -254,6 +254,10 @@ class MagicImportResult(BaseModel):
     llm_called: bool | None = Field(
         default=None, description="Whether the LLM was actually called"
     )
+    unread_fields: list[str] = Field(
+        default_factory=list,
+        description="Paths without a value because the request to the AI failed",
+    )
     mismatch_suspected: bool = Field(
         default=False,
         description="Heuristic flag indicating template/document mismatch",
@@ -469,6 +473,9 @@ class LLMExtractionResponse(BaseModel):
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     model: str
+    failed_fields: list[str] = Field(
+        default_factory=list, description="Paths whose request failed"
+    )
 
 
 class ExtractionCandidate(BaseModel):
@@ -513,6 +520,9 @@ class LLMCandidateResponse(BaseModel):
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     model: str
+    failed_fields: list[str] = Field(
+        default_factory=list, description="Paths whose request failed"
+    )
 
 
 # ============================================================================

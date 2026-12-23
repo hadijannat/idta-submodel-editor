@@ -2,7 +2,7 @@
  * Hook for managing Magic Import state.
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { UseFormReturn, FieldPath } from 'react-hook-form';
 import type { SubmodelFormData, ElementFormData } from '../../types/aas-elements';
 import type { SubmodelUISchema, UIElementSchema } from '../../types/ui-schema';
@@ -87,6 +87,12 @@ export function useMagicImport({
   const [previewSnippets, setPreviewSnippets] = useState<SnippetPreview[]>([]);
   const [previewTokenEstimate, setPreviewTokenEstimate] = useState(0);
   const [previewReady, setPreviewReady] = useState(false);
+
+  // The import that is open, for answers that arrive late
+  const openJobId = useRef<string | null>(null);
+  useEffect(() => {
+    openJobId.current = job?.job_id ?? null;
+  }, [job]);
 
   const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -361,17 +367,26 @@ export function useMagicImport({
 
       try {
         const updated = await reExtractFields(job.job_id, paths, hint);
-        const updatedPaths = new Set(paths);
+        if (openJobId.current !== job.job_id) return;
 
         setResult(updated);
-        setExtractions((prev) => mergeReextractResults(prev, updated.extractions, updatedPaths));
+        setExtractions((prev) => {
+          // Keep what the user changed while the fields were read
+          const replaced = paths.filter((path) => {
+            const now = prev.find((e) => e.path === path);
+            const before = extractions.find((e) => e.path === path);
+            return now === before || !(now?.user_edited || now?.value_raw);
+          });
+          return mergeReextractResults(prev, updated.extractions, new Set(replaced));
+        });
       } catch (err) {
+        if (openJobId.current !== job.job_id) return;
         setError(err instanceof Error ? err.message : 'Re-extraction failed');
       } finally {
         setIsReextracting(false);
       }
     },
-    [job]
+    [job, extractions]
   );
 
   // Apply extractions to form

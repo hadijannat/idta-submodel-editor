@@ -99,19 +99,21 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
     job = job_manager.get_job(job_id)
     if job is None:
         logger.error("Job %s not found", job_id)
+        job_manager.delete_job(job_id)  # what a killed worker may have left
         return {"error": "Job not found", "job_id": job_id}
 
-    pdf_path = job_manager.get_pdf_path(job_id)
-    if pdf_path is None:
-        job_manager.update_job_status(
-            job_id, JobStatus.FAILED, error_message="PDF file not found"
-        )
-        return {"error": "PDF file not found", "job_id": job_id}
-
     try:
+        pdf_path = job_manager.get_pdf_path(job_id)
+        if pdf_path is None:
+            job_manager.update_job_status(
+                job_id, JobStatus.FAILED, error_message="PDF file not found"
+            )
+            return {"error": "PDF file not found", "job_id": job_id}
+
         from app.services.magic_import.pymupdf_guard import assert_pymupdf_allowed
 
         assert_pymupdf_allowed(settings)
+        reviewed_snippets = job_manager.load_snippet_overrides(job_id)
 
         # ================================================================
         # Step 1: Index PDF (with artifact persistence)
@@ -266,9 +268,8 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         )
 
         retrieval_diagnostics = []
-        snippets_override_data = job_manager.load_artifact(job_id, "snippet_overrides")
-        if snippets_override_data is not None:
-            snippets = [Snippet.model_validate(item) for item in snippets_override_data]
+        if reviewed_snippets is not None:
+            snippets = reviewed_snippets
             logger.info(
                 "Using %d user-reviewed snippet overrides for job %s",
                 len(snippets),
@@ -338,6 +339,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             # Pass A: Generate candidates
             candidate_response = extractor.generate_candidates(hints, snippets)
             job_manager.save_artifact(job_id, "candidates", candidate_response)
+            failed_fields = candidate_response.failed_fields
             llm_tokens_used = candidate_response.tokens_used
             llm_prompt_tokens = candidate_response.prompt_tokens
             llm_completion_tokens = candidate_response.completion_tokens
@@ -390,6 +392,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             )
 
             llm_extractions = extractor.extract_fields(hints, snippets)
+            failed_fields = llm_extractions.failed_fields
             llm_tokens_used = llm_extractions.tokens_used
             llm_prompt_tokens = llm_extractions.prompt_tokens
             llm_completion_tokens = llm_extractions.completion_tokens
@@ -588,6 +591,8 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             extractions=final_extractions,
         )
 
+        unread_fields = _without_value(failed_fields, final_extractions)
+
         processing_time = time.time() - start_time
 
         # Save final extractions artifact
@@ -608,6 +613,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             llm_prompt_tokens=llm_prompt_tokens,
             llm_completion_tokens=llm_completion_tokens,
             llm_called=llm_called,
+            unread_fields=unread_fields,
             mismatch_suspected=mismatch_suspected,
             mismatch_reasons=mismatch_reasons,
             validation_result=validation_result,
@@ -629,6 +635,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             {
                 "fields_extracted": len(final_extractions),
                 "fields_needing_review": fields_needing_review,
+                "unread_fields": len(unread_fields),
                 "avg_confidence": round(avg_confidence, 3),
                 "processing_time_seconds": round(processing_time, 2),
             }
@@ -661,6 +668,10 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         }
 
     except Exception as e:
+        if job_manager.get_job(job_id) is None:
+            logger.info("Job %s was deleted, import stopped", job_id)
+            return {"cancelled": True, "job_id": job_id}
+
         logger.exception("Job %s failed", job_id)
         job_manager.update_job_status(
             job_id,
@@ -677,6 +688,17 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         ).observe(processing_time)
 
         return {"error": str(e), "job_id": job_id}
+
+    finally:
+        # Remove what was written after the job was deleted
+        if job_manager.get_job(job_id) is None:
+            job_manager.delete_job(job_id)
+
+
+def _without_value(paths: list[str], extractions: list[FieldExtraction]) -> list[str]:
+    """The paths for which no value was found, e.g. by fixed rules."""
+    found = {e.path for e in extractions if str(e.value_raw).strip()}
+    return [path for path in paths if path not in found]
 
 
 def _build_unmapped_findings(

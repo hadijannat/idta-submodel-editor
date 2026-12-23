@@ -210,6 +210,9 @@ export default function MagicImportPanel({
             100
         )
       : 0;
+  const unreadFields = (result?.unread_fields ?? []).filter(
+    (path) => !extractions.some((e) => e.path === path && e.user_edited)
+  );
   const validationErrors = result?.validation_result?.errors ?? [];
   const validationWarnings = result?.validation_result?.warnings ?? [];
   const hasValidationErrors = validationErrors.length > 0;
@@ -552,6 +555,33 @@ export default function MagicImportPanel({
         )}
       </div>
       {error && <div className="magic-import-panel__error">{error}</div>}
+
+      {unreadFields.length > 0 && (
+        <div className="magic-import-panel__warning" role="alert">
+          <strong>
+            {unreadFields.length === 1
+              ? '1 field could not be read.'
+              : `${unreadFields.length} fields could not be read.`}
+          </strong>{' '}
+          The AI gave no complete answer for them. Their values may still be in the document.
+          <details>
+            <summary>Show fields</summary>
+            <ul className="magic-import-panel__warning-list">
+              {unreadFields.map((path) => (
+                <li key={path}>{path}</li>
+              ))}
+            </ul>
+          </details>
+          <button
+            type="button"
+            className="magic-import-panel__btn--secondary"
+            onClick={() => reextractPaths(unreadFields)}
+            disabled={isReextracting}
+          >
+            {isReextracting ? 'Reading…' : 'Read again'}
+          </button>
+        </div>
+      )}
 
       {/* Warning if mismatch is suspected (legacy) */}
       {result?.mismatch_suspected && !result?.quality_metrics?.mismatch_metrics && (

@@ -180,7 +180,9 @@ def _parse_snippet_overrides(raw: str | None) -> list[Snippet] | None:
                 },
             )
 
-        parsed.append(snippet)
+        # The page shows only the text, so send no hidden words around it
+        hidden = {"context_before": "", "context_after": ""}
+        parsed.append(snippet.model_copy(update=hidden))
 
     if _estimate_snippet_tokens(parsed) > MAX_SNIPPET_OVERRIDE_TOKEN_ESTIMATE:
         raise APIError(
@@ -502,7 +504,10 @@ def reextract_fields(  # not async: the services below run their own event loops
         from app.services.magic_import.tasks import (
             _build_unmapped_findings,
             _compute_mismatch_diagnostics,
+            _without_value,
         )
+
+        reviewed_snippets = job_manager.load_snippet_overrides(job_id)
 
         # Resolve hints only for requested paths
         schema_resolver = SchemaResolver()
@@ -528,6 +533,13 @@ def reextract_fields(  # not async: the services below run their own event loops
         # Retrieve snippets and re-extract
         retriever = SnippetRetriever()
         snippets = retriever.retrieve_snippets(index, hints)
+        if reviewed_snippets is not None:
+            # Send only text that the user has reviewed, first what fits these fields
+            fitting = {(s.page, s.start_word_idx, s.end_word_idx) for s in snippets}
+            snippets = sorted(
+                reviewed_snippets,
+                key=lambda s: (s.page, s.start_word_idx, s.end_word_idx) not in fitting,
+            )[: Extractor.MAX_SNIPPETS_PER_BATCH]
 
         extractor = Extractor()
         llm_extractions = extractor.extract_fields(hints, snippets)
@@ -616,6 +628,16 @@ def reextract_fields(  # not async: the services below run their own event loops
                 + (llm_extractions.completion_tokens or 0)
                 or None,
                 "llm_called": llm_called,
+                "unread_fields": _without_value(
+                    [
+                        path
+                        for path in result.unread_fields
+                        # Without any text the AI was not asked
+                        if path not in hints_by_path or not snippets
+                    ]
+                    + llm_extractions.failed_fields,
+                    merged_extractions,
+                ),
                 "mismatch_suspected": mismatch_suspected,
                 "mismatch_reasons": mismatch_reasons,
                 "validation_result": validation_result,

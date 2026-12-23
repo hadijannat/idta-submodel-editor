@@ -62,6 +62,10 @@ The extraction table displays confidence badges indicating extraction quality:
 | **Medium** | 80–89% confidence | Auto-approved, moderate confidence (neutral) |
 | **Low** | <80% confidence | Needs review, amber badge with "Approve" button |
 
+The fields are sent to the AI in groups of 30. If only some of these requests fail, the import still finishes. A notice
+then names the fields that could not be read, and **Read again** asks for them once more. The API lists them as
+`unread_fields` in the result.
+
 Users can filter the table using tabs: **All** / **Needs Review** / **Ready**. The "Approve All" button bulk-approves all low-confidence fields.
 
 ## Background Processing

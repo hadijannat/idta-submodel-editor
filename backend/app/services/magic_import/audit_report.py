@@ -90,6 +90,9 @@ class AuditReportSummary(BaseModel):
     total_fields: int = Field(description="Total fields in template")
     fields_filled: int = Field(description="Fields with extracted values")
     fields_empty: int = Field(description="Fields without values")
+    fields_unread: int = Field(
+        default=0, description="Fields that the AI service gave no complete answer for"
+    )
     fields_needs_review: int = Field(description="Fields requiring review")
     fields_approved: int = Field(description="Fields approved by user")
     fields_edited: int = Field(description="Fields edited by user")
@@ -308,6 +311,7 @@ class AuditReportGenerator:
             total_fields=len(result.extractions),
             fields_filled=fields_filled,
             fields_empty=fields_empty,
+            fields_unread=len(result.unread_fields),
             fields_needs_review=fields_needs_review,
             fields_approved=fields_approved,
             fields_edited=fields_edited,
@@ -791,6 +795,7 @@ class AuditReportGenerator:
             ["Total Fields", str(report.summary.total_fields)],
             ["Fields Filled", str(report.summary.fields_filled)],
             ["Fields Empty", str(report.summary.fields_empty)],
+            ["Could Not Be Read", str(report.summary.fields_unread)],
             ["Needs Review", str(report.summary.fields_needs_review)],
             ["Approved", str(report.summary.fields_approved)],
             ["Edited", str(report.summary.fields_edited)],

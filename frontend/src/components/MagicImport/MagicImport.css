@@ -110,6 +110,18 @@
   margin: 4px 0;
 }
 
+.magic-import-panel__warning details ul {
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.magic-import-panel__warning button {
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-color: currentColor;
+  color: inherit;
+}
+
 .magic-import-panel__close {
   padding: 4px 8px;
   background: none;
