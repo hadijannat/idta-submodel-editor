@@ -29,6 +29,7 @@ from app.schemas.magic_import import (
     MagicImportResult,
     PDFIndex,
     PDFIndexInfo,
+    Snippet,
 )
 
 # Version for idempotency key computation - increment when extraction logic changes
@@ -372,6 +373,21 @@ class JobManager:
 
         logger.debug("Saved artifact %s for job %s", artifact_type, job_id)
         return artifact_path
+
+    def load_snippet_overrides(self, job_id: str) -> list[Snippet] | None:
+        """
+        Load the text that the user reviewed, or None if there was no review.
+
+        Raises if the file cannot be read or the import was deleted, so that the
+        whole PDF is not sent to the AI instead. Call it before slow work:
+        cancelling deletes the file.
+        """
+        path = self.artifacts_dir / job_id / "snippet_overrides.json"
+        if not path.exists():
+            if self.get_job(job_id) is None:  # delete_job removes the job first
+                raise FileNotFoundError("The import was deleted")
+            return None
+        return [Snippet.model_validate(item) for item in json.loads(path.read_text())]
 
     def load_artifact(
         self,

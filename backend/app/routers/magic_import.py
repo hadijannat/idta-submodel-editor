@@ -507,6 +507,8 @@ def reextract_fields(  # not async: the services below run their own event loops
             _without_value,
         )
 
+        reviewed_snippets = job_manager.load_snippet_overrides(job_id)
+
         # Resolve hints only for requested paths
         schema_resolver = SchemaResolver()
         all_hints = schema_resolver.resolve_hints(
@@ -531,12 +533,11 @@ def reextract_fields(  # not async: the services below run their own event loops
         # Retrieve snippets and re-extract
         retriever = SnippetRetriever()
         snippets = retriever.retrieve_snippets(index, hints)
-        reviewed = job_manager.load_artifact(job_id, "snippet_overrides")
-        if reviewed is not None:
+        if reviewed_snippets is not None:
             # Send only text that the user has reviewed, first what fits these fields
             fitting = {(s.page, s.start_word_idx, s.end_word_idx) for s in snippets}
             snippets = sorted(
-                (Snippet.model_validate(item) for item in reviewed),
+                reviewed_snippets,
                 key=lambda s: (s.page, s.start_word_idx, s.end_word_idx) not in fitting,
             )[: Extractor.MAX_SNIPPETS_PER_BATCH]
 

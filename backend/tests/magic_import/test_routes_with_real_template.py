@@ -29,6 +29,7 @@ from app.services.magic_import.extractor import Extractor
 from app.services.magic_import.job_manager import JobManager
 from app.services.magic_import.llm.anthropic_provider import AnthropicProvider
 from app.services.magic_import.retriever import SnippetRetriever
+from app.services.magic_import.schema_resolver import SchemaResolver
 from app.services.magic_import.tasks import process_magic_import_job
 from app.services.tools.builtin.magic_import_tool import MagicImportTool
 
@@ -460,3 +461,102 @@ def test_reading_a_field_again_sends_only_the_reviewed_text(client, monkeypatch)
     response = client.post(f"{job}/reextract", json={"paths": ["SerialNumber"]})
     assert response.status_code == 200, response.text
     assert sent == []
+
+
+@pytest.mark.parametrize("problem", ["unreadable", "deleted meanwhile"])
+@pytest.mark.parametrize("step", ["import", "read again"])
+def test_the_whole_pdf_is_never_sent_instead_of_the_reviewed_text(
+    client, pdf, monkeypatch, problem, step
+):
+    sent = []
+    files = JobManager().artifacts_dir
+
+    async def ask(self, hints, snippets):
+        sent.extend(snippet.text for snippet in snippets)
+        return LLMExtractionResponse(model="test", extractions=[])
+
+    async def candidates(self, hints, snippets):
+        sent.extend(snippet.text for snippet in snippets)
+        return LLMCandidateResponse(model="test", candidate_sets=[])
+
+    def damage():
+        for file in files.glob("*/snippet_overrides.json"):
+            file.unlink() if problem == "deleted meanwhile" else file.write_text("[{")
+
+    monkeypatch.setattr(Extractor, "extract_fields_async", ask)
+    monkeypatch.setattr(Extractor, "generate_candidates_async", candidates)
+    resolve, save = SchemaResolver.resolve_hints, JobManager.save_artifact
+
+    def resolve_late(*args, **kwargs):  # The job is cancelled during the slow work.
+        damage()
+        return resolve(*args, **kwargs)
+
+    def save_damaged(self, job_id, kind, data):
+        path = save(self, job_id, kind, data)
+        if kind == "snippet_overrides":
+            damage()
+        return path
+
+    def break_it():
+        if problem == "unreadable":
+            monkeypatch.setattr(JobManager, "save_artifact", save_damaged)
+            damage()
+        else:
+            monkeypatch.setattr(SchemaResolver, "resolve_hints", resolve_late)
+
+    passage = {"text": "reviewed", "page": 0, "start_word_idx": 0, "end_word_idx": 1, "score": 1}
+    form = {**FORM, "snippet_overrides": json.dumps([passage])}
+    if step == "import":
+        break_it()
+    created = client.post("/api/magic-import/jobs", files=pdf, data=form).json()
+    if step == "read again":
+        assert sent == ["reviewed"]
+        sent.clear()
+        break_it()
+        job = f"/api/magic-import/jobs/{created['job_id']}"
+        response = client.post(f"{job}/reextract", json={"paths": ["ManufacturerName"]})
+        assert response.status_code == (500 if problem == "unreadable" else 200)
+    elif problem == "unreadable":
+        assert JobManager().get_job(created["job_id"]).status == JobStatus.FAILED
+
+    assert sent == ([] if problem == "unreadable" else ["reviewed"])
+
+
+def test_every_group_that_is_read_again_gets_the_reviewed_text(client, pdf, monkeypatch):
+    asked = []
+
+    class Provider(AnthropicProvider):
+        async def extract_structured(self, hints, snippets, max_tokens=0):
+            asked.append(([h.path for h in hints], [s.text for s in snippets]))
+            return LLMExtractionResponse(model="test", extractions=[])
+
+    passage = {"text": "reviewed", "page": 0, "start_word_idx": 0, "end_word_idx": 1, "score": 1}
+    form = {**FORM, "snippet_overrides": json.dumps([passage])}
+    created = client.post("/api/magic-import/jobs", files=pdf, data=form).json()
+    hints = JobManager().load_artifact(created["job_id"], "hints")
+    paths = [hint["path"] for hint in hints]
+    assert len(paths) > 30
+    monkeypatch.setattr(
+        Extractor, "extract_fields_async", ASK_IN_BATCHES["extract_fields_async"]
+    )
+    monkeypatch.setattr(
+        "app.services.magic_import.extractor.get_provider",
+        lambda: Provider(api_key="not-a-real-key", model="test"),
+    )
+
+    job = f"/api/magic-import/jobs/{created['job_id']}"
+    response = client.post(f"{job}/reextract", json={"paths": paths})
+
+    assert response.status_code == 200, response.text
+    assert [path for group, _ in asked for path in group] == paths
+    assert len(asked) > 1 and all(texts == ["reviewed"] for _, texts in asked)
+
+
+def test_a_deleted_import_does_not_count_as_one_without_a_review(client, pdf):
+    created = client.post("/api/magic-import/jobs", files=pdf, data=FORM).json()
+    assert JobManager().load_snippet_overrides(created["job_id"]) is None
+
+    JobManager().delete_job(created["job_id"])
+
+    with pytest.raises(FileNotFoundError):
+        JobManager().load_snippet_overrides(created["job_id"])

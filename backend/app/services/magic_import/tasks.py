@@ -112,6 +112,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         from app.services.magic_import.pymupdf_guard import assert_pymupdf_allowed
 
         assert_pymupdf_allowed(settings)
+        reviewed_snippets = job_manager.load_snippet_overrides(job_id)
 
         # ================================================================
         # Step 1: Index PDF (with artifact persistence)
@@ -266,9 +267,8 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         )
 
         retrieval_diagnostics = []
-        snippets_override_data = job_manager.load_artifact(job_id, "snippet_overrides")
-        if snippets_override_data is not None:
-            snippets = [Snippet.model_validate(item) for item in snippets_override_data]
+        if reviewed_snippets is not None:
+            snippets = reviewed_snippets
             logger.info(
                 "Using %d user-reviewed snippet overrides for job %s",
                 len(snippets),
