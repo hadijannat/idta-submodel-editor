@@ -27,8 +27,13 @@ interface PDFPageProxy {
   render(params: {
     canvasContext: CanvasRenderingContext2D;
     viewport: PDFPageViewport;
-  }): { promise: Promise<void> };
+  }): PDFRenderTask;
   getTextContent(): Promise<{ items: Array<{ str?: string }> }>;
+}
+
+interface PDFRenderTask {
+  promise: Promise<void>;
+  cancel(): void;
 }
 
 interface PDFPageViewport {
@@ -168,6 +173,7 @@ export default function PdfViewer({
     if (!pdfDoc || !canvasRef.current) return;
 
     let cancelled = false;
+    let renderTask: PDFRenderTask | undefined;
 
     const renderPage = async () => {
       try {
@@ -183,10 +189,11 @@ export default function PdfViewer({
         canvas.width = viewport.width;
         canvas.height = viewport.height;
 
-        await page.render({
+        renderTask = page.render({
           canvasContext: context,
           viewport,
-        }).promise;
+        });
+        await renderTask.promise;
 
         try {
           const textContent = await page.getTextContent();
@@ -199,6 +206,7 @@ export default function PdfViewer({
             setPageText('');
           }
         }
+        if (cancelled) return;
 
         const pending = pendingFocusRef.current;
         if (pending && pending.page === currentPage && scrollRef.current) {
@@ -215,7 +223,7 @@ export default function PdfViewer({
           pendingFocusRef.current = null;
         }
       } catch (err) {
-        console.error('Failed to render page:', err);
+        if (!cancelled) console.error('Failed to render page:', err);
       }
     };
 
@@ -223,6 +231,8 @@ export default function PdfViewer({
 
     return () => {
       cancelled = true;
+      // Two drawings on one canvas mix: the page turns upside down.
+      renderTask?.cancel();
     };
   }, [pdfDoc, currentPage, scale]);
 
