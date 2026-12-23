@@ -2,7 +2,8 @@
 
 **Status.** The product owner decided to retain dataspace integration on
 20 December 2026. ADR-006 records that scope decision. ADR-009 records the decision to include ECLASS and IEC CDD. Both architectures, the separate SAMM proposal and the other records remain **Proposed**. A new record supersedes
-a previously accepted design.
+a previously accepted design. ADR-010 and ADR-011 are proposals of
+23 December 2026 and await maintainer review.
 
 | Record | Decision in one line |
 |---|---|
@@ -15,6 +16,8 @@ a previously accepted design.
 | [ADR-007](#adr-007-package-layout) | One installable core package with optional extras; the PLC bridge moves out |
 | [ADR-008](#adr-008-background-work) | Local tasks may run in process. Exchange requires durable operations and isolated workers |
 | [ADR-009](#adr-009-dictionary-access-and-provenance) | Support both dictionaries in both editors, with organisation-specific rights and reviewed mappings |
+| [ADR-010](#adr-010-product-structure) | One product with five modules on one core. The two applications stay as interfaces to them |
+| [ADR-011](#adr-011-buyer-request-and-inspection-outcome-as-published-formats) | The buyer request and the inspection outcome are versioned public formats with published test cases |
 
 ---
 
@@ -240,3 +243,147 @@ complete an exchange. The sandbox stays isolated from these providers.
 **Proposed architecture.** Releases are imported offline into an immutable per-organisation store with digest binding. An optional online adapter needs credentials, a cache policy and a spending cap. Use authorised IEC CDD exports or an explicitly configured gateway to those releases. Each response records the release ID, digest and adapter version.
 
 **Consequences.** Online use stays synthetic until a licence and certificate exist. Caches expire with their release and are deleted on revocation. A missing licence holds the affected gate.
+
+---
+
+## ADR-010: Product structure
+
+**Status.** Proposed on 23 December 2026. Not accepted.
+
+**Context.** One build serves two applications: the Classic Editor at `/` and
+Supplier Studio at `/studio`. A test
+(`frontend/tests/studio-dependencies.test.ts`) limits imports between them.
+They hold different data. The Classic Editor keeps form data in a shape of its
+own, and the backend converts it to an AAS on export. Studio keeps the AAS of a
+whole product, and the backend checks and packages it.
+
+The documents and the code have drifted apart:
+
+- The README presents Supplier Studio first. Document 1 names filling one
+  template as the core job.
+- Until rows HO-R1 to HO-R7 were proposed with this record, document 2 had no
+  requirement for the buyer request, the review or the inspection outside the
+  exchange rows DS-R1 to DS-R5. Tests cover all three.
+- A package named `idta-smt` is built from `backend/app/services/studio` and
+  offers `inspect`. [ADR-007](#adr-007-package-layout) gives the name
+  `idta_smt` to a core library of reader, form schema, validation, export,
+  diff and migration.
+- Two dataspace flows exist: the Classic panel under `/api/dataspace` and the
+  Studio exchange under `/api/exchange`.
+- The macOS desktop application serves Studio only.
+
+No record says how the two applications relate or which of them a new function
+belongs to.
+
+**Decision.**
+
+1. The repository is one product with five modules. Each has one job. The
+   names are working names.
+
+   | Module | Job | Where it lives today |
+   |---|---|---|
+   | Require | State what a delivery must contain | Studio: buyer request designer |
+   | Build | Fill a template or prepare a product | Classic Editor; Studio drafts |
+   | Check | Review before sending, inspect on receipt, test conformance | Studio review and inspection; `idta-smt inspect`; conformance job |
+   | Connect | Take values from a source and propose them for fields | Magic Import, Smart Mapper, OPC UA converter; Studio catalogue import from CSV and XLSX |
+   | Exchange | Send a reviewed revision to a named partner | Studio exchange; Classic dataspace panel |
+
+2. The two applications stay. Each is an interface to modules, not a product
+   of its own. The Classic Editor builds one submodel from any template and
+   holds the template operations. Studio requires, builds one product, checks
+   and exchanges.
+3. A rule exists once, below both applications. This holds today for the
+   dictionary service ([ADR-009](#adr-009-dictionary-access-and-provenance)).
+   It extends to the checks, the reader and the template snapshot.
+4. The AAS of a product is the product model. The form shape of the Classic
+   Editor is an editing format with one module that converts to and from it. A
+   new function that concerns a whole product is built on the product model.
+5. A source proposes values and a person accepts them. Each source reports
+   every value it could not place (requirement SRC-R1).
+6. Studio owns review, approval and evidence for exchange, as
+   [ADR-006](#adr-006-publishing-and-samm) states. The Classic panel keeps the
+   sandbox and the Policy Builder.
+
+**Consequences.** Document 1 and the README have to state the same core job.
+ADR-007 needs a revision that places Studio's services and the checks in the
+layout and settles the package name. [ADR-005](#adr-005-template-source) has to
+say whether Studio's bundled releases and the Classic snapshot are one snapshot
+or two. A function that both applications need is written once, which the
+import test has to allow through the core.
+
+**Alternatives.** One application: every Classic tool would be rewritten for
+the product model, and no user has asked for it. Two products with separate
+documents: the drift described above continues. Retiring the Classic Editor:
+the product loses any-template coverage, which document 1 names as its core
+job.
+
+**Open points.** The product owner decides each of these.
+
+- The five names.
+- Whether the Classic Editor edits the product model in the long run.
+- Which dataspace flow receives further work. Recommendation: the Studio
+  exchange, in line with ADR-006.
+- The name of the core package, given that `idta-smt` is the offline
+  inspector today.
+
+---
+
+## ADR-011: Buyer request and inspection outcome as published formats
+
+**Status.** Proposed on 23 December 2026. Not accepted.
+
+**Context.** A buyer states requirements in a request file. A supplier reviews
+a product against it. The buyer inspects the delivery against the original
+request. Most of this is built:
+
+- The request is JSON in schema versions 1 and 2. Version 2 pins each guide to
+  a release by SHA-256. A request whose pin does not match an installed release
+  is refused. The service returns the JSON Schema at
+  `GET /api/studio/requirements/schema`.
+- The inspection outcome follows `inspection.schema.json`, which ships in the
+  package. It is a report or a refusal, and it is unsigned.
+- `idta-smt inspect` recomputes every finding from the received bytes and
+  ignores the sender's verdict. It needs no running editor. Its report equals
+  that of `POST /api/studio/inspect` except for the time of the check.
+- Review and inspection use the same check module. The browser also computes
+  findings while a person edits.
+
+The formats are described for users in the
+[Supplier Studio guide](../features/supplier-studio.md), the
+[API reference](../reference/api-endpoints.md) and the
+[offline inspection reference](../reference/offline-inspection.md). Four
+things are missing. Neither format has a compatibility rule. The request schema
+has no copy in the repository; the service generates it. No published material
+lets a second implementation test itself. The package has no public release.
+
+**Decision.**
+
+1. The buyer request and the inspection outcome are public formats of the
+   product, like the form schema under API-3. Each has a version, a JSON Schema
+   at a stable path in the repository and a description in prose.
+2. A reader accepts every published version or refuses it by name. A change
+   that can alter a verdict needs a new version.
+3. One implementation gives the verdict. Any other evaluation, such as the
+   findings the browser shows while editing, is advice and is tested against
+   it.
+4. The repository publishes test cases. Each is a request, a product and the
+   expected outcome, with fictional data. They cover every rule operator and
+   every refusal code, and they are generated from the test suite.
+5. The local report stays unsigned. A signed receipt belongs to DS-R3.
+
+Requirements HO-R1 to HO-R7 in document 2 make these points testable.
+
+**Consequences.** A change in rule behaviour becomes a visible change of
+format. The test cases need upkeep with every new rule. The schema that the
+service returns, the file in the package and the copy in the repository must be
+equal, and a test checks it. Publishing the formats does not make them a
+standard, and no document may call them one.
+
+**Alternatives.** Keep the formats internal: another tool cannot check a
+delivery, so both parties need this tool. Adopt an existing requirement format
+for AAS: we know of none. This was not searched for systematically; review it
+if IDTA publishes one.
+
+**Open points.** Where the schemas live in the repository. The licence of the
+test cases. How long version 1 stays readable. Whether the package gets a
+public release.
