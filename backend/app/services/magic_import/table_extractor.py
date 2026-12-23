@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import uuid
+from bisect import bisect_right
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +75,11 @@ class TableExtractor:
         "snap_tolerance": 5,
         "join_tolerance": 5,
     }
+
+    # Words belong together up to this gap: in font sizes, and for typewriter
+    # fonts, whose spaces are wide, in letter widths
+    MAX_WORD_GAP = 0.45
+    MAX_WORD_GAP_TYPEWRITER = 1.2
 
     def extract_tables(
         self,
@@ -158,6 +165,82 @@ class TableExtractor:
         # Deduplicate overlapping tables
         return self._deduplicate_tables(tables)
 
+    def _read_whole_phrases(
+        self,
+        table: Any,  # pdfplumber.Table
+    ) -> tuple[list[list[str]], tuple[float, float, float, float]]:
+        """Read a table whose columns were guessed from the text.
+
+        The guessed borders can run through words, and the last one can lie
+        left of the longest value. So only the start of each column is used,
+        and words that belong together are never split.
+
+        Returns:
+            The rows without empty rows and columns, and the area they cover
+        """
+        from pdfplumber.utils import cluster_objects
+
+        x0, top, x1, bottom = table.bbox
+        starts = sorted({cell[0] for cell in table.cells})
+        words = [
+            word
+            for word in table.page.extract_words(return_chars=True)
+            if top <= (word["top"] + word["bottom"]) / 2 <= bottom
+        ]
+
+        # All characters of a typewriter font have the same width. Digits alone
+        # are no proof, because they are equally wide in most fonts.
+        char_widths: dict[str, set[float]] = {}
+        only_digits = {char["fontname"] for word in words for char in word["chars"]}
+        for word in words:
+            for char in word["chars"]:
+                if char["size"]:
+                    width = round((char["x1"] - char["x0"]) / char["size"], 2)
+                    char_widths.setdefault(char["fontname"], set()).add(width)
+                if not char["text"].isdigit():
+                    only_digits.discard(char["fontname"])
+
+        def max_gap(word: dict[str, Any]) -> float:
+            char = word["chars"][0]
+            widths = char_widths.get(char["fontname"], set())
+            if len(widths) == 1 and char["fontname"] not in only_digits:
+                return char["size"] * self.MAX_WORD_GAP_TYPEWRITER * max(widths)
+            return char["size"] * self.MAX_WORD_GAP
+
+        def baseline(word: dict[str, Any]) -> float:
+            return word["bottom"] - 0.2 * (word["bottom"] - word["top"])
+
+        rows: list[list[str]] = []
+        left, right = x0, x1
+        for line in cluster_objects(words, baseline, 3):
+            line.sort(key=itemgetter("x0"))
+            phrases: list[dict[str, Any]] = []
+            for word in line:
+                if phrases and word["x0"] - phrases[-1]["x1"] <= max_gap(word):
+                    phrases[-1]["text"] += f" {word['text']}"
+                    phrases[-1]["x1"] = word["x1"]
+                else:
+                    phrases.append(dict(word))
+
+            row = [""] * len(starts)
+            for phrase in phrases:
+                if phrase["x1"] < x0 or phrase["x0"] > x1:
+                    continue  # Text beside the table
+                start = phrase["x0"] + self.STREAM_SETTINGS["snap_tolerance"]
+                col = max(0, bisect_right(starts, start) - 1)
+                # A right-aligned value can start left of its column
+                if row[col] and col + 1 < len(starts) and phrase["x1"] > starts[col + 1]:
+                    col += 1
+                row[col] = f"{row[col]} {phrase['text']}".strip()
+                left, right = min(left, phrase["x0"]), max(right, phrase["x1"])
+            if any(row):
+                rows.append(row)
+
+        if not rows:
+            return table.extract(), table.bbox
+        used = [col for col in range(len(starts)) if any(row[col] for row in rows)]
+        return [[row[col] for col in used] for row in rows], (left, top, right, bottom)
+
     def _convert_table(
         self,
         table: Any,  # pdfplumber.Table
@@ -169,7 +252,10 @@ class TableExtractor:
         """Convert a pdfplumber table to ExtractedTable schema."""
         try:
             # Get table data
-            data = table.extract()
+            if method == "STREAM":
+                data, bbox_raw = self._read_whole_phrases(table)
+            else:
+                data, bbox_raw = table.extract(), table.bbox
             if not data or len(data) < self.MIN_ROWS:
                 return None
 
@@ -179,7 +265,6 @@ class TableExtractor:
                 return None
 
             # Get bounding box
-            bbox_raw = table.bbox  # (x0, top, x1, bottom)
             bbox = BBox(
                 x0=max(0.0, min(1.0, bbox_raw[0] / page_width)),
                 y0=max(0.0, min(1.0, bbox_raw[1] / page_height)),
