@@ -16,6 +16,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
+import time
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -183,11 +185,16 @@ class JobManager:
         error_message: str | None = None,
         pdf_info: PDFIndexInfo | None = None,
         doc_classification: DocumentClassification | None = None,
-    ) -> MagicImportJob | None:
-        """Update job status and optional fields."""
+    ) -> MagicImportJob:
+        """
+        Update job status and optional fields.
+
+        Raises FileNotFoundError if the job was deleted, so that a cancelled
+        import stops at its next step.
+        """
         job = self.get_job(job_id)
         if job is None:
-            return None
+            raise FileNotFoundError(f"Job {job_id} was deleted")
 
         update_data = {"status": status, "updated_at": datetime.utcnow()}
         if progress is not None:
@@ -202,7 +209,10 @@ class JobManager:
             update_data["doc_classification"] = doc_classification
 
         job = job.model_copy(update=update_data)
-        self._save_job(job)
+        # "r+" does not create the file again if the job was deleted meanwhile
+        with (self.jobs_dir / f"{job_id}.json").open("r+") as job_file:
+            job_file.write(job.model_dump_json(indent=2))
+            job_file.truncate()
 
         logger.info("Updated job %s: status=%s, progress=%.2f", job_id, status, job.progress)
         return job
@@ -246,30 +256,15 @@ class JobManager:
 
     def delete_job(self, job_id: str) -> bool:
         """Delete a job and all associated files."""
-        deleted = False
-
-        # Delete job file
         job_path = self.jobs_dir / f"{job_id}.json"
-        if job_path.exists():
-            job_path.unlink()
-            deleted = True
+        deleted = job_path.exists()
 
-        # Delete PDF
-        pdf_path = self.pdfs_dir / f"{job_id}.pdf"
-        if pdf_path.exists():
-            pdf_path.unlink()
-
-        # Delete index
-        index_path = self.indices_dir / f"{job_id}.json"
-        if index_path.exists():
-            index_path.unlink()
-
-        # Delete result
-        result_path = self.results_dir / f"{job_id}.json"
-        if result_path.exists():
-            result_path.unlink()
-
-        # Delete artifacts
+        # The job file goes first: without it, a running import stops.
+        # Another delete may run at the same time, so files may be gone already.
+        job_path.unlink(missing_ok=True)
+        (self.pdfs_dir / f"{job_id}.pdf").unlink(missing_ok=True)
+        (self.indices_dir / f"{job_id}.json").unlink(missing_ok=True)
+        (self.results_dir / f"{job_id}.json").unlink(missing_ok=True)
         self.delete_artifacts(job_id)
 
         if deleted:
@@ -278,7 +273,7 @@ class JobManager:
         return deleted
 
     def cleanup_expired_jobs(self) -> int:
-        """Remove jobs older than TTL. Returns number of jobs deleted."""
+        """Remove jobs older than TTL, and old files without a job. Returns number of jobs deleted."""
         ttl_hours = self.settings.magic_import_job_ttl_hours
         cutoff = datetime.utcnow() - timedelta(hours=ttl_hours)
         deleted_count = 0
@@ -294,6 +289,19 @@ class JobManager:
 
             except Exception as e:
                 logger.warning("Failed to check job %s: %s", job_path.stem, e)
+
+        # At least one hour, so that a job that is being created keeps its files
+        oldest = time.time() - max(ttl_hours, 1) * 3600
+        for folder in (self.pdfs_dir, self.indices_dir, self.results_dir, self.artifacts_dir):
+            for path in list(folder.iterdir()):
+                if not re.fullmatch("[0-9a-f]{32}", path.stem):
+                    continue  # not from an import
+                try:
+                    job_path = self.jobs_dir / f"{path.stem}.json"
+                    if path.stat().st_mtime < oldest and not job_path.exists():
+                        self.delete_job(path.stem)
+                except OSError as e:
+                    logger.warning("Failed to check file %s: %s", path.name, e)
 
         if deleted_count > 0:
             logger.info("Cleaned up %d expired jobs", deleted_count)
@@ -456,7 +464,7 @@ class JobManager:
 
         count = 0
         for artifact_path in artifact_dir.glob("*.json"):
-            artifact_path.unlink()
+            artifact_path.unlink(missing_ok=True)
             count += 1
 
         # Remove empty directory

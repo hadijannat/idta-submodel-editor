@@ -6,7 +6,9 @@ Only the template download and the LLM call are replaced. Tests that replace
 
 import asyncio
 import json
+import os
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -560,3 +562,119 @@ def test_a_deleted_import_does_not_count_as_one_without_a_review(client, pdf):
 
     with pytest.raises(FileNotFoundError):
         JobManager().load_snippet_overrides(created["job_id"])
+
+
+def files_of(job_id):
+    return [path for path in JobManager().base_dir.rglob("*") if job_id in str(path)]
+
+
+@pytest.mark.parametrize(
+    ("owner", "step", "asked"),
+    [
+        (JobManager, "get_pdf_path", False),
+        (SchemaResolver, "resolve_hints", False),
+        (Extractor, "generate_candidates", True),
+        (JobManager, "save_result", True),
+    ],
+)
+def test_a_cancelled_import_stops_and_leaves_no_files(
+    client, pdf, monkeypatch, owner, step, asked
+):
+    run, ask, requests = getattr(owner, step), Extractor.generate_candidates_async, []
+
+    def cancelled(*args, **kwargs):
+        for path in JobManager().jobs_dir.glob("*.json"):
+            JobManager().delete_job(path.stem)
+        return run(*args, **kwargs)
+
+    async def counted(self, *args):
+        requests.append(args)
+        return await ask(self, *args)
+
+    monkeypatch.setattr(Extractor, "generate_candidates_async", counted)
+    monkeypatch.setattr(owner, step, cancelled)
+    failures = []
+    monkeypatch.setattr(
+        "app.services.magic_import.tasks.record_magic_import_job",
+        lambda **labels: failures.append(labels),
+    )
+
+    created = client.post("/api/magic-import/jobs", files=pdf, data=FORM).json()
+
+    assert files_of(created["job_id"]) == []
+    assert bool(requests) == asked
+    assert failures == []
+
+
+def test_a_status_update_does_not_bring_a_deleted_import_back(client, pdf, monkeypatch):
+    job_id = client.post("/api/magic-import/jobs", files=pdf, data=FORM).json()["job_id"]
+    get_job = JobManager.get_job
+
+    def deleted_after_reading(self, job_id):
+        job = get_job(self, job_id)
+        self.delete_job(job_id)
+        return job
+
+    monkeypatch.setattr(JobManager, "get_job", deleted_after_reading)
+
+    with pytest.raises(FileNotFoundError):
+        JobManager().update_job_status(job_id, JobStatus.EXTRACTING)
+    assert files_of(job_id) == []
+
+
+def test_an_import_that_was_deleted_before_it_starts_removes_leftovers(client):
+    JobManager().save_artifact("a" * 32, "audit_log", [])
+
+    process_magic_import_job("a" * 32)
+
+    assert files_of("a" * 32) == []
+
+
+def test_two_deletes_at_the_same_time_are_no_error(client, pdf, monkeypatch):
+    job_id = client.post("/api/magic-import/jobs", files=pdf, data=FORM).json()["job_id"]
+    unlink = Path.unlink
+
+    def other_delete_was_faster(self, missing_ok=False):
+        unlink(self)
+        unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", other_delete_was_faster)
+
+    assert client.delete(f"/api/magic-import/jobs/{job_id}").status_code == 200
+    assert files_of(job_id) == []
+
+
+@pytest.mark.parametrize("retention", [24, 0])
+def test_the_cleanup_finds_files_without_an_import(client, pdf, monkeypatch, retention):
+    created = client.post("/api/magic-import/jobs", files=pdf, data=FORM).json()["job_id"]
+    monkeypatch.setattr(get_settings(), "magic_import_job_ttl_hours", retention)
+    manager = JobManager()
+
+    def leave(folder, name, hours):
+        path = folder / name
+        if folder == manager.artifacts_dir:
+            path.mkdir()
+            (path / "audit_log.json").write_text("[]")
+        else:
+            path.write_text("{}")
+        os.utime(path, (time.time() - hours * 3600,) * 2)
+        return path
+
+    old, new, other = [], [], []
+    folders = (
+        manager.pdfs_dir, manager.indices_dir, manager.results_dir, manager.artifacts_dir
+    )
+    for digit, folder in enumerate(folders):
+        end = {manager.pdfs_dir: ".pdf", manager.artifacts_dir: ""}.get(folder, ".json")
+        old.append(leave(folder, f"{digit}" * 32 + end, 25))
+        new.append(leave(folder, f"{digit + 4}" * 32 + end, 0))  # Just being created
+        other.append(leave(folder, "notes" + end, 25))  # Not from an import
+    kept = files_of(created)
+    for path in kept:  # An import that still exists is judged by its own date.
+        os.utime(path, (time.time() - 25 * 3600,) * 2)
+
+    manager.cleanup_expired_jobs()
+
+    assert not any(path.exists() for path in old)
+    assert all(path.exists() for path in new + other)
+    assert files_of(created) == (kept if retention else [])

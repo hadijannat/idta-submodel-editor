@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Magic Import in which every AI request failed ends with the error. Before, an import with many fields ended as done, without values. An answer from Anthropic or OpenRouter that was refused, cut off or broken off by an error now counts as failed.
 - A Magic Import in which some AI requests failed says so and names the fields that could not be read. A button reads them again. Before, they looked like fields that are not in the document. The audit report counts them too. A value that is typed in while fields are read again is kept
 - After the preview, Magic Import sends only the text passages that the preview shows. Before, a few words around each passage went along unseen, and reading a field again, or cancelling a running import, could send text from the whole PDF. So text that the user had removed or changed could still go to the AI service
+- Cancelling a running Magic Import stops it at the next step and leaves no files on the server. Before, it ran to the end, and its result with text and values from the document stayed there for good. The daily cleanup now also removes such files from earlier imports
 - A server that is configured for Anthropic, OpenRouter or a local AI without a model uses the default model of that provider. Before, it asked for the preset OpenAI model
 - Only an admin can select the Magic Import provider outside development, as on the settings page
 - Selecting the local AI never saves a cloud provider instead when the local AI cannot be reached

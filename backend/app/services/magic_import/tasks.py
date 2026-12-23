@@ -99,16 +99,17 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
     job = job_manager.get_job(job_id)
     if job is None:
         logger.error("Job %s not found", job_id)
+        job_manager.delete_job(job_id)  # what a killed worker may have left
         return {"error": "Job not found", "job_id": job_id}
 
-    pdf_path = job_manager.get_pdf_path(job_id)
-    if pdf_path is None:
-        job_manager.update_job_status(
-            job_id, JobStatus.FAILED, error_message="PDF file not found"
-        )
-        return {"error": "PDF file not found", "job_id": job_id}
-
     try:
+        pdf_path = job_manager.get_pdf_path(job_id)
+        if pdf_path is None:
+            job_manager.update_job_status(
+                job_id, JobStatus.FAILED, error_message="PDF file not found"
+            )
+            return {"error": "PDF file not found", "job_id": job_id}
+
         from app.services.magic_import.pymupdf_guard import assert_pymupdf_allowed
 
         assert_pymupdf_allowed(settings)
@@ -667,6 +668,10 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         }
 
     except Exception as e:
+        if job_manager.get_job(job_id) is None:
+            logger.info("Job %s was deleted, import stopped", job_id)
+            return {"cancelled": True, "job_id": job_id}
+
         logger.exception("Job %s failed", job_id)
         job_manager.update_job_status(
             job_id,
@@ -683,6 +688,11 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         ).observe(processing_time)
 
         return {"error": str(e), "job_id": job_id}
+
+    finally:
+        # Remove what was written after the job was deleted
+        if job_manager.get_job(job_id) is None:
+            job_manager.delete_job(job_id)
 
 
 def _without_value(paths: list[str], extractions: list[FieldExtraction]) -> list[str]:
