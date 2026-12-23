@@ -37,6 +37,8 @@ slowapi>=0.1.10,<1.0.0
 # Development dependencies
 python-multipart>=0.0.32,<1.0.0
 openpyxl>=3.1.5,<4.0.0
+# Refuses XML entities in the OPC UA import. openpyxl uses it for workbooks when it is installed.
+defusedxml>=0.7.1,<1.0.0
 # IEC CDD TSTM administrator import of BIFF8 workbooks
 xlrd==2.0.2
 

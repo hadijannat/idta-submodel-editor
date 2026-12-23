@@ -13,6 +13,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from defusedxml import DTDForbidden
+from defusedxml.ElementTree import fromstring
+
 from app.services.opcua.type_mapper import OPCUATypeMapper
 
 logger = logging.getLogger(__name__)
@@ -113,17 +116,11 @@ class NodeSetImporter:
                     ],
                 )
 
-            # UTF-16 without a byte order mark is valid UTF-8 too. The parser would
-            # detect it and read a declaration that the next check cannot see.
-            if "\0" in content:
-                return ImportResult(
-                    success=False,
-                    warnings=["NodeSet files must be UTF-8 text."],
-                )
-
-            # Entities can only be declared in a DTD, and a few megabytes of them
-            # expand to a hundred times that. No NodeSet needs one.
-            if "<!DOCTYPE" in content:
+            # A few megabytes of entity references can expand to a hundred times
+            # that. Entities need a DTD, and no NodeSet needs one.
+            try:
+                root = fromstring(content, forbid_dtd=True)
+            except DTDForbidden:
                 return ImportResult(
                     success=False,
                     warnings=[
@@ -131,8 +128,6 @@ class NodeSetImporter:
                         "are not supported."
                     ],
                 )
-
-            root = ET.fromstring(content)
 
             # Extract namespaces
             self._parse_namespaces(root)

@@ -307,37 +307,17 @@ class TestSecurityProtections:
         assert any("too large" in w for w in result.warnings)
 
     @pytest.mark.parametrize("as_bytes", [False, True])
-    @pytest.mark.parametrize(
-        "head",
-        [
-            '<!DOCTYPE UANodeSet [<!ENTITY n "Motor">]>',
-            '<?xml version="1.0" encoding="utf-16"?><!DOCTYPE UANodeSet [<!ENTITY n "Motor">]>',
-        ],
-    )
-    def test_document_type_declaration_rejected(self, head, as_bytes):
-        """A few megabytes of entity references can expand to a hundred times that."""
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le", "utf-16-be"])
+    @pytest.mark.parametrize("head", ["", '<?xml version="1.0" encoding="utf-16"?>'])
+    def test_document_type_declaration_rejected(self, head, encoding, as_bytes):
+        """
+        A few megabytes of entity references can expand to a hundred times that.
+
+        This text in UTF-16 is valid UTF-8 as well, and the parser detects UTF-16
+        by itself, so a search for "<!DOCTYPE" in the text would not be enough.
+        """
         content = (
-            head + '<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">'
-            '<UAObjectType NodeId="ns=1;i=1" BrowseName="1:A">'
-            "<DisplayName>&n;</DisplayName></UAObjectType></UANodeSet>"
-        )
-
-        result = NodeSetImporter().import_nodeset(
-            content.encode() if as_bytes else content
-        )
-
-        assert not result.success
-        assert result.template is None
-        assert result.warnings == [
-            "NodeSet files with a document type declaration (DOCTYPE) are not supported."
-        ]
-
-    @pytest.mark.parametrize("as_bytes", [False, True])
-    @pytest.mark.parametrize("encoding", ["utf-16-le", "utf-16-be"])
-    def test_utf16_does_not_hide_a_declaration(self, encoding, as_bytes):
-        """This text is valid UTF-8 as well, and the parser detects UTF-16 by itself."""
-        content = (
-            '<!DOCTYPE UANodeSet [<!ENTITY n "Motor">]>'
+            head + '<!DOCTYPE UANodeSet [<!ENTITY n "Motor">]>'
             '<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">'
             '<UAObjectType NodeId="ns=1;i=1" BrowseName="1:A">'
             "<DisplayName>&n;</DisplayName></UAObjectType></UANodeSet>"
@@ -349,7 +329,17 @@ class TestSecurityProtections:
 
         assert not result.success
         assert result.template is None
-        assert result.warnings == ["NodeSet files must be UTF-8 text."]
+        assert result.warnings == [
+            "NodeSet files with a document type declaration (DOCTYPE) are not supported."
+        ]
+
+    def test_comment_about_a_declaration_accepted(self):
+        """Only a real declaration counts, not the word in a comment."""
+        result = NodeSetImporter().import_nodeset(
+            SAMPLE_NODESET.replace("<NamespaceUris>", "<!-- no <!DOCTYPE here --><NamespaceUris>", 1)
+        )
+
+        assert result.success
 
     def test_cycle_in_references_handled(self):
         """Test that cyclic references don't cause infinite recursion."""
