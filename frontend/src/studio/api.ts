@@ -13,6 +13,7 @@ import {
   type Code,
   type FieldCatalogue,
   type Opened,
+  type PartType,
   type RestoredDraft,
   type Sheet,
   type TextSource,
@@ -22,6 +23,7 @@ import {
   type Plan,
   type PublishedGuide,
   type Report,
+  type Target,
 } from './types';
 import { identities } from './model';
 import { hash } from './integrity';
@@ -158,7 +160,7 @@ export async function validateBuyer(buyer: BuyerRequest, signal: AbortSignal) {
       `Keep the request within ${requestSize}.`,
       `Die Anfrage darf höchstens ${requestSize} groß sein.`
     );
-  const result = await request<BuyerRequest>('/requirements/validate', {
+  const result = await request<BuyerRequest>('/requirements/issue', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body,
@@ -263,6 +265,25 @@ export async function inspectDelivery(
   return report;
 }
 
+export async function partType(
+  file: File,
+  sha256: string,
+  target: Target,
+  language: string,
+  signal: AbortSignal
+) {
+  const body = new FormData();
+  body.set('file', file);
+  const query = '?target=' + target + (language && '&language=' + encodeURIComponent(language));
+  const result = await request<PartType>('/part-type' + query, { method: 'POST', body, signal });
+  if (result.sha256 !== sha256)
+    throw new BuyerProblem(
+      'The service read another file than the checked one. Run the checks again.',
+      'Der Dienst hat eine andere als die geprüfte Datei gelesen. Erneut prüfen.'
+    );
+  return result;
+}
+
 export const attachment = (file: File, signal?: AbortSignal) =>
   upload(file, 'attachment', undefined, signal);
 
@@ -302,16 +323,34 @@ async function checkRequest(buyer: BuyerRequest, report: Report) {
     );
 }
 
-export async function check(d: Draft, others: Draft[], signal?: AbortSignal): Promise<Report> {
+export async function check(
+  d: Draft,
+  others: Draft[],
+  signal?: AbortSignal,
+  writerProfile?: Report['writerProfile']
+): Promise<Report> {
   const report = await request<Report>('/review', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       ...payload(d),
+      ...(writerProfile !== undefined ? { writerProfile } : {}),
       otherIds: collisions([d], others),
     }),
     signal,
   });
+  if (report.ready) {
+    const count = report.explicitOrderDefaults;
+    const matches =
+      writerProfile !== undefined
+        ? report.writerProfile === writerProfile &&
+          typeof count === 'number' &&
+          Number.isInteger(count) &&
+          count >= 0
+        : report.writerProfile === undefined && count === undefined;
+    if (!matches)
+      throw new Error('Writer profile mismatch. Older review services need an upgrade.');
+  }
   if (d.buyer?.schemaVersion === 2) await checkRequest(d.buyer, report);
   if (report.ready && (!report.data || (await hash(bytes(report.data))) !== report.sha256)) {
     throw new Error('The downloaded bytes differ from the checked file. Run the checks again.');
@@ -324,7 +363,8 @@ export async function buyerArchive(
   drafts: Draft[],
   expectedSha256: string,
   signal?: AbortSignal,
-  expectedBuyerSha256?: string
+  expectedBuyerSha256?: string,
+  writerProfile?: Report['writerProfile']
 ) {
   if (d.buyer?.schemaVersion === 2 && !expectedBuyerSha256)
     throw new Error('Review this buyer request before creating a ZIP.');
@@ -335,6 +375,7 @@ export async function buyerArchive(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...payload(d),
+        ...(writerProfile !== undefined ? { writerProfile } : {}),
         otherIds: collisions([d], drafts),
         expectedSha256,
         expectedBuyerSha256,

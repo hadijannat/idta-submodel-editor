@@ -1,0 +1,60 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 2096323..2d0e15a 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -2040,10 +2040,27 @@ namespace AasxServerDB
+                     break;
+                 case "Ent":
++                {
++                    if (!oValue.TryGetValue("EntityType", out var etRaw) || string.IsNullOrEmpty(etRaw))
++                        throw new InvalidOperationException("Entity requires a non-empty EntityType.");
++                    var et = Serializer.DeserializeElement<AasCore.Aas3_1.EntityType>(etRaw, true);
++                    if (Serializer.SerializeElement(et) != etRaw)
++                        throw new InvalidOperationException($"Invalid Entity EntityType '{etRaw}'.");
++
++                    var rows = (value ?? [])
++                        .Where(r => !(r.Length == 2 && r[0] == string.Empty && r[1] == string.Empty))
++                        .ToList();
++                    if (rows.Count > 1)
++                        throw new InvalidOperationException("Entity has duplicate GlobalAssetId ValueSets.");
++                    var row = rows.FirstOrDefault();
++                    if (row != null && (row.Length < 2 || row[1] != etRaw))
++                        throw new InvalidOperationException("Entity GlobalAssetId annotation does not match EntityType.");
++
+                     sme = new Entity(
+                         statements: new List<ISubmodelElement>(),
+-                        entityType: Serializer.DeserializeElement<AasCore.Aas3_1.EntityType>(value.First()[1], true),
+-                        globalAssetId: value.First()[0],
++                        entityType: et,
++                        globalAssetId: row?[0],
+                         specificAssetIds: Serializer.DeserializeList<ISpecificAssetId>(oValue.ContainsKey("SpecificAssetIds") ? oValue["SpecificAssetIds"] : null));
+                     break;
++                }
+                 case "Evt":
+                     sme = new BasicEventElement(
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index 9279d7b..aa61f7b 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -835,7 +835,14 @@ namespace AasxServerDB
+             else if (sme is Entity ent)
+             {
+-                smeDB.TValue = "S";
+-                smeDB.ValueSets.Add(new ValueSet { SValue = ent.GlobalAssetId, Annotation = Serializer.SerializeElement(ent.EntityType) });
+-                //smeDB?.SMSet?.ValueSets.Add(new ValueSet { SValue = ent.GlobalAssetId, Annotation = Serializer.SerializeElement(ent.EntityType) });
++                var etRaw = Serializer.SerializeElement(ent.EntityType);
++                if (string.IsNullOrEmpty(etRaw))
++                    throw new InvalidOperationException("Entity requires a valid EntityType.");
++                smeDB.OValueSets.Add(new OValueSet { Attribute = "EntityType", Value = etRaw });
++
++                if (ent.GlobalAssetId != null)
++                {
++                    smeDB.TValue = "S";
++                    smeDB.ValueSets.Add(new ValueSet { SValue = ent.GlobalAssetId, Annotation = etRaw });
++                }
+
+                 if (ent.SpecificAssetIds != null)

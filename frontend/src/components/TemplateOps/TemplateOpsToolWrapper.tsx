@@ -6,22 +6,11 @@
  */
 
 import { useState, useEffect } from 'react';
-import type { UseFormReturn } from 'react-hook-form';
-import type { SubmodelFormData } from '../../types/aas-elements';
-import type { SubmodelUISchema, TemplateInfo } from '../../types/ui-schema';
+import type { ToolComponentProps } from '../../tools/types';
+import type { TemplateInfo } from '../../types/ui-schema';
 import { listTemplates, getTemplateVersions } from '../../services/api';
 import { listMapperRecipes } from '../../services/mapperApi';
 import TemplateOpsPanel from './TemplateOpsPanel';
-
-interface TemplateOpsToolWrapperProps {
-  templateName: string;
-  templateStatus: 'published' | 'deprecated' | 'local';
-  templateVersion: string | null;
-  form: UseFormReturn<SubmodelFormData>;
-  schema: SubmodelUISchema | null;
-  onComplete?: () => void;
-  onNavigate?: (step: number) => void;
-}
 
 export default function TemplateOpsToolWrapper({
   templateName,
@@ -30,7 +19,8 @@ export default function TemplateOpsToolWrapper({
   form,
   schema,
   onComplete,
-}: TemplateOpsToolWrapperProps) {
+  onApplyMigration,
+}: ToolComponentProps) {
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [recipes, setRecipes] = useState<
     Array<{ name: string; template: { name: string; version?: string | null } }>
@@ -39,9 +29,6 @@ export default function TemplateOpsToolWrapper({
     Array<{ version: string; status: string }>
   >([]);
   const [loading, setLoading] = useState(true);
-
-  // Suppress unused variable warning
-  void schema;
 
   // Load templates, recipes, and versions on mount
   useEffect(() => {
@@ -76,7 +63,7 @@ export default function TemplateOpsToolWrapper({
             setAvailableVersions(
               versions.map((v) => ({
                 version: v.version,
-                status: 'published', // TemplateVersionInfo doesn't have status
+                status: templateStatus,
               }))
             );
           } catch {
@@ -108,21 +95,17 @@ export default function TemplateOpsToolWrapper({
     <TemplateOpsPanel
       templates={templates}
       selectedTemplate={templateName}
-      selectedVersion={templateVersion ?? undefined}
+      selectedVersion={schema?.template?.version ?? templateVersion ?? undefined}
       selectedStatus={templateStatus}
       availableVersions={availableVersions}
       recipes={recipes}
+      sourceSha256={schema?.templateSha256}
       currentFormData={form.getValues() as unknown as Record<string, unknown>}
       onRecipeMigrated={(result) => {
         console.log('Recipe migrated:', result);
         // Could save the migrated recipe or trigger a refresh
       }}
-      onFormMigrated={(result) => {
-        if (result.migrated_form_data) {
-          // Apply migrated form data
-          form.reset(result.migrated_form_data as unknown as SubmodelFormData);
-        }
-      }}
+      onFormMigrated={onApplyMigration}
       onClose={onComplete}
     />
   );

@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Preserve concrete form structure. Recipe similarity scores cannot move a draft."""
+
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+
+from app.schemas.template_ops import ValueMigrationItem
+
+_IDENTITY = (
+    "modelType",
+    "valueType",
+    "semanticId",
+    "unit",
+    "semanticIdListElement",
+    "typeValueListElement",
+    "valueTypeListElement",
+    "orderRelevant",
+    "supplementalSemanticIds",
+    "referencePaths",
+    "valueId",
+)
+_REFERENCES = ("semanticId", "semanticIdListElement", "valueId")
+_NAME = re.compile(r"[^.\[\]]+")
+
+
+def named_children(schema: dict) -> dict[str, dict | None]:
+    """A duplicate idShort is ambiguous, including when both copies look alike."""
+    index: dict[str, dict | None] = {}
+    for elem in schema.get("elements") or []:
+        name = elem["idShort"]
+        index[name] = elem if name not in index else None
+    return index
+
+
+def row_schema(schema: dict, i: int) -> dict | None:
+    # Hydrator edits existing rows in place and clones row zero for new ones.
+    existing = schema.get("items") or []
+    return existing[i] if i < len(existing) else schema.get("itemTemplate")
+
+
+def project(
+    form: dict,
+    source: dict,
+    target: dict,
+    moves: list[ValueMigrationItem],
+    warnings: list[str],
+) -> dict:
+    """Copy by parent and index, recording every submitted node, even on refusal."""
+    if not isinstance(form.get("elements"), dict):
+        raise ValueError("Expected form elements")
+
+    def visit(
+        node: dict,
+        left: dict | None,
+        right: dict | None,
+        path: str,
+        depth: int,
+    ) -> dict | None:
+        if not isinstance(node, dict) or depth > 64 or len(path) > 2048:
+            raise ValueError("Invalid form node")
+        children, rows = node.get("elements"), node.get("items")
+        if children is not None and not isinstance(children, dict):
+            raise ValueError("Expected named children")
+        if rows is not None and not isinstance(rows, list):
+            raise ValueError("Expected list rows")
+        if children is not None and rows is not None:
+            raise ValueError("Conflicting form containers")
+
+        data = {k: deepcopy(v) for k, v in node.items() if k not in ("elements", "items")}
+        output = deepcopy(data)
+        reason = None
+        if left is None or right is None:
+            reason = "missing or ambiguous path"
+        elif path:
+            changes = [k for k in _IDENTITY if left.get(k) != right.get(k)]
+            if changes:
+                reason = "changed " + ", ".join(changes)
+            elif (children is not None) != (left.get("modelType") == "SubmodelElementCollection"):
+                reason = "collection shape differs"
+            elif (rows is not None) != (left.get("modelType") == "SubmodelElementList"):
+                reason = "list shape differs"
+            for field in _REFERENCES:
+                # The export model supplies nulls for missing fields. Keep
+                # inherited references explicit so a null cannot erase them.
+                if field not in output and left.get(field) is not None:
+                    output[field] = left[field]
+                if field != "valueId" and output.get(field) != right.get(field):
+                    reason = reason or f"incompatible {field}"
+            if left.get("modelType") == "File" and data.get("value"):
+                if data["value"] not in (source.get("supplementaryFiles") or []) and not str(
+                    data["value"]
+                ).lower().startswith(("https://", "http://", "urn:")):
+                    warnings.append(f"{path} requires a separate attachment check.")
+            if data.get("occurrences") or data.get("statements") or data.get("annotations"):
+                warnings.append(f"{path} contains nested values that need manual review.")
+
+        if path:
+            if reason:
+                warnings.append(f"{path} could not be migrated ({reason}).")
+            moves.append(
+                ValueMigrationItem(
+                    original_path=path,
+                    original_value=data,
+                    migrated_path=path if not reason else None,
+                    migrated_value=deepcopy(output) if not reason else None,
+                    confidence=1.0 if not reason else 0.0,
+                    match_reason="exact_path" if not reason else "unmapped",
+                )
+            )
+
+        # Refused parents never supply children to a different context.
+        src, dst = (left or {}, right or {}) if not reason else ({}, {})
+        if children is not None:
+            before, after = named_children(src), named_children(dst)
+            output["elements"] = {}
+            for name, child in children.items():
+                if not isinstance(name, str) or not _NAME.fullmatch(name):
+                    raise ValueError("Invalid form element name")
+                child_path = f"{path}.{name}" if path else name
+                copied = visit(child, before.get(name), after.get(name), child_path, depth + 1)
+                if copied is not None:
+                    output["elements"][name] = copied
+        if rows is not None:
+            output["items"] = [
+                visit(row, row_schema(src, i), row_schema(dst, i), f"{path}[{i}]", depth + 1) or {}
+                for i, row in enumerate(rows)
+            ]
+        return None if reason else output
+
+    result = visit(form, source, target, "", 0)
+    if result is None:
+        raise ValueError("Missing draft")
+    return result

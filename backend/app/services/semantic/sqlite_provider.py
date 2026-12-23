@@ -1,7 +1,9 @@
+# SPDX-License-Identifier: MPL-2.0
 """SQLite FTS provider for semantic lookup."""
 
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 from pathlib import Path
 
@@ -23,13 +25,16 @@ class SQLiteSemanticProvider:
         self._db_path = db_path
         self._enabled = enabled
         self._status_reason: str | None = None
+        self._available = False
         self._validate_db()
 
     def status(self) -> tuple[str, str | None]:
         if not self._enabled:
             return ("disabled", self._status_reason or "disabled by configuration")
+        if not self._available:
+            return ("error", self._status_reason or "index unavailable")
         if not self._db_path.exists():
-            return ("error", self._status_reason or "index not found")
+            return ("error", "index file not found")
         return ("ready", None)
 
     async def search(
@@ -40,12 +45,14 @@ class SQLiteSemanticProvider:
         limit: int,
         offset: int,
     ) -> tuple[list[SemanticEntry], int]:
-        if not self._enabled:
+        if not self._enabled or not self._available:
             return ([], 0)
 
         query = q.strip()
         if not query:
             return ([], 0)
+        terms = [t for t in query.split() if t]
+        query = " AND ".join('"' + t.replace('"', '""') + '"*' for t in terms)
 
         where_clause = "" if kind is None else "AND e.kind = ?"
         count_params = [query]
@@ -55,11 +62,11 @@ class SQLiteSemanticProvider:
         sql = (
             "SELECT e.canonical_id, e.canonical_iri, e.kind, e.preferred_name_json, "
             "e.definition_json, e.datatype_hint, e.unit_hint, e.synonyms_json, "
-            "(1.0 / (1.0 + bm25(semantic_fts))) AS score "
+            "(-bm25(semantic_fts)) AS score "
             "FROM semantic_fts JOIN semantic_entries e ON semantic_fts.rowid = e.id "
             "WHERE semantic_fts MATCH ? "
             f"{where_clause} "
-            "ORDER BY score DESC LIMIT ? OFFSET ?"
+            "ORDER BY score DESC, e.canonical_id ASC LIMIT ? OFFSET ?"
         )
         params = [query]
         if kind is not None:
@@ -67,7 +74,7 @@ class SQLiteSemanticProvider:
         params.extend([limit, offset])
 
         results: list[SemanticEntry] = []
-        with sqlite3.connect(self._db_path) as conn:
+        with self._connect() as conn:
             conn.row_factory = sqlite3.Row
             total = conn.execute(
                 f"SELECT COUNT(*) FROM semantic_fts JOIN semantic_entries e "
@@ -77,13 +84,13 @@ class SQLiteSemanticProvider:
 
             for row in conn.execute(sql, params):
                 results.append(
-                    _row_to_entry(self.id, row, lang, score=row["score"])
+                    _row_to_entry(self.id, row, lang, score=float(row["score"]))
                 )
 
         return results, total
 
     async def resolve(self, identifier: str, lang: str) -> SemanticEntry | None:
-        if not self._enabled:
+        if not self._enabled or not self._available:
             return None
 
         lookup = identifier.strip()
@@ -96,28 +103,32 @@ class SQLiteSemanticProvider:
             "FROM semantic_entries WHERE canonical_id = ? OR canonical_iri = ?"
         )
 
-        with sqlite3.connect(self._db_path) as conn:
+        with self._connect() as conn:
             conn.row_factory = sqlite3.Row
             row = conn.execute(sql, (lookup, lookup)).fetchone()
             if not row:
                 return None
             return _row_to_entry(self.id, row, lang)
 
+    def _connect(self) -> contextlib.closing[sqlite3.Connection]:
+        uri = f"{self._db_path.resolve().as_uri()}?mode=ro"
+        return contextlib.closing(sqlite3.connect(uri, uri=True))
+
     def _validate_db(self) -> None:
         if not self._enabled:
             self._status_reason = "disabled by configuration"
             return
-        if not self._db_path.exists():
-            self._enabled = False
-            self._status_reason = f"index not found at {self._db_path}"
+        if not self._db_path.is_file():
+            self._status_reason = "index file not found"
             return
         try:
-            with sqlite3.connect(self._db_path) as conn:
+            with self._connect() as conn:
                 conn.execute("SELECT 1 FROM semantic_entries LIMIT 1")
                 conn.execute("SELECT 1 FROM semantic_fts LIMIT 1")
         except sqlite3.Error as exc:
-            self._enabled = False
-            self._status_reason = f"invalid index: {exc}"
+            self._status_reason = f"invalid index ({type(exc).__name__})"
+            return
+        self._available = True
 
 
 def _row_to_entry(

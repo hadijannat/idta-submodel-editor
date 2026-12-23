@@ -46,10 +46,12 @@ RUN echo 'server { \
     \
     location / { \
         try_files $uri $uri/ /index.html; \
+        add_header Content-Security-Policy "frame-ancestors '"'self'"'" always; \
+        add_header X-Frame-Options SAMEORIGIN always; \
     } \
     \
     location /api { \
-        location /api/studio/ { \
+        location ~ ^/api/(studio|exchange)/ { \
             client_max_body_size 36m; \
             proxy_pass http://backend:8000; \
         } \

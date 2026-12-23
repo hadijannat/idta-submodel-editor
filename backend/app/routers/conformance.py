@@ -18,14 +18,12 @@ from app.dependencies import get_current_user
 from app.dependencies import get_fetcher, get_hydrator, get_parser
 from app.errors import APIError, ErrorCode
 from app.schemas.form_data import SubmodelFormData
-from app.schemas.pcf import PCFValidateRequest
 from app.schemas.conformance import ConformanceCheckResponse
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService
 from app.services.parser import ParserService
-from app.services.pcf import is_pcf_template, validate_pcf
 from app.services.conformance import run_conformance_check
-from app.services.validation import validate_form_data
+from app.services.export_validation import validate_export
 from app.utils.upload_security import FileType, UploadValidator, read_upload_file
 
 router = APIRouter(prefix="/api/conformance", tags=["conformance"])
@@ -154,34 +152,7 @@ async def check_conformance_for_form(
 
         form_payload = request.form_data.model_dump()
         schema = parser.parse_aasx_to_ui_schema(template_bytes)
-        errors, warnings = validate_form_data(schema, form_payload)
-        if errors:
-            raise APIError(
-                code=ErrorCode.VALIDATION_FAILED,
-                message="Validation failed",
-                detail={
-                    "errors": [err.model_dump() for err in errors],
-                    "warnings": [warning.model_dump() for warning in warnings],
-                },
-            )
-
-        if is_pcf_template(schema):
-            pcf_result = validate_pcf(
-                PCFValidateRequest(
-                    form_data=form_payload,
-                    template_schema=schema,
-                )
-            )
-            if not pcf_result.valid:
-                raise APIError(
-                    code=ErrorCode.VALIDATION_FAILED,
-                    message="PCF validation failed",
-                    detail={
-                        "errors": [err.model_dump() for err in pcf_result.errors],
-                        "warnings": [warning.model_dump() for warning in pcf_result.warnings],
-                        "completeness_score": pcf_result.completeness_score,
-                    },
-                )
+        validate_export(schema, form_payload)
 
         if request.format_name == "aasx":
             content = hydrator.hydrate_submodel(template_bytes, form_payload)

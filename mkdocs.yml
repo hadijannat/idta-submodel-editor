@@ -47,15 +47,21 @@ nav:
       - Template Operations: features/template-ops.md
       - PLC4X Bridge: features/plc4x-bridge.md
       - Dataspace Publishing: features/dataspace-publishing.md
+      - Exchange with a Buyer: features/supplier-exchange.md
   - Reference:
       - Guided IDTA templates: reference/studio-guides.md
       - Configuration: reference/configuration.md
+      - Operate the Exchange: reference/exchange-operations.md
+      - Run the Exchange Worker: reference/exchange-worker.md
       - API Endpoints: reference/api-endpoints.md
       - Element Types: reference/element-types.md
       - Template Coverage Audit: reference/template-coverage-audit.md
       - Product workflow in the code: reference/product-workflow.md
       - Benchmarks and interoperability checks: reference/benchmarks-interoperability.md
       - Licensing and distribution: reference/licensing.md
+      - Offline buyer inspection: reference/offline-inspection.md
+      - Catena-X part type: reference/catena-x-part-type.md
+      - Releasing: reference/releasing.md
       - Review Playbook: reference/review-playbook.md
   - Planning:
       - Overview: planning/README.md
@@ -66,6 +72,9 @@ nav:
       - Roadmap: planning/05-roadmap.md
       - Frontend Design Specification: planning/06-frontend-design-specification.md
       - Implementation Plan: planning/07-implementation-plan.md
+      - Dataspace Qualification: planning/08-dataspace-qualification.md
+      - Implementation and Qualification Evidence: planning/09-qualification-evidence.md
+      - ECLASS and IEC CDD Qualification: planning/10-dictionary-qualification.md
 
 markdown_extensions:
   - pymdownx.highlight:

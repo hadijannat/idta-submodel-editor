@@ -37,6 +37,20 @@ class ComputeChangedPathsTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.module = load_module()
 
+    def test_verifier_build_inputs_select_backend_checks(self) -> None:
+        for path in ("pyproject.toml", "VERSION", "docs/reference/offline-inspection.md", "LICENSE.txt"):
+            with self.subTest(path=path):
+                self.assertTrue(self.module.classify_changed_files([path])["backend"])
+
+    def test_the_database_job_starts_for_the_worker_and_its_server(self) -> None:
+        for path in (
+            "interop/dataspace/worker.py",
+            "interop/postgres/up.py",
+            "interop/semantic/meaning.py",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(self.module.classify_changed_files([path])["backend"])
+
     def test_classify_changed_files_sets_expected_outputs(self) -> None:
         outputs = self.module.classify_changed_files(
             [

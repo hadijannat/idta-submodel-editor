@@ -29,10 +29,17 @@ PCF_SEMANTIC_PATTERNS = [
 
 def is_pcf_template(schema: dict[str, Any]) -> bool:
     """
-    Check if a schema represents a Carbon Footprint template.
+    Select the 02023 calculator and its additional compliance rules.
 
-    Checks the template's semanticId against known PCF identifiers.
+    The server derives validationProfile from the original archive. Battery
+    Part 3 uses its own mandatory fields, checked by validate_form_data.
+    Unrecognized archives keep the legacy rules, including PublicationDate.
     """
+    profile = schema.get("validationProfile") or {}
+    if profile.get("number") == "02023":
+        return True
+    if profile.get("number") in {"02004", "02035-2", "02035-3"}:
+        return False
     semantic_id = schema.get("semanticId")
     if not semantic_id:
         return False

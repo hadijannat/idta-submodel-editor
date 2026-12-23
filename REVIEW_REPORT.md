@@ -9,6 +9,841 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Carbon footprint panel · 2026-12-23
+
+**Verdict** Approved in the second independent review. The first approved the paths and found item 2. Item 3 comes from the second review and was corrected afterwards as the reviewer described.
+
+1. **Values in the wrong place (high, on `main` before this branch)** Corrected. In IDTA 02023 the footprints are a list. The panel left out `elements` in the path of a list item, so CO2, unit, quantity and publication date never reached the form or the export. A unit test had stated the wrong path as correct.
+2. **Hidden footprint (medium)** Corrected. The panel counted the footprints once. After the last one was removed in the form, typing in the panel added an incomplete one. It now follows the list and applies no result when the list is empty.
+3. **Choice jumped to a new footprint (low)** Corrected. This happened after the chosen footprint was removed and another one added.
+4. **Publication date with a time (found while testing)** Corrected. The panel uses the same input type as the form.
+
+**Verification** The path tests failed on the old code. A run from template to export delivered the four values with the new code and none with the old. The panel was also used in Chromium with two footprints. Both runs used the repository's filled example, not the published template file.
+
+**Open** A footprint that is a single collection does not follow later changes in the form. IDTA 02023 uses a list. Magic Import has its own fallback for paths with the same missing part. It is used when the schema does not name the field.
+
+### Text pattern memory · 2026-12-22
+
+**Verdict** Approved in an independent review.
+
+1. **One small upload could exhaust the server (high, found while testing SEM7)** Corrected. Some text patterns of `aas-core` repeat a capturing group, and Python keeps a record for each character while such a pattern matches. An address of 400,000 characters needed 2.3 GB. The groups no longer capture, and the same text needs about 40 MB.
+2. **Same answers as before** The tests compare the changed patterns with the originals. The date pattern keeps its groups because the library reads them.
+
+**Scope** This changes loaded patterns of the library in memory, not the library itself. A new `aas-core` version needs the same tests. The file exists twice because Studio is shipped on its own, and a test keeps both copies equal.
+
+### SEM7a · 2026-12-22
+
+**Verdict** Approved in the second independent review. The first requested changes.
+
+1. **Values with no rule (medium)** Corrected. A data type the validator has no rule for is reported as unknown, and a resolver that returns an empty record no longer raises an error.
+2. **Comparison by text (medium)** Corrected. Numbers and booleans are compared by value. Dates, times and links have several valid spellings, so a difference there is reported as unknown.
+3. **Published identifiers with stray spaces (low)** Corrected. Five bundled IDTA files contain them. They resolve, and the identifier is kept as published.
+4. **Deep nesting (low)** Corrected. A fixed depth limit replaces dependence on the caller's stack.
+5. **Findings in official templates (information)** 55 findings in the bundled IDTA files were checked by hand against their concept fields and are genuine. They stay advisory.
+
+**Scope** A pure function with no route or user interface. It never changes an identifier and puts no dictionary text in a report.
+
+### SEM7b · 2026-12-22
+
+**Verdict** Approved in the fourth independent review. Its two low remarks were corrected afterwards as the reviewer described and were not reviewed again.
+
+Three reviews requested changes. The first had 17 findings and one open question, the second 4 and the third 6. All were corrected.
+
+1. **Small requests with large effects (critical and high, reviews 1 to 3)** Corrected. The public check needs no token. Repeated texts, many equal findings, long language tags and invalid characters could keep it busy for 45 seconds, use 280 MB for good or end in a server error. Reports, texts and tags now have limits, and repeated findings use up the same budget. The slowest request of the third review now takes under one second.
+2. **`verified` although something was open (high, reviews 1 to 3)** Corrected. Units missing from a release, entries of a list, concepts for one value on a list or file, and a project's own data type beside a mapping now appear as unknown.
+3. **False alarms (medium, first review)** Corrected. Another spelling of a value identifier, or a unit written as text, is no longer called a contradiction.
+4. **Mappings that never took effect (medium, first review)** Corrected. A mapping names the releases of both ends, and the report says why an approved mapping was not used.
+5. **Documentation claimed too much (medium, reviews 1, 3 and 4)** Corrected. The hash chain finds damage, not a deliberate rewrite by someone who can write the file. The text also names what `verified` does not cover.
+6. **Smaller points (low, reviews 1, 2 and 4)** Corrected. They concerned status codes, control characters, names with surrounding spaces, the permission for the active release, and lists that name one concept twice.
+
+**Scope** Fictional releases only. No licensed ECLASS or IEC CDD release has been checked. The software never derives a mapping, and it cannot tell whether two accounts belong to two people.
+
+### DS2 · 2026-12-22
+
+**Verdict** Approved in the second independent review. The same reviewer then approved the corrections to its remaining points. The approval covers the code and tests. The runs on real connectors were checked separately.
+
+The first review requested changes with 17 findings (2 high, 7 medium, 8 low). The second had one medium and five low findings and one open question, the third three low findings. The check of their corrections found one medium regression.
+
+1. **Approval lost through a short delay (high, first review)** Corrected. If a step of the former revision was still running, the new approval was recorded as refused for good. Only reasons that no repetition can change now end an approval.
+2. **Withdrawn revision shown as replaced (high, first review)** Corrected. Open steps that a withdrawal ends are now shown as ended by withdrawal.
+3. **Package shown as stored although it was gone (medium, open question of the second review)** Corrected. If the terms changed while a package was being replaced, the next attempt was refused before it touched the repository. The screen took this as proof that the former package was back. Only the attempt that wrote can now prove that.
+4. **Data of the former person (medium and low, first and second review)** Corrected. After another person signed in, the former person's overview, open form, request file or last message could still be shown. The server had always checked each action.
+5. **Registration shown as confirmed while a newer one was open (medium, first review)** Corrected.
+6. **Stages that waited for good (medium, second review)** Corrected. In three sequences no step was left that could end the waiting. The screen now names the end or asks a person to act.
+7. **Cost of the overview (medium, first review)** Corrected. It took 7.5 s for 200 revisions of one product and now takes 0.11 s. It is read in pages, and the browser waits for one answer before it asks again.
+8. **Browser test without effect (medium, first review)** Corrected. The search for "Confirmed" also matched "was confirmed" in the text for a lost state. States are now compared exactly.
+9. **Test stand on a real store (medium, first review)** Corrected. The simulated worker could end the steps of a real exchange. It now refuses a folder that is in use.
+10. **Exchange half configured (medium, first review)** Corrected. Missing sign-in settings now switch it off.
+11. **Keyboard focus and announcements (medium, first review)** Corrected.
+12. **Damaged file (low, second and third review)** Corrected. The approval stayed open without a usable message. It now ends, and the text says that the operator has to act.
+13. **Sign-in blocked by an unanswered action (low, second review)** Corrected. Leaving now ends the request, and every action has a limit of five minutes.
+14. **Replaced although still in place (low, third review)** Corrected, with one accepted exception. After an interrupted write and a refused upload, the repository may hold a revision that is shown as replaced or failed. No success is claimed, and the next approval repairs it.
+15. **Lost although put back (low, third review)** Accepted. If a worker dies after it has put a package back but before it records this, the screen says the package may be gone.
+16. **Older confirmation shown after a refusal (medium, check of the corrections)** Corrected. The correction of item 14 passed over a later refusal of the same revision and showed an older confirmation. The package was gone. The newest step that ran now decides. The random histories had not found this, a directed test did.
+17. **Smaller points (low, all reviews)** Corrected. They concerned German texts, late answers, answers that mixed two moments, a check in the qualification script and single lines without a test.
+
+**Runs on real connectors** The Studio run and the revision run passed on the final sources. An earlier revision run on the same sources failed because the connectors ended a negotiation. It kept no connector log, so the cause is not proven. DS1g describes the message collision that it resembles.
+
+**Not proven on real connectors** Items 3, 6, 14, 15 and 16. They were shown with the real worker and repository code against simulated services, among them more than 1,000 random histories.
+
+**Gate** Partly met. The Policy Builder does not set the terms of the exchange, which are fixed in the lab. A buyer who is refused appears in the recorded evidence but not as a state of its own on the screen.
+
+**Scope** Fictional participants, synthetic orders, a local sign-in service, SQLite on one host.
+
+### DS1h, one worker for each side · 2026-12-22
+
+**Verdict** Approved. The logic passed in the second independent review and the security in the third. Of its three low points one is corrected and two are open.
+
+Two reviewers worked separately, one on the logic and one on security. Both refused the first version.
+
+**Logic**
+
+1. **Exchanges that stopped for good without a word (high, four findings)** Corrected. An old copy of a request that arrived after a newer one took its place. A receipt for an earlier transfer was never accepted. One product whose access had ended kept the supplier's worker from all others. A crash between two records left a step that nobody could finish. A signed receipt now decides which transfer counted, each product is handled on its own, and both records are written together.
+2. **A connector that had lost a contract went unnoticed (medium)** Corrected. The worker compares its records with the connector before every step and does nothing while they differ.
+3. **A transfer in use was ended (medium, second review)** Corrected. The connector shows only when a transfer last changed. An ended one therefore looked newer than it was, and the worker ended the one the buyer still needed.
+4. **Tests that agreed with the fault (medium)** One old test had passed because of the faulty behaviour. It was replaced. The simulated connector now shows the time of the last change, as the real one does.
+
+**Security**
+
+1. **A flood of receipts could fill the disk (high)** Corrected. At most 100 receipts wait, and what is turned away is counted.
+2. **The worker could use Docker and the signing key (high)** Corrected. The inspector is a program with a user of its own, and one group can reach it.
+3. **The partner's certificate authority vouched for one's own services (medium)** Corrected. It counts for the partner's two addresses only.
+4. **The receipt was said to prove more than it does (medium)** Corrected in the guide. The inspector checks the file against the order. What the receipt says about the agreement comes from the buyer's worker.
+5. **Cost and wording (medium and low, second review)** Corrected. Many waiting receipts no longer read the connector's whole lists again. A file that fails its check ends the step instead of being inspected again and again. The guide names the group that both users need, and two limits that a partner can reach.
+
+**Labs**
+
+1. **Two lab scripts still assumed one worker for both sides (medium, found by running every lab)** Corrected. The receipt lab expected the former reason when the buyer never placed the order. The chain of meaning still used the shared store. The worker itself was right. In a separate review neither script tested materially less than before.
+2. **A correct ending could fail the chain lab (low)** Corrected. The supplier may end a spare transfer before the count is taken. The lab now records it and checks that only the transfer in use is open.
+
+**Open, low (third security review)**
+
+1. If a list of the connector holds 1,000 entries or more, it is asked for once per waiting receipt, and the worker then names the wrong reason.
+2. A certificate given as a link to another link is checked at both ends, but not in between. The guide asks for the file itself.
+
+A third point is corrected: a false receipt that names a real transfer under another request no longer causes requests of its own. With the right request and other false content it still causes about three.
+
+**Open, by design** Studio can go on waiting for a receipt although one for an earlier transfer was accepted. Whoever misuses the buyer's key can fill the 100 places for good. The worker stops at 1,000 entries in one list of its connector. A receipt that no record proves is reported and never accepted.
+
+### DS4c, new keys and passwords · 2026-12-22
+
+**Verdict** Approved in the second independent review. One low point is open: the search for tokens could miss a side file that is removed and created again between two reads.
+
+The first review requested changes with 11 findings, one high and five medium. It found no leak and no fault in the new functions. Most findings said that the text claimed more than the run had shown.
+
+1. **A connector that keeps its contracts stops the worker (high)** The guide said so, and the work went into the plan. DS1h has since solved it. The worker had treated every restart as a new lifetime and refused it while a connector still listed work of ours.
+2. **Claims beyond the run (medium)** The run now tries the supplier's old transfer key too, changes the registry password again while a contract is open and checks that the entry stays.
+3. **A check that accepted any failure (medium)** Only the refusal by the supplier counts now, and a participant with a known key has to get an answer in the same minute.
+4. **The order with a partner (medium)** The guide asks for an agreed time. Requests are refused until both sides have started with the new key.
+5. **Smaller points (low)** Corrected. A missing key is noticed before anything is replaced, and a killed run leaves nothing that blocks the next.
+
+**Found in the lab** The second run failed in the test script, not in the worker. Its search for tokens read a side file that SQLite had just removed. It now reads everything again.
+
+**Scope** One host, fictional participants, no partner.
+
+### DS3b, part type in Supplier Studio · 2026-12-22
+
+**Verdict** Approved in the third independent review. Its two low points are open: the limit counts characters, so a crafted file of 28 KB can still give an answer of 36 MB, and a package full of large pictures takes about five seconds on every upload route.
+
+The first review requested changes with 12 findings, three of them high.
+
+1. **A small file could keep the service busy for minutes (high)** Corrected. 1,000 sections and fields took 26 seconds. 5,000 now take 0.3 seconds.
+2. **Long names made a huge answer (high, first and second review)** Corrected. A file of 0.4 MB gave 100 MB, and after the first correction 251 MB with many languages. All names in the list together now have a limit.
+3. **The download could hold the language chosen before (high)** Corrected. Nothing can be saved until the answer for the chosen language is there.
+4. **A server error for a field of the wrong kind (medium)** Corrected. The field stays unresolved with that reason.
+5. **Two identifiers of one type (medium)** Corrected. A copy made as a product type has a new asset identifier beside the old type identifier. The part type stays unresolved until a person decides.
+6. **Tests that passed without the rule (medium)** Corrected. 20 of 21 rules now make a test fail when they are removed. After the last correction two of them no longer did. A further test, not reviewed, closed that gap. The last one repeats a check of the request helper.
+7. **Smaller points (low)** Corrected. They concerned names in the list, a lost `valueId`, an old error message, the keyboard focus, labels for screen readers and a size limit in the reference.
+
+### DS4b, series of backups · 2026-12-22
+
+**Verdict** Approved in the first independent review, and again after the corrections. The four low points of the second check concern the guide and one test. They were corrected and not reviewed again.
+
+The first review found no way to lose a good backup or to publish a bad one. It killed a run and filled the disk at 42 points.
+
+1. **Records left outside the protected folder (medium)** Corrected. A killed run left a readable copy of the records in the folder for temporary files. The copy now lies inside the unfinished backup, and the next run removes it.
+2. **One old backup that cannot be removed stopped all later ones (medium)** Corrected. The new backup is written first. The command then ends with an error that names the old folder.
+3. **Eleven safety rules without a test (medium)** Corrected. Each of 14 deliberate faults now makes a test fail.
+4. **A damaged backup reported as a damaged exchange (low)** Corrected. The last backup is compared with its own digests first.
+5. **Folders of others removed, folder open to others accepted (low)** Corrected. Only exact names are removed, and the folder must be private.
+6. **Missing advice (low)** Added to the guide: a clock that ran ahead, the timer after a restore, a check of the copy on another host, one host for each folder, and the space for one more copy.
+
+**Also found** The tests of the PostgreSQL store itself were skipped by the documented command and by the CI job. Both now run them in a second step.
+
+### DS2b, terms of access · 2026-12-22
+
+**Verdict** Approved in the second independent review. Its five low points were corrected afterwards as the reviewer described or more simply, and were not reviewed again.
+
+The first review requested changes with nine findings (1 high, 3 medium, 5 low). It found no way to get a contract, a transfer or the file after the end, or for anyone but the recipient.
+
+1. **Typing a date could blank the page (high)** Corrected. A browser gives a year with up to six digits while someone types. Studio converted it without a check, and the whole page disappeared. The field now takes four digits, and a unit test gives the longer years that caused it.
+2. **Product missing after an interrupted replacement (medium)** Corrected. If a worker died while it replaced a package and the end passed before the next attempt, the repository kept neither package. A replacement that has begun is now finished. It is not offered.
+3. **Statements about access that were not true (medium)** Corrected. The hint said that the recipient can get the file although no offer was live, or that a product is listed although a newer one was. It now follows the recorded stages.
+4. **Approval offered after the end (medium)** Corrected. The server refused it, but the screen did not say how to go on.
+5. **Delivery shown as failed although the buyer has the file (low)** Accepted, and now said on screen. It needs a worker that dies between receiving and recording just before the end.
+6. **"Ask again" announced where nobody can (low)** Corrected.
+7. **Times without a zone, and a past time in the form (low)** Corrected.
+8. **Numbers and fractions read as a time (low)** Corrected. Only whole seconds with a time zone are accepted.
+9. **Rules without a test (low)** Corrected. The exact second, the name of the policy and each condition on screen have a test that fails without them.
+
+10. **Remaining points of the second review (low)** Corrected. Three sentences in the documentation described behaviour that the code does not have. The screen suggested a delivery that had not begun, and an approval that ran out stayed on screen as valid.
+
+**Scope** That the connector calls the check of the end before each download is shown by the runs on real connectors, not by a unit test.
+
+### SEM8 · 2026-12-22
+
+**Verdict** Approved in the second independent review. Its ten remaining points were corrected afterwards as the reviewer described, each with a test where one was possible. Those corrections were not reviewed again.
+
+The first review requested changes with 22 findings. The second confirmed 20 as closed, found one still open and accepted one as documented.
+
+1. **Licensed text after signing out (first review)** Corrected. While a source was slow, the text of the former person could stay on the screen. Each answer now belongs to the exact sources that gave it, so signing out, expiry and a change of person all remove it at once.
+2. **A damaged release blocked the way back (first review)** Corrected. The healthy releases are listed, and a person can switch to one of them.
+3. **Unusable and not found were the same (first review)** Corrected, from the store up to the screen.
+4. **Money (first review)** Corrected. A request to the web service needs a confirmation for exactly this identifier. The confirmation ends with the request, and a double click sends one.
+5. **Given identifiers (first review)** Corrected. A reference with several parts is shown whole before it is replaced, and the text no longer claims that a template gave what a person may have chosen.
+6. **One badly kept folder hid both dictionaries (medium, second review)** Corrected. It came with the correction of item 2.
+7. **The browser job in CI could not pass (medium, both reviews)** Corrected. The runner built the pages for another server. The exchange job had the same fault. Both commands passed locally with the settings of the runner. The workflow itself has not run on GitHub.
+8. **A paid answer could vanish (low, second review)** Corrected. It stays readable if the service stops.
+9. **Smaller points (low, second review)** Corrected. They concerned the keyboard focus, a message when a sign-in ends, the version beside a source, texts with a zero byte, a readable log beside a damaged pointer, the search text of the former person and two rules without a test.
+
+**Accepted** The older public ECLASS route has no confirmation and no budget. It works only in development with its own switch, no editor names it, and the documentation says so.
+
+**Scope** Fictional releases, a local sign-in and a local web service. No licensed dictionary, no live request and no screen reader.
+
+### DS4a · 2026-12-22
+
+**Verdict** Approved in the second independent review. Its nine remaining points were corrected afterwards as the reviewer described, each with a test where one was possible. Those corrections were not reviewed again.
+
+The first review requested changes with 20 findings (3 high, 7 medium, 10 low). The second confirmed all high ones as closed and named 2 medium and 7 low points, some of them left over from the first.
+
+1. **A refused restore changed a live exchange (high, first review)** Corrected. The target is now checked before anything is written.
+2. **An empty backup was reported as good (high, first review)** Corrected. A folder without an exchange, or files without records, is refused. A backup replays its own history before it gets its name.
+3. **A silent database blocked all metrics (high, first review)** Corrected. The exchange values give up after three seconds, and the end of the process no longer waits for the database either.
+4. **Server settings could weaken a decision (medium, first review)** Corrected. Each transaction sets its own isolation level, so a read cannot be older than its lock.
+5. **A changed table could go unnoticed (medium, both reviews)** Corrected. Defaults, rules, functions, row security, changed columns and doubled constraints are compared.
+6. **The service could have more rights than intended (medium, both reviews)** Corrected. Rights through a group, `PUBLIC` or a role it can take on now stop the service, and `prepare` names them.
+7. **Temporary faults looked final (medium and low, both reviews)** Corrected for a settings file being replaced, a refused sign-in, a missing database and a standby server.
+8. **Backups said too little (low, second review)** Corrected. A damaged file or history is named, reading creates no file, and a folder of a former SQLite exchange is not reused.
+9. **Documentation, paths and tests (medium and low, both reviews)** Corrected. Of 23 deliberate faults in the corrected places, the tests catch all.
+
+**Found in the lab** A worker ended with an error instead of waiting while the password was being changed. It waits now, and a test covers it.
+
+**Gate** Partly met. Still missing are the independent security assessment, a restore on an operator's own systems, tracing across the connectors and an audit copy outside the operator's reach.
+
+**Scope** PostgreSQL 16 on one host, fictional participants, a local sign-in service. A real failover was not run.
+
+### DS3a · 2026-12-22
+
+**Verdict** Approved in the second independent review. Its six low points were corrected afterwards, each with a test. Those corrections were not reviewed again.
+
+The first review requested changes with 11 findings, two of them high.
+
+1. **The second package was never stored (high, first review)** Corrected. The XML package had the same content as the JSON one, so nothing was sent to BaSyx and the XML path was not proven. The XML package is now a changed second issue, and the lab counts one upload and nine removals.
+2. **The list of values left out was incomplete (high, first review)** Corrected. It now names all 28 values of the pump, and tests cover each kind of element.
+3. **A badly stored registry entry stayed (first and second review)** Corrected. An entry that cannot be read back is removed, but only if this run created it. An answer that the entry already exists removes nothing.
+4. **An ambiguous source (second review)** Corrected. More than one general section is refused with that reason, and nothing is picked.
+5. **The replaced offer (second review)** Corrected in the lab and the text. The offer of the first package stays open after the replacement and after the withdrawal of the second. The lab checks both.
+6. **Smaller points (low, both reviews)** Corrected. They concerned exact counts instead of lower limits, values with surrounding spaces, the text of the reference page and tests that would have missed six deliberate faults.
+
+**Found in the lab** BaSyx fills in list order flags that a package leaves out. The registry adds a creation time and returns identifiers in its own order. Both are handled, and the first is refused unless the package states the flags.
+
+**Gate** The local part only. The gate of DS3 needs a partner who operates the other side.
+
+**Scope** Fictional participants, one host. Schema, example and model come from the official Tractus-X repository, unchanged and with their licence.
+
+### SEM9 · 2026-12-22
+
+**Verdict** Approved in the third independent review. The approval covers the code, the tests and the recorded lab result. The reviewer did not repeat the run.
+
+The first review requested changes with 11 findings, four of them high. The second closed ten and named one medium and four low points. The third found only five sentences in the records to tighten.
+
+1. **Products refused by the exchange (high, first review)** Corrected. The drive, valve and controller shared one identity, and guides define some concepts differently. Each now has its own identifiers and its own lab.
+2. **Definitions not stored twice (high, first review)** Corrected. The definitions of the first package stayed in BaSyx, so the second format was compared with them. BaSyx is now emptied in between.
+3. **Misused field not reported (high, first review)** Corrected. One of two misused fields was not reported, and the check hid that. Each is now tried alone with its exact place and reason.
+4. **Changes that could be missed (high, first review)** Corrected. The comparison read a chosen list of properties. It now reads all of them, reports a second record at the same place, and requires the exact order as well.
+5. **A check that could not fail (medium, second review)** Corrected. It asked whether a release holds an identifier but knew only one of the two answers for "no". A version that the release does not hold now has to be reported.
+6. **Smaller points (medium and low, both reviews)** Corrected. They concerned the pump's own comparison, attachment paths, units, the dictionary release, digests in the result, wording and the position of a step in CI.
+
+**Found in the lab** BaSyx writes out the default kind of a qualifier. This is counted and not hidden. That stopped the first run. The next two stopped because of errors in the script itself, and a fourth was ended by hand when the first review asked for changes. The fifth passed before the last corrections, and the sixth is the evidence.
+
+**Gate** Q4 in the lab. Q5 needs licensed releases and at least 100 authorised models.
+
+**Scope** Fictional releases and participants on one host. The new CI step has not run on GitHub.
+
+### DS1g · 2026-12-22
+
+**Verdict** Approved in the fourth independent review. The same reviewer then confirmed one addition to the last correction. The approval covers the code and tests. The run on real connectors was checked separately.
+
+Three reviews requested changes. The first had 12 findings, the second 8 and the third 10. The fourth had one medium finding and four remarks, and the confirmation two remarks.
+
+1. **Former package lost (high, first review)** Corrected. A replacement that turned out to be unusable and was then interrupted left neither package. The store now records that a change has begun and which package was there, and the next worker brings it back.
+2. **Withdrawn revision still written (high, first and second review)** Corrected. A step that a worker had already claimed could write after a withdrawal request. The start of a write is now refused in the same transaction that checks for a withdrawal.
+3. **Approval without the revision it replaces (high, first review)** Corrected. Such an approval for an existing product waited and later took the free place. It now ends as `conflict` at once, also for products approved before this version.
+4. **Another product's submodel deleted (high, second review)** Corrected. Two products may contain the same submodel identifier. A repeated step could delete the one of the other product. An identifier now belongs to the product that is stored with it or has begun to write it, and one package is written at a time in each organisation.
+5. **Identifiers checked too late (high, third review)** Corrected. The check came after the first change, so a package could be lost or two products could block each other. It now comes before the first change and again when the write begins.
+6. **Unfinished write forgotten (medium, third review)** Corrected. A later step that never wrote anything erased the record of an earlier unfinished write.
+7. **Wrong product name locks out others (medium, second and third review)** Corrected. An approval with a mistyped shell reserved it for good. An approval that ended before anything was written now reserves nothing.
+8. **Read-back errors (medium, all reviews)** Corrected. One lost answer rejected a correct package. A second full read for every difference could outlast the lease. The second read now happens only after an internal error of the server.
+9. **Unknown outcome (medium, first review)** Corrected. The step gave up its lease at once although its request could still be carried out. It now keeps the lease until it runs out.
+10. **Registry entry of an invalid former package (medium, first review)** Corrected. It prevented the corrected revision from being registered.
+11. **Checks lost on a second attempt (medium, first review)** Corrected. The worker now also checks after a restart that the replaced revision can no longer be found, and replayed events are checked as strictly as before.
+12. **Revision that waits for good (high, found while correcting the third review)** Corrected. If any earlier revision had ever wanted an identifier of another product, all later ones waited. Only what the new revision itself needs counts now.
+13. **Limits stated in the documentation (medium, second and third review)** Corrected. Three remedies did not work as described.
+14. **Withdrawn product keeps its identifiers (low, third review)** Accepted and documented.
+15. **Cost of the check for other products (low, third review)** Accepted for the lab. It took 0.13 s with 300 products and 1.9 s with 1,000.
+16. **Busy connector in the qualification script (found in a failed run)** Corrected. The supplier's connector answered 409 to a request to end a transfer. The script now repeats the request for up to 30 seconds and still requires the end. The product code already did.
+
+17. **Slip in two revisions (medium, fourth review)** Corrected. An approval that ended before anything was written, through a newer approval or a restart, still reserved the shell it named. It no longer does.
+18. **Repeated approval after a restart (found while correcting the fourth review)** Corrected. With correction 17 alone, an old approval could be repeated after another product had taken its shell. Two products would then have shared one shell. The repetition is now refused.
+19. **Older product and a wrong shell (low, confirmation)** Accepted and documented. This concerns products approved before this version. While a wrong shell waits for the worker, a new product can take the right one. The reviewer expects no loss, because the identifiers stay reserved, but did not test it with the worker.
+
+**Not proven on real connectors** The repeated request after a busy connector. No connector was busy in the final run.
+
+**Scope** Synthetic orders, SQLite on one host and one repository for each organisation. A withdrawal or replacement never recalls bytes that a buyer already has.
+
+### DS1f.3 · 2026-12-22
+
+**Verdict** Approved on 2026-12-22 by the third independent review. The first two requested changes. The approval covers the code and tests. The run on real connectors was checked separately.
+
+1. **Several supplier items for one request (high, found on real connectors)** Corrected. After about a minute of silence the buyer's connector sends its request again, and the supplier can start one negotiation or transfer for each copy. The worker uses only the item the buyer's connector names and ends the others.
+2. **Withdrawal left access behind (high, first review)** Corrected. A transfer the store did not know, for example one from an earlier connector lifetime, stayed open. Withdrawal now ends every transfer and open negotiation of the revision on the connectors themselves.
+3. **One failing part stopped the others (medium, first review)** Corrected. A full disk could keep the offer open, and a crowded queue could starve a withdrawal.
+4. **Replaced workers (medium, first review)** Corrected. A worker whose lease was taken over can no longer store received bytes or a receipt.
+5. **Connectors that disagree (high, second review)** Corrected. An end known to only one connector left the step waiting for good. It now becomes `rejected`, and only a person can ask again.
+6. **Limit of 50 list entries (medium, second review)** Corrected. The worker reads up to 1,000 entries and refuses more. A real connector returned 120.
+7. **Withdrawal confirmed too early (medium, second review)** Corrected. A late copy of a request could open a transfer afterwards. Confirmation now waits two minutes after the last answer. Access is closed at once.
+8. **Untested guards (medium, second and third review)** Corrected. Mutations that no test noticed now fail a test. Changing only the order in which withdrawal ends items on the two connectors is still not noticed.
+9. **Qualification may refuse a correct result (low, third review)** Corrected in DS1g. After a one-sided agreement and a retry the buyer holds two finished agreements, but the script expects one.
+10. **Transfer completed only on the supplier's side (low, third review)** Corrected in DS1g. The step would wait without end. Withdrawal still works. The lab has not shown this state.
+
+**Scope** One worker acts for both lab participants. Synthetic orders, SQLite on one host. The supplier can have one offer at a time in this version.
+
+### DS1f.2 · 2026-12-21
+
+**Verdict** Approved on 2026-12-22 by the third independent review. The first two requested changes. Items 14 and 15 come from the approving review and were corrected afterwards. They are covered by tests and were not reviewed again.
+
+1. **Withdrawal before inspection (high)** Corrected. A live offer could not be withdrawn until the buyer's inspection was confirmed. Withdrawal now needs only a registration that may exist, binds the revision permanently, and cannot be confirmed while a negotiation or transfer is unreconciled.
+2. **Connector state loss (medium)** Corrected. One lost connector retired a revision for good. Each connector lifetime is now a recorded epoch. Opening a new one closes older work in the organisation with a reason and lets an approved revision start again.
+3. **Clock values (medium)** Corrected. A time more than 30 seconds ahead of the host is refused, because an append-only log cannot be repaired afterwards.
+4. **Hidden causes (medium)** Corrected. A busy database raises `Unavailable`, a duplicate remote identity is named, and defects keep their cause.
+5. **Ended operations reported as scheduled (medium)** Corrected. Resubmission raises `operation ended`.
+6. **Provider rejection and trigger bodies (low)** Corrected. `rejected` is a terminal reason. The schema check compares every stored statement.
+7. **Abandoned withdrawal (high, second review)** Corrected. A worker could end a withdrawal as refused, after which it could never be requested again. A withdrawal can now be delayed but not abandoned.
+8. **Lease renewal (medium, second review)** Corrected. A hung worker can no longer hold back a requested withdrawal by renewing its lease.
+9. **Error reporting (low, second review)** Corrected. Only a busy or locked database counts as retryable, decoder errors no longer carry stored text, and a withdrawn revision is refused on resubmission.
+10. **Accepted (low, second review)** A refused submission can leave its content-addressed bytes in the store. A corrupted record stops withdrawal for its revision and epoch changes for its organisation until an operator intervenes.
+11. **Withdrawal after a connector restart (high, found before commit)** Corrected. Opening a new epoch ended a pending withdrawal for good, although the registry entry and the delivery marker survive a connector restart. A withdrawal now belongs to the revision, stays open across epochs and can be requested in a later one.
+12. **Withdrawal after failed discovery (medium, found before commit)** Corrected. A registry entry whose check failed could not be withdrawn, because no offer step existed.
+13. **Replay cost (low)** Accepted. The review measured about 24 ms per read after 6,001 events. Workers must limit polling.
+14. **One withdrawal per revision (low, third review)** Corrected. The database now enforces it with a unique index.
+15. **Decoder error still reachable (low, third review)** Corrected. The new error no longer carries the decoder error, or the stored text, as its context.
+16. **Slow download during withdrawal (accepted, third review)** A receive step that outlasts its lease is superseded when a withdrawal is claimed, and its bytes are not recorded.
+
+**Scope** Trusted adapters supply approved pins in an isolated lab. No real connector uses this store yet.
+
+### SEM6d · 2026-12-20
+
+- Independent re-review passed after the stale purge issue was corrected.
+- Purge now logs a `purge` record, advances the generation and preserves the enable flag.
+- Disable clears the cache, succeeds after clock steps back and fails in-flight requests at the generation check.
+- 465 semantic tests in 773 selected pass on Python 3.11 and 3.14 including failure controls.
+- Clean backend run for SEM6d passed 5,799 tests with 23 skips.
+- Documented limitations cover the managed host UID only, no secure erase, no distributed guarantee and possible upstream charges.
+
+### SEM6c · 2026-12-20
+
+- Added 62 new tests.
+- 455 semantic tests pass.
+- 763 selected tests pass on Python 3.11 and on Python 3.14.
+- Clean SEM6c backend suite passed 5,698 with 23 skips on the tested SEM6b base.
+- Both providers were exercised with an actual local signed OIDC token and JWKS.
+- Both providers were exercised with local mTLS.
+- Strict `confirm: true` handling now resolves the Pydantic `Literal[True]` ambiguity.
+- A missing permission produces no outbound request.
+- A wrong org produces no outbound request.
+- No vendor access was used.
+
+### DS1f.1 · 2026-12-20
+
+- 91 tests pass, including 2 SIGKILL process deaths before and after commit. A kill before commit leaves zero rows. A kill after commit leaves one complete row set. Integrity and foreign key checks stay clean and staged blobs remain readable.
+- An earlier flaky concurrency failure on Mac with Python 3.14 came from the sidecar check refusing a safe file as unsafe. The fix adds a separate lock file with exclusive init and a shared lock held across the whole transaction.
+- 15 full repeats each on Python 3.11 and 3.14 passed, including 4 concurrent processes and 4 threads.
+- These checks cover the database and file store. Domain outbox handling, worker process with real remote crash, PostgreSQL and full restore remain separate gates.
+
+### SEM6b · 2026-12-20
+
+#### Scope
+
+Single-property HTTPS adapters for `eclass` and `iec_cdd`. Each lookup is org-scoped and authorised, with one GET per uncached identifier at a pinned release. IEC CDD goes through a site-managed gateway using `studio-iec-cdd-property/1`.
+
+#### Risk
+
+- DNS resolution may block past the deadline.
+- The gateway contract is site-defined.
+- Provider payload drift is caught by projection and validation.
+- Response and exception tests check that credentials stay private.
+
+#### Corrections
+
+- Release mismatch, expired rights and malformed identifiers are refused before any GET and without charge.
+- Invalid wire data is charged and never cached.
+- Config and rights are rechecked after fetch and after store.
+- Reconnects, compression, ranges and ambiguous framing are refused.
+
+#### Evidence
+
+- 61 new tests.
+- Real local mTLS end to end for both providers, using only a test CA and loopback.
+- Delayed handshake and slow body cases end in timeout.
+- A cached lookup preserves the source digest and makes no additional GET.
+- 393 semantic tests in 701 selected, run on Python 3.11 and 3.14.
+- Clean backend run on Python 3.11 with 5,636 passed and 23 skipped.
+
+#### Status
+
+There is no actual live authoritative use yet and no route at this stage.
+
+### DS1e · 2026-12-20
+
+**Scope.** Signed buyer inspection receipts for P-402 over the EDC lab. This covers the probe container, the outbox and inbox ledgers, refusal codes and withdrawal preservation.
+
+**High priority checks**
+
+- Malformed-order init is refused with exit 3 and leaves no owned volume.
+- Guard-cause injection now covers every probe command.
+- The buyer signer is checked against the supplier key in DER and PEM forms.
+- The ledger is verified after withdrawal for identical bytes, one row each and the delivery mark.
+
+**Results**
+
+- 4 real P-402 EDC lab runs (one-xml, one-json, five-xml, five-json) all passed with 29 true flags each.
+- The offline historical consistency re-check passed 46 assertions across 4 distinct signer keys at recorded time.
+- 564 tests passed on each of Python 3.11 and 3.14. These include actual guard-cause injection for every probe command.
+- A real malformed-order init was refused with exit 3.
+- 0 owned volumes were left after the runs.
+
+**Limits.** Pins and controls are ephemeral and come from the same host. No independent external trust anchor is involved.
+
+### SEM6a · 2026-12-20
+
+**P1 · Init lock loss.** First-run database creation opened and closed `online.sqlite3` directly. Closing any descriptor on that file drops every POSIX record lock the process holds. A concurrent thread could then lose its sqlite lock and overspend the budget.
+
+**Fix.** `_check` now creates a private temp file and hard-links it into place. It never opens the live database. All transactions also run under an exclusive `flock` on `.online.lock`. Sidecar files are re-verified after commit.
+
+**Tests.** There are 48 new tests. 332 semantic tests passed within 640 selected on Python 3.11 and 3.14. Each version ran 5 additional paired subprocess and thread repeats with 20 threads and 10 processes against a cap of 5 each. No run exceeded the cap.
+
+The full backend run passed 5,575 tests with 23 skips.
+
+### DS1d · 2026-12-20
+
+**Scope.** Buyer transfer and withdrawal over EDC HTTP pull on the four synthetic P-402 fixtures. Product sizes were 7982, 9484, 20476 and 22585 bytes. The final inspected aggregate is 4/4 matching original orders on macOS ARM64 and offline Linux amd64 with idta-smt 1.0.0.
+
+**P1 findings.** The 7,982-byte package passed while the larger packages lacked a declared length and failed verification. The original error response also failed the no-store check.
+
+**Fix.** The supplier explicitly declares the byte length. The receiver rejects conflicting framing, transformations or a length mismatch. Every denial is now checked against a 4096-byte response threshold. The body must equal `denied\n` as `text/plain` with `no-store` and `nosniff`. The token, proof, alternate token, ZIP header and leading product bytes must be absent.
+
+**Withdrawal model.** Retirement publishes a tombstone under lock and then removes the delivery marker. The offer is withdrawn. The supplier transfer is terminated with one terminate POST. A repeated stop reports `TERMINATED` with `terminatedNow` false and no EDR present. Fresh proofs stay refused after termination and the DTR entry disappears. This evidence makes no claim of standalone token revocation or recall of bytes already delivered.
+
+**Checks.** 413 pytest checks passed on each of Python 3.11 and 3.14. 18 Java checks passed.
+
+**Status.** Passed locally. A signed receipt follows separately.
+
+### SEM5b2 · 2026-12-20
+
+Added the `iec_cdd` adapter for operator `.cdd.zip` archives with strict ZIP checks, a BIFF8 preflight and class and property projection with a loss report. The dialect is narrow and covers only layout notes from the pinned AASX Package Explorer parser and the xlrd cached formula limitation. This work has no IEC endorsement.
+
+Evidence covers 51 new tests, 284 semantic tests and 592 selected tests passing on Python 3.11 and 3.14. Full local pytest counts are 5,527 passed and 23 skipped. CLI publish, activate and status verified 4 records. A formula archive was rejected and the previous release was retained.
+
+**P1** The adapter has only been checked against a synthetic fixture. Real TSTM exports may use columns, encodings or formulas that cause rejection or silent field loss.
+
+**Remedy** A licensed admin validates one authorized real export in a private environment, reviews the loss counts and records the outcome before any production activation.
+
+### SEM5b1 · 2026-12-20
+
+**P1 resolved.** The importer rejected the IEC TC3 example form `0112/2///61360_7#CAA000#001`. `normalize.py` and `prepare.py` now accept it. They also preserve the two-slash project spelling (`0112//2///61360_7#CBA031#001`), keep the version and treat the two spellings as independent identities. Separate test data covers both spellings with the same code. Coverage is 233 semantic tests within 541 targeted, on Python 3.11 and 3.14. A clean backend run passed 5,476 tests with 23 skips.
+
+Live licensed validation remains open.
+
+### SEM5a ECLASS GET imports · 2026-12-20
+
+The adapter imports captured ECLASS JSON v1 single GET responses from an operator envelope into a private digest-bound release. Scope follows ECLASS_Download_JSON 1.4.2 and ECLASS_JSON 1.0.9, with the units link through 1.0.7 confirmed identical. The adapter makes no network calls and keeps no raw source copy.
+
+**P1 resolved.** `backend/app/services/semantic/eclass_get.py` refuses to treat open suggestions as closed lists. It rejects unsupported class restrictions. The two-entry CLI example ran locally. A fresh backend run passed 5,448 tests and skipped 23 optional checks.
+
+Verified limits
+
+- 205 semantic checks within 513 targeted checks pass on Python 3.11 and on Python 3.14
+- All tests use synthetic fixtures with fictional IRDIs
+- Release mismatch, IEC CDD identifiers, foreign endpoints, duplicate IRDIs and unknown fields fail closed
+- Publish failures leave the active release unchanged, and rollback restores earlier content
+
+Risks
+
+- Coverage is a narrow subset, so real responses may use fields the adapter rejects
+- Behaviour against licensed production responses remains unverified
+- Projection drops omitted fields, and the counters report how many without detail
+- Capture correctness and licence compliance rest with the operator
+
+### DS1c agreement · 2026-12-20
+
+Both live runs passed. The lost ACK run surfaced an unknown outcome and reconciled to a single negotiation. The direct run finalized and replay matched its result. Each run recorded one POST to initiate the approved negotiation and one negotiation and one agreement on each side. The denied participant reached TERMINATED with zero agreements. A changed offer was refused. After withdrawal a fresh request terminated with no new agreement. The policy digest matched across both runs.
+
+Each side read its own agreement independently by id and by negotiation. This evidence stops at agreement. Buyer inspection and transfer remain outstanding.
+
+**P1 resolved** in `interop/dataspace/agreements.py` and its qualification script.
+
+1. The initial gate failed because the verifier received agreement reads in swapped order. The call now passes each read by keyword binding. Both live runs passed after this change.
+2. The ODRL policy `@id` is a UUIDv4 that changes with each serialization. The verifier checks its form and drops it from the result. The runner asserts its absence.
+
+Verification used 294 checks on Python 3.11 and 294 checks on Python 3.14. The journal crash test terminated its child with `os._exit(9)` and recovery held.
+
+This DS1c result assumes one operator in an isolated lab with exclusive journal ownership. It carries no external certification and no production approval.
+
+### SEM4b private reads · 2026-12-20
+
+SEM4b adds authenticated private lookup over releases published with the SEM4a CLI. The routes live in `backend/app/routers/private_semantic.py` and the lookup logic in `backend/app/services/semantic/private_service.py`. Body limits come from `backend/app/routers/semantic_body.py` and store checks from `backend/app/services/semantic/releases.py`.
+
+**Resolved P1 cross-org exposure.** The org comes only from the validated `org` claim. Query parameters return 400. `X-Org` headers and `org` body fields are ignored or rejected. A release ID from another org returns 404 and is never echoed. `test_two_orgs_isolated_no_store`, `test_cross_org_controls_ignored` and `test_lookup_wrong_org_release_denied` cover this.
+
+**Resolved P1 auth bypass.** The routes return 404 unless OIDC, semantic lookup and releases are all enabled and a root is set. A relative path yields 503. Missing `sub`, `exp` or `semantic:private:read` returns 403. Wrong issuer, audience, signature or expiry returns 401. `test_claim_failures`, `test_disabled_fails_closed` and `test_oidc_disabled_404` cover this.
+
+**Resolved P2 history leakage.** Older releases are listed or pinned only with `semantic:private:history`. They are served with status `readonly`. `test_history_permission` and `test_lookup_exact_pin_requires_history` cover this.
+
+**Resolved P2 data and error leakage.** Errors are generic, logs stay clean and responses carry `no-store, private` with `Vary: Authorization`. SQLite opens with `mode=ro&immutable=1` after digest, count and FTS checks. Malformed details are dropped, and deprecated entries are left out of suggestions. `test_failed_lookup_logs_clean`, `test_lookup_auth_no_echo`, `test_lookup_invalid_requests` and `test_class_properties_exclude_deprecated` cover this.
+
+**Evidence.** `backend/tests/semantic/test_private_auth.py` uses real RS256 tokens with a pinned JWKS and no network. 192 semantic tests pass on Python 3.11 and on Python 3.14, as part of 500 targeted tests per version. A fresh checkout of the backend with the six SEM4b changes passed 5,435 tests and skipped 23 optional cases on Python 3.11.
+
+**Open.** No authoritative ECLASS or IEC CDD release has been loaded. No external IDP has been tested. All tokens are signed locally.
+
+### DS1b restricted offer · 2026-12-20
+
+**P1 resolved.** In the first live EDC 0.18.2 test the denied participant wrongly saw the offer. The USE action had no binding, so EDC removed the permission and left an open policy. The fix binds USE and the custom `urn:studio:recipient` operand to the catalog, negotiation and transfer scopes. A pre-validator checks the exact policy before EDC filters it and confirms the buyer identity.
+
+Competing data plane controllers first produced no distributions and then produced both PUSH and PULL. The runtime now uses only embedded signalling v1 and excludes the two conflicting v2 modules. `PullRegistration` replaces the default registration and advertises HttpData-PULL alone. The build pins 233 jars. The supplier public endpoint remains custom.
+
+Files are `offers.py`, `qualify_offers.py`, `LabExtension.java`, `PullRegistration.java` and `transport.py`.
+
+151 pytest checks passed on each of Python 3.11 and 3.14 and 18 Java checks passed. These counts cover the targeted checks for this stage and make no full suite claim. Agreement and byte transfer are still open.
+
+### Private dictionary releases · 2026-12-20
+
+**P1 · Resolved** Local dictionary changes could replace a source without a recorded rollback point. The SEM4a operator CLI publishes vetted local files into a private release store and supports activation and rollback. 157 semantic checks pass on Python 3.11 and on Python 3.14. Synthetic tests cover both the ECLASS and IEC CDD dictionaries. They exercise publish, list, activate, rollback, tamper detection and rejections that do not leak paths or licence text. A real CLI run with the fictional CSV example rolls back to the earlier version and reports status `ready`. No live ECLASS or IEC CDD releases were published or tested.
+
+### DS1a storage and discovery
+
+DS1a passed in strict rerun `ds1a-storage-3` (product and revision `2ff98749…0f4`, order `4d827d55…04da`). Images are identified by exact digest only. After a lost acknowledgement, no later store uploaded again and every read-back was byte-exact. Raw exact records were 36 against 37 restored exact records, with both changed file paths on the nameplate. Both moved files matched as bare UUIDs, and all 3 anonymous volumes were removed. Strict read-back first failed and passed only after the discovery projection deliberately excluded missing administration and labels and descriptions. The BUYER header is a lab test value. It provides no independent evidence of participant authentication. 139 tests passed on each of Python 3.11 and 3.14, and 14 fresh BaSyx tests passed on the old default.
+
+### Project dictionary lookup · 2026-12-20
+
+**P1 · Resolved** The semantic router imported Studio directly. The application now supplies a file reader through the existing Studio router. All 417 semantic and dependency checks passed on Python 3.14. The Python 3.11 backend suite passed 5,352 checks with 23 skips. The project index is local and per request with exact-ID matching only. Its provenance is marked unverified. The 109 semantic tests pass on Python 3.11 and on Python 3.14. The P-402 fixture yields 130 concepts (54 ECLASS, 32 IEC CDD, 44 other) with matching digests across the JSON and XML variants. The two cited IDs are distinct and exact. This evidence makes no production or readiness claim.
+
+### Local connector qualification · 2026-12-20
+
+**P1 · interop/dataspace.** The DS0 local gate passed. Buyer and denied each authenticated and received the supplier’s empty catalogue. Unauthenticated and foreign-key requests to private APIs were refused. 238 jars matched SHA-256 pins and 18 Java checks passed. This is local operator engineering evidence only. It shows no partner interoperability, production DCP behaviour or certification. It grants no access, rollout or publication authority. Do not cite it as TRL, onboarding or ecosystem readiness.
+
+### Dictionary source isolation · 2026-12-20
+
+**P1** Missing sources in `backend/app/services/semantic/service.py` previously selected sample data. The two misleading samples have been removed. Only an explicit development provider can resolve fictional examples. Direct JSON, CSV and SQLite read UTF-8 data with shared validation. Each language map contributes text values to the search index. Regression coverage includes identifier collisions, absent and malformed sources, punctuation, and the risk of returning “Torque” for a real manufacturer identifier. All 60 semantic tests passed on Python 3.11 and 3.14. Six API tests passed with demo mode off and again with it on.
+
+### Dictionary index repair · 2026-12-20
+
+**P1** Reproduced the `T.preferred_name` error during the FTS5 rebuild and verified 32 semantic tests passing on Python 3.11 and 3.14. Direct offline CSV handling outside this index and replacing misleading samples are separate next changes.
+
+Fixed the external-content columns in `backend/scripts/semantic_import.py`. Literal terms and IRDIs now work in `sqlite_provider.py`. Replacement preserves existing user, group and read/write permissions on POSIX. New indexes are private to the importer by default. Run the import as the service user or explicitly grant the service access. The full backend run passed 5,257 tests with 23 skips.
+
+### Receiver verification · 2026-12-20
+
+**P1** The modified AASX Server returned all 17,967 records unchanged across 295 local SQLite imports. These included 200 distinct binaries and 22 attachment comparisons. All rebuilt packages matched the original bytes. Standalone idta-smt 1.0.0 offline inspections matched on macOS and on disconnected Linux. BaSyx Java reached 151/151 exact after checked recovery, including 89 before recovery. The backend suite passed 5,235 tests with 23 skipped on Python 3.11. Studio passed 1,937 on Python 3.14.
+
+**P2** Both receiver paths cross-check 130 P-402 concept descriptions and two selected IRDIs, including reference types. No live dictionary service or partner system took part. These results therefore show local consistency only and make no claim about external resolution or partner acceptance. See `interop/aasx-server/qualify_corpus.py` and [the qualification evidence](docs/planning/09-qualification-evidence.md).
+
+### Missing submodel kind · 2026-12-20
+
+**P1** Prior code filled a missing kind with Template, the first enum member. A new checked parser preserves absence, explicit Template and Instance. On a local isolated AASX Server derivative with fresh SQLite startup and read only GET, HTTP regression on 3.11 and 3.14 confirmed the fix. A separate SQLite snapshot integrity check confirmed one NULL and both exact unquoted enum values. All 220/220 header fields across 28 pump and battery submodels were exact.
+
+### Entity identifiers · 2026-12-20
+
+**P1** The SQLite receiver turned an omitted globalAssetId into an empty string in 56 entities over 12 of 144 guide packages from the explicit BaSyx writer, with 8 more failures among 50 distinct default exports. EntityType is now stored separately from the optional ID. In a local isolated AASX Server derivative with fresh SQLite startup and read-only GET, all six affected guides pass in JSON and XML with both writer profiles. Real checks cover a specific ID without global ID and nested entities on 3.11 and 3.14.
+
+### Optional child arrays on read-back · 2026-12-20
+
+**P1** In a local isolated AASX Server derivative with fresh SQLite startup and read-only GET, 4 packages gained synthetic empty arrays. After the fix, absent optional arrays remain omitted after tree building. The real regression covers submodel, collection, list, entity, annotation and operation. JSON and XML across both pump variants and Loopline returned 744 of 744 records unchanged with 18 attachment checks. All six packages rebuilt byte-for-byte without receiver-specific adjustments. The offline buyer passed on macOS and disconnected Linux for all seven orders, including Loopline’s separate 3.0 request. The wider guide checks still identified entities with extra empty global asset identifiers.
+
+### SQLite import order · 2026-12-20
+
+**P1** In a local isolated AASX Server derivative, equal timestamps had let mixed children change order. A new import ordinal now preserves sibling order separately from list paths. The direct regression failed before the fix and passed three fresh SQLite launches with read only GET across Python 3.11 and 3.14. Two standard pump products rebuilt byte-for-byte, but four larger products were rejected because omitted collections became empty.
+
+### Submodel reference fidelity · 2026-12-20
+
+**P1** A prior test converted a ModelReference to a generic reference. A new SQLite column now stores the complete top-level reference, checked against the lookup key. It needs a fresh database, with no migration and no other providers covered. Checks on a local isolated AASX Server derivative used fresh SQLite startup and read-only GET. Four dedicated cases covered omitted, external, multi-key and concept description with supplemental IDs. All 220/220 header fields across 28 submodels from six pump and battery JSON/XML imports were exact.
+
+### Element reference fidelity · 2026-12-20
+
+**P1** The isolated AASX Server derivative showed 44 changes in Property semanticId type and key across six pump and battery JSON and XML packages. The fix stores the full semantic reference as metadata beside the lookup key and rejects mismatches. Verification used fresh SQLite startup and read-only GET. All 660 elements matched exact semanticId and supplementalSemanticIds, including absence. Five extra reference cases passed on Python 3.11 and 3.14, including distinct key types with an identical identifier and a multi-key nested reference.
+
+### Optional File and Blob fields · 2026-12-20
+
+**P1** The previous expanded P402 GET fabricated empty fields twice per encoding, and Blob lost bytes through ASCII. The fix stores the actual optional media and Base64 payload in separate fields, so omitted File and Blob value and contentType stay independent. Verification ran on a local isolated AASX Server derivative with fresh SQLite startup and read only GET. This is model field evidence only.
+
+### SQLite translations · 2026-12-20
+
+**P1** In a local isolated AASX Server derivative with fresh SQLite startup and read-only GET, 26 of 68 MultiLanguageProperty values differed across six pump and battery JSON and XML packages. A missing value produced an invented empty-language entry, and empty translations were dropped. 05-translations now stores every real translation and reads them in insertion ID order. All 68 values and valueIds now match. The 5 extra cases cover whitespace, ordered Arabic, Chinese, accents and missing versus empty text. Ordering is only proven empirically on the pinned profile.
+
+### SQLite property precision · 2026-12-20
+
+**P1** Evidence comes only from a local demo AASX Receiver with SQLite startup. The prior 16-case input failed at import. After the patch, all 16 cases passed, and 388 properties across six JSON/XML package imports matched value, valueType and valueId exactly. These imports included expanded P402 and Loopline. A separate SQLite snapshot confirmed distinct empty and missing values and exact number and date strings alongside the typed query columns. Earlier databases require a fresh import.
+
+### SQLite range precision · 2026-12-20
+
+**P1** Range elements in 02060@1.0.2 caused the original server to return 400 for the submodel in both encodings. `interop/aasx-server/patches/03-range-values.patch` stores each Range bound as its original lexical SValue and rebuilds min and max from those values on read. Both encodings returned 42/42 IDs after the fix. We verified all 492 ranges in 34 packages and 11 boundary cases. A separate SQLite snapshot passed its integrity check and held both exact timestamps in the value table. Whole-model output still differs from the source, so the fix is verified only locally.
+
+### SQLite list fields · 2026-12-20
+
+**P1** RX5b verified. Patch `interop/aasx-server/patches/02-list-presence.patch` passes admin regression and preserves explicit true and false `orderRelevant` plus absent `valueTypeListElement` in local AASX Server SQLite profile. All 304 exact comparisons match across 76 lists, 6 packages, JSON and XML. Earlier reads supplied defaults of `true` or `xs:anyURI`. Other submodel differences remain.
+
+### SQLite administration · 2026-12-20
+
+**P1** The lab uses a fresh SQLite receiver database. Omitted administration and an explicitly present empty `{}` remain distinct. The value `[]` serves as an internal reserved marker in `AEmbeddedDataSpecifications` only for present empty administration, since embedded data specification lists require at least one entry. When all administration fields are SQL `NULL`, administration is absent and other fields stay untouched. Creator-only administration is preserved on submodel import. Validation covered a dedicated 37-record control, including `{}` and creator-only cases. The old database is not reusable. Measurements for P-402 standard and extended and for Loopline cover both formats.
+
+The importer and API reconstruction changes live in `interop/aasx-server/patches/01-administration.patch`. We checked all 744 returned records in six fresh imports after removing the source packages from the containers.
+
+### SQLite provider for the isolated receiver · 2026-12-20
+
+**P1** In this local derivative only, stock NuGet restore flagged [GHSA-2m69-gcr7-jv3q](https://github.com/advisories/GHSA-2m69-gcr7-jv3q) for SQLitePCLRaw.lib.e_sqlite3 2.1.10. We replaced both Linux arm64 and x64 native libraries with those from [SourceGear.sqlite3 3.55.0](https://www.nuget.org/packages/SourceGear.sqlite3/3.55.0). The builder checks both SHA-256 digests. The process reported 3.55.0 on all three launches. The stock deps manifest and inactive runtime files remain in the base. This change makes no wider security claims.
+
+Docker labels the stock image `linux/arm64`. Its .NET process reported `linux-x64` and mapped the x64 library under emulation. The original process selected system SQLite 3.45.1. The derivative explicitly selects the embedded provider. Only x64 has runtime evidence, and this lab requires x64 emulation on ARM hosts.
+
+### AASX Server JSON save · 2026-12-20
+
+**P1** RX4a fixes how the local derivative writes AAS files. Earlier builds emitted internal serializer `$id` references on save, which produced malformed AAS JSON. Saves now go through the native AAS serializer instead. Any file written by an earlier build should be re-exported from the original reviewed input. Never repair such files by only stripping the `$id` references.
+
+The .NET tests in `interop/aasx-server/Program.cs` compared all fields in 75 saved JSON models, checked both standard pump SVGs and the MIME types of new JSON and XML parts, and confirmed rejection of the old malformed output.
+
+### AASX Server JSON loader · 2026-12-20
+
+**P1** Rebuilt library for local derivative on Linux x64 under emulation at `interop/aasx-server`. Fixed JSON load into SQLite. Stock JSON fails with 37×404 and does not open. Fixed JSON loads in derivative. Stock XML control returns data identical to fixed JSON.
+
+GET by correct ID 37/37, 136/136 and 199/199 for standard, five-guide P402 and Loopline. Tested attachments 2/2 standard and 4/4 Loopline. Raw exact 35/37, 35/136 and 14/199. Five build tests passed on 3.11 and 3.14. C# direct and indirect passed for both file encodings, thumbnail and malformed JSON.
+
+Extended attachments still return invalid media. Unchanged no-db GET always returns 500. RX5 to address model fidelity.
+
+### Local receiver output · 2026-12-20
+
+**P2** `backend/scripts/studio_readback.py` now writes through `NamedTemporaryFile` and performs an atomic hard link that refuses existing destinations. The error message excludes the exception text. Three new failure cases cover temporary file creation errors, memory exhaustion and integer overflow. Each case exits with status 2 and leaves no partial output on disk.
+
+### Local BaSyx receiver qualification · 2026-12-20
+
+**Priority P1**
+
+The isolated command-line run recovered 151 synthetic order and package combinations from a local BaSyx Java receiver and checked each against its original buyer terms. Every rebuilt file matched the reviewed bytes. Raw and restored counts are reported separately. The [opt-in suite](backend/tests/qualify_basyx.py) passed a separate 22-case selection including both negative controls. The buyer wheel verified all 151 cases on macOS and disconnected Linux.
+
+**Caveat** These results cover synthetic fixtures on a local receiver only. They do not measure external servers, do not show identical raw output and do not establish general interoperability.
+
+### P-402 qualifier recovery · 2026-12-20
+
+**P1** · [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py)
+
+The expanded five-guide pump uses a new synthetic product reviewed with the original nameplate and four extra guides with 3 attachments and 20 default fields. Raw counts were 134/136 for JSON and 132/136 for XML. Restored counts reached 136/136 in both formats. The standard P-402 single model restored 37/37 in both formats.
+
+### BaSyx Java internal hyphens · 2026-12-20
+
+**P1** · [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py)
+
+- Preserve unambiguous element paths and list indices.
+- Reject raw dots, brackets, slashes and trailing hyphens.
+- JSON and XML for 02062@1.0 each returned 94/94 exact records and passed offline buyer inspection. The focused suites passed 462 cases each on Python 3.11 and 3.14.
+
+### BaSyx Java large guides · 2026-12-20
+
+**P1** · [backend/scripts/studio_interop.py](backend/scripts/studio_interop.py) accepts three previously refused guides, 02017 1.1.2, 02017 1.2.2 and 02050 1.0.1. The measured maximum was 4,452,856 path characters. All 14 boundary and guide tests passed. The live run recorded 6 passes. All six packages also passed offline inspection against their original requirements. The focused suites passed 432 cases on each of Python 3.11 and 3.14.
+
+### BaSyx Java XML entity statements · 2026-12-20
+
+**P1** [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py) restores XML entity statements during readback. Entity identities are preserved. Each statement needs a unique idShort, and only named statements are restored. Changed values still fail.
+
+Focused tests passed 337 on Python 3.11 and 373 on 3.14. Real packages passed 6/6 for 02011@1.0.3, 02021@1.0.3 and 02037-1@1.0. Each XML response differed in one record. All recovered packages matched the original bytes and passed offline buyer inspection.
+
+### BaSyx Java XML read-back · 2026-12-20
+
+**P1** · [`backend/scripts/studio_readback.py`](backend/scripts/studio_readback.py)
+
+- The XML read-back passed with 7 aligned named groups and 4 attachments moved and verified.
+- XML matched 193 of 199 records raw and restored all 199.
+- JSON matched 196 of 199 records raw and restored all 199.
+- The rebuilt XML SHA-256 equals the reference digest `a21d9701…e8fa`.
+- The independent buyer CLI produced 3 matches.
+- The script refused all 3 unprofiled negative cases.
+
+### BaSyx Java attachment recovery · 2026-12-20
+
+Priority P1. [backend/scripts/studio_readback.py](backend/scripts/studio_readback.py) uses GET requests to reconstruct a reviewed AASX from loopback BaSyx Java receivers. Scope covers attachment recovery for Loopline JSON and XML buyer orders. No uploads, writes to receivers or non-loopback addresses are in scope. Evidence includes 43 focused tests. Both Loopline JSON buyer orders succeeded with all four attachments verified, 199/199 records restored and 196/199 matching raw. XML files were retrieved and 193/199 matched exactly, so no output was written and XML moves to the next stage. All original unprofiled negative controls were refused. Output is written once the rebuilt package matches the reference byte for byte.
+
+### BaSyx Java list order · 2026-12-20
+
+**P1.** Covers the writer [profile](backend/app/services/studio/writer_profiles.py) and Studio [review](frontend/src/studio/Review.tsx). Results were confirmed against a fresh isolated BaSyx Java instance pinned to `eclipsebasyx/aas-environment@sha256:8b4dcb8a5d1652185fb230a052a5cacd4eea58e4c79ab145e21352afe89f00b3`.
+
+- Comparing Loopline original and opted-in output cut false list default diagnostics from 15 to 0 in both JSON and XML.
+- Opted-in exact matches reached 196 of 199 records in JSON and 193 of 199 in XML. Remaining raw differences are 4 file locations and XML named child positions.
+- Six live controls across 02046, 02099-1 and 02102 in JSON and XML returned the intended flags with zero diagnostics.
+- 144 separate synthetic guide outputs passed the Python reader.
+- Local `pytest backend/tests` reported 5097 passed and 23 skipped before the extra guide negative tests were added. Vitest reported 2079 passed and 1 skipped.
+- Chromium Supplier Studio reported 133 passed plus 44 overlapping Compose checks.
+- Nothing was published externally.
+- The final 45 writer and delivery checks passed on Python 3.11 and 3.14. Repeating all three exports reproduced the exact AASX bytes. The earlier offline verifier accepted all six product and ZIP inputs.
+
+### Offline buyer inspection · 2026-12-20
+
+**P1 · Shared receipt checks.** The [private wheel](pyproject.toml) maps
+the existing Studio sources into `idta_smt`. The [file API](backend/app/services/studio/verifier.py)
+bounds reads. [ZIP reading](backend/app/services/studio/received.py) is
+separate from supplier delivery. The earlier imports still work. A test
+checks the shipped Python modules against the command's import graph.
+The measured verdict excludes clock and scope text. An explicit registry
+can narrow the pinned guides, and a missing independent reader fails a
+required check. An optional reader failure remains a visible warning.
+Reader findings count toward the 150-item cap.
+
+**Verification.** The [installed comparison](backend/scripts/check_installed_verifier.py)
+matched nine ZIPs and their nine bare products with the HTTP endpoint,
+apart from the timestamp, under Python 3.11 and 3.14. Six examples were
+retained from the assessment and three came from the battery fixture.
+Changed orders failed. Orders requiring conflicting original definitions
+were refused. A separate environment without BaSyx exercised both buyer
+policies. Thirty additional cases per interpreter covered v1 and v2
+orders, XML, JSON, both AASX encodings, ZIPs and invalid inputs.
+The [installation guide](docs/reference/offline-inspection.md) describes
+the private distribution and limits.
+
+**Distribution.** Two local builds produced identical wheel and source
+archive hashes. A Python 3.11 installation from a local wheelhouse passed
+on Apple Silicon macOS and Linux AMD64. The Linux container had networking
+disabled. The frozen macOS validator independently matched all three Loopline
+receipt reports apart from time. All 110 packaged source and resource files
+matched the checkout.
+The tests establish local receipt behavior. They do not authenticate the
+supplier or establish acceptance by an external buyer.
+
+### Signed release pipeline · 2026-12-20
+
+**P1 · Local verification passed.** The
+[release workflow](.github/workflows/release.yml) builds by digest. The
+[guard](.github/scripts/release_guard.py) checks the upstream protected tag,
+commit on main, version, notes and remote state. Both target digests must
+match the signed download. Retries reuse identical digests and refuse
+conflicts. The [recipient](.github/scripts/verify_release.py) verifies the
+complete file set, both signatures, source revision and the evidence
+inside each signed image. All external workflow actions have commit pins.
+
+**Verification.** All 45 release tests passed, including annotated tags,
+drafts, network errors, partial retries, missing files and changed evidence.
+Two Linux AMD64 rehearsal builds used a private registry, BuildKit 0.34.2,
+Cosign 3.1.6 test keys and Crane 0.22.1. One pushed by digest through a
+separate container builder. A fresh copy of the eight assets verified
+with the local test key. Wrong keys, changed bytes, missing files, swapped
+inventories and a different source failed. The production verifier refused
+the offline signature. A public Sigstore bundle verified only with the
+expected identity and issuer, and failed with an unrelated workflow SHA.
+Starting the baseline, a temporary candidate and the baseline again by
+digest restored both the health version and frontend JavaScript hash.
+
+**P1 · Production evidence outstanding.** GitHub event and release lookups
+were simulated in the rehearsal. Repository settings on the review date
+reported no rulesets and disabled release immutability. Follow the
+[maintainer and rollback checks](docs/reference/releasing.md) before the
+first release. A real protected candidate tag, GitHub OIDC identity, GHCR
+access from another account and a site recovery exercise remain open.
+No tag was pushed and no release was created.
+
+### Eight-guide battery delivery · 2026-12-20
+
+**P1 · Covered for the fictional example.** The seven battery guides
+and passport metadata now travel together under a separately retained
+[order with 18 field rules](backend/tests/fixtures/battery/buyer.request.json).
+The fixture selects two conflicting definitions by guide and hash. It
+keeps the warnings for the two excluded definitions. An order requiring
+all originals still fails. The [example instructions](backend/tests/fixtures/battery/README.md)
+describe the limits and the four local attachments.
+
+**Verification.** All 36 battery tests passed. They read the physical XML
+or JSON, compare hashes for the four files and reopen the ZIP, then check
+the original terms independently. Controls cover every missing guide and
+attachment, invalid pins, incompatible originals, a stale review, a changed
+serial and a changed order. Buyer inspection also detected missing or
+invalid media and a changed serial after the sender recalculated the product
+and attachment records. Reversing guide order with the same definition
+choices retained all 190 descriptions and all 18 passing rules. This checks
+the specified terms and file integrity. The test makes no claim about
+signatures or business acceptance.
+
+**Reader scope.** BaSyx 2.1 read AAS 3.1 JSON and XML and 3.0 JSON.
+The required 3.0 XML read remained blocked. CI regenerates the examples
+and runs `aas-test-engines` against the 3.0 JSON package. In a separate
+diagnostic run version 1.0.3 accepted the JSON with warnings and rejected
+the 3.1 XML namespace. The browser downloaded both successful and blocked
+reports using the same ZIP.
+
+### Guide identity and buyer issuance · 2026-12-20
+
+**P1 · Resolved for the pinned guides.** The same semantic reference is used
+for general Carbon Footprint and battery Part 3. The general validator
+demanded a field the battery guide does not contain. The parser and PDF
+service now use `backend/app/services/template_profiles.py` to look up
+the original AASX in the release catalogue. The two handover guides are
+also distinguished. Identical 02023 archives retain both release labels.
+The explicit PCF API keeps its 02023 rules even when the submitted schema
+claims to be Part 3. Unknown carbon archives retain the legacy checks.
+
+**P1 · Resolved for new requests.** The designer now submits a new order
+to `/requirements/issue`. The server verifies all pins and rules and rejects
+AAS 3.0 XML in AASX when the order requires this independent reader.
+`/requirements/validate` and file import still accept existing orders.
+The original reader requirement continues to block delivery on failure.
+See [API contracts](docs/reference/api-endpoints.md#author-a-buyer-request)
+and [profile selection](docs/features/pcf-calculator.md).
+
+**Verification.** All 17 published and deprecated releases across the four
+guide numbers returned the correct identity from the pinned mirror.
+All seven published carbon releases produced AASX, JSON and PDF exports.
+Removing PublicationDate from 02023 or either required battery-specific
+field from Part 3 yielded HTTP 422 on export and form conformance checks.
+Only six decisions changed in the 317-case migration audit. Both Part 3
+transitions passed for required, populated and repeated inputs. All 16
+target, format and reader combinations were exercised in the designer
+and API tests. The PDF report also loads outside the backend directory.
+
+### Classic draft migration · 2026-12-20
+
+**P1 · Resolved for the checked paths.** Scalar rows were written below an
+extra field and nested rows could lose their indices. Empty collections
+and Range rows could disappear. The form projection now keeps named
+children and ordered rows separate. It reports every submitted node and
+holds changed meanings, shapes and unresolved attachments for review.
+The API withholds `migrated_form_data` on all blocked previews, including
+requests from older tabs without a source fingerprint.
+
+**P1 · Resolved for explicit release changes.** The previous wrapper reset
+the draft against the old schema. The editor now checks source and target
+bytes, verifies an AASX export, saves both revisions and switches schema
+and data together. A storage failure, a closed wizard or a changed draft
+prevents the switch. See the [operator instructions](docs/features/template-ops.md#form-data-migration)
+for local retention and restore.
+
+**Verification.** `backend/scripts/audit_draft_migrations.py` exercised
+151 consecutive pairs in both required and populated profiles plus 15
+multi-row battery and passport cases. The local mirror matched the catalogue
+at `e629f8ecfa05253b0e3b3e9aa1e2307404855bdd`. Of the 317 requests, 91
+were eligible for application and reopened without a detected value
+difference. Another 222 required review and four received a structured
+422 for unreadable input. The migration and re-export probes had zero
+server errors. A separate path comparison found zero changed values
+reported as mapped. These results describe synthetic drafts at this change.
+The two Part 3 examples still require a validation profile correction.
+The Chromium scenarios cover two declaration IDs, retained versions,
+restoration after reload, stale packages and cancellation. Five browser tests
+passed three times in isolation. The backend suite passed 4,970 tests with
+23 skipped. The frontend passed 2,053 with one skipped. Ruff, configured
+mypy, ESLint, TypeScript, Vite and strict documentation builds passed.
+
 ### Kubernetes dataspace integration · 2026-12-20
 
 **P1 · Resolved for the sandbox.** Enabling the component changed all four

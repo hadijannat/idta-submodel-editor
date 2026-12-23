@@ -34,6 +34,12 @@ const STUDIO = 'src/studio/';
 
 /** The one classic module Studio may import: the backend address, nothing else. */
 const STUDIO_MAY_IMPORT = ['src/services/apiBase.ts'];
+/** What both editors use. It imports neither of them, so it cannot tie them together. */
+const SHARED = ['src/shared/', 'src/semantic/'];
+/** Outside itself, the shared code may only use the backend address and these types. */
+const SHARED_MAY_IMPORT = [...STUDIO_MAY_IMPORT, 'src/types/semantic.ts'];
+/** The only shared module that talks to the network. */
+const SEND = 'src/shared/http.ts';
 /** The packages Studio may import. Every other package is a decision to record here. */
 const STUDIO_PACKAGES = ['react'];
 /** The one way into Studio from the classic editor: the entry point loads it lazily. */
@@ -86,12 +92,16 @@ const MAY_REACH_NETWORK = [
   'useWorkspace.ts',
 ].map((name) => STUDIO + name);
 
+/** Studio modules (not components) that may reach the shared network module. */
+const MAY_REACH_SEND = ['exchange/api.ts', 'exchange/useExchange.ts'].map((name) => STUDIO + name);
+
 /** Studio modules (not components) that may reach browser storage. */
 const MAY_REACH_STORAGE = ['storage.ts', 'useBuyerDesign.ts', 'useWorkspace.ts'].map(
   (name) => STUDIO + name
 );
 
 const inStudio = (path: string) => path.startsWith(STUDIO);
+const inShared = (path: string) => SHARED.some((folder) => path.startsWith(folder));
 const production = (path: string) => !isTest(path);
 const isModule = (path: string) => inStudio(path) && production(path) && /\.[cm]?ts$/.test(path);
 
@@ -115,7 +125,20 @@ function studioLeaks(project: Project, allowed = STUDIO_MAY_IMPORT): string[] {
     if (!inStudio(edge.from) || !production(edge.from)) continue;
     const where = edge.to ?? target(edge.from, edge.specifier);
     if (where === null || inStudio(where + '/') || inStudio(where)) continue;
+    if (inShared(where)) continue;
     if (!allowed.includes(where)) leaks.push(`${edge.from} -> ${where}`);
+  }
+  return leaks.sort();
+}
+
+/** What the shared code imports from either editor, or from another package than React. */
+function sharedLeaks(project: Project): string[] {
+  const leaks: string[] = [];
+  for (const edge of edgesOf(project, ALIASES, production)) {
+    if (!inShared(edge.from) || !production(edge.from)) continue;
+    const where = edge.to ?? target(edge.from, edge.specifier) ?? edge.specifier;
+    if (inShared(where) || SHARED_MAY_IMPORT.includes(where)) continue;
+    if (!STUDIO_PACKAGES.includes(where)) leaks.push(`${edge.from} -> ${where}`);
   }
   return leaks.sort();
 }
@@ -150,10 +173,15 @@ const graphOf = (project: Project) =>
   runtimeGraph(edgesOf(project, ALIASES, production), production);
 
 /** Studio modules that use a browser global outside the one module that may. */
-function strayGlobals(project: Project, globals: string[], owner: string): string[] {
+function strayGlobals(
+  project: Project,
+  globals: string[],
+  owner: string,
+  inside = inStudio
+): string[] {
   const found: string[] = [];
   for (const [path, source] of project) {
-    if (!inStudio(path) || !production(path) || path === owner) continue;
+    if (!inside(path) || !production(path) || path === owner) continue;
     for (const name of globalsUsed(path, source, globals)) found.push(`${path} uses ${name}`);
   }
   return found.sort();
@@ -226,6 +254,19 @@ describe('the source tree', () => {
 
   it('lets Studio import nothing from the classic editor but the backend address', () => {
     expect(studioLeaks(real)).toEqual([]);
+  });
+
+  it('lets the shared code import neither editor', () => {
+    expect([...real.keys()].filter(inShared).length).toBeGreaterThan(5);
+    expect(sharedLeaks(real)).toEqual([]);
+  });
+
+  it('lets the shared code use the network in one module and storage nowhere', () => {
+    expect(strayGlobals(real, NETWORK_GLOBALS, SEND, inShared)).toEqual([]);
+    expect(globalsUsed(SEND, source(SEND), NETWORK_GLOBALS)).toEqual(['fetch']);
+    expect(strayGlobals(real, STORAGE_GLOBALS, '', inShared)).toEqual([]);
+    expect(unlistedReach(real, SEND, MAY_REACH_SEND)).toEqual([]);
+    expect(staleListing(real, SEND, MAY_REACH_SEND)).toEqual([]);
   });
 
   it('lets Studio import no package but React', () => {
@@ -337,6 +378,27 @@ describe('the real tree with one fault', () => {
     // A pattern inside Studio, and one that only leaves files out, are not leaks.
     expect(leaks("const all = import.meta.glob(['./*.ts', '!../services/api.ts']);")).toEqual([]);
     expect(leaks("const all = import.meta.glob('./nothing/*.ts');")).toEqual([]);
+  });
+
+  it('reports shared code that imports an editor, a package or the network', () => {
+    const shared = 'src/shared/locale.ts';
+    const leaks = (line: string) => sharedLeaks(with_({ [shared]: `${line}\n${source(shared)}` }));
+    expect(leaks("import { request } from '../studio/http';")).toEqual([`${shared} -> ${HTTP}`]);
+    expect(leaks("import type { Draft } from '../studio/types';")).toEqual([
+      `${shared} -> src/studio/types.ts`,
+    ]);
+    expect(leaks("import { apiFetch } from '../services/api';")).toEqual([
+      `${shared} -> src/services/api.ts`,
+    ]);
+    expect(leaks("const x = import('zod');")).toEqual([`${shared} -> zod`]);
+    const calls = with_({ [shared]: `fetch('/x');\n${source(shared)}` });
+    expect(strayGlobals(calls, NETWORK_GLOBALS, SEND, inShared)).toEqual([`${shared} uses fetch`]);
+    const used = with_({
+      'src/studio/modelSize.ts': `import '../shared/http';\n${source('src/studio/modelSize.ts')}`,
+    });
+    expect(unlistedReach(used, SEND, MAY_REACH_SEND)).toContain(
+      `src/studio/modelSize.ts -> ${SEND}`
+    );
   });
 
   it('reports a new package in Studio', () => {

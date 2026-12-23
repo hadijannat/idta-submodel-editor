@@ -1,0 +1,33 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 27d0e36..45f4dbf 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -1431,3 +1431,3 @@ namespace AasxServerDB
+                 .GroupBy(s => s.ParentSMEId ?? 0)
+-                .ToDictionary(g => g.Key, g => g.OrderBy(s => s.TimeStampTree).ToList());
++                .ToDictionary(g => g.Key, g => g.OrderBy(s => s.ImportOrdinal).ThenBy(s => s.Id).ToList());
+             var valuesBySme = tree?
+diff --git a/src/AasxServerDB/Entities/SMESet.cs b/src/AasxServerDB/Entities/SMESet.cs
+index 9e17ac7..ec38b6d 100644
+--- a/src/AasxServerDB/Entities/SMESet.cs
++++ b/src/AasxServerDB/Entities/SMESet.cs
+@@ -55,2 +55,3 @@ namespace AasxServerDB.Entities
+         public int? SMLIndex { get; set; }
++        public int ImportOrdinal { get; set; }
+         public string? DisplayName { get; set; }
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index 28c4a2c..9279d7b 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -37,2 +37,3 @@ namespace AasxServerDB
+         private int _index = 0;
++        private int _importOrdinal = 0;
+         private SMESet? _resultSME;
+@@ -602,2 +603,3 @@ namespace AasxServerDB
+             smeDB.ParentSME = _parSME;
++            smeDB.ImportOrdinal = checked(_importOrdinal++);
+             smeDB.SMEType = ShortSMEType(sme);

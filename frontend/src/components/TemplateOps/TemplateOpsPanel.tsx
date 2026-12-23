@@ -18,7 +18,8 @@ import {
   type ValidationDiagnostics,
   type MigrationPlan,
 } from '../../services/api';
-import type { RecipeMigrationResult, FormDataMigrationResult } from '../../services/templateOpsApi';
+import type { ApplyMigration } from '../../hooks/useDraftRevisions';
+import type { RecipeMigrationResult } from '../../services/templateOpsApi';
 import MigrationWizard from './MigrationWizard';
 import './TemplateOps.css';
 
@@ -32,8 +33,9 @@ interface TemplateOpsProps {
   availableVersions?: Array<{ version: string; status: string }>;
   recipes?: Array<{ name: string; template: { name: string; version?: string | null } }>;
   currentFormData?: Record<string, unknown>;
+  sourceSha256?: string | null;
   onRecipeMigrated?: (result: RecipeMigrationResult) => void;
-  onFormMigrated?: (result: FormDataMigrationResult) => void;
+  onFormMigrated?: ApplyMigration;
   onClose?: () => void;
 }
 
@@ -45,6 +47,7 @@ export default function TemplateOpsPanel({
   availableVersions = [],
   recipes = [],
   currentFormData,
+  sourceSha256,
   onRecipeMigrated,
   onFormMigrated,
   onClose,
@@ -216,12 +219,13 @@ export default function TemplateOpsPanel({
               availableVersions={availableVersions}
               recipes={recipes}
               currentFormData={currentFormData}
-              onMigrationComplete={(result) => {
-                if ('migrated_recipe' in result && onRecipeMigrated) {
-                  onRecipeMigrated(result as RecipeMigrationResult);
-                } else if ('migrated_form_data' in result && onFormMigrated) {
-                  onFormMigrated(result as FormDataMigrationResult);
+              sourceSha256={sourceSha256}
+              onMigrationComplete={(result, snapshot, signal) => {
+                if ('migrated_recipe' in result) return onRecipeMigrated?.(result);
+                if (!onFormMigrated || !snapshot || !signal) {
+                  throw new Error('The active editor cannot open this migrated draft.');
                 }
+                return onFormMigrated(result, snapshot, signal);
               }}
             />
           </div>

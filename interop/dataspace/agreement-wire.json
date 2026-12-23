@@ -1,0 +1,270 @@
+{
+  "offer": {
+    "offerId": "b2ZmZXItZDFiYWNkZTkxODkwMzU3NThhYTJiMTEzODg1NWYyN2QyYWFkN2M2OGYyYjQwNTk2NWZmNmE4NTMxMDQ0ZjBhNw==:c3R1ZGlvLWQxYmFjZGU5MTg5MDM1NzU4YWEyYjExMzg4NTVmMjdkMmFhZDdjNjhmMmI0MDU5NjVmZjZhODUzMTA0NGYwYTc=:ODFmN2EwNDctMDZlNS00N2U2LWJmZWEtY2I5MDE4ZDYzYjE3",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "policy": {
+      "@id": "b2ZmZXItZDFiYWNkZTkxODkwMzU3NThhYTJiMTEzODg1NWYyN2QyYWFkN2M2OGYyYjQwNTk2NWZmNmE4NTMxMDQ0ZjBhNw==:c3R1ZGlvLWQxYmFjZGU5MTg5MDM1NzU4YWEyYjExMzg4NTVmMjdkMmFhZDdjNjhmMmI0MDU5NjVmZjZhODUzMTA0NGYwYTc=:ODFmN2EwNDctMDZlNS00N2U2LWJmZWEtY2I5MDE4ZDYzYjE3",
+      "@type": "Offer",
+      "permission": [
+        {
+          "action": "use",
+          "constraint": [
+            {
+              "leftOperand": "urn:studio:recipient",
+              "operator": "eq",
+              "rightOperand": "buyer"
+            }
+          ]
+        }
+      ]
+    },
+    "participantId": "supplier",
+    "endpoint": "http://supplier:8184/protocol/2025-1"
+  },
+  "buyer": {
+    "@type": "edc:ContractNegotiation",
+    "@id": "3865385b-f166-4498-9505-4b0c36815bde",
+    "type": "CONSUMER",
+    "protocol": "dataspace-protocol-http:2025-1",
+    "profile": "dataspace-protocol-http:2025-1",
+    "state": "FINALIZED",
+    "counterPartyId": "supplier",
+    "counterPartyAddress": "http://supplier:8184/protocol/2025-1",
+    "callbackAddresses": [],
+    "createdAt": 1797803274308,
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "contractAgreementId": "b68bdc02-420f-4ab9-8aec-c8af54104033",
+    "correlationId": "016d376f-db71-4f4c-b955-37e855486970",
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "supplier": {
+    "@type": "edc:ContractNegotiation",
+    "@id": "016d376f-db71-4f4c-b955-37e855486970",
+    "type": "PROVIDER",
+    "protocol": "dataspace-protocol-http:2025-1",
+    "profile": "dataspace-protocol-http:2025-1",
+    "state": "FINALIZED",
+    "counterPartyId": "buyer",
+    "counterPartyAddress": "http://buyer:8184/protocol/2025-1",
+    "callbackAddresses": [],
+    "createdAt": 1797803274581,
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "contractAgreementId": "6ef1e8f9-1bd1-4fea-8aaf-866c492bf135",
+    "correlationId": "3865385b-f166-4498-9505-4b0c36815bde",
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "buyerById": {
+    "@type": "ContractAgreement",
+    "@id": "b68bdc02-420f-4ab9-8aec-c8af54104033",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "agreementId": "3a73e36a-e6cf-4b45-a700-2fb030d08f8c",
+    "policy": {
+      "@id": "f1d7d577-ca37-4aeb-a251-d1bc27b14a61",
+      "@type": "odrl:Agreement",
+      "odrl:permission": {
+        "odrl:action": {
+          "@id": "odrl:use"
+        },
+        "odrl:constraint": {
+          "odrl:leftOperand": {
+            "@id": "urn:studio:recipient"
+          },
+          "odrl:operator": {
+            "@id": "odrl:eq"
+          },
+          "odrl:rightOperand": "buyer"
+        }
+      },
+      "odrl:prohibition": [],
+      "odrl:obligation": [],
+      "odrl:assignee": "buyer",
+      "odrl:assigner": "supplier",
+      "odrl:target": {
+        "@id": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7"
+      }
+    },
+    "contractSigningDate": 1797803274,
+    "consumerId": "buyer",
+    "providerId": "supplier",
+    "claims": {},
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "supplierById": {
+    "@type": "ContractAgreement",
+    "@id": "6ef1e8f9-1bd1-4fea-8aaf-866c492bf135",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "agreementId": "3a73e36a-e6cf-4b45-a700-2fb030d08f8c",
+    "policy": {
+      "@id": "79ca38dc-ff01-4565-95f1-4d8634bba6e6",
+      "@type": "odrl:Agreement",
+      "odrl:permission": {
+        "odrl:action": {
+          "@id": "odrl:use"
+        },
+        "odrl:constraint": {
+          "odrl:leftOperand": {
+            "@id": "urn:studio:recipient"
+          },
+          "odrl:operator": {
+            "@id": "odrl:eq"
+          },
+          "odrl:rightOperand": "buyer"
+        }
+      },
+      "odrl:prohibition": [],
+      "odrl:obligation": [],
+      "odrl:assignee": "buyer",
+      "odrl:assigner": "supplier",
+      "odrl:target": {
+        "@id": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7"
+      }
+    },
+    "contractSigningDate": 1797803274,
+    "consumerId": "buyer",
+    "providerId": "supplier",
+    "claims": {},
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "buyerByNeg": {
+    "@type": "ContractAgreement",
+    "@id": "b68bdc02-420f-4ab9-8aec-c8af54104033",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "agreementId": "3a73e36a-e6cf-4b45-a700-2fb030d08f8c",
+    "policy": {
+      "@id": "faf19868-1498-4ab2-baa3-d12dd3b6bae6",
+      "@type": "odrl:Agreement",
+      "odrl:permission": {
+        "odrl:action": {
+          "@id": "odrl:use"
+        },
+        "odrl:constraint": {
+          "odrl:leftOperand": {
+            "@id": "urn:studio:recipient"
+          },
+          "odrl:operator": {
+            "@id": "odrl:eq"
+          },
+          "odrl:rightOperand": "buyer"
+        }
+      },
+      "odrl:prohibition": [],
+      "odrl:obligation": [],
+      "odrl:assignee": "buyer",
+      "odrl:assigner": "supplier",
+      "odrl:target": {
+        "@id": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7"
+      }
+    },
+    "contractSigningDate": 1797803274,
+    "consumerId": "buyer",
+    "providerId": "supplier",
+    "claims": {},
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "supplierByNeg": {
+    "@type": "ContractAgreement",
+    "@id": "6ef1e8f9-1bd1-4fea-8aaf-866c492bf135",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "agreementId": "3a73e36a-e6cf-4b45-a700-2fb030d08f8c",
+    "policy": {
+      "@id": "755890d4-1ac8-485b-8166-0500e348d112",
+      "@type": "odrl:Agreement",
+      "odrl:permission": {
+        "odrl:action": {
+          "@id": "odrl:use"
+        },
+        "odrl:constraint": {
+          "odrl:leftOperand": {
+            "@id": "urn:studio:recipient"
+          },
+          "odrl:operator": {
+            "@id": "odrl:eq"
+          },
+          "odrl:rightOperand": "buyer"
+        }
+      },
+      "odrl:prohibition": [],
+      "odrl:obligation": [],
+      "odrl:assignee": "buyer",
+      "odrl:assigner": "supplier",
+      "odrl:target": {
+        "@id": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7"
+      }
+    },
+    "contractSigningDate": 1797803274,
+    "consumerId": "buyer",
+    "providerId": "supplier",
+    "claims": {},
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "denied": {
+    "@type": "edc:ContractNegotiation",
+    "@id": "1d2b15de-801b-457f-8802-a86503ce8f11",
+    "type": "CONSUMER",
+    "protocol": "dataspace-protocol-http:2025-1",
+    "profile": "dataspace-protocol-http:2025-1",
+    "state": "TERMINATED",
+    "counterPartyId": "supplier",
+    "counterPartyAddress": "http://supplier:8184/protocol/2025-1",
+    "callbackAddresses": [],
+    "createdAt": 1797803281062,
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  }
+}

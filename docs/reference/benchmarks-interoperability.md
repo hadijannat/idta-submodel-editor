@@ -191,6 +191,92 @@ An unsuccessful comparison exits with 1. `--exact` also fails when the retrieved
 
 If report output fails, discard any partial report. An output error can occur after an upload. Check the disposable receiver before trying again, even if no report file exists.
 
+### Recover a reviewed AASX from local BaSyx Java
+
+This command rebuilds a reviewed package from a local BaSyx Java server. It applies only to a Studio-generated AASX that meets all of these conditions.
+
+- It was previously exported and approved.
+- It was checked against the original trusted buyer requirement.
+- It passes the independent reader.
+
+For receivers that change list order defaults, use the Studio profile described in [Export for BaSyx Java](../features/supplier-studio.md#export-for-basyx-java).
+
+```sh
+PYTHONPATH=backend python -m scripts.studio_readback \
+  --url http://127.0.0.1:8081 \
+  --order original.json \
+  --reference reviewed.aasx \
+  --out recovered.aasx
+```
+
+`--out` must point into an existing folder where no file with that name exists yet. The tool sends only GET requests to the local loopback address. It never uploads data and never contacts external addresses.
+
+#### How recovery works
+
+- The tool reads each record by original ID and each attachment by submodel ID and element path. It never follows returned file locations.
+- The tool reverses server relocation of `File.value` paths in limited cases only.
+- For a relocated file, the server must return the original content and media type. Recovery uses the retrieved bytes and the original package name. The report still shows raw server mismatches in `rawExact` and `rawExactRecords`.
+- The rebuilt package must match the local reference byte for byte and pass inspection again. If it does not, the tool produces no recovered package.
+
+Exit codes · `0` success · `1` mismatch · `2` invalid input, I/O error or refused retrieval. Treat any nonzero exit status as a failed recovery. The emitted `status` and `reason` fields explain the failure.
+
+Per AASd-002 in [IDTA 01001 v3.1.2](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/common.html), an `idShort` may contain inner hyphens such as `motor-speed` but must start with a letter and must not end with a hyphen.
+
+Readback treats an omitted qualifier `kind` as the AAS default `ConceptQualifier`, per [IDTA 01001 v3.1.2](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/common.html). If the server adds this default, recovery removes the added key only when the qualifier sits at the same position and otherwise matches exactly. Explicit `kind` values are always preserved. Each recovered omission is counted in `restoredQualifierDefaults`, and the raw payload stays untouched for audit. This rule applies to readback comparison only and never rewrites stored models.
+
+#### XML read-back recovery
+
+XML recovery runs only in `scripts.studio_readback` and only in local mode. The script aligns direct named children of a submodel, collection or entity statement group when both sides hold the same valid, unique `idShort` set with matching types. List items stay positional even when `orderRelevant` is false. Reference keys and operation variables retain their positions. The report counts records that matched without alignment in `rawExactRecords` and realigned groups in `alignedNamedArrays`. See [IDTA 01001 v3.1.2 collection attributes](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html) for the official source.
+
+#### Repeat the local BaSyx check
+
+This optional suite checks Studio packages against a local Eclipse BaSyx server. It needs a local Docker engine and refuses `DOCKER_HOST` or any non-local context. It never pulls images, so cache the pinned image first.
+
+```sh
+docker pull eclipsebasyx/aas-environment@sha256:8b4dcb8a5d1652185fb230a052a5cacd4eea58e4c79ab145e21352afe89f00b3
+```
+
+From the repository root with dependencies installed, run the rapid set of 8 cases.
+
+```sh
+STUDIO_TEST_LOCAL_BASYX=1 PYTHONPATH=backend python -m pytest backend/tests/qualify_basyx.py
+```
+
+For the full run, add the guide matrix.
+
+```sh
+STUDIO_TEST_LOCAL_BASYX=1 STUDIO_TEST_ALL_GUIDES=1 PYTHONPATH=backend python -m pytest backend/tests/qualify_basyx.py
+```
+
+All inputs are synthetic. Each case starts a fresh container bound only to 127.0.0.1 and removes it afterwards.
+
+The rapid set includes two negative controls. They deliver packages without the BaSyx writer profile and pass only when exact recovery fails as expected. A pass there confirms the mismatch is detected.
+
+The full run adds 144 cases across 72 guides, including 16 cases for eight guides with omitted definitions in JSON and XML AASX. Some guides omit definitions, and the default requirement rejects missing definitions. Those guides are tested with a reader-only requirement instead. These cases check acceptance and exact restoration only. They do not assert a raw mismatch and do not claim every guide is complete.
+
+#### Limitations
+
+- File recovery is checked file by file. The `movedFiles` and `verifiedFiles` counts in the report show the results.
+- There is no remote audit, authentication or atomic server snapshot.
+- The output directory must already exist and the destination must be new.
+- XML differences outside the uniquely matched named groups described above block recovery. List positions must match exactly.
+
+### Check the pinned AASX Server derivative
+
+This check runs a local derivative of the [upstream Eclipse AASX Server](https://github.com/eclipse-aaspe/server/tree/b092dbed87d6dcb38a77d9b972d49f270e3bc0a9). The results apply only to the modified build. See `interop/aasx-server/README.md` for build and test instructions. With SQLite, the check covers startup and full GET only.
+
+The standard P-402, expanded P-402 and Loopline returned 37, 136 and 199 records respectively in each of JSON and XML. All 744 matched before any recovery, including child order and semantic key types. The run also passed 18 attachment checks. Four P-402 and two Loopline binaries were rebuilt and inspected. A separate check inspected the same Loopline JSON package under the AAS 3.0 buyer order.
+
+BaSyx qualification produced 151 results. Of these, 89 matched before recovery and 62 required strict restoration. Neither suite makes claims about external deployments. AASX Package Explorer remains untested.
+
+#### Full AASX Server run
+
+Each import started the modified AASX Server with a fresh SQLite 3.55.0 database. The run made 295 imports covering 200 distinct binaries in isolated receivers. All 17,967 records matched before recovery, 22 file checks passed, and the original and rebuilt packages were byte-identical. The standalone buyer checked all 295 results on macOS and on Linux with networking disabled.
+
+Coverage spans 72 guide releases in JSON and XML through both the default and BaSyx explicit-order writers, plus four P-402 packages and three Loopline orders. Eight releases lack some required definitions. The original checks refused those exports. For 16 cases per writer, a separate synthetic buyer required only the reader check. These local results leave AASX Package Explorer, PostgreSQL, external partners and production deployments unverified.
+
+[Per-package results and both digests](studio-aasx-server-2026-12-20.csv)
+
 ### A receiver you name
 
 **This command writes data and leaves it there.** Use a fresh, isolated receiver you are authorized to discard. The tool does not delete records, lock a server against concurrent writes or prove which product or version is installed. Supply a public, accurate version label.
@@ -214,7 +300,7 @@ The receiver default is a single JSON package. To check XML, use `--format aasx-
 - The base URL takes no credentials, query or fragment. Use a plain unencoded absolute path with a single leading slash for `--upload-path` and a simple name for `--upload-field`. Requests keep the selected origin. Redirects are refused.
 - For optional authentication, pass the **name** of an environment variable with `--authorization-env`. Use a shell variable name such as `STUDIO_AUTHORIZATION`. Empty or invalid names stop the probe before contact. Its complete header value must be nonblank Latin-1 text without control characters. Keep credentials out of the command, labels and patch notes.
 - `--timeout` sets a shared budget in seconds per format (default 30). Requests use the remaining budget and the probe checks it between reads. DNS and a blocking system call can outlast the deadline. The probe accepts at most 64 MiB per response, 128 MiB total per attempt and 1,000 pages per listing. It reads one extra byte to detect overflow. Each log entry counts bytes charged against the total budget, including the overflow byte while budget remains. An oversized response is discarded and recorded with status zero and an error.
-- The probe decodes up to 8 MiB of JSON in total per attempt. Before constructing comparison tables it checks the retrieved records against limits of 100,000 values, 64 levels and 4,194,304 estimated path characters, counting repeated parent keys and element names. Exceeding these tool limits ends the comparison without a result. These limits apply to the fictional probe and do not define AAS validity. The JSON byte budget applies before decoding. The comparison limits apply to the decoded data. Peak process memory can be considerably higher than the input size.
+- The probe decodes up to 8 MiB of JSON in total per attempt. Before building comparison tables it checks retrieved records against 100,000 values, 64 levels and a path budget. Each record and each ordinary product has a limit of 4,194,304 estimated path characters, counting repeated parent keys and element names. An aggregate budget of 5,242,880, chosen before any network request, applies only when the locally reviewed reference itself exceeds the ordinary budget. Readback and the probe share this rule, with unchanged depth, value and byte caps. Exceeding these tool limits ends the comparison without a result. These limits apply to the fictional probe and do not define AAS validity. The JSON byte budget applies before decoding and the comparison limits to decoded data. Peak process memory can be considerably higher than the input size.
 
 Reports include the seed, software and machine specifications, digest, supplied labels, loopback authority and request status, size and timing where available. Positions can reveal the fictional product's record IDs and element paths. The report lists up to 20 examples per group, with counts for the full comparison. It omits record payloads, unrecognized receiver field names, credentials, the remote address, custom upload path, query strings and pagination cursors. The `authorization_sent` flag confirms that a request with the configured header received an HTTP response. A transport failure can leave transmission uncertain. Keep credentials and site names out of labels and review those labels before sharing.
 

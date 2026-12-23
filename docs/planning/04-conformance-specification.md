@@ -10,6 +10,16 @@ the result is classified, and how it is published. The published table is part
 of the product: it tells a user which templates to trust, and it tells template
 maintainers which upstream files have defects.
 
+## Exchange evidence is separate
+
+A green template row establishes only the checks named in that row. For the
+[optional dataspace profile](08-dataspace-qualification.md), publish a separate
+matrix indexed by signed release, provider, consumer, policy and mapping
+version. Link storage read-back, discovery, agreement, the received bytes and
+the independent buyer result. Missing evidence stays unverified. A generic
+IDTA payload needs a reviewed field and unit mapping plus tests against the
+named ecosystem model. Neither table awards ecosystem certification.
+
 ## Corpus
 
 - Every published and deprecated entry of `admin-shell-io/submodel-templates`,
@@ -137,3 +147,7 @@ release, the `full` export of Digital Nameplate, Technical Data, Handover
 Documentation and battery passport part 1 is loaded into a BaSyx repository in
 a CI service container and read back. Loading into AASX Package Explorer is a
 manual release check until it can be automated.
+
+## Dictionary conformance witness
+
+The P-402 witness in `backend/tests/fixtures/p402/five-json.aasx` holds 130 ConceptDescriptions and 54 ECLASS IDs. Pin it by SHA-256 with the dictionary release digest. `0173-1#02-AAO677#004` must stay a Property and `0112//2///61360_7#CBA031#001` must stay a MultiLanguageProperty through every hop. Extend the comparison to the eight-guide Loopline battery, then to the [authorised five-category corpus](10-dictionary-qualification.md). Each run records release IDs, both digests, the adapter version and the build digest. A missing class, digest or log counts as a failure.

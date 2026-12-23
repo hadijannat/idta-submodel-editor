@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MPL-2.0
+ARG RECEIVER=adminshellio/aasx-server-blazor-for-demo@sha256:220a9599b359c20a096cf54b506ac5f246898e9f01e35fbd938fe1d33e25a4fe
+FROM ${RECEIVER} AS receiver
+
+FROM mcr.microsoft.com/dotnet/sdk@sha256:1dfdb27e9c2c345cb598925ccf6b13719ecfebea8467bd4745c23a3c108cdf84 AS build
+ENV DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+WORKDIR /src
+COPY --from=receiver /AasxServerBlazor/AasxCsharpLibrary.dll /AasxServerBlazor/AasCore.Aas3_1.dll /AasxServerBlazor/System.IO.Packaging.dll /AasxServerBlazor/AasxServerDB.dll /r/
+COPY Program.cs .
+RUN printf '%s' '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors><AssemblyName>Test</AssemblyName><UseAppHost>false</UseAppHost><GenerateDependencyFile>false</GenerateDependencyFile></PropertyGroup><ItemGroup><Reference Include="/r/*.dll" Private="false"/></ItemGroup></Project>' > Test.csproj
+RUN --network=none dotnet build -c Release -o /o
+
+FROM receiver AS test
+WORKDIR /AasxServerBlazor
+COPY --from=build /o/Test.dll /o/Test.runtimeconfig.json ./
+COPY cases /cases
+RUN --network=none dotnet exec --depsfile AasxServerBlazor.deps.json --runtimeconfig AasxServerBlazor.runtimeconfig.json Test.dll

@@ -1,0 +1,100 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index ff0af0b..99c5f02 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -1732,2 +1732,7 @@ namespace AasxServerDB
+
++            if (SMEType is "File" or "Blob"
++                && valueList.Any(v => v.SMEId != Id
++                    || v.SValue == null || string.IsNullOrEmpty(v.Annotation)))
++                throw new InvalidOperationException(
++                    $"Malformed {SMEType} ValueSet for SME {Id}: null value or missing presence annotation");
+             if (SMEType == "MLP")
+@@ -1943,11 +1948,35 @@ namespace AasxServerDB
+                 case "Blob":
+-                    sme = new Blob(
+-                        value: Encoding.ASCII.GetBytes(value.First()[0]),
+-                        contentType: value.First()[1]);
++                {
++                    string? ct = oValue.TryGetValue("ContentType", out var c) ? c : null;
++                    if (ct is { Length: 0 })
++                        throw new InvalidOperationException("Blob ContentType, if present, must be non-empty.");
++                    var rows = value?.Where(v => !string.IsNullOrEmpty(v[1])).ToList() ?? [];
++                    if (rows.Count > 1)
++                        throw new InvalidOperationException("Ambiguous Blob value rows.");
++                    byte[]? bytes = null;
++                    if (rows.Count == 1)
++                    {
++                        if (rows[0][1] != (ct ?? "@present"))
++                            throw new InvalidOperationException("Blob value annotation incompatible with ContentType.");
++                        try { bytes = System.Convert.FromBase64String(rows[0][0]); }
++                        catch (FormatException e) { throw new InvalidOperationException("Invalid Blob Base64 value.", e); }
++                    }
++                    sme = new Blob(contentType: ct, value: bytes);
+                     break;
++                }
+                 case "File":
++                {
++                    string? ct = oValue.TryGetValue("ContentType", out var c) ? c : null;
++                    if (ct is { Length: 0 })
++                        throw new InvalidOperationException("File ContentType, if present, must be non-empty.");
++                    var rows = value?.Where(v => !string.IsNullOrEmpty(v[1])).ToList() ?? [];
++                    if (rows.Count > 1)
++                        throw new InvalidOperationException("Ambiguous File value rows.");
++                    if (rows.Count == 1 && rows[0][1] != (ct ?? "@present"))
++                        throw new InvalidOperationException("File value annotation incompatible with ContentType.");
+                     sme = new AasCore.Aas3_1.File(
+-                        value: value.First()[0],
+-                        contentType: value.First()[1]);
++                        contentType: ct,
++                        value: rows.Count == 1 ? rows[0][0] : null);
+                     break;
++                }
+                 case "Ref":
+diff --git a/src/AasxServerDB/Entities/SMESet.cs b/src/AasxServerDB/Entities/SMESet.cs
+index a9537d9..9e17ac7 100644
+--- a/src/AasxServerDB/Entities/SMESet.cs
++++ b/src/AasxServerDB/Entities/SMESet.cs
+@@ -78,3 +78,3 @@ namespace AasxServerDB.Entities
+                 // Modified for the Supplier Studio receiver lab. Keep lexical bounds.
+-                if (SMEType is "Range" or "Prop" or "MLP")
++                if (SMEType is "Range" or "Prop" or "MLP" or "File" or "Blob")
+                     return CrudOperator.GetValue(this, db.ValueSets.Where(s => s.SMEId == Id).ToList())
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index 3658f94..f95a467 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -792,8 +792,9 @@ namespace AasxServerDB
+             {
+-                if (blob.Value.IsNullOrEmpty() && blob.ContentType.IsNullOrEmpty())
+-                    return;
+-
++                if (blob.ContentType is { Length: 0 })
++                    throw new InvalidOperationException("Blob ContentType, if present, must be non-empty.");
++                if (blob.ContentType != null)
++                    smeDB.OValueSets.Add(new OValueSet { Attribute = "ContentType", Value = blob.ContentType });
+                 smeDB.TValue = "S";
+-                smeDB.ValueSets.Add(new ValueSet { SValue = blob.Value != null ? Encoding.ASCII.GetString(blob.Value) : string.Empty, Annotation = blob.ContentType });
+-                //smeDB?.SMSet?.ValueSets.Add(new ValueSet { SValue = blob.Value != null ? Encoding.ASCII.GetString(blob.Value) : string.Empty, Annotation = blob.ContentType });
++                if (blob.Value != null)
++                    smeDB.ValueSets.Add(new ValueSet { SValue = System.Convert.ToBase64String(blob.Value), Annotation = blob.ContentType ?? "@present" });
+             }
+@@ -801,8 +802,9 @@ namespace AasxServerDB
+             {
+-                if (file.Value.IsNullOrEmpty() && file.ContentType.IsNullOrEmpty())
+-                    return;
+-
++                if (file.ContentType is { Length: 0 })
++                    throw new InvalidOperationException("File ContentType, if present, must be non-empty.");
++                if (file.ContentType != null)
++                    smeDB.OValueSets.Add(new OValueSet { Attribute = "ContentType", Value = file.ContentType });
+                 smeDB.TValue = "S";
+-                smeDB.ValueSets.Add(new ValueSet { SValue = file.Value, Annotation = file.ContentType });
+-                //smeDB?.SMSet?.ValueSets.Add(new ValueSet { SValue = file.Value, Annotation = file.ContentType });
++                if (file.Value != null)
++                    smeDB.ValueSets.Add(new ValueSet { SValue = file.Value, Annotation = file.ContentType ?? "@present" });
+             }

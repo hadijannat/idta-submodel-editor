@@ -1,18 +1,20 @@
 # 3. Architecture Decisions
 
-Status: all records are **Proposed**. A record becomes *Accepted* when the
-maintainer agrees, and is then not edited again; a later record supersedes it.
+**Status.** The product owner decided to retain dataspace integration on
+20 December 2026. ADR-006 records that scope decision. ADR-009 records the decision to include ECLASS and IEC CDD. Both architectures, the separate SAMM proposal and the other records remain **Proposed**. A new record supersedes
+a previously accepted design.
 
 | Record | Decision in one line |
 |---|---|
 | [ADR-001](#adr-001-aasx-payload-format) | AASX exports carry XML by default, JSON on request, always with concept descriptions |
 | [ADR-002](#adr-002-drop-in-templates-and-free-elements) | Referenced templates are resolved at parse time; free elements become a first-class form type |
-| [ADR-003](#adr-003-persistence) | Drafts in the browser, server state in SQLite, no tenant model |
+| [ADR-003](#adr-003-persistence) | Local drafts and single-team SQLite, with a separate durable exchange profile |
 | [ADR-004](#adr-004-tool-registry) | Keep the in-tree manifest, add a status field, drop the plug-in claim |
 | [ADR-005](#adr-005-template-source) | A pinned snapshot ships with the release; GitHub is an update channel |
-| [ADR-006](#adr-006-publishing-and-samm) | Upload through the AAS Part 2 API replaces dataspace publishing; SAMM conversion is removed |
+| [ADR-006](#adr-006-publishing-and-samm) | Keep dataspace, Policy Builder and sandbox. Use verified repository storage before exchange. Decide SAMM independently |
 | [ADR-007](#adr-007-package-layout) | One installable core package with optional extras; the PLC bridge moves out |
-| [ADR-008](#adr-008-background-work) | Long tasks run in process by default; Celery is optional |
+| [ADR-008](#adr-008-background-work) | Local tasks may run in process. Exchange requires durable operations and isolated workers |
+| [ADR-009](#adr-009-dictionary-access-and-provenance) | Support both dictionaries in both editors, with organisation-specific rights and reviewed mappings |
 
 ---
 
@@ -72,6 +74,10 @@ pattern before the schema change is designed in detail.
 
 ## ADR-003: Persistence
 
+**Scope.** This proposal covers local editing and a single-team installation.
+The shared exchange profile in [ADR-006](#adr-006-publishing-and-samm) requires
+authenticated workspaces, immutable revisions and audited server-side state.
+
 **Context.** Drafts live in browser storage and are not restored. Server state
 (jobs, mapping recipes, audit records) lives in JSON files without locking. The
 application has no login in the interface and no tenant model.
@@ -82,8 +88,8 @@ application has no login in the interface and no tenant model.
   on return. This needs no server state and works for the single-user case.
 - Server state moves to SQLite through one storage module with migrations. The
   module's interface allows PostgreSQL later without changes to callers.
-- The product stays self-hosted for one team. Authentication protects the
-  instance; there is no separation between tenants.
+- The local installation serves one team. Authentication protects the
+  instance. Use the shared profile for workspace isolation.
 
 **Consequences.** Drafts do not follow the user to another browser. Server-side
 drafts become possible once the login exists (requirement OPS-2) and are not
@@ -139,32 +145,41 @@ Local mirror only as an option: already exists and is not the default.
 
 ## ADR-006: Publishing and SAMM
 
-**Context.** The dataspace publishing path does not execute. It checks the
-logged-in user and the owner of a connection, but it has no dataspace identity:
-no wallet, no credentials and no participant identifier handling, which the
-Catena-X network requires. It targets connector versions that the Catena-X network has since
-replaced. Applications that exchange data in that network need certification
-per ecosystem release. The Tractus-X Industry Core Hub already automates twin
-and connector registration. The SAMM converter fails on 65 of 66 templates,
-while the ESMF SDK maintains converters in both directions.
+**Product decision · 20 December 2026.** Keep dataspace integration, the
+Policy Builder and the isolated sandbox. Qualify an optional Supplier Studio
+exchange workflow for named providers and profiles. Local authoring and offline
+inspection stay independent of connector services.
 
-**Decision.**
+**Context.** Classic checks endpoints and can practise identifier registration
+and withdrawal. Its transfer worker simulates a pull only in the sandbox.
+Writing a registry descriptor establishes neither content storage nor buyer
+receipt. External changes remain disabled wherever a provider cannot confirm
+the operation. See the [current feature limits](../features/dataspace-publishing.md).
 
-- Remove the dataspace publishing feature, the policy builder and the bundled
-  connector stack from the default build and the docs.
-- Add one publishing function: upload the finished submodel, and optionally its
-  shell, to an AAS repository through the Part 2 API (requirement EXP-7). From
-  there the user's own infrastructure registers and shares it.
-- Document the path to Catena-X with the Industry Core Hub as a how-to.
-- Remove the SAMM converter and link to the ESMF SDK.
+**Proposed design.** Freeze a reviewed revision with the original buyer terms.
+Use EXP-7 to store and read back the shell, every submodel and attachment under
+their existing identifiers. Register and resolve discovery separately. Validate
+access and usage policies, create the offer, record the negotiated agreement,
+observe the HTTP pull and obtain an independent, signed buyer inspection.
+Retain distinct evidence for each step, retries, exceptions and withdrawal.
 
-**Consequences.** About a sixth of the backend code leaves the repository. The
-product no longer shows a Catena-X button. It gains a publishing function that
-can be tested in CI against a real repository container.
+Use replaceable adapters to customer-operated or managed services. Compare
+direct integration with the [Tractus-X Industry Core Hub](https://eclipse-tractusx.github.io/industry-core-hub/docs/architecture/)
+on the same tests. Studio owns review, approval and evidence. Operators own
+participant credentials and private connector administration. A login alone
+cannot authorise a participant. The [qualification plan](08-dataspace-qualification.md)
+sets the operational requirements and the limits of each claim.
 
-**Alternative.** Keep dataspace publishing behind a flag as an Experimental
-demonstration. This keeps the code and its maintenance cost; choose it only if
-the demonstration has an audience.
+**Alternatives and cost.** Repository-only delivery remains useful for local
+customers but leaves agreement and receipt untested. A permanent demo cannot
+meet the exchange goal. Supporting selected adapters adds a compatibility
+matrix, onboarding, operator training, incident response and requalification
+work. The team must fund these before offering support. No provider has passed
+the exchange gates yet.
+
+**Independent SAMM proposal.** The baseline converter failed on 65 of 66
+templates. Its proposed removal and link to the ESMF SDK remain under review.
+The exchange decision neither accepts that proposal nor depends on it.
 
 ---
 
@@ -183,7 +198,7 @@ idta_smt/            core library: reader, index, form schema, validation,
 idta_smt/cli         command line on top of the library
 app/                 FastAPI application on top of the library
 app/tools/<name>/    one package per add-on, installed through an extra:
-                     [mapper], [magic-import], [pcf], [opcua]
+                     [mapper], [magic-import], [pcf], [opcua], [dataspace]
 frontend/            unchanged location; one folder per tool
 ```
 
@@ -210,5 +225,18 @@ default, and Celery, which is optional for larger installations. The default
 `docker compose up` needs no worker and no Redis. Request handlers never start
 an event loop.
 
-**Consequences.** Every add-on works on the core profile. Jobs do not survive a
-restart in the default back end; the interface says so and offers a retry.
+**Consequences.** The local runner may lose work on restart. It must label
+retryable local jobs and refuse external exchange. The exchange profile uses
+PostgreSQL, a transactional outbox, an isolated queue and workers, idempotent
+operation IDs and remote reconciliation. A broker acknowledgement alone cannot
+complete an exchange. The sandbox stays isolated from these providers.
+
+## ADR-009 Dictionary access and provenance
+
+**Status.** Accepted for scope. The architecture is proposed.
+
+**Accepted scope.** Support ECLASS and IEC CDD in both editors next to DS0–DS6. The Policy Builder and sandbox remain. Dictionary work is estimated separately and qualified jointly with the [dataspace work](10-dictionary-qualification.md).
+
+**Proposed architecture.** Releases are imported offline into an immutable per-organisation store with digest binding. An optional online adapter needs credentials, a cache policy and a spending cap. Use authorised IEC CDD exports or an explicitly configured gateway to those releases. Each response records the release ID, digest and adapter version.
+
+**Consequences.** Online use stays synthetic until a licence and certificate exist. Caches expire with their release and are deleted on revocation. A missing licence holds the affected gate.

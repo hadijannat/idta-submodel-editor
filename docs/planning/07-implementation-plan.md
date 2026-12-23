@@ -10,7 +10,10 @@ the roadmap leaves unscheduled and ends with the definition of the finished
 tool.
 
 Requirement identifiers (EXP-1, FE-WS-1 and so on) point to documents 2 and 6.
-File paths are those of the repository at commit `938ecc7`.
+Core file paths refer to commit `938ecc7`. The [dataspace work packages](08-dataspace-qualification.md)
+run alongside these phases. They apply to the optional profile and have
+their own evidence requirements. A passing core gate cannot authorise live
+exchange.
 
 ## Working rules for every phase
 
@@ -60,7 +63,7 @@ targets of document 1.
 | 0.2 | Mock the GitHub call in `test_404_returns_error_response_format` | `backend/tests/test_error_handling.py` | TEST-7 |
 | 0.3 | Add a `status` field to the tool manifest and set it for each tool | `backend/app/services/tools/base.py`, `builtin/*.py`, `frontend/src/tools/manifest.ts` | ADR-004, DOC-2 |
 | 0.4 | Show the status label in the interface next to each tool | `frontend/src/tools/ToolShell.tsx` | DOC-2 |
-| 0.5 | Remove from the default build what document 1 marks Removed: knowledge index, DPP Builder panel, SAMM converter, and dataspace publishing if so decided. Code leaves the default route registration; history keeps it | `backend/app/main.py`, `backend/app/routers/`, `frontend/src/components/` | Document 1 |
+| 0.5 | Review the knowledge index, DPP Builder panel and SAMM converter separately before removing any from the default build. Keep dataspace integration, Policy Builder and the isolated sandbox | `backend/app/main.py`, `backend/app/routers/`, `frontend/src/components/` | Document 1 |
 | 0.6 | Fix the endpoints that fail on missing names and stay in the product: template import (`FileType.JSON`), OPC UA export by template (`fetcher.get_template`) | `backend/app/routers/template_ops.py`, `opcua.py`, `backend/app/utils/upload_security.py` | RT-4 |
 | 0.7 | Rewrite README, feature pages and tool descriptions to the claims policy; delete unreferenced images; mark Semantic Lookup and PCF data as sample data | `README.md`, `docs/features/`, `docs/` | Document 1 |
 | 0.8 | Correct the changelog date of 1.0.0, set repository topics, mark TR-017 with its requirement (RT-5) | `CHANGELOG.md`, `REVIEW_REPORT.md` | DOC-4 |
@@ -247,7 +250,8 @@ of IDTA 02035 parts 1 to 7 and IDTA 02099-1.
 **Goal.** Developers can use the core without the application, catalogue owners
 can fill many products at once, and a team can run the tool safely.
 
-**Entry.** Gate 3 passed. ADR-006, ADR-007 and ADR-008 accepted.
+**Entry.** Gate 3 passed. Accept the core storage and packaging decisions in
+ADR-003, ADR-006, ADR-007 and ADR-008. The SAMM decision stays independent.
 
 ### Steps
 
@@ -258,8 +262,8 @@ can fill many products at once, and a team can run the tool safely.
 | 4.3 | Publish to PyPI from the release workflow; freeze the form schema as version 1 with its specification page | release workflow, `docs/reference/` | API-1, API-3 |
 | 4.4 | CI action that validates submodel files in a repository | new `action.yml` | API-5 |
 | 4.5 | Job interface with an in-process runner as default and Celery as option; no event loop started in request handlers | `backend/app/services/jobs/`, `backend/celery_app.py` | ADR-008 |
-| 4.6 | Move server state to SQLite behind one storage module with migrations | `backend/app/services/storage/` | ADR-003, OPS-7 |
-| 4.7 | Upload to an AAS repository through the Part 2 API; target in Settings | `backend/app/services/publish/`, review screen | EXP-7, FE-EX-6 |
+| 4.6 | Move local single-team state to SQLite with migrations. Shared exchange uses the DS4 durability requirements | `backend/app/services/storage/` | ADR-003, OPS-7 |
+| 4.7 | Store and read back through the Part 2 API. Reuse the narrow DS1 test and expand it for the supported targets | `backend/app/services/publish/`, review screen | EXP-7, FE-EX-6 |
 | 4.8 | Mapper: tolerant column suggestions in English and German, encodings, lists of collections | `backend/app/services/mapper/` | MAP-1, MAP-3, MAP-4 |
 | 4.9 | Batch screen: mapping grid, dry run, one row per submodel, archive export with report | `frontend/src/features/batch/` | MAP-2, MAP-5, FE-BA-1 to FE-BA-7 |
 | 4.10 | Compare screen with moved and renamed elements | `migration_service.py`, `frontend/src/features/compare/` | MIG-3, FE-MG-1, FE-MG-2 |
@@ -282,7 +286,7 @@ can fill many products at once, and a team can run the tool safely.
 | P4-A8 | With authentication on, every data route returns 401 without a token | Route test over all routes |
 | P4-A9 | An archive that unpacks beyond the limit is rejected with peak memory under 300 MB; the health endpoint stays under 50 ms during 8 parallel large schema requests | Load tests |
 | P4-A10 | A browser test that fails on any request to another origin passes for every screen | Browser test |
-| P4-A11 | All add-ons work on the default compose profile without a worker or Redis | CI job |
+| P4-A11 | Local tools work without a worker or Redis. External exchange is disabled on this profile. Test dedicated workers separately | CI job |
 | P4-A12 | No file of a Stable feature is missing from the coverage report | Coverage check |
 
 ### Gate 4
@@ -312,7 +316,7 @@ assumptions with measurements.
 | 5.4 | Selection of a submodel in packages with several | importer, import screen | RT-5 |
 | 5.5 | One matching algorithm for diff, plan and recipe; migration of filled data across major releases with decisions by the user | `migration_service.py`, compare screen | MIG-5 |
 | 5.6 | PDF import: run in process, build a set of real datasheets with reviewed reference values, publish accuracy; label Stable only if the published figure meets a threshold the maintainer sets beforehand | `backend/app/services/magic_import/`, `backend/tests/fixtures/magic_import/` | TEST-8 |
-| 5.7 | Semantic lookup on a real, user-supplied dictionary index; repair the index builder | `backend/scripts/semantic_import.py`, `backend/app/services/semantic/` | Document 1 |
+| 5.7 | Import and verify authorised ECLASS and IEC CDD releases, then execute SEM6–SEM9 | `backend/scripts/semantic_import.py`, `backend/app/services/semantic/` | Document 1 |
 | 5.8 | Derive the DPP value-only JSON from a filled IDTA 02099-1 submodel | `idta_smt/` | Roadmap, later list |
 | 5.9 | Kubernetes manifests that start with the settings they ship | `kubernetes/`, CI job | OPS-6 |
 | 5.10 | Usability tests as planned in document 6, with the findings turned into issues and the top findings fixed | — | Document 6 §9 |
@@ -350,7 +354,7 @@ every template snapshot update, with the conformance result attached.
 
 ## Requirement coverage
 
-Every requirement of document 2 has one phase. Where this table assigns a
+Each core requirement of document 2 has a phase. Where this table assigns a
 requirement the roadmap left unscheduled, this plan is the reference.
 
 | Phase | Requirements |
@@ -362,10 +366,32 @@ requirement the roadmap left unscheduled, this plan is the reference.
 | 4 | API-1, API-2, API-3 (version 1), API-5, VAL-5, EXP-7, MAP-1 to MAP-5, MIG-3, OPS-2, OPS-3, OPS-4, OPS-7, TEST-5 |
 | 5 | UX-4, UX-5, UX-6, RT-5, MIG-5, OPS-6, TEST-8 |
 
-## What this plan does not contain
+## Exchange gates
 
-- **Effort estimates.** The audits measured the code, not the time to change it.
-  Dates are the roadmap's proposals for one maintainer.
+| Stage | Requirements and handoff |
+|---|---|
+| DS0–DS1 | Record DS-R1 to DS-R4 against thin EXP-7, persistent storage and outbox implementations. Exercise DS-R2 in an isolated lab before using a partner environment |
+| DS2–DS3 | Integrate FE-DS-1 to FE-DS-5 with the review, migration and receiver fixtures in phases 2–3. Repeat DS-R1 to DS-R4 externally with permission |
+| DS4–DS5 | Extend OPS-2, OPS-3, OPS-7, EXP-7 and DS-R1 to DS-R4 to durable operations at both sites. Independent assessment before pilot entry |
+| DS6 | Close DS-R5 under the [profile-specific qualification rules](08-dataspace-qualification.md). No waiver for lost data, unauthorised access or missing evidence |
+
+## Dictionary work packages
+
+These packages extend step 5.7 and run alongside the [dataspace and dictionary qualification work](10-dictionary-qualification.md).
+
+| Package | Scope | Depends on |
+|---|---|---|
+| SEM6 | Authorised online resolution with caps, licence-bound TTL and kill switch | SEM5b2 locally, DS4 for shared operations |
+| SEM7 | Validation of deprecated IDs, types and units, plus reviewed mappings | Export adapter |
+| SEM8 | Editor integration in Studio and Classic | SEM7, DS2 |
+| SEM9 | Receiver evidence after export, import and transfer | SEM8, DS3 |
+
+Step 5.7 covers the index builder repair and lookup on a user-supplied release.
+
+## Limits of this plan
+
+- **Effort estimates.** The core schedule is a proposal for one maintainer.
+  Document 8 gives separate staffing assumptions for the industrial programme.
 - **Visual design.** Wireframes are the next artefact after document 6.
-- **Results.** Nothing in this plan has been run. Every criterion is a target
-  until its gate record shows the evidence.
+- **Results.** Local implementation tests can inform a gate. Each criterion
+  remains a target until its gate record contains the required evidence.

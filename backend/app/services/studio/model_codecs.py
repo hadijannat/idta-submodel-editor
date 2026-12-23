@@ -13,9 +13,10 @@ from typing import Any, NamedTuple
 
 import aas_core3
 import aas_core3_1
-from aas_core3 import jsonization as j30, verification as v30, xmlization as x30
-from aas_core3_1 import jsonization as j31, verification as v31, xmlization as x31
+from aas_core3 import jsonization as j30, xmlization as x30
+from aas_core3_1 import jsonization as j31, xmlization as x31
 
+from .aas_verification import v30, v31
 from .guide_integers import excessive_digits, integer_length_hint
 from .model_data import compact, issue, nodes
 from .safety import MAX_MODEL, StudioError, read_json, xml_root

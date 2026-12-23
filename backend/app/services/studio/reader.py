@@ -13,7 +13,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx, json as basyx_json
 
 from .model_data import compact, nodes
-from .package import Part
+from .package import Part, can_read_package
 from .safety import digest, read_json, safe_path
 
 
@@ -126,7 +126,11 @@ def source_difference(obj: dict, independent: dict) -> str | None:
 
 
 def reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
-    if target == "3.0" and fmt == "aasx-xml" and reader.get("reason") == "KeyError":
+    if (
+        fmt == "aasx-xml"
+        and not can_read_package(target, fmt)
+        and reader.get("reason") == "KeyError"
+    ):
         return (
             "BaSyx 2.1 requires the 3.1 XML namespace. "
             "For a second read of AAS 3.0, use an AASX with JSON."

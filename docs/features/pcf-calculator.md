@@ -1,6 +1,10 @@
 # PCF Calculator & Validator (Carbon Footprint)
 
-Calculate Product Carbon Footprint (PCF) values and validate against IDTA 02023 specification requirements. This tool appears automatically when editing Carbon Footprint templates.
+Calculate Product Carbon Footprint (PCF) values and validate against IDTA 02023 specification requirements. The editor selects this tool for the general IDTA 02023 Carbon Footprint guide.
+
+IDTA 02023 and Digital Battery Passport Part 3 (02035-3) share a semantic reference. The editor checks the original AASX bytes against the installed release catalogue. General 02023 requires `PublicationDate`. Part 3 uses its own required fields, including `PerformanceClass` and `WebLinkToPublicCarbonFootprintStudy`. A handover template can likewise be resolved as 02004 or 02035-2. The schema's `validationProfile` reports the guide number, matching releases and file hash. Releases with identical bytes can have multiple versions.
+
+Renaming a file or setting a form field cannot select a different profile. An unknown or repacked carbon-footprint file keeps the legacy 02023 checks. The explicit `/api/pcf/validate` operation always checks 02023.
 
 ![PCF Calculator Live Demo](../pcf/pcf-calculator-live-demo.gif)
 

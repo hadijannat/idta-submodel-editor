@@ -1,0 +1,69 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "idta-smt"
+dynamic = ["version"]
+description = "Inspect an AAS delivery offline against the buyer's original Supplier Studio request"
+readme = "docs/reference/offline-inspection.md"
+requires-python = ">=3.11"
+license = "MPL-2.0"
+license-files = ["LICENSE.txt"]
+dependencies = [
+  "aas-core3.0==1.1.4",
+  "aas-core3.1==1.0.0",
+  "basyx-python-sdk>=2.1.0,<2.2.0",
+  "pydantic>=2.13.4,<3",
+  "pdfplumber>=0.11.10,<0.12",
+  "pillow>=12.3.0,<13",
+]
+
+[project.scripts]
+idta-smt = "idta_smt.cli:main"
+
+[tool.hatch.version]
+path = "VERSION"
+pattern = '^(?P<version>[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?)$'
+
+# One source tree. Ship only the dependency closure of the inspection command.
+[tool.hatch.build]
+only-include = [
+  "backend/app/services/studio/__init__.py",
+  "backend/app/services/studio/__main__.py",
+  "backend/app/services/studio/aas_verification.py",
+  "backend/app/services/studio/attachments.py",
+  "backend/app/services/studio/buyer.py",
+  "backend/app/services/studio/buyer_schema.py",
+  "backend/app/services/studio/calendar_file.py",
+  "backend/app/services/studio/cli.py",
+  "backend/app/services/studio/guide_bindings.py",
+  "backend/app/services/studio/guide_integers.py",
+  "backend/app/services/studio/inspection.py",
+  "backend/app/services/studio/material.py",
+  "backend/app/services/studio/model_checks.py",
+  "backend/app/services/studio/model_codecs.py",
+  "backend/app/services/studio/model_data.py",
+  "backend/app/services/studio/model_sources.py",
+  "backend/app/services/studio/models.py",
+  "backend/app/services/studio/package.py",
+  "backend/app/services/studio/plant.py",
+  "backend/app/services/studio/product_checks.py",
+  "backend/app/services/studio/published.py",
+  "backend/app/services/studio/reader.py",
+  "backend/app/services/studio/received.py",
+  "backend/app/services/studio/releases.py",
+  "backend/app/services/studio/requirement_checks.py",
+  "backend/app/services/studio/requirement_fields.py",
+  "backend/app/services/studio/requirements.py",
+  "backend/app/services/studio/safety.py",
+  "backend/app/services/studio/verifier.py",
+  "backend/app/services/studio/resources",
+  "backend/app/services/studio/inspection.schema.json",
+]
+
+[tool.hatch.build.targets.sdist.force-include]
+"VERSION" = "VERSION"
+
+[tool.hatch.build.targets.wheel.sources]
+"backend/app/services/studio" = "idta_smt"

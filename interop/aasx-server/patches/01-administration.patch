@@ -1,0 +1,121 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 27860d5..ab8742b 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -353,9 +353,4 @@ namespace AasxServerDB
+                 submodels: new List<IReference>(),
+-                administration: new AdministrativeInformation(
+-                    version: aasDB.Version,
+-                    revision: aasDB.Revision,
+-                    creator: Serializer.DeserializeElement<IReference>(aasDB.Creator),
+-                    templateId: aasDB.TemplateId,
+-                    embeddedDataSpecifications: Serializer.DeserializeList<IEmbeddedDataSpecification>(aasDB.AEmbeddedDataSpecifications)
+-                ),
++                // Modified for the Supplier Studio receiver lab
++                administration: Serializer.DeserializeAdmin(aasDB.Version, aasDB.Revision, aasDB.Creator, aasDB.TemplateId, aasDB.AEmbeddedDataSpecifications),
+                 assetInformation: new AssetInformation(
+@@ -491,3 +486,3 @@ namespace AasxServerDB
+             aasDB.TemplateId = newAas.Administration?.TemplateId;
+-            aasDB.AEmbeddedDataSpecifications = Serializer.SerializeList(newAas.Administration?.EmbeddedDataSpecifications);
++            aasDB.AEmbeddedDataSpecifications = Serializer.SerializeAdminEds(newAas.Administration);
+             aasDB.AssetKind = Serializer.SerializeElement(newAas.AssetInformation?.AssetKind);
+@@ -862,9 +857,3 @@ namespace AasxServerDB
+                 embeddedDataSpecifications: Serializer.DeserializeList<IEmbeddedDataSpecification>(smDB.EmbeddedDataSpecifications),
+-                administration: new AdministrativeInformation(
+-                    version: smDB.Version,
+-                    revision: smDB.Revision,
+-                    creator: Serializer.DeserializeElement<IReference>(smDB.Creator),
+-                    templateId: smDB.TemplateId,
+-                    embeddedDataSpecifications: Serializer.DeserializeList<IEmbeddedDataSpecification>(smDB.AEmbeddedDataSpecifications)
+-                ),
++                administration: Serializer.DeserializeAdmin(smDB.Version, smDB.Revision, smDB.Creator, smDB.TemplateId, smDB.AEmbeddedDataSpecifications),
+                 submodelElements: new List<ISubmodelElement>()
+@@ -2055,9 +2044,3 @@ namespace AasxServerDB
+                 embeddedDataSpecifications: Serializer.DeserializeList<IEmbeddedDataSpecification>(cdDB.EmbeddedDataSpecifications),
+-                administration: new AdministrativeInformation(
+-                    version: cdDB.Version,
+-                    revision: cdDB.Revision,
+-                    creator: Serializer.DeserializeElement<IReference>(cdDB.Creator),
+-                    templateId: cdDB.TemplateId,
+-                    embeddedDataSpecifications: Serializer.DeserializeList<IEmbeddedDataSpecification>(cdDB.AEmbeddedDataSpecifications)
+-                )
++                administration: Serializer.DeserializeAdmin(cdDB.Version, cdDB.Revision, cdDB.Creator, cdDB.TemplateId, cdDB.AEmbeddedDataSpecifications)
+             )
+@@ -2119,3 +2102,3 @@ namespace AasxServerDB
+             cdDB.TemplateId = newCd.Administration?.TemplateId;
+-            cdDB.AEmbeddedDataSpecifications = Serializer.SerializeList(newCd.Administration?.EmbeddedDataSpecifications);
++            cdDB.AEmbeddedDataSpecifications = Serializer.SerializeAdminEds(newCd.Administration);
+
+diff --git a/src/AasxServerDB/Serializer.cs b/src/AasxServerDB/Serializer.cs
+index 7a2e8f9..f01c0e3 100644
+--- a/src/AasxServerDB/Serializer.cs
++++ b/src/AasxServerDB/Serializer.cs
+@@ -22,2 +22,42 @@ public static class Serializer
+ {
++    // Modified for the Supplier Studio receiver lab
++    // [] is reserved for explicitly empty administration. EDS lists must be nonempty.
++    public static string? SerializeAdminEds(IAdministrativeInformation? administration)
++    {
++        if (administration == null) return null;
++        var specifications = administration.EmbeddedDataSpecifications;
++        if (specifications != null)
++        {
++            if (specifications.Count == 0 || specifications.Contains(null!))
++                throw new InvalidOperationException("Administration.EmbeddedDataSpecifications must be absent or contain at least one non-null item.");
++            return SerializeList(specifications);
++        }
++        bool isEmptyAdministration = administration.Version == null && administration.Revision == null
++            && administration.Creator == null && administration.TemplateId == null;
++        return isEmptyAdministration ? "[]" : null;
++    }
++
++    public static AdministrativeInformation? DeserializeAdmin(
++        string? version, string? revision, string? creatorJson, string? templateId, string? embeddedDataSpecificationsJson)
++    {
++        if (version == null && revision == null && creatorJson == null
++            && templateId == null && embeddedDataSpecificationsJson == null)
++            return null;
++
++        List<IEmbeddedDataSpecification>? specifications = null;
++        if (embeddedDataSpecificationsJson != null && embeddedDataSpecificationsJson != "[]")
++        {
++            specifications = DeserializeList<IEmbeddedDataSpecification>(embeddedDataSpecificationsJson);
++            if (specifications == null || specifications.Count == 0 || specifications.Contains(null!))
++                throw new InvalidOperationException("Stored Administration.EmbeddedDataSpecifications is invalid.");
++        }
++
++        return new AdministrativeInformation(
++            version: version,
++            revision: revision,
++            creator: DeserializeElement<IReference>(creatorJson),
++            templateId: templateId,
++            embeddedDataSpecifications: specifications);
++    }
++
+     //Move all serialization to own class, which is used by service?
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index 5307316..0985a88 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -404,3 +404,3 @@ namespace AasxServerDB
+                 TemplateId                  = that.Administration?.TemplateId,
+-                AEmbeddedDataSpecifications = Serializer.SerializeList(that.Administration?.EmbeddedDataSpecifications),
++                AEmbeddedDataSpecifications = Serializer.SerializeAdminEds(that.Administration),
+
+@@ -432,3 +432,3 @@ namespace AasxServerDB
+                 TemplateId                  = that.Administration?.TemplateId,
+-                AEmbeddedDataSpecifications = Serializer.SerializeList(that.Administration?.EmbeddedDataSpecifications),
++                AEmbeddedDataSpecifications = Serializer.SerializeAdminEds(that.Administration),
+                 AssetKind                   = Serializer.SerializeElement(that.AssetInformation?.AssetKind),
+@@ -486,4 +486,6 @@ namespace AasxServerDB
+             _smDB.Revision = that.Administration?.Revision;
++            // Modified for the Supplier Studio receiver lab
++            _smDB.Creator = Serializer.SerializeElement(that.Administration?.Creator);
+             _smDB.TemplateId = that.Administration?.TemplateId;
+-            _smDB.AEmbeddedDataSpecifications = Serializer.SerializeList(that.Administration?.EmbeddedDataSpecifications);
++            _smDB.AEmbeddedDataSpecifications = Serializer.SerializeAdminEds(that.Administration);
+             _smDB.TimeStampCreate = that.TimeStampCreate == default ? currentDataTime : that.TimeStampCreate;

@@ -1,0 +1,24 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index ab8742b..5e29683 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -1940,6 +1940,13 @@ namespace AasxServerDB
+                     sme = new SubmodelElementList(
+-                        orderRelevant: Serializer.DeserializeElement<bool>(oValue.ContainsKey("OrderRelevant") ? oValue["OrderRelevant"] : null, true),
++                        orderRelevant: !oValue.ContainsKey("OrderRelevant") ? null
++                            : string.IsNullOrEmpty(oValue["OrderRelevant"])
++                                ? throw new InvalidOperationException("SML OrderRelevant stored but null/empty")
++                                : (bool?)Serializer.DeserializeElement<bool>(oValue["OrderRelevant"]),
+                         semanticIdListElement: Serializer.DeserializeElement<IReference>(oValue.ContainsKey("SemanticIdListElement") ? oValue["SemanticIdListElement"] : null),
+                         typeValueListElement: Serializer.DeserializeElement<AasSubmodelElements>(oValue.ContainsKey("TypeValueListElement") ? oValue["TypeValueListElement"] : null, true),
+-                        valueTypeListElement: Serializer.DeserializeElement<DataTypeDefXsd>(oValue.ContainsKey("ValueTypeListElement") ? oValue["ValueTypeListElement"] : null),
++                        valueTypeListElement: !oValue.ContainsKey("ValueTypeListElement") ? null
++                            : string.IsNullOrEmpty(oValue["ValueTypeListElement"])
++                                ? throw new InvalidOperationException("SML ValueTypeListElement stored but null/empty")
++                                : (Stringification.DataTypeDefXsdFromString(oValue["ValueTypeListElement"])
++                                    ?? throw new InvalidOperationException("Invalid stored SML element value type")),
+                         value: new List<ISubmodelElement>());

@@ -1,11 +1,14 @@
-"""Offline semantic provider backed by a JSON index."""
+# SPDX-License-Identifier: MPL-2.0
+"""Offline semantic provider backed by a JSON or CSV dictionary."""
 
 from __future__ import annotations
 
-import json
+import re
+import unicodedata
 from pathlib import Path
 
 from app.schemas.semantic import SemanticEntry, SemanticKind
+from app.services.semantic.dictionary_file import load_entries
 
 
 class OfflineSemanticProvider:
@@ -43,36 +46,42 @@ class OfflineSemanticProvider:
     ) -> tuple[list[SemanticEntry], int]:
         if not self._enabled:
             return ([], 0)
-
-        query = q.lower().strip()
-        if not query:
+        terms = [_fold(t) for t in q.split() if t.strip()]
+        if not terms:
             return ([], 0)
-
-        matches: list[tuple[float, dict]] = []
+        matches = []
         for entry in self._entries:
             if kind and entry.get("kind") != kind:
                 continue
-
-            preferred = _pick_lang(entry.get("preferredName"), lang)
-            definition = _pick_lang(entry.get("definition"), lang)
-            synonyms = entry.get("synonyms") or []
-
-            score = 0.0
-            if preferred and query in preferred.lower():
-                score = 1.0
-            elif any(query in s.lower() for s in synonyms if isinstance(s, str)):
-                score = 0.8
-            elif definition and query in definition.lower():
-                score = 0.6
-
-            if score > 0:
+            fields = [(1.0, v) for v in (entry.get("preferredName") or {}).values()]
+            fields += [
+                (1.0, entry.get("canonicalId")),
+                (1.0, entry.get("canonicalIri")),
+            ]
+            fields += [(0.8, s) for s in entry.get("synonyms") or []]
+            fields += [(0.6, v) for v in (entry.get("definition") or {}).values()]
+            folded = [
+                (w, f, _WORD.findall(f))
+                for w, f in ((w, _fold(v)) for w, v in fields if isinstance(v, str))
+            ]
+            score = 1.0
+            for t in terms:
+                best = max(
+                    (
+                        w
+                        for w, f, words in folded
+                        if f.startswith(t) or any(x.startswith(t) for x in words)
+                    ),
+                    default=0.0,
+                )
+                score = min(score, best)
+                if not score:
+                    break
+            if score:
                 matches.append((score, entry))
-
-        matches.sort(key=lambda item: item[0], reverse=True)
-        total = len(matches)
+        matches.sort(key=lambda m: (-m[0], str(m[1].get("canonicalId") or "")))
         sliced = matches[offset : offset + limit]
-        results = [self._to_entry(entry, lang, score) for score, entry in sliced]
-        return (results, total)
+        return ([self._to_entry(e, lang, s) for s, e in sliced], len(matches))
 
     async def resolve(self, identifier: str, lang: str) -> SemanticEntry | None:
         if not self._enabled:
@@ -95,24 +104,20 @@ class OfflineSemanticProvider:
             self._status_reason = "disabled by configuration"
             return
 
-        if not self._data_path.exists():
-            self._enabled = False
-            self._status_reason = f"index not found at {self._data_path}"
+        if not self._data_path.is_file():
+            self._entries = []
+            self._status_reason = "index file not found"
             return
 
         try:
-            raw = json.loads(self._data_path.read_text(encoding="utf-8"))
-            if isinstance(raw, list):
-                self._entries = raw
-            elif isinstance(raw, dict) and "entries" in raw:
-                self._entries = raw.get("entries", []) or []
-            else:
-                self._entries = []
+            self._entries = list(load_entries(self._data_path) or [])
         except Exception as exc:
-            self._enabled = False
-            self._status_reason = f"failed to read index: {exc}"
+            self._entries = []
+            self._status_reason = f"invalid index file ({type(exc).__name__})"
 
-    def _to_entry(self, entry: dict, lang: str, score: float | None = None) -> SemanticEntry:
+    def _to_entry(
+        self, entry: dict, lang: str, score: float | None = None
+    ) -> SemanticEntry:
         preferred_name = _pick_lang(entry.get("preferredName"), lang)
         definition = _pick_lang(entry.get("definition"), lang)
         return SemanticEntry(
@@ -139,3 +144,11 @@ def _pick_lang(value: dict | None, lang: str) -> str | None:
     if "en" in value:
         return value["en"]
     return next(iter(value.values()), None)
+
+
+_WORD = re.compile(r"\w+", re.UNICODE)
+
+
+def _fold(text: str) -> str:
+    d = unicodedata.normalize("NFKD", text.strip())
+    return "".join(c for c in d if not unicodedata.combining(c)).casefold()

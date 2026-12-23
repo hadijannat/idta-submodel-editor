@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
+from hashlib import sha256
 from pathlib import Path
 from threading import BoundedSemaphore
-from typing import Literal
+from typing import Annotated, Literal
 
 from anyio import from_thread
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
@@ -22,8 +23,10 @@ from app.services.studio.handoff import deliver, open_delivery
 from app.services.studio.inspection import inspect_receipt
 from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
+from app.services.studio.part_type import part_type
+from app.services.studio.product_checks import read_product
 from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV2
-from app.services.studio.requirements import validate_requirements
+from app.services.studio.requirements import validate_for_issue, validate_requirements
 from app.services.studio.safety import (
     MAX_FILE,
     MAX_TOTAL,
@@ -38,6 +41,24 @@ from app.services.studio.sources import source
 router = APIRouter(prefix="/api/studio", tags=["supplier-studio"])
 # Leave workers available for interactive checks even while bulk reviews run.
 _batch_slots = BoundedSemaphore(2)
+
+
+def read_model_file(data: bytes, fmt: str, target: str):
+    """Read an AASX/XML/JSON model for other routers; Studio errors become ValueError."""
+    try:
+        return read_product(data, fmt, target)
+    except StudioError:
+        raise ValueError("The file could not be read as a supported model.") from None
+
+
+def inspect_for_exchange(data: bytes, original: bytes) -> tuple[dict, list[str]]:
+    """The receipt check of a product, and its shells; for the exchange routes."""
+    try:
+        report = inspect_receipt(data, "aasx", original)
+        found = read_product(data, "aasx", report["target"]).environment
+    except StudioError as exc:
+        raise ValueError(str(exc)) from None
+    return report, [s["id"] for s in found["assetAdministrationShells"]]
 
 
 @router.get("/templates")
@@ -84,6 +105,18 @@ def fields_for_guide(code: str) -> requirement_fields.FieldCatalogue:
 @router.post("/requirements/validate")
 async def validate_profile(request: Request, response: Response) -> BuyerV2:
     """Check a request without saving it or making a delivery decision."""
+    return await _checked_request(request, response, validate_requirements)
+
+
+@router.post("/requirements/issue")
+async def issue_profile(request: Request, response: Response) -> BuyerV2:
+    """Check a new request against the reader available on this installation."""
+    return await _checked_request(request, response, validate_for_issue)
+
+
+async def _checked_request(
+    request: Request, response: Response, check: Callable[[dict], BuyerV2]
+) -> BuyerV2:
     response.headers["Cache-Control"] = "no-store"
     if (
         request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -94,7 +127,7 @@ async def validate_profile(request: Request, response: Response) -> BuyerV2:
         request, MAX_REQUEST, "Keep the buyer request within 64 KiB."
     )
     try:
-        return await run_in_threadpool(validate_requirements, read_json(data))
+        return await run_in_threadpool(check, read_json(data))
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc
     except StudioError as exc:
@@ -266,6 +299,30 @@ async def inspect_delivery(request: Request, response: Response) -> dict:
         )
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc
+    except StudioError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _part_type(data: bytes, fmt: str, target: str, language: str | None) -> dict:
+    found = part_type(read_product(data, fmt, target).environment, language)
+    return {"sha256": sha256(data).hexdigest(), **found}
+
+
+@router.post("/part-type", openapi_extra=_file_schema("file"))
+async def catena_x_part_type(
+    request: Request,
+    response: Response,
+    target: Literal["3.0", "3.1"] = "3.1",
+    language: Annotated[str | None, Query(max_length=40)] = None,
+) -> dict:
+    """The Catena-X part type of a finished file, and every value it leaves out."""
+    response.headers["Cache-Control"] = "no-store"
+    name, data = (await _uploads(request, {"file": MAX_TOTAL}))["file"]
+    fmt = Path(name).suffix.lower().removeprefix(".")
+    if fmt not in ("aasx", "json", "xml"):
+        raise HTTPException(422, "Choose an AASX, JSON or XML file.")
+    try:
+        return await run_in_threadpool(_part_type, data, fmt, target, language)
     except StudioError as exc:
         raise HTTPException(422, str(exc)) from exc
 

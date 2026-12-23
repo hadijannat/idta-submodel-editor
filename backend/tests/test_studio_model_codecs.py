@@ -855,6 +855,7 @@ def test_the_codec_module_and_the_modules_it_uses_never_import_the_read_back():
     imports = studio_imports("model_codecs", {})
     assert set(imports) == {
         "model_codecs",
+        "aas_verification",
         "model_data",
         "guide_integers",
         "safety",

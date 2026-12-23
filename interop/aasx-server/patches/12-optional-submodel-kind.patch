@@ -1,0 +1,15 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 2d0e15a..0fba4a5 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -857,3 +857,5 @@ namespace AasxServerDB
+                 id: smDB.Identifier,
+-                kind: Serializer.DeserializeElement<ModellingKind>(smDB.Kind),
++                kind: smDB.Kind is null ? (ModellingKind?)null
++                    : (Stringification.ModellingKindFromString(smDB.Kind)
++                        ?? throw new InvalidOperationException($"Invalid ModellingKind '{smDB.Kind}'")),
+                 semanticId: smSemRef,

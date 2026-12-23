@@ -2,6 +2,12 @@
 
 The wizard checks the configured endpoints and uses Vault for external credentials. In the sandbox you can practise publishing and withdrawing identifiers. The editor keeps the form and policy locally. A sandbox success does not send an AAS to BaSyx, create a remote offer or prove that a partner received your data. External publication and withdrawal are unavailable until their providers can confirm the requested operation.
 
+**Product direction.** Dataspace, Policy Builder and the isolated Classic
+sandbox are retained. The [Supplier Studio exchange roadmap](../planning/08-dataspace-qualification.md)
+describes future qualification for named partners. The local profile below is
+for development with synthetic data. Changing identity settings alone cannot
+enable verified external exchange.
+
 ---
 
 ## Highlights
@@ -36,7 +42,7 @@ The DTR and the EDC need the `postgres-dataspace` service. Compose starts it wit
     `docker-compose.yaml` starts both for use on your own machine:
 
     - The DTR runs with the `local` profile of its image, without an identity provider. It accepts every request, so Compose publishes its port on `127.0.0.1` only. `DTR_HOST_BIND` sets another address.
-    - The EDC control plane and data plane (Tractus-X EDC 0.7.3) do not start without identity settings. Compose gives them placeholders: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. With them the EDC serves its management API for health checks. The placeholder addresses do not exist, so the EDC cannot get a token for another connector. Set the five variables in `.env` for a real dataspace.
+    - The EDC control plane and data plane (Tractus-X EDC 0.7.3) do not start without identity settings. Compose gives them placeholders: `EDC_IAM_ISSUER_ID`, `EDC_IAM_STS_OAUTH_CLIENT_ID`, `EDC_IAM_STS_OAUTH_CLIENT_SECRET_ALIAS`, `EDC_IAM_STS_DIM_URL` and `TX_IAM_IATP_BDRS_SERVER_URL`. With them the EDC serves its management API for health checks. The placeholder addresses do not exist, so the EDC cannot get a token for another connector. Use operator-provided values only in an explicitly authorised test environment. They do not enable verified publication or withdrawal.
 
 In the editor, the **Dataspace Publishing** card stores the switch. Outside development, only an administrator can change it. `ENV` defaults to `development`, and there no administrator is needed: with sign-in off, which is the default, anyone who can reach the backend can change it. The stored setting takes precedence over `DATASPACE_ENABLED`.
 

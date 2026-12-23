@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 
+from app.services.template_profiles import identify_template
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
@@ -141,7 +142,10 @@ class ParserService:
         if not submodel:
             raise ValueError("No Submodel found in AASX file")
 
-        return self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
+        schema = self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
+        if profile := identify_template(aasx_bytes):
+            schema["validationProfile"] = profile
+        return schema
 
     def schema_for_submodel(
         self,
@@ -396,6 +400,21 @@ class ParserService:
             "cardinality": self._extract_cardinality(element),
             "category": getattr(element, "category", None),
         }
+        # Preserve the typed key chain internally. The editor displays only
+        # the last key, which can be identical under two different parents.
+        references = {
+            field: getattr(element, field, None)
+            for field in ("semantic_id", "value_id", "semantic_id_list_element", "value", "first", "second")
+        }
+        for index, ref in enumerate(getattr(element, "supplemental_semantic_id", None) or ()):
+            references[f"supplemental_{index}"] = ref
+        chains = {
+            field: [(key.type.name, key.value) for key in ref.key]
+            for field, ref in references.items()
+            if isinstance(ref, model.Reference) and len(ref.key) > 1
+        }
+        if chains:
+            base_schema["referencePaths"] = chains
         if in_container and is_repeatable(
             base_schema["modelType"], base_schema["cardinality"]
         ):

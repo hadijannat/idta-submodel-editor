@@ -6,7 +6,8 @@
 
 import { useEffect, useState, useCallback, useMemo, Suspense } from 'react';
 import { FormProvider, useWatch } from 'react-hook-form';
-import type { SpecificationNote, TemplateInfo } from './types/ui-schema';
+import { useDraftRevisions } from './hooks/useDraftRevisions';
+import type { SpecificationNote, TemplateInfo, SubmodelUISchema } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
 import { useTemplateSelection } from './hooks/useTemplateSelection';
@@ -94,12 +95,21 @@ function App() {
     conformanceChecking,
     conformanceResult,
     resetForm,
+    activateRevision,
   } = useSubmodelForm({
     templateName: selectedTemplate?.name,
     templateStatus,
     templateVersion: selectedVersion,
     allowUnindexedVersion: selection.allowUnindexedVersion,
   });
+
+  const { selectVersion } = selection;
+  const openRevision = useCallback((target: SubmodelUISchema, data: SubmodelFormData) => {
+    activateRevision(target, data);
+    selectVersion(target.template?.version ?? null);
+    setActiveUtilityTool(null);
+  }, [activateRevision, selectVersion]);
+  const history = useDraftRevisions(form, schema, openRevision);
 
   const watchedValues = useWatch({ control: form.control }) as
     | SubmodelFormData
@@ -148,6 +158,11 @@ function App() {
         )
       : null;
 
+  const templateFile =
+    selectedTemplate && templateSource
+      ? templateDocumentUrl(selectedTemplate.name, 'aasx', templateStatus, selectedVersion)
+      : null;
+
   // Requirements stated in the specification PDF are loaded in the
   // background: extracting them can take a few seconds the first time.
   const specTemplateName = selectedTemplate?.name;
@@ -178,8 +193,8 @@ function App() {
   }, [specTemplateName, hasSpecification, templateStatus, selectedVersion]);
 
   const formOptions = useMemo(
-    () => ({ showSemantic, specNotes, specificationUrl }),
-    [showSemantic, specNotes, specificationUrl]
+    () => ({ showSemantic, specNotes, specificationUrl, templateFile }),
+    [showSemantic, specNotes, specificationUrl, templateFile]
   );
 
   const requiredRemaining = Math.max(completion.required - completion.completed, 0);
@@ -272,8 +287,10 @@ function App() {
       schema,
       onComplete: () => handleStepChange(getNextStepId(wizardStep)),
       onNavigate: handleStepChange,
+      onApplyMigration: history.apply,
     }),
     [
+      history.apply,
       selectedTemplate,
       templateStatus,
       selectedVersion,
@@ -1069,6 +1086,30 @@ function App() {
         </aside>
 
         <main className="app-main wizard-main">
+          {history.error && <p role="alert">{history.error}</p>}
+          {canEdit && history.revisions.length > 0 && (
+            <details className="migration-history">
+              <summary>Saved migration drafts ({history.revisions.length})</summary>
+              <p>Stored in this browser until removed. Restoring also saves the current draft.</p>
+              {history.revisions.map((revision) => (
+                <div key={revision.key}>
+                  <span>{new Date(revision.timestamp).toLocaleString()}</span>
+                  <button type="button" className="btn btn-secondary" disabled={history.busy}
+                    onClick={() => void history.restore(revision)}>
+                    Restore v{revision.version}
+                  </button>
+                  <button type="button" className="btn btn-secondary" disabled={history.busy}
+                    onClick={() => {
+                      if (window.confirm('Remove this saved revision from this browser?')) {
+                        void history.remove(revision.key);
+                      }
+                    }}>
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </details>
+          )}
           {schema ? (
             <FormProvider {...form}>
               <FormOptionsContext.Provider value={formOptions}>

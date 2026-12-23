@@ -65,6 +65,12 @@ class Settings(BaseSettings):
 
     # Semantic dictionary lookup
     semantic_enabled: bool = True
+    semantic_demo_enabled: bool = False
+    semantic_releases_enabled: bool = False
+    semantic_release_root: Path | None = None
+    semantic_mapping_root: Path | None = None
+    semantic_online_enabled: bool = False
+    semantic_online_root: Path | None = None
     semantic_prefer_iri: bool = True
     semantic_embed_concept_descriptions: bool = False
     semantic_eclass_offline_enabled: bool = True
@@ -91,6 +97,15 @@ class Settings(BaseSettings):
 
     # File upload limits
     max_upload_size_mb: int = 50
+
+    # Exchange with a buyer over a dataspace. The operator runs the connectors and
+    # the worker; this application only records proposals, approvals and progress.
+    exchange_enabled: bool = False
+    exchange_root: Path | None = None
+    # Private file that says where the PostgreSQL is. Without it, SQLite in the folder.
+    exchange_database: Path | None = None
+    exchange_provider: str = ""
+    exchange_recipient: str = ""
 
     # OAuth2/OIDC
     oidc_enabled: bool = False

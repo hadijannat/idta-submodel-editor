@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.main import app
-from app.services.studio.buyer_schema import BuyerV1, BuyerV2
+from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV1, BuyerV2
 from app.services.studio.models import compact
 from app.services.studio.requirement_fields import field_catalogue, installed
 from app.services.studio.requirements import validate_requirements
@@ -123,3 +123,42 @@ def test_upload_counts_whitespace_and_requires_explicit_version_negotiation():
     assert accepted.status_code == 200 and accepted.json() == buyer
     files["file"] = ("request.json", body.ljust(beyond), "application/json")
     assert client.post(url + "&buyerSchema=2", files=files).status_code == 413
+
+
+VALIDATE = "/api/studio/requirements/validate"
+ISSUE = "/api/studio/requirements/issue"
+
+
+@pytest.mark.parametrize("reader", [False, True])
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml", "json", "xml"])
+@pytest.mark.parametrize("target", ["3.1", "3.0"])
+def test_issue_rejects_only_30_aasx_xml_with_reader(target, fmt, reader):
+    client = TestClient(app)
+    buyer = request_v2(
+        guide(), target=target, format=fmt, require=["reader"] if reader else []
+    )
+    checked = client.post(VALIDATE, json=buyer)
+    issued = client.post(ISSUE, json=buyer)
+    unpackaged = reader and fmt in ("json", "xml")  # existing schema rule
+    blocked = reader and (target, fmt) == ("3.0", "aasx-xml")
+    assert checked.status_code == (422 if unpackaged else 200)
+    assert issued.status_code == (422 if unpackaged or blocked else 200)
+    if blocked:
+        assert checked.json() == buyer
+        assert "cannot be issued" in issued.text
+    elif unpackaged:
+        assert "require AASX" in issued.text
+    else:
+        assert issued.json() == checked.json() == buyer
+        assert issued.headers["cache-control"] == "no-store"
+
+
+def test_issue_shares_mime_and_size_checks():
+    client = TestClient(app)
+    buyer = request_v2(guide())
+    plain = client.post(ISSUE, content=json.dumps(buyer), headers={"Content-Type": "text/plain"})
+    assert plain.status_code == 415
+    big = client.post(
+        ISSUE, content="x" * (MAX_REQUEST + 1), headers={"Content-Type": "application/json"}
+    )
+    assert big.status_code == 413

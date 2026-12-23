@@ -20,6 +20,30 @@ repository that the editor lists. Priority: **P0** blocks the next release,
 | EXP-6 | P1 | The PCF check applies only when the user has used the PCF aid | Battery Passport part 3 and Carbon Footprint 0.9 export with all fields filled | Both return HTTP 422 |
 | EXP-7 | P2 | A finished submodel can be uploaded to an AAS repository through the Part 2 API | Upload to a BaSyx repository in a CI service container, then read back | Not available |
 
+## Optional dataspace exchange
+
+These gates bind the optional profile. The local editor must work with
+exchange turned off. Status here refers to the December 2026 review. The
+[qualification plan](08-dataspace-qualification.md) defines the evidence.
+
+| ID | Requirement | Acceptance test | Current limit |
+|---|---|---|---|
+| DS-R1 | Preserve reviewed revision, buyer request, all identifiers and attachments | Read back all objects through EXP-7, compare hashes and structure, then discover them from a separate consumer | Descriptor-only paths cannot establish storage |
+| DS-R2 | Separate workspace approval from participant identity, access policy and usage terms | Distinct approver, verified participant and denied third identity. Refuse an unsupported policy, stale revision, wrong workspace or expired credential | Classic Policy Builder and sandbox |
+| DS-R3 | Distinguish offered, agreed, transferred and recipient-verified | Two connectors, real HTTP pull, original request, signed independent receipt. Changed bytes or terms cannot pass | Sandbox simulation |
+| DS-R4 | Reconcile uncertain outcomes and withdraw safely | Lose the response, restart a worker and retry. Prove one remote asset, retained history, denied future access and documented treatment of prior rights | External changes disabled |
+| DS-R5 | Qualify a named operational profile | Independent assessment, two site dossiers, measured recovery, upgrade and rollback, support policy and DS6 decision | No qualified exchange profile |
+
+## Dictionary requirements
+
+| ID | Requirement | Acceptance |
+|---|---|---|
+| SEM-R1 | Lookups work offline against a pinned, validated release | Import, activate, pin and roll back pass with no network |
+| SEM-R2 | The authenticated organisation selects the store scope after permission checks | Zero cross-organisation reads in negative tests |
+| SEM-R3 | Licensed content never enters exports, logs or the repository | Responses carry `internalUseOnly: true` and `embeddable: false`, and scans find no licensed values |
+| SEM-R4 | Equivalence is never inferred from labels | Cross-dictionary links need a reviewed mapping with two approvers |
+| SEM-R5 | IDs, types, units, languages and reference kinds survive every hop | 100% preservation on the P-402 witness and the battery |
+
 ## Identity
 
 | ID | P | Requirement | Acceptance test | Baseline |

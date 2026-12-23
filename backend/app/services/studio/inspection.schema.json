@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Supplier Studio inspection outcome",
+  "description": "A local receipt report (exit 0 or 1) or a refusal before a verdict (exit 2). A report can contain private buyer terms and is unsigned.",
+  "oneOf": [
+    {"$ref": "#/$defs/report"},
+    {"$ref": "#/$defs/refusal"}
+  ],
+  "$defs": {
+    "sha": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "identity": {
+      "type": "object",
+      "required": ["sha256", "size"],
+      "properties": {
+        "sha256": {"$ref": "#/$defs/sha"},
+        "size": {"$ref": "#/$defs/count"}
+      }
+    },
+    "issue": {
+      "type": "object",
+      "required": ["severity", "group", "message", "path"],
+      "properties": {
+        "severity": {"enum": ["warning", "error"]},
+        "group": {"type": "string"},
+        "message": {"type": "string"},
+        "path": {"type": "string"}
+      }
+    },
+    "reader": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": {"enum": ["passed", "different", "unreadable", "not-tested"]},
+        "engine": {"type": "string"},
+        "reason": {"type": "string"}
+      },
+      "if": {"properties": {"status": {"const": "passed"}}},
+      "then": {
+        "required": ["engine", "modelMatches", "identifiersMatch", "attachmentsMatch", "firstDifference"],
+        "properties": {
+          "modelMatches": {"const": true},
+          "identifiersMatch": {"const": true},
+          "attachmentsMatch": {"const": true},
+          "firstDifference": {"type": "null"}
+        }
+      }
+    },
+    "report": {
+      "type": "object",
+      "required": [
+        "studioInspection", "passed", "checkedAt", "scope", "original", "input",
+        "sha256", "size", "buyer", "buyerSha256", "requestMatch", "enclosed",
+        "engine", "format", "target", "targetBasis", "reader", "issues", "omittedIssues",
+        "parts", "templates", "templateSources", "ids", "definitions"
+      ],
+      "properties": {
+        "studioInspection": {"const": 1},
+        "passed": {"type": "boolean"},
+        "checkedAt": {"type": "string", "format": "date-time"},
+        "scope": {"type": "string", "minLength": 1},
+        "original": {"$ref": "#/$defs/identity"},
+        "input": {
+          "$ref": "#/$defs/identity",
+          "required": ["kind"],
+          "properties": {"kind": {"enum": ["zip", "product"]}}
+        },
+        "sha256": {"$ref": "#/$defs/sha"},
+        "size": {"$ref": "#/$defs/count"},
+        "buyerSha256": {"$ref": "#/$defs/sha"},
+        "buyer": {
+          "type": "object",
+          "required": ["schemaVersion", "require"],
+          "properties": {
+            "schemaVersion": {"enum": [1, 2]},
+            "require": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "requestMatch": {"enum": ["bare", "matched", "different", "missing"]},
+        "enclosed": {"type": ["object", "null"]},
+        "engine": {"type": "string"},
+        "format": {"enum": ["aasx-json", "aasx-xml", "json", "xml"]},
+        "target": {"enum": ["3.0", "3.1"]},
+        "targetBasis": {"enum": ["buyer-request", "delivery-report", "xml-namespace"]},
+        "reader": {"$ref": "#/$defs/reader"},
+        "issues": {"type": "array", "maxItems": 150, "items": {"$ref": "#/$defs/issue"}},
+        "omittedIssues": {"$ref": "#/$defs/count"},
+        "parts": {"type": "array", "items": {"$ref": "#/$defs/identity"}},
+        "ids": {"type": "array", "items": {"type": "string"}},
+        "templates": {"type": "array", "items": {"type": ["string", "null"]}},
+        "templateSources": {"type": "array", "items": {"type": "object"}},
+        "definitions": {"$ref": "#/$defs/count"},
+        "requirements": {"type": "array", "items": {"type": "object"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"passed": {"const": true}}},
+          "then": {
+            "properties": {
+              "requestMatch": {"enum": ["bare", "matched"]},
+              "issues": {"items": {"properties": {"severity": {"const": "warning"}}}}
+            },
+            "if": {"properties": {"buyer": {"properties": {"require": {"contains": {"const": "reader"}}}}}},
+            "then": {"properties": {"reader": {"properties": {"status": {"const": "passed"}}}}}
+          }
+        },
+        {
+          "if": {"properties": {"input": {"properties": {"kind": {"const": "product"}}}}},
+          "then": {"properties": {"requestMatch": {"const": "bare"}, "enclosed": {"type": "null"}}},
+          "else": {"properties": {"requestMatch": {"enum": ["matched", "different", "missing"]}}}
+        }
+      ]
+    },
+    "refusal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inspection", "code", "message"],
+      "properties": {
+        "inspection": {"const": "refused"},
+        "code": {"enum": ["guide-unavailable", "reader-unavailable", "dependency-unavailable", "file-unavailable", "invalid-input"]},
+        "message": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

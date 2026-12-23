@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { IdentitySection } from './IdentitySection';
 import { Language } from './locale';
@@ -107,7 +107,8 @@ describe('IdentitySection', () => {
   it('generates a new ID for the field whose button is used', () => {
     open(product());
     const before = shell().id;
-    fireEvent.click(screen.getAllByRole('button', { name: 'New ID' })[2]);
+    const field = screen.getByLabelText('Nameplate ID').closest<HTMLElement>('.field')!;
+    fireEvent.click(within(field).getByRole('button', { name: 'New ID' }));
     expect(saved.environment.submodels![0].id).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
     expect(links()[0]).toBe(saved.environment.submodels![0].id);
     expect(saved.environment.submodels![1].id).toBe('urn:test:data');
@@ -176,5 +177,28 @@ describe('IdentitySection', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Neue ID' })[0]);
     expect(screen.getByLabelText('Shell-ID')).toHaveValue(shell().id);
     expect(actions).toEqual(['Erstellt Shell-ID']);
+  });
+
+  it('keeps an optional product type ID and removes it when it is emptied', () => {
+    open(product());
+    const field = () => screen.getByLabelText('Product type ID');
+    expect(field()).toHaveValue('');
+    expect(field()).toHaveAccessibleDescription(/same ID for every unit/);
+    fireEvent.change(field(), { target: { value: 'urn:uuid:type' } });
+    expect(shell().assetInformation.assetType).toBe('urn:uuid:type');
+    const asset = shell().assetInformation.globalAssetId;
+    fireEvent.change(screen.getByLabelText('Kind of asset'), { target: { value: 'Type' } });
+    expect(field()).toHaveValue('urn:uuid:type'); // a stated value is never hidden
+    field().focus();
+    fireEvent.change(field(), { target: { value: '' } });
+    expect(field()).toHaveFocus(); // the person may still be typing
+    const button = field().closest('.field')!.querySelector('button')!;
+    fireEvent.focusOut(field(), { relatedTarget: button }); // on the way to "New ID"
+    expect(button).toBeInTheDocument();
+    act(() => screen.getByLabelText('Shell ID').focus());
+    expect('assetType' in shell().assetInformation).toBe(false);
+    expect(shell().assetInformation.globalAssetId).toBe(asset);
+    // The global asset ID of a type is the type ID.
+    expect(screen.queryByLabelText('Product type ID')).toBeNull();
   });
 });

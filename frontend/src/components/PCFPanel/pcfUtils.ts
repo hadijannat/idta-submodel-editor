@@ -63,6 +63,7 @@ export interface PCFInstanceContainer {
  */
 export function isPCFTemplate(schema: SubmodelUISchema | null): boolean {
   if (!schema) return false;
+  if (schema.validationProfile) return schema.validationProfile.number === '02023';
 
   const semanticId = schema.semanticId;
   if (!semanticId) return false;
@@ -90,53 +91,9 @@ export function findFieldBySemanticId(
   schema: SubmodelUISchema | null,
   targetSemanticId: string
 ): string | null {
-  if (!schema) return null;
-
-  const findInElements = (
-    elements: UIElementSchema[],
-    path: string
-  ): string | null => {
-    for (const element of elements) {
-      const currentPath = path ? `${path}.${element.idShort}` : element.idShort;
-
-      // Check if this element has the target semantic ID
-      const elemSemanticId = element.semanticId;
-      if (elemSemanticId && elemSemanticId.includes(targetSemanticId)) {
-        return currentPath;
-      }
-
-      // Recurse into nested elements
-      if (element.elements && element.elements.length > 0) {
-        const found = findInElements(element.elements, currentPath);
-        if (found) return found;
-      }
-
-      // Recurse into statements (Entity)
-      if (element.statements && element.statements.length > 0) {
-        const found = findInElements(element.statements, currentPath);
-        if (found) return found;
-      }
-
-      // Check item template for lists
-      if (element.itemTemplate) {
-        const template = element.itemTemplate;
-        const templateSemanticId = template.semanticId;
-        if (templateSemanticId?.includes(targetSemanticId)) {
-          return `${currentPath}[0]`;
-        }
-        if (template.elements) {
-          const found = findInElements(
-            template.elements,
-            `${currentPath}[0].${template.idShort || ''}`
-          );
-          if (found) return found;
-        }
-      }
-    }
-    return null;
-  };
-
-  return findInElements(schema.elements, '');
+  return schema
+    ? findFieldPathInElementsBySemanticId(schema.elements, targetSemanticId)
+    : null;
 }
 
 const findFieldPathByMatcher = (
@@ -253,7 +210,10 @@ export function findProductCarbonFootprintContainer(
         if (found) return found;
       }
       if (element.itemTemplate?.elements) {
-        const found = findList(element.itemTemplate.elements, currentPath);
+        const found = findList(
+          element.itemTemplate.elements,
+          `${currentPath}[0]`
+        );
         if (found) return found;
       }
     }
@@ -278,7 +238,10 @@ export function findProductCarbonFootprintContainer(
         if (found) return found;
       }
       if (element.itemTemplate?.elements) {
-        const found = findCollection(element.itemTemplate.elements, currentPath);
+        const found = findCollection(
+          element.itemTemplate.elements,
+          `${currentPath}[0]`
+        );
         if (found) return found;
       }
     }
@@ -420,7 +383,10 @@ export function findPcfActivityList(
       }
 
       if (element.itemTemplate?.elements) {
-        const found = findInElements(element.itemTemplate.elements, currentPath);
+        const found = findInElements(
+          element.itemTemplate.elements,
+          `${currentPath}[0]`
+        );
         if (found) return found;
       }
     }
@@ -430,36 +396,25 @@ export function findPcfActivityList(
   return findInElements(schema.elements, '');
 }
 
+/** Form path of an element. A list item is a collection with its own elements. */
+const toElementPath = (dotPath: string): string =>
+  dotPath
+    .split('.')
+    .map((part) => {
+      const [name, index] = part.split('[');
+      return index === undefined
+        ? `elements.${name}`
+        : `elements.${name}.items.${index.replace(/\]$/, '')}`;
+    })
+    .join('.');
+
 /**
  * Convert a dot-path string to form setValue path.
  *
- * Example: "PCFGoodsAddressHandover.PcfCO2eq" → "elements.PCFGoodsAddressHandover.elements.PcfCO2eq.value"
+ * Example: "Footprints[0].PcfCO2eq" → "elements.Footprints.items.0.elements.PcfCO2eq.value"
  */
 export function pathToFormPath(dotPath: string): string {
-  const parts = dotPath.split('.');
-  const formParts: string[] = ['elements'];
-
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-
-    // Handle array notation
-    if (part.includes('[')) {
-      const [name, indexStr] = part.split('[');
-      const index = indexStr.replace(']', '');
-      formParts.push(name, 'items', index);
-    } else {
-      formParts.push(part);
-      // Add 'elements' between nested collections, but not for the last part
-      if (i < parts.length - 1) {
-        formParts.push('elements');
-      }
-    }
-  }
-
-  // The final value is in the 'value' property
-  formParts.push('value');
-
-  return formParts.join('.');
+  return `${toElementPath(dotPath)}.value`;
 }
 
 /**
@@ -468,27 +423,7 @@ export function pathToFormPath(dotPath: string): string {
  * Example: "PCFActivities" → "elements.PCFActivities.items"
  */
 export function pathToFormItemsPath(dotPath: string): string {
-  const parts = dotPath.split('.');
-  const formParts: string[] = ['elements'];
-
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i];
-
-    if (part.includes('[')) {
-      const [name, indexStr] = part.split('[');
-      const index = indexStr.replace(']', '');
-      formParts.push(name, 'items', index);
-    } else {
-      formParts.push(part);
-      if (i < parts.length - 1) {
-        formParts.push('elements');
-      }
-    }
-  }
-
-  formParts.push('items');
-
-  return formParts.join('.');
+  return `${toElementPath(dotPath)}.items`;
 }
 
 /**

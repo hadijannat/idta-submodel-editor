@@ -1,0 +1,185 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 64af113..0694f26 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -1751,5 +1751,5 @@ namespace AasxServerDB
+             }
+-            if (SMEType == "Range")
++            if (SMEType is "Range" or "Prop")
+             {
+-                var rangeList = new List<string[]>();
++                var lexicalList = new List<string[]>();
+                 for (var i = 0; i < valueList.Count; i++)
+@@ -1758,7 +1758,7 @@ namespace AasxServerDB
+                     if (s.SValue != null)
+-                        rangeList.Add([s.SValue, s.Annotation ?? string.Empty]);
++                        lexicalList.Add([s.SValue, s.Annotation ?? string.Empty]);
+                     else if (i < list.Count)
+-                        rangeList.Add(list[i]);
++                        lexicalList.Add(list[i]);
+                 }
+-                list = rangeList;
++                list = lexicalList;
+             }
+@@ -1893,7 +1893,23 @@ namespace AasxServerDB
+                 case "Prop":
++                {
++                    string[]? row;
++                    if (oValue.TryGetValue("ValueType", out var vtRaw))
++                        row = value?.FirstOrDefault(v => v[1] == vtRaw);   // filtered row only
++                    else
++                    {
++                        // older DB fallback: prior Annotation (no migration promised)
++                        row = value?.FirstOrDefault();
++                        vtRaw = row?[1];
++                    }
++                    if (string.IsNullOrEmpty(vtRaw))
++                        throw new InvalidOperationException("Property requires a non-empty ValueType.");
++                    var vt = Serializer.DeserializeElement<DataTypeDefXsd>(vtRaw, true);
++                    if (Serializer.SerializeElement(vt) != vtRaw)
++                        throw new InvalidOperationException($"Invalid Property ValueType '{vtRaw}'.");
+                     sme = new AasCore.Aas3_1.Property(
+-                        value: value.First()[0],
+-                        valueType: Serializer.DeserializeElement<DataTypeDefXsd>(value.First()[1], true),
++                        value: row?[0],
++                        valueType: vt,
+                         valueId: Serializer.DeserializeElement<IReference>(oValue.ContainsKey("ValueId") ? oValue["ValueId"] : null));
+                     break;
++                }
+                 case "MLP":
+diff --git a/src/AasxServerDB/Entities/SMESet.cs b/src/AasxServerDB/Entities/SMESet.cs
+index 1fd7e24..cd1cc30 100644
+--- a/src/AasxServerDB/Entities/SMESet.cs
++++ b/src/AasxServerDB/Entities/SMESet.cs
+@@ -78,3 +78,3 @@ namespace AasxServerDB.Entities
+                 // Modified for the Supplier Studio receiver lab. Keep lexical bounds.
+-                if (SMEType == "Range")
++                if (SMEType is "Range" or "Prop")
+                     return CrudOperator.GetValue(this, db.ValueSets.Where(s => s.SMEId == Id).ToList())
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index d499053..94843d9 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -692,93 +692,2 @@ namespace AasxServerDB
+         };
+-        private static bool GetValueAndDataType(string value, DataTypeDefXsd dataType, out string tableDataType, out string sValue, out double nValue, out DateTime dtValue)
+-        {
+-            tableDataType = DataTypeToTable[dataType];
+-            sValue = string.Empty;
+-            dtValue = DateTime.MinValue;
+-            nValue = 0.0;
+-
+-            if (value.IsNullOrEmpty())
+-                return false;
+-
+-            // correct table type
+-            switch (tableDataType)
+-            {
+-                case "S":
+-                    sValue = value;
+-                    return true;
+-                case "N":
+-                    switch (dataType)
+-                    {
+-                        case DataTypeDefXsd.Boolean:
+-                            nValue = value.ToLower() == "false" ? 0 : 1;
+-                            break;
+-                        case DataTypeDefXsd.Byte:
+-                        case DataTypeDefXsd.Int:
+-                        case DataTypeDefXsd.Integer:
+-                        case DataTypeDefXsd.Long:
+-                        case DataTypeDefXsd.NegativeInteger:
+-                        case DataTypeDefXsd.NonNegativeInteger:
+-                        case DataTypeDefXsd.NonPositiveInteger:
+-                        case DataTypeDefXsd.PositiveInteger:
+-                        case DataTypeDefXsd.Short:
+-                        case DataTypeDefXsd.UnsignedByte:
+-                        case DataTypeDefXsd.UnsignedInt:
+-                        case DataTypeDefXsd.UnsignedLong:
+-                        case DataTypeDefXsd.UnsignedShort:
+-                            long iValue = 0;
+-                            if (Int64.TryParse(value, out iValue))
+-                            {
+-                                nValue = Convert.ToDouble(iValue);
+-                                return true;
+-                            }
+-                            return false;
+-                        case DataTypeDefXsd.Double:
+-                        case DataTypeDefXsd.Float:
+-                            if (Double.TryParse(value, NumberStyles.Any, CultureInfo.InvariantCulture, out nValue))
+-                                return true;
+-                            return false;
+-                        case DataTypeDefXsd.HexBinary:
+-                            //ToDo: Calculate Hex
+-                            throw new NotImplementedException();
+-                        default:
+-                            break;
+-                    }
+-                    break;
+-                case "DT":
+-                    switch (dataType)
+-                    {
+-                        case DataTypeDefXsd.Date:           //Will take zero for time
+-                        case DataTypeDefXsd.DateTime:
+-                            dtValue = TimeStamp.TimeStamp.StringToDateTime(value);
+-                            return true;
+-                        case DataTypeDefXsd.Time:
+-                            dtValue = TimeStamp.TimeStamp.StringToDateTime(value);
+-                            var minDate = DateTime.MinValue;
+-                            minDate.Add(TimeSpan.FromSeconds(dtValue.Second));
+-                            minDate.Add(TimeSpan.FromMinutes(dtValue.Minute));
+-                            minDate.Add(TimeSpan.FromHours(dtValue.Hour));
+-                            dtValue = minDate;
+-                            return true;
+-                    }
+-
+-                    break;
+-            }
+-
+-            // incorrect table type
+-            //if (Int64.TryParse(value, out iValue))
+-            //{
+-            //    tableDataType = "I";
+-            //    return true;
+-            //}
+-
+-            //if (Double.TryParse(value, out nValue))
+-            //{
+-            //    tableDataType = "D";
+-            //    return true;
+-            //}
+-
+-            //sValue = value;
+-            //tableDataType = "S";
+-            return false;
+-        }
+         private static ValueSet LexicalValue(DataTypeDefXsd type, string text, string annotation)
+@@ -846,17 +755,10 @@ namespace AasxServerDB
+
+-                GetValueAndDataType(prop.Value ?? string.Empty, prop.ValueType, out var tValue, out var sValue, out var nValue, out var dtValue);
+-                if (!tValue.IsNullOrEmpty())
+-                    smeDB.TValue = tValue;
+-                else
+-                    smeDB.TValue = "S";
++                // ValueType metadata is mandatory, even when there is no value
++                var vt = Serializer.SerializeElement(prop.ValueType);
++                smeDB.OValueSets.Add(new OValueSet { Attribute = "ValueType", Value = vt });
++                smeDB.TValue = prop.ValueType == DataTypeDefXsd.HexBinary ? "S" : DataTypeToTable[prop.ValueType];
+
+-                if (smeDB.TValue.Equals("S"))
+-                {
+-                    smeDB.ValueSets.Add(new ValueSet { SValue = sValue, Annotation = Serializer.SerializeElement(prop.ValueType) });
+-                    //smeDB?.SMSet?.ValueSets.Add(new ValueSet { SValue = sValue, Annotation = Serializer.SerializeElement(prop.ValueType) });
+-                }
+-                //else if (smeDB.TValue.Equals("I"))
+-                //    smeDB.IValueSets.Add(new IValueSet { Value = iValue, Annotation = Serializer.SerializeElement(prop.ValueType) });
+-                else if (smeDB.TValue.Equals("N"))
+-                    smeDB.ValueSets.Add(new ValueSet { NValue = nValue, Annotation = Serializer.SerializeElement(prop.ValueType) });
++                // null = no row (non-present); "" = explicit empty row with SValue ""
++                if (prop.Value != null)
++                    smeDB.ValueSets.Add(LexicalValue(prop.ValueType, prop.Value, vt));
+             }

@@ -226,3 +226,25 @@ def test_unavailable_buyer_guide_is_retried_only_in_a_new_batch(client, monkeypa
             assert outcome["report"]["issues"][0]["message"] == "Guide is unavailable."
     fresh = client.post(REVIEW + "?kind=batch", json={"rows": rows}).json()
     assert fresh["products"][0]["report"]["requirements"][1]["matches"] == 0
+
+
+def test_old_request_stays_readable_but_its_required_reader_still_blocks_delivery(client):
+    payload = supplier()
+    payload["buyer"].update(target="3.0", format="aasx-xml")
+    profile = payload["buyer"]
+    opened = open_v2(client, "request", compact(profile))
+    assert opened.status_code == 200 and opened.json() == profile
+    assert client.post("/api/studio/requirements/issue", json=profile).status_code == 422
+    sub = payload["environment"]["submodels"][0]
+    sub["submodelElements"].remove(field(sub, "CompanyLogo"))
+    report = submit(client, payload)
+    assert not report["ready"] and "data" not in report
+    assert any(
+        issue["group"] == "buyer"
+        and issue["severity"] == "error"
+        and "BaSyx" in issue["message"]
+        for issue in report["issues"]
+    )
+    assert report["reader"]["status"] == "unreadable"
+    payload["buyer"]["format"] = "aasx-json"
+    assert submit(client, payload)["ready"]

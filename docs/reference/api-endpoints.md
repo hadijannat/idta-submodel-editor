@@ -51,6 +51,7 @@ Buyer schema v2 defines a versioned set of requirements. The guide contract abov
 | `GET /api/studio/requirements/schema` | Read the JSON Schema for a v2 request. It describes the file structure, allowed operators and operand counts. |
 | `GET /api/studio/requirements/fields/{code}` | Use a code from `templates?guides=v6`. The response contains `guide`, `version`, `releaseHash`, `sourceSha256` and the ordered `fields` array. Works for quick starts and published plans. |
 | `POST /api/studio/requirements/validate` | Send a complete request as `application/json`. The service validates its structure, guide identities and field rules. A successful response contains the checked request. The service stores nothing. |
+| `POST /api/studio/requirements/issue` | The designer checks the same v2 request before download. This endpoint also refuses a required BaSyx 2.1 read of AAS 3.0 XML in AASX (422). Choose AASX with JSON or agree on AAS 3.1. Existing orders can still be opened and checked through `/requirements/validate`. Delivery still requires every check in the original order to pass. |
 
 To try a bilingual requirement on Digital Nameplate, run this example with Python 3 and a local server.
 
@@ -114,6 +115,10 @@ Send one `multipart/form-data` field named `file` to `POST /api/studio/open`. Ch
 Clients that display all v2 rules must add `buyerSchema=2` when opening a request, draft or delivery. Omitting this parameter keeps v1 behaviour and returns 422 if the file contains a v2 request. Both versions use the same 64 KiB limit for a standalone request. A restored draft carries no previous approval.
 
 The browser's **Find by local file** comparison stays on the device. Calling `/open` sends the file to the configured backend.
+
+### Map a finished product to a Catena-X part type
+
+`POST /api/studio/part-type` accepts one multipart file field `file`, an AASX up to 20 MiB or a JSON or XML file. The model itself may have up to 6 MiB. The query parameter `target` is `3.1` or `3.0` and applies to JSON. `language` picks the language of the name if the product states several. The answer holds the digest of the file, the `payload` of the released model or null, the reason for every unresolved value and every value left out. See [Catena-X part type](catena-x-part-type.md). Nothing is stored or sent on.
 
 ### Inspect a received delivery
 
@@ -274,7 +279,7 @@ explains which submodel is edited and what to check before sharing.
 | `POST /api/template-ops/validate` | Validate template data against schema constraints |
 | `POST /api/template-ops/schema-digest` | Compute schema digest |
 | `POST /api/template-ops/migrate-recipe` | Migrate Smart Mapper recipe |
-| `POST /api/template-ops/migrate-form` | Migrate saved form data |
+| `POST /api/template-ops/migrate-form` | [Preview a saved draft and check the exported result](../features/template-ops.md#api-contract) |
 | `POST /api/template-ops/check-mismatch` | Detect version/schema mismatch |
 
 ## Tools Registry

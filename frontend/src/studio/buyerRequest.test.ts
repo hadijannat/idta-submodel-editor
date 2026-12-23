@@ -147,6 +147,44 @@ describe('request and report agreement', () => {
     expect(() => assertEvaluation(buyer, report)).toThrow('inconsistent');
   });
 
+  it('sends the explicit-order writer profile on both the review and archive requests', async () => {
+    const writerProfile: NonNullable<Report['writerProfile']> = 'basyx-java-explicit-order';
+    const item = { ...draft('1'), buyer: profile() },
+      report: Report = { ...reviewed(), writerProfile, explicitOrderDefaults: 2 };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(report))
+      .mockResolvedValueOnce(
+        Response.json({ sha256: payloadDigest, fileSha256: report.sha256, data: 'e30=' })
+      );
+    vi.stubGlobal('fetch', fetch);
+    const result = await check(item, [item], undefined, writerProfile);
+    await buyerArchive(item, [item], result.sha256!, undefined, result.buyerSha256, writerProfile);
+    for (const [, init] of fetch.mock.calls)
+      expect(JSON.parse(init.body)).toMatchObject({ writerProfile });
+  });
+  it('rejects a ready review without the profile echo or a valid explicitOrderDefaults count', async () => {
+    const writerProfile: NonNullable<Report['writerProfile']> = 'basyx-java-explicit-order';
+    const item = { ...draft('1'), buyer: profile() },
+      report = reviewed();
+    expect(report.ready).toBe(true);
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    for (const change of [
+      { explicitOrderDefaults: 0 },
+      { writerProfile },
+      { writerProfile, explicitOrderDefaults: -1 },
+      { writerProfile, explicitOrderDefaults: 1.5 },
+      { writerProfile, explicitOrderDefaults: '2' },
+      { writerProfile, explicitOrderDefaults: null },
+    ]) {
+      fetch.mockResolvedValueOnce(Response.json({ ...report, ...change }));
+      await expect(check(item, [item], undefined, writerProfile)).rejects.toThrow(
+        'Writer profile mismatch'
+      );
+    }
+  });
+
   it('binds the checked buyer digest to a ZIP and refuses a substituted response', async () => {
     const item = { ...draft('1'), buyer: profile() },
       report = reviewed();

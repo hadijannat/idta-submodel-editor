@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { buyerArchive, check } from './api';
 import { bytes, filename, size } from './fileData';
 import { download, saveJson } from './downloads';
@@ -7,6 +7,7 @@ import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { formats } from './language';
 import { useText } from './locale';
 import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
+import { PartType } from './PartType';
 import { Problems } from './Problems';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import { buyerFeedback } from './buyerRequest';
@@ -23,6 +24,9 @@ import type {
 } from './types';
 import { ReviewHeading } from './ReviewHeading';
 import { ChangeList } from './ChangeList';
+import { standalone } from './runtime';
+
+const Meaning = lazy(() => import('../semantic/Meaning'));
 
 interface Props {
   catalogue?: Catalogue;
@@ -34,6 +38,8 @@ interface Props {
   mutate: Mutate;
   buyer: () => void;
   definitions: () => void;
+  /** Hand the checked file to the exchange. Absent if none is set up. */
+  exchange?: (file: { name: string; sha256: string; data: Uint8Array<ArrayBuffer> }) => void;
 }
 export default function Review({
   catalogue,
@@ -45,6 +51,7 @@ export default function Review({
   mutate,
   buyer,
   definitions,
+  exchange,
 }: Props) {
   const t = useText();
   const reviewRequest = useRef<AbortController | null>(null);
@@ -60,12 +67,16 @@ export default function Review({
   }>();
   const [error, setError] = useState('');
   const [run, setRun] = useState(0);
+  const [explicitOrder, setExplicitOrder] = useState<{ draft: Draft; on: boolean }>();
+  const explicit = explicitOrder?.draft === draft && explicitOrder.on;
   const report =
     checked?.draft === draft && checked.drafts === drafts && checked.run === run
       ? checked.report
       : undefined;
   const target = draft.buyer?.target ?? draft.target;
   const fmt = draft.buyer?.format ?? draft.format;
+  const profile =
+    explicit && fmt.startsWith('aasx-') ? ('basyx-java-explicit-order' as const) : undefined;
   const changes = useMemo(
     () => (draft.baseline ? diff(draft.baseline.fields, snapshot(draft)) : []),
     [draft]
@@ -79,7 +90,9 @@ export default function Review({
     setError('');
     setBundleError('');
     verifyCatalogue(drafts)
-      .then(() => check(draft, drafts, ctrl.signal))
+      .then(() =>
+        profile ? check(draft, drafts, ctrl.signal, profile) : check(draft, drafts, ctrl.signal)
+      )
       .then(async (result) => {
         if (!active) return;
         await verifyCatalogue(drafts);
@@ -96,10 +109,14 @@ export default function Review({
       active = false;
       ctrl.abort();
     };
-  }, [draft, drafts, run, verifyCatalogue, t]);
+  }, [draft, drafts, run, verifyCatalogue, t, profile]);
   const errors = report?.issues.filter((p) => p.severity === 'error') ?? [];
   const warnings = report?.issues.filter((p) => p.severity === 'warning') ?? [];
   const name = filename(draft.label) + '.' + fmt.split('-')[0];
+  const file = useMemo(
+    () => (report?.ready && report.data ? new File([bytes(report.data)], name) : undefined),
+    [report, name]
+  );
   const modelError = errors.some((e) => e.group === 'model');
   async function currentReview() {
     const controller = reviewRequest.current;
@@ -124,7 +141,9 @@ export default function Review({
       const targetName = bundle ? filename(draft.label) + '-delivery.zip' : name;
       if (!(await currentReview()) || signal.aborted) return;
       const content = bundle
-        ? await buyerArchive(draft, drafts, report.sha256, signal, report.buyerSha256)
+        ? profile
+          ? await buyerArchive(draft, drafts, report.sha256, signal, report.buyerSha256, profile)
+          : await buyerArchive(draft, drafts, report.sha256, signal, report.buyerSha256)
         : bytes(report.data);
       if (bundle && !(await currentReview())) return;
       if (signal.aborted) return;
@@ -228,6 +247,23 @@ export default function Review({
             : t('Buyer rules', 'Kundenregeln')}
         </button>
       </div>
+      {fmt.startsWith('aasx-') && (
+        <label className="check writerOption">
+          <input
+            type="checkbox"
+            checked={explicit}
+            disabled={saving}
+            onChange={(e) => {
+              setExplicitOrder({ draft, on: e.target.checked });
+              setRun((r) => r + 1);
+            }}
+          />
+          {t(
+            'BaSyx Java · Set omitted list order flags to true',
+            'BaSyx Java · Fehlende Angaben zur Listenreihenfolge auf „true“ setzen'
+          )}
+        </label>
+      )}
       {loading && (
         <Loading
           label={t(
@@ -303,6 +339,12 @@ export default function Review({
             />
           )}
           {errors.length > 0 && <Problems items={errors} fix={fix} />}
+          {/* The desktop app serves the Studio routes only. */}
+          {!standalone && (
+            <Suspense fallback={null}>
+              <Meaning environment={draft.environment} />
+            </Suspense>
+          )}
           <dl className="facts reviewFacts">
             <div>
               <dt>{t('Model check', 'Modellprüfung')}</dt>
@@ -364,6 +406,13 @@ export default function Review({
                     {report.parts.length === 1
                       ? t('file part', 'Dateiteil')
                       : t('file parts', 'Dateiteile')}
+                  </small>
+                )}
+                {report.writerProfile && (
+                  <small>
+                    BaSyx Java ·{' '}
+                    {t('Order flags made explicit', 'Explizit gesetzte Reihenfolge-Flags')} ·{' '}
+                    {report.explicitOrderDefaults}
                   </small>
                 )}
               </dd>
@@ -447,6 +496,15 @@ export default function Review({
               <div className="mono digest">SHA-256 · {report.sha256}</div>
             </div>
           )}
+          {file && (
+            <PartType
+              key={report.sha256}
+              file={file}
+              sha256={report.sha256!}
+              target={target}
+              name={filename(draft.label)}
+            />
+          )}
           {draft.example && (
             <span className="printOnly printSample">
               {t('Fictional example with test data.', 'Fiktives Beispiel mit Testdaten.')}
@@ -469,6 +527,15 @@ export default function Review({
                   'Der gespeicherte Bericht enthält private Quellhinweise und Änderungen.'
                 )}
           </small>
+          {report.ready && exchange && !draft.buyer && (
+            <Feedback
+              kind="hint"
+              message={t(
+                'To propose this file for exchange, apply the buyer request first.',
+                'Um diese Datei für den Austausch vorzuschlagen, zuerst die Kundenanfrage anwenden.'
+              )}
+            />
+          )}
           {saving && <Loading label={t('Preparing download…', 'Download vorbereiten…')} />}
           <Feedback message={bundleError} />
           <div className="actions wrap">
@@ -488,6 +555,20 @@ export default function Review({
               <button className="button light" disabled={saving} onClick={() => void submit(true)}>
                 <Icon name="inbox" />
                 {t('Buyer ZIP', 'Kunden-ZIP')}
+              </button>
+            )}
+            {report.ready && exchange && (
+              <button
+                className="button light"
+                disabled={saving || !draft.buyer}
+                onClick={async () => {
+                  const { data, sha256 } = report;
+                  if (data && sha256 && (await currentReview()))
+                    exchange({ name, sha256, data: bytes(data) });
+                }}
+              >
+                <Icon name="link" />
+                {t('Propose for exchange', 'Für Austausch vorschlagen')}
               </button>
             )}
             {report.ready ? (

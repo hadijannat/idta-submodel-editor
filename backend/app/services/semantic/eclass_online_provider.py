@@ -87,8 +87,19 @@ class EclassOnlineProvider:
         if cached:
             return cached
 
-        url = self._format_url(self._search_url, q=q, kind=kind, lang=lang, limit=limit, offset=offset)
-        payload = await self._request_json(url, params={"q": q, "kind": kind, "lang": lang, "limit": limit, "offset": offset})
+        url = self._format_url(
+            self._search_url, q=q, kind=kind, lang=lang, limit=limit, offset=offset
+        )
+        payload = await self._request_json(
+            url,
+            params={
+                "q": q,
+                "kind": kind,
+                "lang": lang,
+                "limit": limit,
+                "offset": offset,
+            },
+        )
 
         results, total = _parse_search_payload(payload, provider_id=self.id, lang=lang)
         self._search_cache.set(cache_key, (results, total))
@@ -172,7 +183,9 @@ class EclassOnlineProvider:
             return response.json()
 
 
-def _parse_search_payload(payload: object, provider_id: str, lang: str) -> tuple[list[SemanticEntry], int]:
+def _parse_search_payload(
+    payload: object, provider_id: str, lang: str
+) -> tuple[list[SemanticEntry], int]:
     if isinstance(payload, dict):
         results_raw = payload.get("results") or payload.get("items") or []
         total = payload.get("total") or len(results_raw)
@@ -187,7 +200,9 @@ def _parse_search_payload(payload: object, provider_id: str, lang: str) -> tuple
     return results, int(total)
 
 
-def _parse_resolve_payload(payload: object, provider_id: str, lang: str) -> SemanticEntry | None:
+def _parse_resolve_payload(
+    payload: object, provider_id: str, lang: str
+) -> SemanticEntry | None:
     if isinstance(payload, dict):
         entry_raw = payload.get("entry") or payload
         return _map_entry(entry_raw, provider_id, lang)

@@ -1,0 +1,45 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 45f4dbf..2096323 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -934,2 +934,4 @@ namespace AasxServerDB
+             swParents.Stop();
++            if (!loadIntoMemoryWithoutElements && submodel.SubmodelElements?.Count == 0)
++                submodel.SubmodelElements = null;
+             if (ReadDiag.Enabled)
+@@ -1450,2 +1452,27 @@ namespace AasxServerDB
+
++        // Null out empty OPTIONAL child lists after children are assembled, so they are omitted on serialization.
++        private static void NullEmptyChildLists(ISubmodelElement sme)
++        {
++            switch (sme)
++            {
++                case SubmodelElementList sml when sml.Value?.Count == 0:
++                    sml.Value = null;
++                    break;
++                case SubmodelElementCollection smc when smc.Value?.Count == 0:
++                    smc.Value = null;
++                    break;
++                case Entity ent when ent.Statements?.Count == 0:
++                    ent.Statements = null;
++                    break;
++                case AnnotatedRelationshipElement rela when rela.Annotations?.Count == 0:
++                    rela.Annotations = null;
++                    break;
++                case Operation op:
++                    if (op.InputVariables?.Count == 0) op.InputVariables = null;
++                    if (op.OutputVariables?.Count == 0) op.OutputVariables = null;
++                    if (op.InoutputVariables?.Count == 0) op.InoutputVariables = null;
++                    break;
++            }
++        }
++
+         private static void LoadSMERecursive(
+@@ -1523,2 +1550,3 @@ namespace AasxServerDB
+                             valuesBySme, objectValuesBySme, visited);
++                        NullEmptyChildLists(nextSME);
+                         break;

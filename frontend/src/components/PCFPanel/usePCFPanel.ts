@@ -3,7 +3,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { UseFormReturn } from 'react-hook-form';
+import { useWatch, type UseFormReturn } from 'react-hook-form';
 import type { SubmodelUISchema } from '../../types/ui-schema';
 import type { SubmodelFormData } from '../../types/aas-elements';
 import type {
@@ -128,6 +128,8 @@ interface UsePCFPanelReturn {
   setReferenceQuantity: (quantity: string) => void;
   /** Publication date */
   publicationDate: string;
+  /** Input type of the publication date, as in the form */
+  publicationDateType: string;
   /** Update publication date */
   setPublicationDate: (date: string) => void;
   /** Life cycle phase count for the active instance */
@@ -156,8 +158,7 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
   const { schema, form } = options;
 
   const [workspace, setWorkspace] = useState<PCFWorkspace>(DEFAULT_WORKSPACE);
-  const [activeInstanceIndex, setActiveInstanceIndex] = useState(0);
-  const [instanceCount, setInstanceCount] = useState(1);
+  const [chosenIndex, setActiveInstanceIndex] = useState(0);
   const [lifeCyclePhaseCount, setLifeCyclePhaseCount] = useState(0);
   const [validationResult, setValidationResult] =
     useState<PCFValidateResponse | null>(null);
@@ -176,6 +177,20 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
   );
 
   const instanceKind = instanceContainer?.kind ?? null;
+
+  // The form stays open beside the panel, so follow its list of footprints.
+  const instances: unknown = useWatch({
+    control: form.control,
+    name: pathToFormItemsPath(
+      instanceContainer?.path ?? ''
+    ) as unknown as FormGetValuesPath,
+    disabled: instanceKind !== 'list',
+  });
+  const instanceCount =
+    instanceKind !== 'list' ? 1 : Array.isArray(instances) ? instances.length : 0;
+  const activeInstanceIndex = Math.min(chosenIndex, Math.max(instanceCount - 1, 0));
+  // Forget a removed choice, or a footprint added later would become the chosen one.
+  if (chosenIndex !== activeInstanceIndex) setActiveInstanceIndex(activeInstanceIndex);
 
   const getFormValue = useCallback(
     (path: string): unknown =>
@@ -231,6 +246,11 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
     [resolveFieldPath]
   );
 
+  const publicationDateType =
+    instanceContainer?.itemSchema.elements?.find((element) =>
+      pcfFieldPaths.publicationDate?.endsWith(`.${element.idShort}`)
+    )?.inputType ?? 'date';
+
   useEffect(() => {
     let active = true;
     if (!schema) return () => undefined;
@@ -247,29 +267,6 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
       active = false;
     };
   }, [schema]);
-
-  useEffect(() => {
-    if (!instanceContainer) {
-      setInstanceCount(1);
-      setActiveInstanceIndex(0);
-      return;
-    }
-
-    if (instanceContainer.kind === 'list') {
-      const itemsPath = pathToFormItemsPath(instanceContainer.path);
-      const items = getFormValue(itemsPath);
-      const count = Array.isArray(items) ? items.length : 0;
-      setInstanceCount(count);
-      setActiveInstanceIndex((prev) => {
-        if (count === 0) return 0;
-        return Math.min(prev, count - 1);
-      });
-      return;
-    }
-
-    setInstanceCount(1);
-    setActiveInstanceIndex(0);
-  }, [getFormValue, instanceContainer]);
 
   useEffect(() => {
     const readValue = (path: string | null): string => {
@@ -294,7 +291,7 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
     } else {
       setLifeCyclePhaseCount(0);
     }
-  }, [getFormValue, pcfFieldPaths]);
+  }, [getFormValue, pcfFieldPaths, instances]);
 
   // Add a new activity
   const addActivity = useCallback((activity?: Partial<PCFActivity>) => {
@@ -419,6 +416,11 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
       return;
     }
 
+    if (instanceCount === 0) {
+      setError('Add a ProductCarbonFootprint instance in the form first');
+      return;
+    }
+
     const pcfPath = pcfFieldPaths.pcfCo2eq || findPcfCO2eqPath(schema);
     if (!pcfPath) {
       setError('Could not find PcfCO2eq field in schema');
@@ -432,7 +434,13 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
 
     const activityList = findPcfActivityList(schema);
     if (activityList) {
-      const itemsPath = pathToFormItemsPath(activityList.path);
+      // Activities inside a footprint belong to the chosen one, not the first.
+      const first = `${instanceContainer?.path}[0].`;
+      const itemsPath = pathToFormItemsPath(
+        activityList.path.startsWith(first)
+          ? `${instanceContainer?.path}[${activeInstanceIndex}].${activityList.path.slice(first.length)}`
+          : activityList.path
+      );
       const items = buildActivityListItems(
         workspace.activities,
         activityList.itemSchema
@@ -474,6 +482,9 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
     schema,
     setFormValue,
     pcfFieldPaths.pcfCo2eq,
+    instanceContainer,
+    instanceCount,
+    activeInstanceIndex,
   ]);
 
   const setReferenceUnit = useCallback(
@@ -604,6 +615,7 @@ export function usePCFPanel(options: UsePCFPanelOptions): UsePCFPanelReturn {
     referenceQuantity: workspace.referenceQuantity,
     setReferenceQuantity,
     publicationDate: workspace.publicationDate,
+    publicationDateType,
     setPublicationDate,
     lifeCyclePhaseCount,
     searchFactors,

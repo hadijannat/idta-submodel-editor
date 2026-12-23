@@ -1,9 +1,10 @@
-import { useContext, useMemo, useState } from 'react';
+import { lazy, Suspense, useContext, useMemo, useState } from 'react';
 import { FileField } from './FileField';
 import { countries, label, languageName } from './language';
 import { Language, useText } from './locale';
 import {
   append,
+  cite,
   children,
   codeOf,
   fields,
@@ -30,9 +31,12 @@ import {
   setQuantityUnit,
 } from './guided';
 import ProcessVariables from './ProcessVariables';
-import { Control, Feedback, Icon, Modal } from './ui';
+import { standalone } from './runtime';
+import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import guidance from './nameplate-guidance.json';
 import type { Catalogue, Draft, Element, GuideField, Mutate, Submodel } from './types';
+
+const ConceptLookup = lazy(() => import('../semantic/ConceptLookup'));
 
 const pages: Record<string, number> = guidance.pages;
 const notes: Record<string, string[]> = guidance.notes;
@@ -78,13 +82,25 @@ export function Help({
   el,
   template,
   code,
+  concepts,
+  onConcept,
   close,
 }: {
   el: Element;
   template?: Element;
   code?: string;
+  /** The definitions in this product. */
+  concepts?: object[];
+  /** Only for fields whose template leaves the concept open. */
+  onConcept?: (identifier: string) => void;
   close: () => void;
 }) {
+  const [lookingUp, setLookingUp] = useState(false);
+  const project = useMemo(() => ({ concepts: concepts ?? [] }), [concepts]);
+  const field = useMemo(
+    () => ({ elementType: el.modelType, valueType: el.valueType }),
+    [el.modelType, el.valueType]
+  );
   const locale = useContext(Language);
   const t = useText();
   const key = el.idShort || template?.idShort || el.modelType;
@@ -92,7 +108,12 @@ export function Help({
     el.description?.find((row) => row.language === locale)?.text || el.description?.[0]?.text;
   const example = template?.qualifiers?.find((q) => q.type === 'SMT/ExampleValue')?.value;
   return (
-    <Modal title={label(key, locale)} eyebrow={t('Field guide', 'Feldhilfe')} onClose={close}>
+    <Modal
+      title={label(key, locale)}
+      eyebrow={t('Field guide', 'Feldhilfe')}
+      onClose={close}
+      wide={lookingUp}
+    >
       {description && <p>{description}</p>}
       {code === '02034' && Array.isArray(materialHelp[key]) && <p>{t(...materialHelp[key])}</p>}
       {code === '02066' && key === 'comment' && (
@@ -168,6 +189,40 @@ export function Help({
           IDTA 02006 v4.0 · {t('page', 'Seite')} {pages[key]}
           <Icon name="external" size={15} />
         </a>
+      )}
+      {/* The desktop app serves the Studio routes only, so nothing could answer there. */}
+      {standalone ? null : lookingUp ? (
+        <Suspense fallback={<Loading label={t('Loading…', 'Wird geladen…')} />}>
+          {template?.semanticId && (
+            <p className="intro">
+              {t(
+                'The template sets the concept of this field, so it can be read here but not changed.',
+                'Die Vorlage legt das Konzept dieses Feldes fest. Es kann hier gelesen, aber nicht geändert werden.'
+              )}
+            </p>
+          )}
+          <ConceptLookup
+            project={project}
+            current={semantic(el)}
+            present={el.semanticId?.keys}
+            field={field}
+            onApply={
+              template?.semanticId || !onConcept
+                ? undefined
+                : (identifier) => {
+                    onConcept(identifier);
+                    close();
+                  }
+            }
+          />
+        </Suspense>
+      ) : (
+        <button type="button" className="textButton" onClick={() => setLookingUp(true)}>
+          <Icon name="search" size={15} />
+          {semantic(el)
+            ? t('Look up this concept', 'Konzept nachschlagen')
+            : t('Find a concept', 'Konzept suchen')}
+        </button>
       )}
     </Modal>
   );
@@ -455,7 +510,19 @@ function TreeRow(props: RowProps) {
   );
   if (el.modelType === 'Submodel') return <div className="stack gap-md">{content}</div>;
   const guideDialog = guide && (
-    <Help el={el} template={template} code={code} close={() => setGuide(false)} />
+    <Help
+      el={el}
+      template={template}
+      code={code}
+      concepts={draft.environment.conceptDescriptions}
+      onConcept={(identifier) =>
+        update(
+          (node) => cite(node, identifier),
+          t('Changed the concept of ', 'Konzept geändert für ') + title
+        )
+      }
+      close={() => setGuide(false)}
+    />
   );
   if (isGroup(el))
     return (
@@ -791,5 +858,13 @@ export function FieldGuide({
       draft.environment.submodels?.find((s) => codeOf(catalogue, s) === code),
       id
     ) ?? spec;
-  return el ? <Help el={el} template={spec} code={code} close={close} /> : null;
+  return el ? (
+    <Help
+      el={el}
+      template={spec}
+      code={code}
+      concepts={draft.environment.conceptDescriptions}
+      close={close}
+    />
+  ) : null;
 }

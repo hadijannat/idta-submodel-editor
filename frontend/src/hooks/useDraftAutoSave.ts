@@ -26,6 +26,7 @@ interface DraftData {
   timestamp: number;
   templateName: string;
   templateVersion?: string | null;
+  templateSha256?: string | null;
 }
 
 interface UseDraftAutoSaveOptions {
@@ -33,6 +34,7 @@ interface UseDraftAutoSaveOptions {
   templateName: string;
   /** Optional template version */
   templateVersion?: string | null;
+  templateSha256?: string | null;
   /** Whether auto-save is enabled */
   enabled?: boolean;
 }
@@ -53,7 +55,7 @@ interface UseDraftAutoSaveReturn {
 /**
  * Generate storage key for draft.
  */
-function getDraftKey(templateName: string, templateVersion?: string | null): string {
+export function getDraftKey(templateName: string, templateVersion?: string | null): string {
   const versionSuffix = templateVersion ? `@${templateVersion}` : '';
   return `${DRAFT_KEY_PREFIX}${templateName}${versionSuffix}`;
 }
@@ -80,7 +82,7 @@ export function useDraftAutoSave(
   form: UseFormReturn<SubmodelFormData>,
   options: UseDraftAutoSaveOptions
 ): UseDraftAutoSaveReturn {
-  const { templateName, templateVersion, enabled = true } = options;
+  const { templateName, templateVersion, templateSha256, enabled = true } = options;
   const draftKey = getDraftKey(templateName, templateVersion);
   const lastSaveRef = useRef<number>(0);
 
@@ -94,6 +96,7 @@ export function useDraftAutoSave(
       timestamp: Date.now(),
       templateName,
       templateVersion,
+      templateSha256,
     };
 
     try {
@@ -102,7 +105,7 @@ export function useDraftAutoSave(
     } catch (err) {
       console.warn('Failed to save draft:', err);
     }
-  }, [enabled, templateName, templateVersion, draftKey, form]);
+  }, [enabled, templateName, templateVersion, templateSha256, draftKey, form]);
 
   // Check if draft exists
   const hasDraft = useCallback(async (): Promise<boolean> => {

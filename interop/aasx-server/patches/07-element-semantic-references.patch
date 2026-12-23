@@ -1,0 +1,28 @@
+Local-Patch: AasxServerDB
+Modified by the Supplier Studio project for isolated receiver tests.
+Upstream: Eclipse AASX Server, b092dbed87d6dcb38a77d9b972d49f270e3bc0a9 (Apache-2.0)
+
+diff --git a/src/AasxServerDB/CrudOperator.cs b/src/AasxServerDB/CrudOperator.cs
+index 99c5f02..6d88ae2 100644
+--- a/src/AasxServerDB/CrudOperator.cs
++++ b/src/AasxServerDB/CrudOperator.cs
+@@ -2041,3 +2041,8 @@ namespace AasxServerDB
+             sme.Extensions = Serializer.DeserializeList<IExtension>(smeSet.Extensions);
+-            sme.SemanticId = !smeSet.SemanticId.IsNullOrEmpty() ? new Reference(ReferenceTypes.ExternalReference, new List<IKey>() { new AasCore.Aas3_1.Key(KeyTypes.GlobalReference, smeSet.SemanticId) }) : null;
++            var semJson = oValue != null && oValue.TryGetValue("SemanticReference", out var semRaw) ? semRaw : null;
++            var semRef = semJson.IsNullOrEmpty() ? null : Serializer.DeserializeElement<IReference>(semJson)
++                ?? throw new InvalidOperationException($"Invalid SemanticReference for SME {smeSet.Id}.");
++            if (semRef?.GetAsIdentifier() != (smeSet.SemanticId.IsNullOrEmpty() ? null : smeSet.SemanticId))
++                throw new InvalidOperationException($"SemanticReference/SemanticId mismatch or missing metadata for SME {smeSet.Id}.");
++            sme.SemanticId = semRef;
+             sme.SupplementalSemanticIds = Serializer.DeserializeList<IReference>(smeSet.SupplementalSemanticIds);
+diff --git a/src/AasxServerDB/VisitorAASX.cs b/src/AasxServerDB/VisitorAASX.cs
+index f95a467..616c852 100644
+--- a/src/AasxServerDB/VisitorAASX.cs
++++ b/src/AasxServerDB/VisitorAASX.cs
+@@ -736,2 +736,5 @@ namespace AasxServerDB
+
++            if (sme.SemanticId != null)
++                smeDB.OValueSets.Add(new OValueSet { Attribute = "SemanticReference", Value = Serializer.SerializeElement<IReference>(sme.SemanticId) });
++
+             if (sme is RelationshipElement rel)

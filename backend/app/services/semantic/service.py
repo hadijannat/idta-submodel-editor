@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 """Semantic lookup service coordinating multiple providers."""
 
 from __future__ import annotations
@@ -20,6 +21,11 @@ from app.services.semantic.eclass_online_provider import EclassOnlineProvider
 from app.services.semantic.errors import SemanticRateLimitError
 
 
+DEMO_PROVIDER_ID = "demo"
+ONLINE_PROVIDER_ID = "eclass_online"
+SQLITE_SUFFIXES = (".sqlite", ".db", ".sqlite3")
+
+
 class SemanticService:
     """Facade for semantic provider search/resolve/apply-preview."""
 
@@ -27,21 +33,27 @@ class SemanticService:
         settings = get_settings()
 
         base_dir = Path(__file__).resolve().parent
-        sample_dir = base_dir / "data"
+        demo_path = base_dir / "data" / "demo.json"
 
         eclass_path = settings.eclass_index_path
         iec_path = settings.iec_cdd_index_path
 
         enabled = settings.semantic_enabled
         self._providers: dict[str, SemanticProvider] = {
-            "eclass_online": EclassOnlineProvider(
+            ONLINE_PROVIDER_ID: EclassOnlineProvider(
                 base_url=settings.eclass_api_base,
                 search_url=settings.eclass_search_url,
                 resolve_url=settings.eclass_resolve_url,
                 cert_path=settings.eclass_cert_path,
                 key_path=settings.eclass_key_path,
                 cert_password=settings.eclass_cert_password,
-                enabled=enabled and settings.semantic_eclass_online_enabled,
+                enabled=(
+                    enabled
+                    and settings.semantic_eclass_online_enabled
+                    and settings.env == "development"
+                    and settings.semantic_demo_enabled
+                    and not settings.oidc_enabled
+                ),
                 cache_ttl_seconds=settings.semantic_cache_ttl_seconds,
                 cache_max_entries=settings.semantic_cache_max_entries,
                 search_rate_limit=settings.semantic_search_rate_limit_per_min,
@@ -51,17 +63,23 @@ class SemanticService:
                 provider_id="eclass_offline",
                 label="ECLASS (offline index)",
                 path=eclass_path,
-                fallback=sample_dir / "eclass_sample.json",
                 enabled=enabled and settings.semantic_eclass_offline_enabled,
             ),
             "iec_cdd_offline": _build_provider(
                 provider_id="iec_cdd_offline",
                 label="IEC CDD (offline index)",
                 path=iec_path,
-                fallback=sample_dir / "iec_cdd_sample.json",
                 enabled=enabled and settings.semantic_iec_cdd_offline_enabled,
             ),
         }
+
+        if enabled and settings.env == "development" and settings.semantic_demo_enabled:
+            self._providers[DEMO_PROVIDER_ID] = OfflineSemanticProvider(
+                provider_id=DEMO_PROVIDER_ID,
+                label="Fictional examples · demo only",
+                data_path=demo_path,
+                enabled=True,
+            )
 
         self._prefer_iri = settings.semantic_prefer_iri
 
@@ -75,6 +93,7 @@ class SemanticService:
                     label=provider.label,
                     status=status,  # type: ignore[arg-type]
                     reason=reason,
+                    demo=provider.id == DEMO_PROVIDER_ID,
                 )
             )
         return info
@@ -185,33 +204,31 @@ class SemanticService:
         if provider:
             selected = self._providers.get(provider)
             return [selected] if selected else []
-        return list(self._providers.values())
+        # A web service may charge for each request, so it only answers when a person
+        # names it. Fictional examples never mix with real entries.
+        return [
+            prov
+            for pid, prov in self._providers.items()
+            if pid not in (DEMO_PROVIDER_ID, ONLINE_PROVIDER_ID)
+        ]
 
 
 def _build_provider(
     provider_id: str,
     label: str,
     path: Path,
-    fallback: Path,
     enabled: bool,
 ) -> SemanticProvider:
-    if path and path.suffix.lower() == ".sqlite" and path.exists():
+    if path and path.suffix.lower() in SQLITE_SUFFIXES:
         return SQLiteSemanticProvider(
             provider_id=provider_id,
             label=label,
             db_path=path,
             enabled=enabled,
         )
-    if path and path.exists() and path.suffix.lower() in (".json", ".csv"):
-        return OfflineSemanticProvider(
-            provider_id=provider_id,
-            label=label,
-            data_path=path,
-            enabled=enabled,
-        )
     return OfflineSemanticProvider(
         provider_id=provider_id,
         label=label,
-        data_path=fallback,
+        data_path=path,
         enabled=enabled,
     )

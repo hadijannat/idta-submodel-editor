@@ -5,6 +5,7 @@
  * for dynamic tool loading and rendering.
  */
 
+import type { ApplyMigration } from '../hooks/useDraftRevisions';
 import type { UseFormReturn } from 'react-hook-form';
 import type { SubmodelUISchema } from '../types/ui-schema';
 import type { SubmodelFormData } from '../types/aas-elements';
@@ -110,6 +111,7 @@ export interface ToolComponentProps {
   form: UseFormReturn<SubmodelFormData>;
   /** Parsed UI schema for the template */
   schema: SubmodelUISchema | null;
+  onApplyMigration?: ApplyMigration;
   /** Callback when the tool step is complete */
   onComplete?: () => void;
   /** Callback to navigate to a different step */

@@ -38,6 +38,28 @@ jobs:
       artifact_name: e2e-core-report
       playwright_install_args: --with-deps chromium
 
+  # Runs with a simulated worker. The exchange itself is qualified by qualify_studio.py.
+  e2e-exchange:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.profile == 'default')
+    uses: ./.github/workflows/_e2e-runner.yml
+    secrets: inherit
+    with:
+      # The runner builds for a server on port 8000. This suite serves the pages itself.
+      test_command: VITE_API_URL= npm run build && npx playwright test -c playwright.exchange.config.ts
+      artifact_name: e2e-exchange-report
+      playwright_install_args: --with-deps chromium
+
+  # Licensed dictionaries in both editors, with invented releases.
+  e2e-dictionaries:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.profile == 'default')
+    uses: ./.github/workflows/_e2e-runner.yml
+    secrets: inherit
+    with:
+      # The runner builds for a server on port 8000. This suite serves the pages itself.
+      test_command: VITE_API_URL= npm run build && npx playwright test -c playwright.dictionaries.config.ts
+      artifact_name: e2e-dictionaries-report
+      playwright_install_args: --with-deps chromium
+
   e2e-magic-import:
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.profile == 'magic-import'
     uses: ./.github/workflows/_e2e-runner.yml

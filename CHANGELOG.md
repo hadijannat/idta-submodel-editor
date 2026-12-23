@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Supplier exchanges can give access until a fixed time. The supplier's connector then refuses offers, contracts, transfers and downloads. [Terms of access](docs/features/supplier-exchange.md#terms-of-access)
+- A product with a type identifier can be passed on as a [Catena-X part type](docs/reference/catena-x-part-type.md). The review in Supplier Studio shows it, names the values of the asset and its elements that the model cannot hold, and saves the file. This is no claim of Catena-X compliance
+- Supplier and buyer each run [their own exchange worker](docs/reference/exchange-worker.md) with its own settings, keys, records and connector. It goes on with open contracts after a restart of a connector that has a database. The buyer's inspection runs as a separate program
+- Supplier exchanges can keep their records in PostgreSQL. A command saves and restores database and files. It can keep a series of backups for a timer and fails when the newest one is too old. `/metrics` shows whether steps wait. [Operating an exchange](docs/reference/exchange-operations.md)
+- [Licensed ECLASS and IEC CDD releases](docs/features/semantic-lookup.md) can be searched, compared and cited in Supplier Studio and the Classic Editor. Only the identifier enters the product
+- [Offline buyer inspection](docs/reference/offline-inspection.md) as a private Python wheel. `idta-smt inspect` uses the same original-order checks as Supplier Studio and ships the pinned guides and an outcome schema.
+- [Signed releases](docs/reference/releasing.md) for the backend and frontend include source, checksums, SPDX inventories and build provenance. The recipient checks both images and the complete download against a trusted tag and commit.
+- `VERSION` drives the runtime version, frontend, packaging and deployment examples. CI checks the copies on every pull request.
 - Forms show the requirements of the template: enumerations as dropdowns, allowed ranges, patterns, required languages, either/or groups, value formats, definitions and specification notes
 - Format standards named in the specification text (ISO 3166-1, ISO 639, ISO 4217, ISO 8601, IEC 61406, RFC 2046 …) are recognised and checked as warnings
 - Notes, examples and page references from the specification PDF are added to the fields
@@ -21,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repeatable Supplier Studio benchmarks and read-back comparisons with fictional products (`backend/scripts/studio_benchmark.py`, `backend/scripts/studio_interop.py`, `npm run bench:studio`). Receiver probes are opt-in
 
 ### Fixed
+- The carbon footprint panel reads and writes the chosen footprint in the list. Before, its values for CO2, unit, quantity and publication date were missing in the form and in the export. It no longer applies a result when the list has no footprint
+- On narrow screens the header of Supplier Studio fits again when the exchange is switched on
 - The optional Kubernetes dataspace component keeps the existing editor selectors and Service prefixes, starts the registry and connector with their database roles, and runs its own queue, worker and scheduler. Render checks reject unknown hosts, wrong namespaces and incorrect ports.
 - The oldest release of a template was loaded instead of the newest
 - Only the first part of multi-part templates could be opened

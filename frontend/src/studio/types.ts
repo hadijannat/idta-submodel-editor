@@ -1,4 +1,7 @@
+import type { Locale } from '../shared/locale';
 import clientRelease from './clientRelease.json';
+
+export type { Locale };
 
 export type QuickCode = keyof typeof clientRelease.quickStarts;
 export const guideCodes: readonly QuickCode[] = Object.keys(
@@ -6,7 +9,6 @@ export const guideCodes: readonly QuickCode[] = Object.keys(
 ) as QuickCode[];
 export type PublishedCode = `${string}@${string}`;
 export type Code = QuickCode | PublishedCode;
-export type Locale = 'en' | 'de';
 export type Format = 'aasx-json' | 'aasx-xml' | 'json' | 'xml';
 export type Target = '3.1' | '3.0';
 export type Rule =
@@ -35,13 +37,7 @@ export interface BasicBuyer extends PackageTerms {
   schemaVersion: 1;
 }
 export type Operator =
-  | 'present'
-  | 'https'
-  | 'equals'
-  | 'oneOf'
-  | 'between'
-  | 'mediaTypes'
-  | 'languages';
+  'present' | 'https' | 'equals' | 'oneOf' | 'between' | 'mediaTypes' | 'languages';
 // A compact read-only projection of an exact installed guide. Field paths
 // are opaque identifiers. Only the server interprets bindings in an AAS.
 export interface BuyerField {
@@ -165,6 +161,8 @@ export interface Shell {
   assetInformation: {
     assetKind: string;
     globalAssetId?: string;
+    /** The identifier of the product type that this unit belongs to. */
+    assetType?: string;
     defaultThumbnail?: { path: string; contentType?: string };
   };
   modelType: 'AssetAdministrationShell';
@@ -339,6 +337,8 @@ export type RestoredDraft = Pick<
 > & { backupSha256: string };
 export interface Report {
   ready: boolean;
+  writerProfile?: 'basyx-java-explicit-order';
+  explicitOrderDefaults?: number;
   format: Format;
   target: Target;
   buyer: Buyer | null;
@@ -372,6 +372,19 @@ export interface Report {
   size?: number;
   data?: string;
 }
+/** What the server makes of a finished file for CX-0126, and what it leaves out. */
+export interface PartType {
+  sha256: string;
+  standard: string;
+  semanticId: string;
+  payload: Record<string, unknown> | null;
+  values: Partial<Record<PartTypeField, string>>;
+  languages: string[];
+  mapped: { target: PartTypeField; path: string; semanticId: string }[];
+  unresolved: { target: PartTypeField; reason: string }[];
+  notCarried: { path: string; name: string; language?: string }[];
+}
+export type PartTypeField = 'globalAssetId' | 'manufacturerPartId' | 'nameAtManufacturer';
 interface FileDigest {
   sha256: string;
   size: number;

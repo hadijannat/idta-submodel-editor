@@ -72,11 +72,14 @@ export function detectPassportType(schema: SubmodelUISchema | null): PassportCar
     return 'generic';
   }
 
+  if (schema.validationProfile?.number === '02023') return 'pcf';
+
   const semanticCandidates = [schema.semanticId, schema.submodelId].filter(
     (value): value is string => !!value
   );
 
   for (const pattern of CARD_PATTERNS) {
+    if (pattern.type === 'pcf' && schema.validationProfile) continue;
     // Check semanticId
     for (const semanticId of semanticCandidates) {
       for (const regex of pattern.semanticIdPatterns) {

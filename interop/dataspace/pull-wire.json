@@ -1,0 +1,136 @@
+{
+  "agreement": {
+    "agreementId": "3a73e36a-e6cf-4b45-a700-2fb030d08f8c",
+    "buyerAgreementId": "b68bdc02-420f-4ab9-8aec-c8af54104033",
+    "supplierAgreementId": "6ef1e8f9-1bd1-4fea-8aaf-866c492bf135",
+    "buyerNegotiationId": "3865385b-f166-4498-9505-4b0c36815bde",
+    "supplierNegotiationId": "016d376f-db71-4f4c-b955-37e855486970",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "offerId": "b2ZmZXItZDFiYWNkZTkxODkwMzU3NThhYTJiMTEzODg1NWYyN2QyYWFkN2M2OGYyYjQwNTk2NWZmNmE4NTMxMDQ0ZjBhNw==:c3R1ZGlvLWQxYmFjZGU5MTg5MDM1NzU4YWEyYjExMzg4NTVmMjdkMmFhZDdjNjhmMmI0MDU5NjVmZjZhODUzMTA0NGYwYTc=:ODFmN2EwNDctMDZlNS00N2U2LWJmZWEtY2I5MDE4ZDYzYjE3",
+    "contractSigningDate": 1797803274,
+    "policy": {
+      "@type": "odrl:Agreement",
+      "odrl:permission": {
+        "odrl:action": {
+          "@id": "odrl:use"
+        },
+        "odrl:constraint": {
+          "odrl:leftOperand": {
+            "@id": "urn:studio:recipient"
+          },
+          "odrl:operator": {
+            "@id": "odrl:eq"
+          },
+          "odrl:rightOperand": "buyer"
+        }
+      },
+      "odrl:prohibition": [],
+      "odrl:obligation": [],
+      "odrl:assignee": "buyer",
+      "odrl:assigner": "supplier",
+      "odrl:target": {
+        "@id": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7"
+      }
+    }
+  },
+  "buyer": {
+    "@id": "bb70247f-a450-4f3a-9409-29da9d030392",
+    "@type": "edc:TransferProcess",
+    "state": "STARTED",
+    "stateTimestamp": 1797803891305,
+    "type": "CONSUMER",
+    "callbackAddresses": [],
+    "correlationId": "f8098928-edde-4f62-a5d4-749312fca697",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "contractId": "b68bdc02-420f-4ab9-8aec-c8af54104033",
+    "transferType": "HttpData-PULL",
+    "dataDestination": {
+      "@type": "edc:DataAddress",
+      "type": "https://w3id.org/idsa/v4.1/HTTP",
+      "endpoint": "http://supplier:8185/public",
+      "authType": "bearer",
+      "endpointType": "https://w3id.org/idsa/v4.1/HTTP",
+      "authorization": "PLACEHOLDER"
+    },
+    "dataplaneMetadata": {
+      "@type": "DataplaneMetadata"
+    },
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "supplier": {
+    "@id": "f8098928-edde-4f62-a5d4-749312fca697",
+    "@type": "edc:TransferProcess",
+    "state": "STARTED",
+    "stateTimestamp": 1797803891255,
+    "type": "PROVIDER",
+    "callbackAddresses": [],
+    "correlationId": "bb70247f-a450-4f3a-9409-29da9d030392",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "contractId": "6ef1e8f9-1bd1-4fea-8aaf-866c492bf135",
+    "transferType": "HttpData-PULL",
+    "dataDestination": {
+      "@type": "edc:DataAddress",
+      "type": "https://w3id.org/idsa/v4.1/HTTP",
+      "endpoint": "http://supplier:8185/public",
+      "authType": "bearer",
+      "endpointType": "https://w3id.org/idsa/v4.1/HTTP",
+      "authorization": "PLACEHOLDER"
+    },
+    "dataplaneMetadata": {
+      "@type": "DataplaneMetadata"
+    },
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "edr": {
+    "@type": "edc:DataAddress",
+    "type": "https://w3id.org/idsa/v4.1/HTTP",
+    "endpoint": "http://supplier:8185/public",
+    "authType": "bearer",
+    "endpointType": "https://w3id.org/idsa/v4.1/HTTP",
+    "authorization": "PLACEHOLDER",
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  },
+  "entry": {
+    "@id": "bb70247f-a450-4f3a-9409-29da9d030392",
+    "@type": "EndpointDataReferenceEntry",
+    "providerId": "supplier",
+    "assetId": "studio-d1bacde9189035758aa2b1138855f27d2aad7c68f2b405965ff6a8531044f0a7",
+    "agreementId": "b68bdc02-420f-4ab9-8aec-c8af54104033",
+    "transferProcessId": "bb70247f-a450-4f3a-9409-29da9d030392",
+    "createdAt": 1797803891308,
+    "contractNegotiationId": "3865385b-f166-4498-9505-4b0c36815bde",
+    "@context": [
+      "https://w3id.org/dspace/2025/1/context.jsonld",
+      "https://w3id.org/edc/dspace/v0.0.1",
+      {
+        "@vocab": "https://w3id.org/edc/v0.0.1/ns/",
+        "edc": "https://w3id.org/edc/v0.0.1/ns/",
+        "odrl": "http://www.w3.org/ns/odrl/2/"
+      }
+    ]
+  }
+}

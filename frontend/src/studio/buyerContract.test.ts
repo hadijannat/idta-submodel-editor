@@ -24,6 +24,22 @@ describe('buyer contract boundaries', () => {
     }
   );
 
+  for (const target of ['3.0', '3.1'] as const) {
+    for (const format of ['aasx-json', 'aasx-xml', 'json', 'xml'] as const) {
+      it.each([true, false])(
+        'checks issuance for ' + target + ' ' + format + ' with reader=%s',
+        (reader) => {
+          const message = packageProblem(
+            { ...profile(), target, format, require: reader ? ['reader'] : [] },
+            english
+          );
+          const supported = format === 'aasx-json' || (target === '3.1' && format === 'aasx-xml');
+          expect(!message).toBe(!reader || supported);
+        }
+      );
+    }
+  }
+
   it('retains the file versions and package language limits', () => {
     expect(clientRelease.buyer.legacyVersion).toBe(1);
     expect(clientRelease.buyer.schemaVersion).toBe(2);
@@ -104,6 +120,7 @@ describe('buyer contract boundaries', () => {
     const signal = new AbortController().signal;
     const file = () => new File([JSON.stringify(buyer)], 'order.json');
     await validateBuyer(buyer, signal);
+    expect(send.mock.calls[0][0]).toContain('/requirements/issue');
     await upload(file(), 'request');
     expect(send.mock.calls[1][0]).toContain('purpose=request&buyerSchema=2');
     rule.note += 'x';

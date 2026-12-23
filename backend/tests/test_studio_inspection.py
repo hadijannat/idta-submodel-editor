@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.studio import delivery, handoff, inspection, reader
+from app.services.studio import delivery, inspection, reader, received as receipt_archive
 from app.services.studio.models import catalogue, compact, field, issue, nodes
 from app.services.studio.package import Part, archive
 from app.services.studio.safety import digest
@@ -146,7 +146,7 @@ def test_nested_product_digest_is_computed_once_and_reused(client, monkeypatch):
         return digest(raw)
 
     monkeypatch.setattr(inspection, "digest", record)
-    monkeypatch.setattr(handoff, "digest", record)
+    monkeypatch.setattr(receipt_archive, "digest", record)
     result = receive(client, data["buyer"], binary, "delivery.zip")
     assert result["passed"] and seen == [result["sha256"]] == [digest(product)]
 

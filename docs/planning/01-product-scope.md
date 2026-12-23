@@ -8,9 +8,10 @@ Status: draft for maintainer review.
 > template in a browser, with public proof that every published template passes
 > through it into a conformant file.
 
-The editor competes on template fidelity, not on breadth. Other tools host,
-publish and visualise Asset Administration Shells. This one makes sure the
-submodel is right before it gets there.
+The editor prepares and checks submodels. For partners who use a dataspace,
+the target is an optional Supplier Studio workflow from reviewed revision to
+independent buyer receipt. The product owner retained this capability on
+20 December 2026. External exchange awaits qualification.
 
 ## Users
 
@@ -31,9 +32,9 @@ submodel is right before it gets there.
 5. Reopen that file later, change it, export again.
 6. Carry the data forward when the template gets a new release.
 
-Steps 1 to 4 work today for JSON export on most templates, not all: in the
-baseline 70 of 74 templates exported and 63 of those 70 passed the conformance
-check. Steps 5 and 6 do not work; see document 2.
+In the November baseline, 70 of 74 templates exported and 63 of those 70
+passed the conformance check. The audit found gaps in steps 5 and 6. The
+December draft migration changes require a separate release assessment.
 
 ## In scope
 
@@ -44,7 +45,10 @@ check. Steps 5 and 6 do not work; see document 2.
 - Template release diff and migration of filled data.
 - Filling many instances of one template from a spreadsheet.
 - A library, a command-line interface and an HTTP API for the same functions.
-- Upload of a finished submodel to an AAS repository through the Part 2 API.
+- Upload and read-back through the AAS Part 2 API.
+- Dataspace integration, Policy Builder and an isolated Classic sandbox.
+- Optional shared exchange under the [DS0–DS6 plan](08-dataspace-qualification.md)
+  with named partners, controlled withdrawal and independent buyer evidence.
 
 ## Non-goals
 
@@ -53,11 +57,17 @@ check. Steps 5 and 6 do not work; see document 2.
 | AAS repository, registry or discovery service | BaSyx, FA³ST, Mnestix |
 | Viewing and browsing shells | BaSyx AAS Web UI, Mnestix Browser |
 | Authoring new submodel templates | AASX Package Explorer |
-| Catena-X participation: connector, identity, certified data exchange | Tractus-X Industry Core Hub, a certified connector |
+| Operating a connector network, issuing participant identities or certifying a solution | Customer or managed infrastructure, credential issuers and the applicable ecosystem assessment process |
 | Digital Product Passport platform: identifiers, data carriers, hosting, access rights | A DPP platform; the editor supplies the submodels |
 | Verified product carbon footprints | An LCA tool with licensed data and verification |
 | SAMM aspect model tooling | ESMF SDK |
 | Multi-tenant SaaS | Out of scope; the tool is self-hosted for one team |
+
+## ECLASS and IEC CDD
+
+The scope includes ECLASS and IEC CDD alongside the dataspace track. DS0–DS6 remain in scope, and the Policy Builder and isolated sandbox are retained. Studio and the Classic Editor share one semantic service. Licensed releases are imported offline into a private per-organisation store. Online resolution is optional, disabled by default and depends on organisation credentials. Live ECLASS credentials and a direct IEC API remain unverified. No authoritative release or live access has been tested.
+
+See the [dictionary qualification plan](10-dictionary-qualification.md).
 
 ## Status labels
 
@@ -90,7 +100,7 @@ document proposes. The step to reach it is in document 2 or 5.
 | Semantic Lookup | Six sample entries | Sample data | Index builder repaired |
 | PCF calculator | Arithmetic on 21 sample factors | Experimental, named "PCF entry aid" | Export gate narrowed; factors with open licence only |
 | Magic Import | Does not run through the API | Experimental | Runs in process without a worker; measured accuracy published |
-| Dataspace publishing, Policy Builder | Publish path not connected | Removed; replaced by repository upload | ADR-006 |
+| Dataspace integration, Policy Builder and sandbox | Classic sandbox and selected management operations | Retained, Experimental today. Qualify optional Studio exchange per named profile | ADR-006 and [DS0–DS6](08-dataspace-qualification.md) |
 | DPP Builder | Placeholder | Removed | Returns only on IDTA 02099-1 and 02035 |
 | SAMM converter | Fails on 65 of 66 templates | Removed | ADR-006 |
 | Template Knowledge Index | Not buildable | Removed | — |
@@ -111,8 +121,8 @@ test or the conformance table backs it. In particular:
 
 ## Open decisions for the maintainer
 
-1. Accept or change the proposed target of each feature above.
-2. Remove dataspace publishing from this repository, or keep it behind a flag as
-   an Experimental demonstration.
+1. Review the remaining proposed targets, including SAMM separately.
+2. Select the first exchange profile, provider, operator and funding at DS0.
+   Retention of the workflow, Policy Builder and sandbox is settled.
 3. Keep one repository for the product. Several related repositories under the
    same account currently split search visibility.

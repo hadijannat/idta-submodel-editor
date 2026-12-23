@@ -33,6 +33,7 @@ from .product_checks import (
     read_product,
 )
 from .safety import MAX_MODEL, MAX_TOTAL, StudioError, b64, digest
+from .writer_profiles import prepare_for_writer
 
 
 def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
@@ -152,6 +153,16 @@ def review(
     )[:150]
     if any(p["severity"] == "error" for p in problems):
         return report, None
+    profile = payload.get("writerProfile")
+    derived, count = prepare_for_writer(obj, profile, fmt)
+    if profile is not None:
+        report["writerProfile"] = profile
+        report["explicitOrderDefaults"] = count
+    if count and verify_model(derived, target):
+        raise StudioError(
+            "The writer profile produced an invalid model. Download was blocked."
+        )
+    obj = derived
     serialized = serialize(obj, encoding, target)
     data = pack(serialized, encoding, parts) if shell_format else serialized
     if len(data) > MAX_TOTAL:
@@ -182,6 +193,11 @@ def review(
 
 
 def batch(payload: dict, peers: set[str], check_connection: Callable[[], None]) -> dict:
+    if "writerProfile" in payload:
+        raise StudioError(
+            "A batch cannot set one writer profile for every row. "
+            "Set writerProfile on each row instead."
+        )
     rows = payload.get("rows")
     if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
         raise StudioError("Select between one and 100 products.")

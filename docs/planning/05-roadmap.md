@@ -1,7 +1,9 @@
 # 5. Roadmap and Release Plan
 
-Status: draft for maintainer review. Dates are proposals for one maintainer and
-move with capacity; the order does not.
+**Status.** The original core dates below were proposals for one maintainer.
+They are planning history, not release claims. The optional exchange programme
+has a separate team assumption and explicit dependencies. Dataspace retention
+was decided on 20 December 2026.
 
 ## Principles
 
@@ -84,14 +86,41 @@ diff recognises renamed and moved elements), OPS-2 to OPS-4. Decisions: ADR-006,
 
 - Core library on PyPI, command-line tool, CI action.
 - Versioned form schema with its own specification page.
-- Upload to an AAS repository through the Part 2 API.
+- Upload and read back through the AAS Part 2 API. This supplies one
+  prerequisite for the separate exchange gates.
 - One row per submodel from a spreadsheet, with batch export.
 - Login in the interface and authentication on every data operation.
 
 Exit: a ten-line script outside the repository exports a nameplate; a second
 project consumes the form schema; batch export of 100 rows passes the engine.
 
-### Later, not scheduled
+## Dataspace track alongside the core
+
+Keep the Policy Builder and isolated sandbox. Start DS0 now and arrange
+partner access in parallel. Bring forward thin EXP-7, durable storage and transactional outbox
+implementations for DS1. A local preview can ship independently of the exchange track.
+
+| Stage | Dependency and evidence | Decision |
+|---|---|---|
+| DS0 | Named operators, roles, test profile and compatibility matrix | Choose an integration path |
+| DS1 | P-402, two real connectors and a third denied identity. Prove read-back, discovery, agreement, pull, recovery and withdrawal | Review TRL 5 |
+| DS2–DS3 | Studio approval and buyer inspection, eight-guide battery, one mapped ecosystem model, independent operator | Review TRL 6 |
+| DS4–DS5 | Durable shared profile, production controls, recovery and authorised operational orders at two manufacturers | Review TRL 7 |
+| DS6 | Named signed release, independent review, two complete observation windows, upgrade, rollback and supported versions | Decide TRL 8 for that profile only |
+
+Allow **173–325 additional engineering days** on top of shared product work.
+The **9–15 month** scenario assumes 3–5 engineers, reused infrastructure and
+overlapping onboarding. Independent partner and site availability can extend
+it. See [stage costs, entry conditions and stop rules](08-dataspace-qualification.md).
+Neither release dates nor a successful repository upload qualify an exchange.
+
+### Dictionary dependencies
+
+Start local SEM6 work on the private release store. Shared deployment depends on DS4 services. SEM8 depends on DS2 and SEM9 on DS3. The IEC CDD export adapter has passed a synthetic local import only. Illustrative total incremental effort is 173–325 DS days plus 75–145 SEM days including the licensed-export check, giving **248–470 additional engineering days** beyond the shared core. These figures are estimates. Staffing, licence delivery, authorised exports and partner timing are conditional and can extend the schedule. Re-estimate after SEM6.
+
+See the [dictionary qualification plan](10-dictionary-qualification.md).
+
+## Later core work, not scheduled
 
 - Magic Import as Stable, after TEST-8 gives it a measured accuracy figure.
 - Migration of filled data across major releases, which builds on the diff of

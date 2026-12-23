@@ -9,7 +9,7 @@
  * 5. Apply migration
  */
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import type {
   RecipeMigrationRequest,
   RecipeMigrationResult,
@@ -30,7 +30,10 @@ interface MigrationWizardProps {
   availableVersions?: Array<{ version: string; status: string }>;
   recipes?: Array<{ name: string; template: { name: string; version?: string | null } }>;
   currentFormData?: Record<string, unknown>;
-  onMigrationComplete?: (result: RecipeMigrationResult | FormDataMigrationResult) => void;
+  sourceSha256?: string | null;
+  onMigrationComplete?: (
+    result: RecipeMigrationResult | FormDataMigrationResult, snapshot?: string, signal?: AbortSignal
+  ) => void | Promise<void>;
   onClose?: () => void;
 }
 
@@ -41,6 +44,7 @@ export default function MigrationWizard({
   availableVersions = [],
   recipes = [],
   currentFormData,
+  sourceSha256,
   onMigrationComplete,
   onClose,
 }: MigrationWizardProps) {
@@ -56,6 +60,11 @@ export default function MigrationWizard({
   >(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [acknowledged, setAcknowledged] = useState(false);
+  const preview = useRef('');
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), [templateName, templateVersion, templateStatus]);
 
   // Filter recipes for current template
   const compatibleRecipes = useMemo(
@@ -85,6 +94,7 @@ export default function MigrationWizard({
 
     setLoading(true);
     setError(null);
+    setAcknowledged(false);
 
     try {
       let result: RecipeMigrationResult | FormDataMigrationResult;
@@ -100,9 +110,11 @@ export default function MigrationWizard({
         };
         result = await migrateRecipe(request);
       } else if (artifactType === 'form_data' && currentFormData) {
+        preview.current = JSON.stringify(currentFormData);
         const request: FormDataMigrationRequest = {
-          form_data: currentFormData,
+          form_data: JSON.parse(preview.current),
           source_template: templateName,
+          source_sha256: sourceSha256,
           source_version: templateVersion,
           source_status: templateStatus,
           target_template: templateName,
@@ -126,6 +138,7 @@ export default function MigrationWizard({
     artifactType,
     selectedRecipe,
     currentFormData,
+    sourceSha256,
     templateName,
     templateVersion,
     templateStatus,
@@ -133,14 +146,58 @@ export default function MigrationWizard({
     targetStatus,
   ]);
 
-  const handleApplyMigration = useCallback(() => {
-    if (migrationResult) {
-      onMigrationComplete?.(migrationResult);
-      setStep('complete');
+  const draft = migrationResult && 'migrated_form_data' in migrationResult ? migrationResult : null;
+  const verified = !!draft && draft.can_apply === true && draft.target_verified === true &&
+    draft.migration_coverage === 1 && draft.warnings.length === 0 &&
+    !!draft.migrated_form_data?.elements && !!draft.source_sha256 && !!draft.target_sha256 &&
+    draft.target_version === targetVersion && !!onMigrationComplete;
+  const blocked = artifactType === 'form_data' && (!verified || !acknowledged);
+
+  const handleApplyMigration = async () => {
+    if (!migrationResult || blocked || loading || pending.current) return;
+    if (artifactType === 'form_data' && JSON.stringify(currentFormData) !== preview.current) {
+      setError('The draft changed. Compute a new preview.');
+      setAcknowledged(false);
+      return;
     }
-  }, [migrationResult, onMigrationComplete]);
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    setError(null);
+    try {
+      if (draft) await onMigrationComplete?.(draft, preview.current, controller.signal);
+      else await onMigrationComplete?.(migrationResult);
+      if (!controller.signal.aborted) setStep('complete');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Applying migration failed.');
+    } finally {
+      pending.current = null;
+      setLoading(false);
+    }
+  };
+
+  function downloadReport() {
+    if (!draft) return;
+    const report = {
+      template: templateName, source_version: templateVersion, target_version: targetVersion,
+      source_sha256: draft.source_sha256, target_sha256: draft.target_sha256,
+      coverage: draft.migration_coverage, target_verified: draft.target_verified === true,
+      updates_template_id: !!draft.updated_template_id,
+      can_apply: draft.can_apply === true, warnings: draft.warnings,
+      paths: draft.value_migrations.map(({ original_path, migrated_path, match_reason }) => ({
+        original_path, migrated_path, match_reason,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'migration-report.json';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
 
   const handleBack = useCallback(() => {
+    setError(null);
     switch (step) {
       case 'select-target':
         setStep('select-artifact');
@@ -321,7 +378,7 @@ export default function MigrationWizard({
 
             <div className="migration-summary">
               <div className="migration-summary__stat">
-                <span className="migration-summary__label">Coverage</span>
+                <span className="migration-summary__label">{draft ? 'Matched paths' : 'Coverage'}</span>
                 <span className="migration-summary__value">
                   {Math.round(migrationResult.migration_coverage * 100)}%
                 </span>
@@ -336,6 +393,32 @@ export default function MigrationWizard({
                   </div>
                 )}
             </div>
+
+            {draft && (
+              <div className="migration-check">
+                {verified ? (
+                  <>
+                    <p role="status">The exported AASX reopened with the submitted values.</p>
+                    {draft.updated_template_id && (
+                      <p>The inherited Template ID will change to <code>{draft.updated_template_id}</code>.
+                        The instance ID stays the same.</p>
+                    )}
+                    <label>
+                      <input type="checkbox" checked={acknowledged}
+                        onChange={(event) => setAcknowledged(event.target.checked)} />
+                      Save both revisions in this browser and switch to v{targetVersion}.
+                      Saved copies stay here until removed.
+                    </label>
+                  </>
+                ) : (
+                  <p role="alert">Preview only. The draft stays on the current release until
+                    every path and the exported package have been verified.</p>
+                )}
+                <button type="button" className="btn btn--secondary" onClick={downloadReport}>
+                  Download migration report
+                </button>
+              </div>
+            )}
 
             {'mapping_migrations' in migrationResult && (
               <MappingTable
@@ -371,12 +454,12 @@ export default function MigrationWizard({
 
       <div className="migration-wizard__footer">
         {step !== 'select-artifact' && step !== 'complete' && (
-          <button type="button" className="btn btn--secondary" onClick={handleBack}>
+          <button type="button" className="btn btn--secondary" onClick={handleBack} disabled={loading}>
             Back
           </button>
         )}
         {step === 'review' && (
-          <button type="button" className="btn btn--primary" onClick={handleApplyMigration}>
+          <button type="button" className="btn btn--primary" onClick={handleApplyMigration} disabled={blocked || loading}>
             Apply Migration
           </button>
         )}

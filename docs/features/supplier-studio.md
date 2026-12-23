@@ -110,7 +110,7 @@ Use the [pump procurement request](pump-v2.request.json) with **Pump P-402** to 
 
 Each guide is required, including a guide with no added field rules. With **Every occurrence**, each relevant row in each matching submodel needs a value. With **At least one per submodel**, one matching row in each submodel suffices. **Add guide** selects the requested release when available. Resolve an incompatible existing template before trying to add a substitute. Guide checks and package rules still apply if a field is only recommended.
 
-Use a new request version when instructions change. A saved name and version cannot be overwritten with different rules. **Save request** downloads a portable copy. A v2 request is read-only in the supplier checklist. Send a correction back to the buyer before changing the agreed terms. When the request requires BaSyx read-back for AAS 3.0, use AASX with JSON. BaSyx Python 2.1 cannot read the AAS 3.0 XML namespace.
+Use a new request version when instructions change. A saved name and version cannot be overwritten with different rules. **Save request** downloads a portable copy. A v2 request is read-only in the supplier checklist. Send a correction back to the buyer before changing the agreed terms. When the request requires BaSyx read-back for AAS 3.0, use AASX with JSON. BaSyx Python 2.1 cannot read the AAS 3.0 XML namespace. The designer checks the package choice with the server before issuing a new request. An existing order with this combination can still be opened and inspected. Delivery remains blocked if its required reader cannot verify the package.
 
 ## Find the right IDTA release
 
@@ -330,6 +330,14 @@ The service evaluates the received product directly. It runs the independent rea
 A matching receipt describes the file you opened. Confirm the sender separately.
 See [what the checks cover](#how-to-read-the-checks) and [what to share](#what-to-share).
 
+## Hand a product to a buyer
+
+If your operator has set up an exchange, **Review** offers **Propose for exchange** once the product meets the applied buyer request. Another person approves it. See [Exchange with a Buyer](supplier-exchange.md).
+
+### Pass the product type on in the Catena-X model
+
+When the package is ready, the review can also show the product as a Catena-X part type. It names the values of the asset and its elements that the model cannot hold, and lets you download the JSON. You need a product type ID for it. See [Catena-X part type](../reference/catena-x-part-type.md).
+
 ## What to share
 
 | File | Contents | Intended recipient |
@@ -362,6 +370,26 @@ On 17 December 2026 we reopened all 146 archived AASX packages from the receiver
 The 22 affected packages had 108 differences across 54 distinct entity paths in 11 guides, each checked in JSON and XML. When an entity had no specific asset IDs, the BaSyx JSON writer added an empty list. The [AAS 3.1 JSON schema](https://github.com/admin-shell-io/aas-specs-metamodel/blob/v3.1.2/schemas/json/aas.json#L540-L546) requires at least one entry if the field is present. Studio omits that one empty field when encoding the BaSyx entity for comparison. It leaves the supplier file untouched.
 
 A supplied empty list still fails the model check. Missing or changed identifiers, changed attachments and other differences still block a delivery that requires the reader. These local checks do not measure an external server’s behavior.
+
+### Export for BaSyx Java
+
+In the Review dialog, below the **Buyer rules** button, AASX formats show the checkbox `BaSyx Java · Set omitted list order flags to true` (German `BaSyx Java · Fehlende Angaben zur Listenreihenfolge auf „true“ setzen`). Ticking it reruns the checks. Each SubmodelElementList that omits `orderRelevant` gets `true`, and the review reports the count. Adding flags changes the file’s SHA-256. When no flag is missing, the bytes and hash stay as before. Flags you set keep their values. Editing the product or opening another one resets the checkbox to off.
+
+Through the API, add `"writerProfile": "basyx-java-explicit-order"` to a product request on `/api/studio/review` or to each batch row. It is optional and applies to AASX only. Send the same value when requesting the delivery.
+
+[IDTA 01001 v3.1.2](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html) gives `orderRelevant` a default of True, so writing `true` keeps each list's meaning. The profile covers list order flags alone. Other receiver differences remain, so confirm receipt in each system independently. A raw upload of the unticked file can still import differently in BaSyx Java.
+
+### Verified local BaSyx recovery
+
+When a reviewed package has to come back from a local BaSyx Java receiver, run `studio_readback`. It reads the package back from the receiver, rebuilds the AASX and checks it against the buyer terms the package was originally reviewed under. For the steps, see [Recover a reviewed AASX from local BaSyx Java](../reference/benchmarks-interoperability.md#recover-a-reviewed-aasx-from-local-basyx-java).
+
+On 20 December 2026 we recovered 151 synthetic order and package combinations.
+
+- 144 guide products, covering 72 guides in both JSON and XML
+- The pump `P402` with one quick start and with five, each in JSON and XML
+- Three Loopline orders
+
+Strict completeness still refuses eight guides in both serializations, so we reviewed those 16 packages separately with reader-only terms. We inspected every package against its original buyer terms, and every rebuilt file was byte-identical to the reviewed package. [The results](../reference/studio-basyx-recovery-2026-12-20.csv) report raw and restored counts separately. The receiver returned all records exactly in 89 cases. Recovery accounted for representation changes in 62. These numbers apply to this pinned receiver only. This run is separate from the 15 December results below.
 
 ### What two receiving systems returned
 
@@ -416,6 +444,36 @@ Start with **02035-1**. Choose **Add submodel** and add the remaining six parts 
 Two definitions in part 4 differ from those in parts 1 and 2. Inspect the manufacturer identifier and document identifier before accepting either difference. Part 5 has an invalid StateOfCharge definition. Part 6 has an invalid MaterialComposition definition. These two definitions are excluded from new instances while the semantic references remain intact. Part 6 comes from the embedded XML in the exact published AASX. Studio does not follow external links in that source. The original package still fails the independent inspection check. If you choose **Open file** with that exact 1.0.2 AASX, Studio shows the import error and offers **Start blank guide**. This option checks the local file size and SHA-256 against the pinned source. It creates a separate product using the verified bundled plan. It never imports the rejected archive or carries over IDs, files or relationships. A changed file cannot use this shortcut.
 
 A buyer requiring all unchanged definitions blocks delivery in these cases. Request a compatible source or agree on the definitions before exchanging the package. Review of the model and archive does not establish compliance with battery legislation or validate a reported footprint.
+
+### Try the eight-guide example
+
+The fictional Loopline L48 order includes the seven battery guides and
+`02099-1` for passport metadata. It has 18 requirements, including a bilingual
+manufacturer name, four file types, a serial number, a carbon footprint
+range and the passport ID. The handover PDF, serial label, logo and product
+drawing are example files. The reported values are invented for this test.
+
+With the backend test dependencies installed, run the following from the
+repository root. Choose a new or empty output directory.
+
+```sh
+PYTHONPATH=backend python -m tests.studio_battery /tmp/loopline-example
+```
+
+Open **Supplier Studio → Inspect delivery**. Choose
+`backend/tests/fixtures/battery/buyer.request.json` as the original order
+and `/tmp/loopline-example/aas-3.1-json.buyer.zip` as the received file.
+Choose **Inspect files**. Expect **Passed with advice**, eight matching
+guides and four files. The two warnings identify exclusions in Parts 5
+and 6. The example uses the Part 1 manufacturer identifier definition
+and the Part 2 document identifier definition when Part 4 differs. It
+keeps the original order separate from the copy in the ZIP.
+
+For a negative control, change the passport identifier rule in a **copy**
+of the original order, keeping the ZIP unchanged. Inspection should return
+**Delivery blocked**. If the order requires every original definition,
+the conflicting definitions already prevent issuance. A successful check
+covers only this order and the readers used.
 
 ## Reproduce the catalogue
 

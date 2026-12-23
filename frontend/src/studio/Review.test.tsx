@@ -4,7 +4,7 @@ import Review from './Review';
 import { BatchDialog } from './BatchDialog';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { Language } from './locale';
-import { check, checkBatch } from './api';
+import { buyerArchive, check, checkBatch } from './api';
 import { download, saveJson } from './downloads';
 import { printReport } from './desktop';
 import type { Draft, Report } from './types';
@@ -12,6 +12,7 @@ import type { Draft, Report } from './types';
 vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   check: vi.fn(),
+  buyerArchive: vi.fn(),
   checkBatch: vi.fn(),
 }));
 vi.mock('./downloads', () => ({ download: vi.fn(), saveJson: vi.fn() }));
@@ -110,6 +111,91 @@ describe('material ID comparison', () => {
 });
 
 describe('review actions', () => {
+  const props = () => ({
+    verifyCatalogue: vi.fn(async () => {}),
+    close: vi.fn(),
+    fix: vi.fn(),
+    buyer: vi.fn(),
+    definitions: vi.fn(),
+    mutate: vi.fn(),
+  });
+
+  it('shows BaSyx Java only for AASX and starts with the 3-arg check', async () => {
+    const view = render(<Review draft={draft} drafts={[draft]} {...props()} />);
+    await button('Save report');
+    expect(screen.queryByRole('checkbox', { name: /BaSyx Java/ })).toBeNull();
+    const aasx: Draft = { ...draft, format: 'aasx-xml', rev: 2 };
+    view.rerender(<Review draft={aasx} drafts={[aasx]} {...props()} />);
+    expect(await screen.findByRole('checkbox', { name: /BaSyx Java/ })).not.toBeChecked();
+    await waitFor(() => expect(check).toHaveBeenLastCalledWith(aasx, [aasx], expect.anything()));
+    expect(vi.mocked(check).mock.calls.every((c) => c.length === 3)).toBe(true);
+  });
+
+  it('reruns check with the BaSyx Java profile on opt-in and without it when off', async () => {
+    const aasx: Draft = { ...draft, format: 'aasx-json' };
+    render(<Review draft={aasx} drafts={[aasx]} {...props()} />);
+    const box = await screen.findByRole('checkbox', { name: /BaSyx Java/ });
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+    fireEvent.click(box);
+    await waitFor(() =>
+      expect(check).toHaveBeenLastCalledWith(
+        aasx,
+        [aasx],
+        expect.anything(),
+        'basyx-java-explicit-order'
+      )
+    );
+    expect(box).toBeChecked();
+    fireEvent.click(box);
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(3));
+    expect(check).toHaveBeenLastCalledWith(aasx, [aasx], expect.anything());
+    expect(box).not.toBeChecked();
+  });
+
+  it('ignores a stale pending review after the profile changes again', async () => {
+    const aasx: Draft = { ...draft, format: 'aasx-json' };
+    render(<Review draft={aasx} drafts={[aasx]} {...props()} />);
+    const box = await screen.findByRole('checkbox', { name: /BaSyx Java/ });
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+    let release!: (r: Report) => void;
+    vi.mocked(check).mockImplementationOnce(
+      () =>
+        new Promise<Report>((r) => {
+          release = r;
+        })
+    );
+    fireEvent.click(box);
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+    vi.mocked(check).mockResolvedValueOnce({
+      ...report,
+      format: 'aasx-json',
+      sha256: 'current digest',
+    });
+    fireEvent.click(box);
+    await screen.findByText(/current digest/);
+    await act(async () => release({ ...report, format: 'aasx-json', sha256: 'stale digest' }));
+    expect(screen.queryByText(/stale digest/)).toBeNull();
+    expect(screen.getByText(/current digest/)).toBeInTheDocument();
+  });
+
+  it('passes the selected profile to the buyer ZIP as the sixth argument', async () => {
+    vi.mocked(buyerArchive).mockResolvedValue(new Uint8Array([1, 2]));
+    const aasx: Draft = { ...draft, format: 'aasx-json' };
+    render(<Review draft={aasx} drafts={[aasx]} {...props()} />);
+    fireEvent.click(await screen.findByRole('checkbox', { name: /BaSyx Java/ }));
+    await waitFor(() =>
+      expect(check).toHaveBeenLastCalledWith(
+        aasx,
+        [aasx],
+        expect.anything(),
+        'basyx-java-explicit-order'
+      )
+    );
+    fireEvent.click(await button('Buyer ZIP'));
+    await waitFor(() => expect(buyerArchive).toHaveBeenCalledOnce());
+    expect(vi.mocked(buyerArchive).mock.calls[0][5]).toBe('basyx-java-explicit-order');
+  });
+
   it.each(['Save report', 'Print report'])(
     'cancels a pending %s when a new format supersedes it',
     async (action) => {
