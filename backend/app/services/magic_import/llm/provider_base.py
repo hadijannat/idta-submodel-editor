@@ -19,6 +19,10 @@ if TYPE_CHECKING:
     )
 
 
+# Current Claude and Gemini models think before they answer, and that counts towards `max_tokens`
+THINKING_TOKENS = 12_000
+
+
 class LLMProvider(ABC):
     """Abstract base class for LLM providers."""
 

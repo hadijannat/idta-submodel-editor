@@ -12,7 +12,8 @@ import logging
 from typing import TYPE_CHECKING
 
 from app.config import get_settings
-from app.services.magic_import.llm.provider_base import LLMProvider
+from app.services.magic_import.llm.provider_base import THINKING_TOKENS, LLMProvider
+from app.services.settings_service import PROVIDER_MODELS
 
 if TYPE_CHECKING:
     from app.schemas.magic_import import ExtractionHint, Snippet
@@ -29,15 +30,7 @@ class OpenRouterProvider(LLMProvider):
     API_BASE = "https://openrouter.ai/api/v1"
 
     # Popular models available on OpenRouter
-    RECOMMENDED_MODELS = [
-        "anthropic/claude-3.5-sonnet",
-        "anthropic/claude-3.5-haiku",
-        "openai/gpt-4o",
-        "openai/gpt-4o-mini",
-        "google/gemini-pro-1.5",
-        "meta-llama/llama-3.1-70b-instruct",
-        "mistralai/mixtral-8x7b-instruct",
-    ]
+    RECOMMENDED_MODELS = PROVIDER_MODELS["openrouter"]
 
     def __init__(self, api_key: str | None = None, model: str | None = None) -> None:
         """
@@ -101,6 +94,11 @@ class OpenRouterProvider(LLMProvider):
 
         system_prompt = self.build_system_prompt()
         user_prompt = self.build_user_prompt(hints, snippets)
+        options = {"max_tokens": max_tokens, "temperature": 0.1}
+        if self._model.startswith(("anthropic/", "google/")):
+            options["max_tokens"] += THINKING_TOKENS
+        if self._model.startswith("anthropic/"):
+            del options["temperature"]  # current Claude models do not accept it
 
         try:
             response = await self.client.chat.completions.create(
@@ -109,10 +107,12 @@ class OpenRouterProvider(LLMProvider):
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                max_tokens=max_tokens,
-                temperature=0.1,
                 response_format={"type": "json_object"},
+                **options,
             )
+            finish_reason = response.choices[0].finish_reason
+            if finish_reason in ("length", "content_filter", "error"):
+                raise RuntimeError(f"the answer is incomplete ({finish_reason})")
 
             # Parse response
             content = response.choices[0].message.content

@@ -330,7 +330,7 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
             ))}
           </select>
           <p className="llm-settings-panel__hint">
-            Recommended: gpt-5.5 or claude-3.5-sonnet for best extraction quality
+            Recommended: gpt-5.5 or claude-sonnet-5-6 for best extraction quality
           </p>
         </div>
       )}

@@ -32,7 +32,7 @@ from app.schemas.magic_import import (
 )
 
 # Version for idempotency key computation - increment when extraction logic changes
-EXTRACTOR_VERSION = "1.3.0"
+EXTRACTOR_VERSION = "1.4.0"
 
 logger = logging.getLogger(__name__)
 

@@ -12,7 +12,7 @@ def test_async_anthropic_constructor_supports_backend_options() -> None:
     signature = inspect.signature(AsyncAnthropic.__init__)
     params = signature.parameters
 
-    assert "api_key" in params
+    assert {"api_key", "timeout", "max_retries"} <= set(params)
 
 
 def test_async_anthropic_exposes_messages_create_used_by_backend() -> None:
@@ -28,4 +28,4 @@ def test_async_anthropic_exposes_messages_create_used_by_backend() -> None:
     assert "max_tokens" in params
     assert "messages" in params
     assert "system" in params
-    assert "temperature" in params
+    assert callable(client.models.retrieve)

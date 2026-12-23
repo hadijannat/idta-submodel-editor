@@ -99,7 +99,7 @@ class TestGetProviderModels:
         data = response.json()
         assert data["provider"] == "anthropic"
         assert len(data["models"]) > 0
-        assert "claude-3-5-sonnet-20241022" in data["models"]
+        assert "claude-sonnet-5-6" in data["models"]
 
     def test_get_openrouter_models(self, test_client):
         """Test getting OpenRouter models."""
@@ -109,7 +109,7 @@ class TestGetProviderModels:
         data = response.json()
         assert data["provider"] == "openrouter"
         assert len(data["models"]) > 0
-        assert "anthropic/claude-3.5-sonnet" in data["models"]
+        assert "anthropic/claude-sonnet-5.6" in data["models"]
 
     def test_get_local_models(self, test_client):
         """Test getting local (Ollama) models."""
@@ -142,8 +142,8 @@ class TestSettingsService:
         from app.services.settings_service import _get_default_model
 
         assert _get_default_model("openai") == "gpt-5.5"
-        assert _get_default_model("anthropic") == "claude-3-5-sonnet-20241022"
-        assert _get_default_model("openrouter") == "anthropic/claude-3.5-sonnet"
+        assert _get_default_model("anthropic") == "claude-sonnet-5-6"
+        assert _get_default_model("openrouter") == "anthropic/claude-sonnet-5.6"
         assert _get_default_model("local") == "llama3.1:8b"
 
     def test_get_provider_models(self, temp_settings_dir):
@@ -155,7 +155,7 @@ class TestSettingsService:
         assert "gpt-5.5-pro" in openai_models
 
         openrouter_models = get_provider_models("openrouter")
-        assert "anthropic/claude-3.5-sonnet" in openrouter_models
+        assert "anthropic/claude-sonnet-5.6" in openrouter_models
 
     @patch("app.services.settings_service.get_settings")
     def test_load_save_settings(self, mock_get_settings, temp_settings_dir):
@@ -468,49 +468,45 @@ class TestDirectAnthropicValidation:
     """Direct unit tests for Anthropic key validation internals."""
 
     @pytest.mark.asyncio
-    async def test_validate_anthropic_calls_messages_create(self, monkeypatch):
-        """Ensure validation path still uses AsyncAnthropic.messages.create()."""
+    async def test_validate_anthropic_asks_for_the_model(self, monkeypatch):
+        """Ensure validation looks up the chosen model and sends no paid message."""
         from app.routers.settings import _validate_anthropic
 
         mock_client = MagicMock()
-        mock_client.messages = MagicMock(create=AsyncMock(return_value=MagicMock()))
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.models = MagicMock(retrieve=AsyncMock(return_value=MagicMock()))
         mock_async_anthropic = MagicMock(return_value=mock_client)
+        monkeypatch.setattr("anthropic.AsyncAnthropic", mock_async_anthropic)
 
-        monkeypatch.setitem(
-            sys.modules,
-            "anthropic",
-            SimpleNamespace(AsyncAnthropic=mock_async_anthropic),
-        )
-
-        valid, message = await _validate_anthropic("sk-ant-test-key")
+        valid, message = await _validate_anthropic("sk-ant-test-key", "claude-sonnet-5-6")
 
         assert valid is True
         assert "valid" in message.lower()
-        mock_async_anthropic.assert_called_once_with(api_key="sk-ant-test-key")
-        mock_client.messages.create.assert_awaited_once_with(
-            model="claude-3-haiku-20240307",
-            max_tokens=1,
-            messages=[{"role": "user", "content": "Hi"}],
+        mock_async_anthropic.assert_called_once_with(
+            api_key="sk-ant-test-key", timeout=10.0, max_retries=0
         )
+        mock_client.models.retrieve.assert_awaited_once_with("claude-sonnet-5-6")
+        mock_client.messages.create.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_validate_anthropic_maps_authentication_error(self, monkeypatch):
         """Ensure auth failures map to stable user-facing message."""
+        import anthropic
+        import httpx
+
         from app.routers.settings import _validate_anthropic
 
+        response = httpx.Response(401, request=httpx.Request("GET", "https://example.test"))
+        failure = anthropic.AuthenticationError(
+            "authentication failed", response=response, body=None
+        )
         mock_client = MagicMock()
-        mock_client.messages = MagicMock(
-            create=AsyncMock(side_effect=Exception("authentication failed"))
-        )
-        mock_async_anthropic = MagicMock(return_value=mock_client)
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.__aexit__.return_value = False
+        mock_client.models = MagicMock(retrieve=AsyncMock(side_effect=failure))
+        monkeypatch.setattr("anthropic.AsyncAnthropic", MagicMock(return_value=mock_client))
 
-        monkeypatch.setitem(
-            sys.modules,
-            "anthropic",
-            SimpleNamespace(AsyncAnthropic=mock_async_anthropic),
-        )
-
-        valid, message = await _validate_anthropic("invalid-key")
+        valid, message = await _validate_anthropic("invalid-key", "claude-sonnet-5-6")
 
         assert valid is False
         assert message == "Invalid API key"
@@ -570,7 +566,7 @@ class TestUpdateLLMSettings:
                 json={
                     "provider": "anthropic",
                     "api_key": "sk-ant-test",
-                    "model": "claude-3-5-sonnet-20241022",
+                    "model": "claude-sonnet-5-6",
                 },
             )
 

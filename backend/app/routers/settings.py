@@ -382,7 +382,11 @@ async def _validate_provider_key(
         model_to_validate = model or settings_service.get_effective_model("openai")
         return await _validate_openai(api_key, model_to_validate)
     if provider == "anthropic":
-        return await _validate_anthropic(api_key)
+        model_to_validate = model or settings_service.get_effective_model("anthropic")
+        model_to_validate = settings_service.RETIRED_MODELS.get(
+            model_to_validate, model_to_validate
+        )
+        return await _validate_anthropic(api_key, model_to_validate)
     if provider == "openrouter":
         return await _validate_openrouter(api_key)
 
@@ -422,28 +426,28 @@ async def _validate_openai(api_key: str, model: str | None = None) -> tuple[bool
         return False, f"Validation failed: {error_msg[:100]}"
 
 
-async def _validate_anthropic(api_key: str) -> tuple[bool, str]:
-    """Validate Anthropic API key."""
+async def _validate_anthropic(api_key: str, model: str) -> tuple[bool, str]:
+    """Validate Anthropic API key and that it can use the model."""
     try:
-        from anthropic import AsyncAnthropic
+        import anthropic
+    except ImportError:
+        return False, "Validation failed: anthropic package not installed"
 
-        client = AsyncAnthropic(api_key=api_key)
-        # Make a minimal request to validate
-        # Note: Anthropic doesn't have a simple list endpoint,
-        # so we make a minimal completion request
-        await client.messages.create(
-            model="claude-3-haiku-20240307",
-            max_tokens=1,
-            messages=[{"role": "user", "content": "Hi"}],
-        )
+    try:
+        async with anthropic.AsyncAnthropic(
+            api_key=api_key, timeout=10.0, max_retries=0
+        ) as client:
+            # Asking for the model uses no tokens
+            await client.models.retrieve(model)
         return True, "API key is valid"
+    except anthropic.AuthenticationError:
+        return False, "Invalid API key"
+    except anthropic.NotFoundError:
+        return False, f"API key is valid, but model '{model}' is not available"
+    except anthropic.RateLimitError:
+        return False, "Rate limited - please try again later"
     except Exception as e:
-        error_msg = str(e)
-        if "401" in error_msg or "authentication" in error_msg.lower():
-            return False, "Invalid API key"
-        if "429" in error_msg:
-            return False, "Rate limited - please try again later"
-        return False, f"Validation failed: {error_msg[:100]}"
+        return False, f"Validation failed: {str(e)[:100]}"
 
 
 async def _validate_openrouter(api_key: str) -> tuple[bool, str]:
