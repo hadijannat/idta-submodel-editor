@@ -58,12 +58,11 @@ async def profile_dataset(
         return await mapper.profile(file, sheet, header_row, sample_rows)
     except APIError:
         raise
-    except Exception as exc:
+    except Exception:
         logger.exception("Failed to profile dataset")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
             message="Failed to profile dataset",
-            detail={"error": str(exc)},
         )
 
 
@@ -83,12 +82,11 @@ async def auto_suggest_mappings(
         return await mapper.auto_suggest(request)
     except APIError:
         raise
-    except Exception as exc:
+    except Exception:
         logger.exception("Auto-suggest failed")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
             message="Auto-suggest failed",
-            detail={"error": str(exc)},
         )
 
 
@@ -111,12 +109,11 @@ async def run_mapper(
 
     except APIError:
         raise
-    except Exception as exc:
+    except Exception:
         logger.exception("Mapper run failed")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
             message="Mapper run failed",
-            detail={"error": str(exc)},
         )
 
 
@@ -129,12 +126,11 @@ async def list_recipes(
         return MapperRecipeList(recipes=mapper.list_recipes(user))
     except APIError:
         raise
-    except Exception as exc:
+    except Exception:
         logger.exception("Failed to list recipes")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
             message="Failed to list recipes",
-            detail={"error": str(exc)},
         )
 
 
@@ -149,12 +145,11 @@ async def save_recipe(
         return await mapper.save_recipe_with_digest(recipe, user)
     except APIError:
         raise
-    except Exception as exc:
+    except Exception:
         logger.exception("Failed to save recipe")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
             message="Failed to save recipe",
-            detail={"error": str(exc)},
         )
 
 
@@ -168,12 +163,12 @@ async def get_recipe(
         return mapper.get_recipe(name, user)
     except APIError:
         raise
-    except Exception as exc:
+    except Exception:
         logger.exception("Failed to load recipe")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
             message="Failed to load recipe",
-            detail={"recipe_name": name, "error": str(exc)},
+            detail={"recipe_name": name},
         )
 
 
@@ -188,10 +183,10 @@ async def delete_recipe(
         return {"deleted": name}
     except APIError:
         raise
-    except Exception as exc:
+    except Exception:
         logger.exception("Failed to delete recipe")
         raise APIError(
             code=ErrorCode.INTERNAL_ERROR,
             message="Failed to delete recipe",
-            detail={"recipe_name": name, "error": str(exc)},
+            detail={"recipe_name": name},
         )

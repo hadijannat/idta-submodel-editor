@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
 import re
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -44,6 +47,29 @@ from app.services.parser import ParserService
 from app.services.validation import limits_kept, validate_form_data
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _reading_upload(sheet: str | None) -> Iterator[None]:
+    """Answer a file that cannot be read as the sender's error, not the server's."""
+    try:
+        yield
+    except MemoryError:  # also an Exception, but never the fault of the file
+        raise
+    except Exception as exc:
+        # openpyxl and zipfile also raise OSError for damaged files, without an
+        # error number or with EINVAL. Any other number is a fault of the server.
+        if isinstance(exc, OSError) and exc.errno not in (None, errno.EINVAL):
+            raise
+        # The reason can contain a path of this server, so only the log has it.
+        logger.warning("Could not read the uploaded file", exc_info=True)
+        message = (
+            "The file could not be read. Check that it opens in a spreadsheet "
+            "program and that a CSV file is saved as UTF-8."
+        )
+        if sheet:
+            message += " Check also that it has the chosen sheet."
+        raise APIError(code=ErrorCode.BAD_REQUEST, message=message) from exc
 
 
 class MapperService:
@@ -96,12 +122,12 @@ class MapperService:
         file_path.write_bytes(contents)
 
         reader = DatasetReader(file_path, file_type, sheet=sheet, header_row=header_row or 1)
-        sheets = [
-            DatasetSheetInfo(name=name, rows=rows, cols=cols)
-            for name, rows, cols in reader.list_sheets()
-        ]
-
-        rows = reader.read_rows(max_rows=(header_row or 1) + sample_rows)
+        with _reading_upload(sheet):
+            sheets = [
+                DatasetSheetInfo(name=name, rows=rows, cols=cols)
+                for name, rows, cols in reader.list_sheets()
+            ]
+            rows = reader.read_rows(max_rows=(header_row or 1) + sample_rows)
         if not rows:
             raise APIError(
                 code=ErrorCode.BAD_REQUEST,
@@ -187,7 +213,8 @@ class MapperService:
         header_row = profile_meta.get("header_row", 1)
 
         reader = DatasetReader(file_path, file_type, sheet=sheet, header_row=header_row)
-        rows = reader.read_rows()
+        with _reading_upload(sheet):
+            rows = reader.read_rows()
         if not rows:
             raise APIError(
                 code=ErrorCode.BAD_REQUEST,

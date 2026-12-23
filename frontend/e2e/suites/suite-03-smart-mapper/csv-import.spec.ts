@@ -39,7 +39,7 @@ function mapColumn(mapping: MapperSuggestedMapping) {
   };
 }
 
-async function profileInEditor(page: Page) {
+async function uploadInEditor(page: Page, buffer: Buffer) {
   await openNameplateV4(page);
   await page
     .getByRole('button', { name: /smart.*mapper/i })
@@ -49,10 +49,15 @@ async function profileInEditor(page: Page) {
   await expect(panel).toBeVisible();
   const input = panel.locator('input#smart-mapper-file');
   await expect(input).toBeVisible();
-  await input.setInputFiles({ name: csv, mimeType: 'text/csv', buffer: loadCsvBuffer(csv) });
+  await input.setInputFiles({ name: csv, mimeType: 'text/csv', buffer });
   const button = panel.getByRole('button', { name: /profile file/i }).first();
   await expect(button).toBeEnabled({ timeout: 5000 });
   await button.click();
+  return panel;
+}
+
+async function profileInEditor(page: Page) {
+  const panel = await uploadInEditor(page, loadCsvBuffer(csv));
   await expect(panel.locator('.smart-mapper-layout')).toBeVisible({ timeout: 15000 });
   return panel;
 }
@@ -184,6 +189,11 @@ test.describe('CSV Import', () => {
         inferred_type: 'mixed',
       });
       expect(dataset.sample_rows[4][1]).toBe('Quoted "Company" Name');
+    });
+
+    test('says what to check when the file is not UTF-8', async ({ page }) => {
+      const panel = await uploadInEditor(page, Buffer.from('Name,Größe\nMotor,1\n', 'latin1'));
+      await expect(panel.locator('.smart-mapper-error')).toContainText('saved as UTF-8');
     });
 
     test('missing values are handled', async () => {

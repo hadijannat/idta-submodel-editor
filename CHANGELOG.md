@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The carbon footprint panel reads and writes the chosen footprint in the list. Before, its values for CO2, unit, quantity and publication date were missing in the form and in the export. It no longer applies a result when the list has no footprint
 - The OPC UA import refuses NodeSet files with a document type declaration. Before, a file of 4 MB could make the backend use several hundred megabytes of memory. Excel worksheets with XML entities are refused for the same reason
+- Smart Mapper says what to check when a file cannot be read. Before, the page showed only "Profile failed" and the server answered with an internal error that could contain a path of the server. Workbooks with a chart sheet can be read
 - On narrow screens the header of Supplier Studio fits again when the exchange is switched on
 - The optional Kubernetes dataspace component keeps the existing editor selectors and Service prefixes, starts the registry and connector with their database roles, and runs its own queue, worker and scheduler. Render checks reject unknown hosts, wrong namespaces and incorrect ports.
 - The oldest release of a template was loaded instead of the newest

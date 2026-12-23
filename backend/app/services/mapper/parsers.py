@@ -38,10 +38,8 @@ class DatasetReader:
         if openpyxl is None:
             return []
         wb = openpyxl.load_workbook(self.file_path, read_only=True, data_only=True)
-        sheets = []
-        for name in wb.sheetnames:
-            ws = wb[name]
-            sheets.append((name, ws.max_row, ws.max_column))
+        # Chart sheets have no rows. Only wb.worksheets leaves them out.
+        sheets = [(ws.title, ws.max_row, ws.max_column) for ws in wb.worksheets]
         wb.close()
         return sheets
 
@@ -75,8 +73,7 @@ class DatasetReader:
         if openpyxl is None:
             raise RuntimeError("openpyxl is required to parse .xlsx files")
         wb = openpyxl.load_workbook(self.file_path, read_only=True, data_only=True)
-        sheet_name = self.sheet or wb.sheetnames[0]
-        ws = wb[sheet_name]
+        ws = wb[self.sheet] if self.sheet else wb.worksheets[0]
         for row in ws.iter_rows(values_only=True):
             yield [cell for cell in row]
         wb.close()
