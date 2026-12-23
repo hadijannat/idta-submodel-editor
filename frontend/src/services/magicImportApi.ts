@@ -308,6 +308,8 @@ export interface MagicImportResult {
   llm_prompt_tokens?: number | null;
   llm_completion_tokens?: number | null;
   llm_called?: boolean | null;
+  /** Fields without a value because the request to the AI failed. */
+  unread_fields?: string[];
   mismatch_suspected?: boolean;
   mismatch_reasons?: string[];
   validation_result: ValidationResult | null;

@@ -120,7 +120,7 @@ class Extractor:
         top_snippets = sorted_snippets[:self.MAX_SNIPPETS_PER_BATCH]
 
         # Process hints in batches
-        failures = 0
+        failed_fields: list[str] = []
         for i in range(0, len(hints), self.MAX_HINTS_PER_BATCH):
             batch_hints = hints[i : i + self.MAX_HINTS_PER_BATCH]
 
@@ -134,8 +134,8 @@ class Extractor:
                     total_completion_tokens += response.completion_tokens
             except Exception as e:
                 logger.warning("Batch extraction failed: %s", e)
-                failures += 1
-                if failures * self.MAX_HINTS_PER_BATCH >= len(hints):
+                failed_fields += [hint.path for hint in batch_hints]
+                if len(failed_fields) == len(hints):
                     raise  # every batch failed
                 continue
 
@@ -147,6 +147,7 @@ class Extractor:
             tokens_used=total_tokens,
             prompt_tokens=total_prompt_tokens or None,
             completion_tokens=total_completion_tokens or None,
+            failed_fields=failed_fields,
             model=self.provider.model,
         )
 
@@ -264,7 +265,7 @@ class Extractor:
         total_prompt_tokens = 0
         total_completion_tokens = 0
 
-        failures = 0
+        failed_fields: list[str] = []
         for i in range(0, len(hints), self.MAX_HINTS_PER_BATCH):
             batch_hints = hints[i : i + self.MAX_HINTS_PER_BATCH]
 
@@ -278,8 +279,8 @@ class Extractor:
                     total_completion_tokens += response.completion_tokens
             except Exception as e:
                 logger.warning("Batch candidate generation failed: %s", e)
-                failures += 1
-                if failures * self.MAX_HINTS_PER_BATCH >= len(hints):
+                failed_fields += [hint.path for hint in batch_hints]
+                if len(failed_fields) == len(hints):
                     raise  # every batch failed
                 # Add NOT_FOUND candidates for failed batch
                 for hint in batch_hints:
@@ -304,6 +305,7 @@ class Extractor:
             tokens_used=total_tokens,
             prompt_tokens=total_prompt_tokens or None,
             completion_tokens=total_completion_tokens or None,
+            failed_fields=failed_fields,
             model=self.provider.model,
         )
 

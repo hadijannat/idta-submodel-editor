@@ -26,12 +26,18 @@ from app.services import settings_service
 from app.services.fetcher import TemplateFetcherService
 from app.services.magic_import.extractor import Extractor
 from app.services.magic_import.job_manager import JobManager
+from app.services.magic_import.llm.anthropic_provider import AnthropicProvider
+from app.services.magic_import.retriever import SnippetRetriever
 from app.services.magic_import.tasks import process_magic_import_job
 from app.services.tools.builtin.magic_import_tool import MagicImportTool
 
 TEMPLATE = (
     Path(__file__).parents[1] / "fixtures" / "aasx" / "digital-nameplate-filled.aasx"
 )
+ASK_IN_BATCHES = {
+    name: getattr(Extractor, name)
+    for name in ("generate_candidates_async", "extract_fields_async")
+}
 FORM = {"template_name": "Digital Nameplate", "template_status": "published"}
 
 
@@ -324,3 +330,83 @@ def test_unknown_template_status_is_refused(client, pdf, route, status):
     response = client.post(f"/api/magic-import/{route}", files=pdf, data=data)
 
     assert response.status_code == 422, response.text
+
+
+def test_fields_that_could_not_be_read_are_named_until_they_are_read(
+    client, pdf, monkeypatch
+):
+    """The AI gets the fields in several requests, and only some may fail."""
+    failing = []
+
+    class Provider(AnthropicProvider):
+        async def extract_structured(self, hints, snippets, max_tokens=0):
+            if any(hint.path in failing for hint in hints):
+                raise RuntimeError("refusal")
+            return LLMExtractionResponse(model="test", tokens_used=1, extractions=[])
+
+    for name, method in ASK_IN_BATCHES.items():
+        monkeypatch.setattr(Extractor, name, method)
+    monkeypatch.setattr(
+        "app.services.magic_import.extractor.get_provider",
+        lambda: Provider(api_key="not-a-real-key", model="test"),
+    )
+    failing.append("ManufacturerName")
+    created = client.post("/api/magic-import/jobs", files=pdf, data=FORM).json()
+    job = f"/api/magic-import/jobs/{created['job_id']}"
+    result = client.get(f"{job}/result").json()
+    hints = [
+        hint["path"] for hint in JobManager().load_artifact(created["job_id"], "hints")
+    ]
+    assert "ManufacturerName" in hints[:30] and len(hints) > 30
+    assert result["unread_fields"] == hints[:30]
+    assert JobManager().get_job(created["job_id"]).status == JobStatus.DONE
+    report = client.get(f"{job}/audit-report").json()
+    assert report["summary"]["fields_unread"] == 30
+
+    # Reading one field leaves the others on the list.
+    failing[:] = ["none"]
+    one = client.post(f"{job}/reextract", json={"paths": ["ManufacturerName"]}).json()
+    assert one["unread_fields"] == [p for p in hints[:30] if p != "ManufacturerName"]
+    failing[:] = ["ManufacturerName"]
+    # Without any text the AI is not asked, so nothing was read.
+    with monkeypatch.context() as patch:
+        patch.setattr(SnippetRetriever, "retrieve_snippets", lambda *args: [])
+        rest = {"paths": one["unread_fields"]}
+        response = client.post(f"{job}/reextract", json=rest).json()
+        assert response["unread_fields"] == one["unread_fields"]
+
+    monkeypatch.setattr(Extractor, "MAX_HINTS_PER_BATCH", 1)
+    response = client.post(f"{job}/reextract", json={"paths": hints[:30]})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["unread_fields"] == ["ManufacturerName"]
+    failing.clear()
+    client.post(f"{job}/reextract", json={"paths": ["ManufacturerName"]})
+    assert client.get(f"{job}/result").json()["unread_fields"] == []
+
+
+def test_a_field_with_a_value_does_not_count_as_unread(client, pdf, monkeypatch):
+    """Fixed rules can find a value although the request to the AI failed."""
+
+    async def one_failed(self, hints, snippets):
+        found = ExtractionCandidate(
+            path=hints[0].path,
+            value="ACME GmbH",
+            evidence_quote="ACME GmbH",
+            llm_confidence=0.9,
+            source="llm",
+        )
+        return LLMCandidateResponse(
+            model="test",
+            tokens_used=1,
+            candidate_sets=[CandidateSet(path=found.path, candidates=[found])],
+            failed_fields=[hint.path for hint in hints[:2]],
+        )
+
+    monkeypatch.setattr(Extractor, "generate_candidates_async", one_failed)
+    created = client.post("/api/magic-import/jobs", files=pdf, data=FORM).json()
+    hints = JobManager().load_artifact(created["job_id"], "hints")
+
+    result = client.get(f"/api/magic-import/jobs/{created['job_id']}/result").json()
+
+    assert result["unread_fields"] == [hints[1]["path"]]

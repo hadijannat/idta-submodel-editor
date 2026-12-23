@@ -338,6 +338,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             # Pass A: Generate candidates
             candidate_response = extractor.generate_candidates(hints, snippets)
             job_manager.save_artifact(job_id, "candidates", candidate_response)
+            failed_fields = candidate_response.failed_fields
             llm_tokens_used = candidate_response.tokens_used
             llm_prompt_tokens = candidate_response.prompt_tokens
             llm_completion_tokens = candidate_response.completion_tokens
@@ -390,6 +391,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             )
 
             llm_extractions = extractor.extract_fields(hints, snippets)
+            failed_fields = llm_extractions.failed_fields
             llm_tokens_used = llm_extractions.tokens_used
             llm_prompt_tokens = llm_extractions.prompt_tokens
             llm_completion_tokens = llm_extractions.completion_tokens
@@ -588,6 +590,8 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             extractions=final_extractions,
         )
 
+        unread_fields = _without_value(failed_fields, final_extractions)
+
         processing_time = time.time() - start_time
 
         # Save final extractions artifact
@@ -608,6 +612,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             llm_prompt_tokens=llm_prompt_tokens,
             llm_completion_tokens=llm_completion_tokens,
             llm_called=llm_called,
+            unread_fields=unread_fields,
             mismatch_suspected=mismatch_suspected,
             mismatch_reasons=mismatch_reasons,
             validation_result=validation_result,
@@ -629,6 +634,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
             {
                 "fields_extracted": len(final_extractions),
                 "fields_needing_review": fields_needing_review,
+                "unread_fields": len(unread_fields),
                 "avg_confidence": round(avg_confidence, 3),
                 "processing_time_seconds": round(processing_time, 2),
             }
@@ -677,6 +683,12 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         ).observe(processing_time)
 
         return {"error": str(e), "job_id": job_id}
+
+
+def _without_value(paths: list[str], extractions: list[FieldExtraction]) -> list[str]:
+    """The paths for which no value was found, e.g. by fixed rules."""
+    found = {e.path for e in extractions if str(e.value_raw).strip()}
+    return [path for path in paths if path not in found]
 
 
 def _build_unmapped_findings(

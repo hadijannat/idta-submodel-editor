@@ -222,7 +222,9 @@ async def test_an_import_fails_only_if_every_request_fails(ask, failing, error):
         with pytest.raises(RuntimeError, match="refusal"):
             await run
     else:
-        assert (await run).tokens_used == 1
+        result = await run
+        assert result.tokens_used == 1
+        assert result.failed_fields == [hint.path for hint in hints[:30]]
     assert len(requests) == 2
 
 

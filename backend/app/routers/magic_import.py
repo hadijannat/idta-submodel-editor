@@ -502,6 +502,7 @@ def reextract_fields(  # not async: the services below run their own event loops
         from app.services.magic_import.tasks import (
             _build_unmapped_findings,
             _compute_mismatch_diagnostics,
+            _without_value,
         )
 
         # Resolve hints only for requested paths
@@ -616,6 +617,16 @@ def reextract_fields(  # not async: the services below run their own event loops
                 + (llm_extractions.completion_tokens or 0)
                 or None,
                 "llm_called": llm_called,
+                "unread_fields": _without_value(
+                    [
+                        path
+                        for path in result.unread_fields
+                        # Without any text the AI was not asked
+                        if path not in hints_by_path or not snippets
+                    ]
+                    + llm_extractions.failed_fields,
+                    merged_extractions,
+                ),
                 "mismatch_suspected": mismatch_suspected,
                 "mismatch_reasons": mismatch_reasons,
                 "validation_result": validation_result,
