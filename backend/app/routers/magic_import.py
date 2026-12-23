@@ -494,7 +494,13 @@ def reextract_fields(  # not async: the services below run their own event loops
         from app.services.magic_import.retriever import SnippetRetriever
         from app.services.magic_import.extractor import Extractor
         from app.services.magic_import.localizer import EvidenceLocalizer
+        from app.services.magic_import.metrics_calculator import MetricsCalculator
         from app.services.magic_import.scorer import ConfidenceScorer
+        from app.services.magic_import.table_extractor import TableExtractionResult
+        from app.services.magic_import.tasks import (
+            _build_unmapped_findings,
+            _compute_mismatch_diagnostics,
+        )
 
         # Resolve hints only for requested paths
         schema_resolver = SchemaResolver()
@@ -562,22 +568,68 @@ def reextract_fields(  # not async: the services below run their own event loops
             else 0.0
         )
 
-        # Create updated result
-        updated_result = MagicImportResult(
-            job_id=job_id,
-            template_name=result.template_name,
+        # Calculate again what depends on the fields, from the data of the import
+        stored_tables = job_manager.load_artifact(job_id, "tables")
+        tables = TableExtractionResult(**(stored_tables or {}))
+        retrieval_diagnostics = (
+            job_manager.load_artifact(job_id, "retrieval_diagnostics") or []
+        )
+        llm_tokens_used = (result.llm_tokens_used or 0) + llm_extractions.tokens_used
+        llm_called = llm_tokens_used > 0
+        mismatch_suspected, mismatch_reasons = _compute_mismatch_diagnostics(
+            hints=all_hints,
             extractions=merged_extractions,
-            fields_extracted=len(merged_extractions),
-            fields_needing_review=fields_needing_review,
-            average_confidence=avg_confidence,
+            retrieval_diagnostics=retrieval_diagnostics,
+            llm_called=llm_called,
+        )
+        quality_metrics = MetricsCalculator(
+            experiment_id=getattr(settings, "magic_import_experiment_id", None),
+            experiment_variant=result.llm_model,
+        ).calculate(
+            job_id=job_id,
+            template_name=job.template_name,
+            extractions=merged_extractions,
+            hints=all_hints,
+            index=index,
+            tables=tables,
             llm_provider=result.llm_provider,
             llm_model=result.llm_model,
-            processing_time_seconds=result.processing_time_seconds,
-            validation_result=validation_result,
-            template_version_used=result.template_version_used,
+            llm_tokens=llm_tokens_used,
+            llm_latency_ms=int(result.processing_time_seconds * 1000),
+            retrieval_diagnostics=retrieval_diagnostics,
+        )
+
+        # A copy keeps every detail of the import that is not replaced here
+        updated_result = result.model_copy(
+            update={
+                "extractions": merged_extractions,
+                "fields_extracted": len(merged_extractions),
+                "fields_needing_review": fields_needing_review,
+                "average_confidence": avg_confidence,
+                "llm_tokens_used": llm_tokens_used,
+                "llm_prompt_tokens": (result.llm_prompt_tokens or 0)
+                + (llm_extractions.prompt_tokens or 0)
+                or None,
+                "llm_completion_tokens": (result.llm_completion_tokens or 0)
+                + (llm_extractions.completion_tokens or 0)
+                or None,
+                "llm_called": llm_called,
+                "mismatch_suspected": mismatch_suspected,
+                "mismatch_reasons": mismatch_reasons,
+                "validation_result": validation_result,
+                "unmapped_findings": _build_unmapped_findings(
+                    hints=all_hints,
+                    tables=tables.tables,
+                    extractions=merged_extractions,
+                )
+                if stored_tables is not None
+                else result.unmapped_findings,
+                "quality_metrics": quality_metrics,
+            }
         )
 
         # Save updated result
+        job_manager.save_artifact(job_id, "quality_metrics", quality_metrics)
         job_manager.save_result(updated_result)
 
         logger.info(
