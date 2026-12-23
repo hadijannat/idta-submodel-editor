@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import tempfile
+import threading
 import uuid
 from pathlib import Path
 from typing import Annotated, Literal
@@ -81,6 +82,20 @@ class RecordCorrectionRequest(BaseModel):
 def get_job_manager() -> JobManager:
     """Get job manager instance."""
     return JobManager()
+
+
+# One lock for this server process. The queue is the way to run jobs in parallel.
+_direct_run = threading.Lock()
+
+
+def _run_directly(job_manager: JobManager, job_id: str) -> None:
+    """Process a job without the queue. A second upload of the file must not run it again."""
+    from app.services.magic_import.tasks import process_magic_import_job
+
+    with _direct_run:
+        job = job_manager.get_job(job_id)
+        if job is not None and job.status == JobStatus.UPLOADED:
+            process_magic_import_job(job_id)
 
 
 def _ensure_magic_import_pdf_processing_allowed(settings) -> None:
@@ -180,7 +195,7 @@ def _parse_snippet_overrides(raw: str | None) -> list[Snippet] | None:
 async def preview_job(
     file: Annotated[UploadFile, File(...)],
     template_name: Annotated[str, Form()],
-    template_status: Annotated[str, Form()] = "published",
+    template_status: Annotated[Literal["published", "deprecated"], Form()] = "published",
     template_version: Annotated[str | None, Form()] = None,
     user: Annotated[dict | None, Depends(get_current_user)] = None,
 ) -> MagicImportPreviewResponse:
@@ -217,7 +232,9 @@ async def preview_job(
         index = indexer.index_pdf(temp_path, f"preview-{uuid.uuid4().hex}")
 
         resolver = SchemaResolver()
-        hints = resolver.resolve_hints(
+        # resolve_hints() runs its own event loop, so it needs a thread without one.
+        hints = await asyncio.to_thread(
+            resolver.resolve_hints,
             template_name,
             template_status,
             template_version,
@@ -269,7 +286,7 @@ async def preview_job(
 async def create_job(
     file: Annotated[UploadFile, File(...)],
     template_name: Annotated[str, Form()],
-    template_status: Annotated[str, Form()] = "published",
+    template_status: Annotated[Literal["published", "deprecated"], Form()] = "published",
     template_version: Annotated[str | None, Form()] = None,
     snippet_overrides: Annotated[str | None, Form()] = None,
     job_manager: Annotated[JobManager, Depends(get_job_manager)] = None,
@@ -321,13 +338,11 @@ async def create_job(
                 try:
                     from app.services.magic_import.tasks import process_magic_import_job
 
-                    process_magic_import_job.delay(existing.job_id)
+                    await asyncio.to_thread(process_magic_import_job.delay, existing.job_id)
                     logger.info("Re-queued stale uploaded job %s", existing.job_id)
                 except Exception as e:
                     logger.warning("Celery unavailable, processing synchronously: %s", e)
-                    from app.services.magic_import.tasks import process_magic_import_job
-
-                    process_magic_import_job(existing.job_id)
+                    await asyncio.to_thread(_run_directly, job_manager, existing.job_id)
 
             return existing
 
@@ -351,14 +366,12 @@ async def create_job(
         try:
             from app.services.magic_import.tasks import process_magic_import_job
 
-            process_magic_import_job.delay(job.job_id)
+            await asyncio.to_thread(process_magic_import_job.delay, job.job_id)
             logger.info("Queued job %s for processing", job.job_id)
         except Exception as e:
             # If Celery is unavailable, run synchronously (for dev/testing)
             logger.warning("Celery unavailable, processing synchronously: %s", e)
-            from app.services.magic_import.tasks import process_magic_import_job
-
-            process_magic_import_job(job.job_id)
+            await asyncio.to_thread(_run_directly, job_manager, job.job_id)
 
         return job
 
@@ -423,7 +436,7 @@ async def get_job_result(
 
 
 @router.post("/jobs/{job_id}/reextract", response_model=MagicImportResult)
-async def reextract_fields(
+def reextract_fields(  # not async: the services below run their own event loops
     job_id: str,
     request: ReExtractRequest,
     job_manager: Annotated[JobManager, Depends(get_job_manager)] = None,
