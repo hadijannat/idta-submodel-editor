@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Smart Mapper says what to check when a file cannot be read. Before, the page showed only "Profile failed" and the server answered with an internal error that could contain a path of the server. Workbooks with a chart sheet can be read
 - Smart Mapper accepts only profile ids that it created. Before, an id such as `../name` could point to a JSON file in another folder of the server
 - The name of a local template can only open files in the local template folder. Before, a name such as `../name` could read an AASX file elsewhere on the server
+- A template name can only reach files in the configured template repository. Before, a name with `../` could make the server ask GitHub for other repositories with its own access token
 - On narrow screens the header of Supplier Studio fits again when the exchange is switched on
 - The optional Kubernetes dataspace component keeps the existing editor selectors and Service prefixes, starts the registry and connector with their database roles, and runs its own queue, worker and scheduler. Render checks reject unknown hosts, wrong namespaces and incorrect ports.
 - The oldest release of a template was loaded instead of the newest
