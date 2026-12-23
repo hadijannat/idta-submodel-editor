@@ -98,6 +98,10 @@ Jobs progress through states: `UPLOADED` → `INDEXING` → `OCR` → `EXTRACTIN
 | `CELERY_BROKER_URL` | Redis URL for Celery broker | redis://localhost:6379/0 |
 | `CELERY_RESULT_BACKEND` | Redis URL for Celery results | redis://localhost:6379/0 |
 
+A value saved on the settings page takes precedence over its variable. Everything that was not saved there keeps following the variables. Saving an API key also saves the model in use.
+
+The preset of `MAGIC_IMPORT_LLM_MODEL` is an OpenAI model. With another provider it is ignored, and the default model of that provider is used.
+
 ## LLM Provider Setup
 
 ### OpenAI (default)
