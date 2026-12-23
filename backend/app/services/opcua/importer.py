@@ -13,6 +13,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from defusedxml import DTDForbidden
+from defusedxml.ElementTree import fromstring
+
 from app.services.opcua.type_mapper import OPCUATypeMapper
 
 logger = logging.getLogger(__name__)
@@ -20,7 +23,7 @@ logger = logging.getLogger(__name__)
 # Maximum recursion depth for node hierarchy traversal (protection against deep attacks)
 MAX_HIERARCHY_DEPTH = 100
 
-# Maximum size for NodeSet XML content (10 MB) - protection against XML bombs
+# Maximum size for NodeSet XML content (10 MB)
 MAX_NODESET_SIZE = 10 * 1024 * 1024
 
 # OPC UA NodeSet2 namespaces
@@ -93,7 +96,7 @@ class NodeSetImporter:
         warnings: list[str] = []
 
         try:
-            # Convert bytes to string and check size for XML bomb protection
+            # Convert bytes to string and check size
             if isinstance(content, bytes):
                 if len(content) > MAX_NODESET_SIZE:
                     return ImportResult(
@@ -113,14 +116,18 @@ class NodeSetImporter:
                     ],
                 )
 
-            # Parse XML using defusedxml if available, otherwise standard ET
+            # A few megabytes of entity references can expand to a hundred times
+            # that. Entities need a DTD, and no NodeSet needs one.
             try:
-                import defusedxml.ElementTree as DefusedET
-
-                root = DefusedET.fromstring(content)
-            except ImportError:
-                # Fall back to standard ET with size limit already checked
-                root = ET.fromstring(content)
+                root = fromstring(content, forbid_dtd=True)
+            except DTDForbidden:
+                return ImportResult(
+                    success=False,
+                    warnings=[
+                        "NodeSet files with a document type declaration (DOCTYPE) "
+                        "are not supported."
+                    ],
+                )
 
             # Extract namespaces
             self._parse_namespaces(root)

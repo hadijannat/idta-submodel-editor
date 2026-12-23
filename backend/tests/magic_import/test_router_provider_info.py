@@ -72,3 +72,24 @@ def test_provider_info_serializes_model_recommendations(monkeypatch):
         rec for rec in extraction_recommendations if rec["model_id"] == "llama3.1:8b-instruct-q8_0"
     )
     assert selected["is_available"] is True
+
+
+def test_provider_status_keeps_error_text_in_the_log(monkeypatch, caplog):
+    """GET /provider-status reports a failure without the text of the exception."""
+
+    def failing_provider():
+        raise PermissionError(13, "Permission denied", "/srv/made-up/llm_settings.json")
+
+    monkeypatch.setattr(factory, "get_available_providers", lambda: ["openai"])
+    monkeypatch.setattr(factory, "get_provider", failing_provider)
+    monkeypatch.setattr(settings_service, "get_effective_provider", lambda: "openai")
+    monkeypatch.setattr(settings_service, "get_effective_model", lambda _provider: "gpt-5.5")
+
+    with TestClient(_build_app()) as client:
+        response = client.get("/api/magic-import/provider-status")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["healthy"] is False
+    assert data["message"] == "The selected provider could not be started. Check its settings."
+    assert "/srv/made-up" in caplog.text

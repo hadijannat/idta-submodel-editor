@@ -4,6 +4,7 @@ Tests for OPC UA NodeSet Importer.
 Tests parsing NodeSet2.xml files and converting to AAS structure.
 """
 
+import pytest
 
 from app.services.opcua.importer import NodeSetImporter
 
@@ -304,6 +305,41 @@ class TestSecurityProtections:
 
         assert not result.success
         assert any("too large" in w for w in result.warnings)
+
+    @pytest.mark.parametrize("as_bytes", [False, True])
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le", "utf-16-be"])
+    @pytest.mark.parametrize("head", ["", '<?xml version="1.0" encoding="utf-16"?>'])
+    def test_document_type_declaration_rejected(self, head, encoding, as_bytes):
+        """
+        A few megabytes of entity references can expand to a hundred times that.
+
+        This text in UTF-16 is valid UTF-8 as well, and the parser detects UTF-16
+        by itself, so a search for "<!DOCTYPE" in the text would not be enough.
+        """
+        content = (
+            head + '<!DOCTYPE UANodeSet [<!ENTITY n "Motor">]>'
+            '<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">'
+            '<UAObjectType NodeId="ns=1;i=1" BrowseName="1:A">'
+            "<DisplayName>&n;</DisplayName></UAObjectType></UANodeSet>"
+        ).encode(encoding)
+
+        result = NodeSetImporter().import_nodeset(
+            content if as_bytes else content.decode("utf-8")
+        )
+
+        assert not result.success
+        assert result.template is None
+        assert result.warnings == [
+            "NodeSet files with a document type declaration (DOCTYPE) are not supported."
+        ]
+
+    def test_comment_about_a_declaration_accepted(self):
+        """Only a real declaration counts, not the word in a comment."""
+        result = NodeSetImporter().import_nodeset(
+            SAMPLE_NODESET.replace("<NamespaceUris>", "<!-- no <!DOCTYPE here --><NamespaceUris>", 1)
+        )
+
+        assert result.success
 
     def test_cycle_in_references_handled(self):
         """Test that cyclic references don't cause infinite recursion."""

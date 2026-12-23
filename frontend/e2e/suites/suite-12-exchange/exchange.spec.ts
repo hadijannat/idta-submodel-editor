@@ -60,7 +60,8 @@ async function propose(page: Page, end = '') {
     const field = exchange(page).getByLabel(/^Access ends/);
     // Without a limit Chromium takes six digits for the year. The unit tests cover such values.
     await field.focus();
-    await page.keyboard.type('01012099000000', { delay: 20 });
+    // 01:00 and "A" for AM fit a 12-hour field too. A 24-hour field ignores the letter.
+    await page.keyboard.type('010120990100A', { delay: 20 });
     await expect(exchange(page).getByRole('heading', { name: 'Propose this file' })).toBeVisible();
     await expect(field).toHaveValue(/^\d{4}-/);
     await field.fill(end);
