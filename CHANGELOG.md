@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reading a Magic Import field again follows `MAGIC_IMPORT_VALIDATION_MODE`, as the import does, and fields inside lists are no longer reported as unknown. Before, "Apply to Form" could stay disabled after it
 - The PDF in Magic Import no longer turns upside down when the zoom changes while the page is still being drawn
 - Reading a Magic Import field again keeps the template mismatch warning, the quality figures, the unmapped values and the token counts, and brings them up to date. Before, they were deleted
+- Reading a Magic Import field again uses the confidence threshold saved on the settings page. Before, it used the server default, so a value could count as ready although the import would have asked for a review
 - Only the first part of multi-part templates could be opened
 - Value types were emitted as Python class names, so date, number and boolean fields were rendered as text inputs
 - `SMT/SMT/Cardinality` qualifiers were ignored, making optional elements mandatory

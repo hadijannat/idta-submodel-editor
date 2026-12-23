@@ -492,6 +492,7 @@ def reextract_fields(  # not async: the services below run their own event loops
     try:
         from app.services.magic_import.schema_resolver import SchemaResolver
         from app.services.magic_import.retriever import SnippetRetriever
+        from app.services import settings_service
         from app.services.magic_import.extractor import Extractor
         from app.services.magic_import.localizer import EvidenceLocalizer
         from app.services.magic_import.metrics_calculator import MetricsCalculator
@@ -544,7 +545,7 @@ def reextract_fields(  # not async: the services below run their own event loops
         new_extractions = scorer.score_all(
             extractions_with_evidence,
             index,
-            settings.magic_import_confidence_threshold,
+            settings_service.get_effective_confidence_threshold(),
         )
 
         # Merge new extractions into existing result

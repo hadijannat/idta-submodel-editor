@@ -22,10 +22,12 @@ from app.schemas.magic_import import (
     LLMExtractionResponse,
     LLMFieldExtraction,
 )
+from app.services import settings_service
 from app.services.fetcher import TemplateFetcherService
 from app.services.magic_import.extractor import Extractor
 from app.services.magic_import.job_manager import JobManager
 from app.services.magic_import.tasks import process_magic_import_job
+from app.services.tools.builtin.magic_import_tool import MagicImportTool
 
 TEMPLATE = (
     Path(__file__).parents[1] / "fixtures" / "aasx" / "digital-nameplate-filled.aasx"
@@ -45,7 +47,7 @@ def client(monkeypatch, tmp_path):
         return TEMPLATE.read_bytes()
 
     llm_calls = []
-    answer = {"value": "ACME GmbH"}
+    answer = {"value": "ACME GmbH", "confidence": 0.9}
 
     async def candidates(self, hints, snippets):
         llm_calls.append(len(hints))
@@ -62,7 +64,7 @@ def client(monkeypatch, tmp_path):
                     path=hint.path,
                     value=answer["value"],
                     evidence_quote=answer["value"],
-                    confidence=0.9,
+                    confidence=answer["confidence"],
                 )
                 for hint in hints
             ],
@@ -232,6 +234,56 @@ def test_reading_a_field_again_keeps_the_details_of_the_import(client, monkeypat
     tables.unlink()
     again = client.post(f"{job}/reextract", json={"paths": ["ManufacturerName"]}).json()
     assert again["unmapped_findings"] == after["unmapped_findings"]
+
+
+@pytest.mark.parametrize(
+    ("server", "saved", "needs_review"),
+    [(0.5, None, False), (0.99, None, True), (0.5, 0.99, True), (0.99, 0.5, False)],
+)
+def test_import_and_reading_a_field_again_use_the_saved_review_threshold(
+    client, pdf, monkeypatch, server, saved, needs_review
+):
+    """A value that counts as ready goes into the form without a review."""
+    monkeypatch.setattr(get_settings(), "magic_import_confidence_threshold", server)
+    if saved is not None:
+        settings_service.save_llm_settings(
+            settings_service.LLMSettings(confidence_threshold=saved)
+        )
+
+    async def found(self, hints, snippets):
+        candidate = ExtractionCandidate(
+            path="ManufacturerName",
+            value="ACME GmbH",
+            evidence_quote="ACME GmbH",
+            llm_confidence=0.6,
+            source="llm",
+        )
+        return LLMCandidateResponse(
+            model="test",
+            tokens_used=10,
+            candidate_sets=[CandidateSet(path=candidate.path, candidates=[candidate])],
+        )
+
+    monkeypatch.setattr(Extractor, "generate_candidates_async", found)
+    client.answer["confidence"] = 0.6
+    created = client.post("/api/magic-import/jobs", files=pdf, data=FORM)
+    job = f"/api/magic-import/jobs/{created.json()['job_id']}"
+
+    imported = client.get(f"{job}/result")
+    read_again = client.post(f"{job}/reextract", json={"paths": ["ManufacturerName"]})
+
+    for response in (imported, read_again):
+        assert response.status_code == 200, response.text
+        (field,) = (
+            item
+            for item in response.json()["extractions"]
+            if item["path"] == "ManufacturerName"
+        )
+        assert 0.5 < field["confidence"] < 0.99
+        assert field["needs_review"] is needs_review
+    shown = client.get("/api/settings/llm").json()["confidence_threshold"]
+    assert shown == MagicImportTool(None).get_capabilities()["confidence_threshold"]
+    assert shown == (server if saved is None else saved)
 
 
 def test_same_file_twice_without_a_queue_is_processed_once(client, pdf, monkeypatch):

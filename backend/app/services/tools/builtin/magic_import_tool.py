@@ -112,11 +112,7 @@ class MagicImportTool(BaseTool):
         )
         active_provider = settings_service.get_effective_provider()
         active_model = settings_service.get_effective_model(active_provider)
-        confidence_threshold = (
-            llm_settings.confidence_threshold
-            if llm_settings is not None
-            else settings.magic_import_confidence_threshold
-        )
+        confidence_threshold = settings_service.get_effective_confidence_threshold()
         ocr_enabled = (
             llm_settings.ocr_enabled
             if llm_settings is not None

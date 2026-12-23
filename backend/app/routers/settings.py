@@ -176,7 +176,7 @@ async def get_llm_settings(
         api_key_configured=settings_service.is_provider_configured(active_provider),
         api_key_masked=settings_service.get_masked_api_key(active_provider),
         base_url=settings_service.get_effective_base_url(active_provider),
-        confidence_threshold=env_settings.magic_import_confidence_threshold if use_env_defaults else settings.confidence_threshold,
+        confidence_threshold=settings_service.get_effective_confidence_threshold(),
         ocr_enabled=env_settings.magic_import_ocr_enabled if use_env_defaults else settings.ocr_enabled,
         providers=providers_status,
     )
