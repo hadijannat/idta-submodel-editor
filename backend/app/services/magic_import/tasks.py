@@ -747,8 +747,12 @@ def _build_unmapped_findings(
                 )
         else:
             rows = table_extractor.get_table_rows(table)
-            data_rows = rows[1:] if table.headers else rows
-            for col_idx, header in enumerate(table.headers):
+            # A title above the table fills one cell, the headings fill more.
+            # table.headers leaves out empty cells, so it does not fit the columns.
+            while rows and sum(map(bool, rows[0])) < 2:
+                rows = rows[1:]
+            data_rows = rows[1:]
+            for col_idx, header in enumerate(rows[0] if rows else []):
                 header_text = (header or "").strip()
                 if not header_text:
                     continue
