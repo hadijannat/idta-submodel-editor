@@ -34,7 +34,6 @@ from app.schemas.magic_import import (
     FieldExtraction,
     EvidenceRef,
     UnmappedFinding,
-    ValidationResult,
     Snippet,
 )
 from celery_app import celery_app
@@ -566,18 +565,9 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
 
         from app.services.magic_import.validator import ExtractionValidator
 
-        validator = ExtractionValidator()
-        validation_mode = settings.magic_import_validation_mode
-        if validation_mode == "off":
-            validation_result = ValidationResult(is_valid=True, errors=[], warnings=[], skipped=True)
-        else:
-            validation_result = validator.validate_extractions(
-                final_extractions,
-                job.template_name,
-                job.template_status,
-                job.template_version,
-                mode="strict" if validation_mode == "strict" else "warn",
-            )
+        validation_result = ExtractionValidator().validate_job(
+            final_extractions, job, settings.magic_import_validation_mode
+        )
 
         logger.info(
             "Validation complete: valid=%s, errors=%d, warnings=%d",

@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from app.schemas.magic_import import (
     FieldExtraction,
+    MagicImportJob,
     ValidationError as MagicImportValidationError,
     ValidationResult,
 )
@@ -157,6 +158,23 @@ class ExtractionValidator:
             template_path = f"{template_path}/{template_version}"
         return await self.fetcher.fetch_template_aasx(template_path)
 
+    def validate_job(
+        self,
+        extractions: list[FieldExtraction],
+        job: MagicImportJob,
+        mode: Literal["warn", "strict", "off"],
+    ) -> ValidationResult:
+        """Validate the extractions of a job as ``magic_import_validation_mode`` says."""
+        if mode == "off":
+            return ValidationResult(is_valid=True, errors=[], warnings=[], skipped=True)
+        return self.validate_extractions(
+            extractions,
+            job.template_name,
+            job.template_status,
+            job.template_version,
+            mode=mode,
+        )
+
     def _load_schema(
         self,
         template_name: str,
@@ -224,6 +242,8 @@ class ExtractionValidator:
                     # For lists, we use path[] to indicate list items
                     item_path = f"{path}[]"
                     lookup[item_path] = item_template
+                    # SchemaResolver also names the item: path[].Item.Field
+                    lookup.update(self._build_schema_lookup([item_template], item_path))
                     if item_template.get("modelType") == "SubmodelElementCollection":
                         nested = item_template.get("elements", [])
                         nested_lookup = self._build_schema_lookup(nested, item_path)

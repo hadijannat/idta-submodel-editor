@@ -116,6 +116,33 @@ def test_job_runs_without_a_worker_and_a_field_can_be_read_again(client, pdf):
     assert values[path] == "ACME GmbH"
 
 
+@pytest.mark.parametrize("mode", ["warn", "strict", "off"])
+def test_reading_a_field_again_follows_the_validation_mode(
+    client, pdf, monkeypatch, mode
+):
+    """The page cannot apply any value while the result has an error."""
+    monkeypatch.setattr(get_settings(), "magic_import_validation_mode", mode)
+    job_id = client.post("/api/magic-import/jobs", files=pdf, data=FORM).json()["job_id"]
+
+    # The answer "ACME GmbH" is not a date.
+    response = client.post(
+        f"/api/magic-import/jobs/{job_id}/reextract",
+        json={"paths": ["DateOfManufacture"]},
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()["validation_result"]
+    found = {
+        kind: ("DateOfManufacture", "type_mismatch")
+        in [(item["path"], item["code"]) for item in result[kind]]
+        for kind in ("errors", "warnings")
+    }
+    assert found == {"errors": mode == "strict", "warnings": mode == "warn"}
+    assert bool(result["errors"]) is (mode == "strict")
+    assert result["is_valid"] is (mode != "strict")
+    assert result["skipped"] is (mode == "off")
+
+
 def test_same_file_twice_without_a_queue_is_processed_once(client, pdf, monkeypatch):
     """The second upload arrives while the first still waits for the queue."""
     first_waits, second_waits = threading.Event(), threading.Event()

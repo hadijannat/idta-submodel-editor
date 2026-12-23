@@ -550,13 +550,8 @@ def reextract_fields(  # not async: the services below run their own event loops
         # Re-validate merged result
         from app.services.magic_import.validator import ExtractionValidator
 
-        validator = ExtractionValidator()
-        validation_result = validator.validate_extractions(
-            merged_extractions,
-            job.template_name,
-            job.template_status,
-            job.template_version,
-            mode="strict",
+        validation_result = ExtractionValidator().validate_job(
+            merged_extractions, job, settings.magic_import_validation_mode
         )
 
         # Update statistics
