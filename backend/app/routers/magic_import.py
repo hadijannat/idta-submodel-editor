@@ -693,9 +693,10 @@ async def get_provider_status(
         if not provider.is_available():
             healthy = False
             message = f"{active_provider.title()} API key not configured"
-    except Exception as e:
+    except Exception:
+        logger.exception("Could not start the selected LLM provider")
         healthy = False
-        message = str(e)[:100]
+        message = "The selected provider could not be started. Check its settings."
 
     return {
         "configured": True,
