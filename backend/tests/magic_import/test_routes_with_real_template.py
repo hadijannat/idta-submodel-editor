@@ -157,7 +157,7 @@ def test_reading_a_field_again_keeps_the_details_of_the_import(client, monkeypat
     with fitz.open() as document:
         page = document.new_page()
         page.insert_text((72, 72), "Manufacturer name: ACME GmbH")
-        rows = [("Zzname", "Zzvalue"), ("Zzowner", "ACME"), ("Zzcolour", "blue")]
+        rows = [("Zzname", "Value"), ("Zzowner", "ACME"), ("Zzcolour", "blue")]
         for number, row in enumerate(rows):
             for column, text in enumerate(row):
                 cell = fitz.Rect(0, 0, 150, 30) + (150 * column, 30 * number) * 2

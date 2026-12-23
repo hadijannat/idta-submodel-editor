@@ -57,6 +57,13 @@ class TableExtractor:
     MIN_ROWS = 2
     MIN_COLS = 2
 
+    # Headings of the value column in tables with two columns
+    VALUE_HEADINGS = frozenset(
+        "value values data description details "
+        "wert werte daten beschreibung angabe angaben "
+        "valeur valeurs valor valore".split()
+    )
+
     # Table detection settings for pdfplumber
     TABLE_SETTINGS = {
         "vertical_strategy": "lines_strict",
@@ -467,15 +474,13 @@ class TableExtractor:
             return []
 
         pairs: list[tuple[str, str, float]] = []
+        may_be_heading = True
 
         for cell in table.cells:
-            # Skip headers and non-first-column cells
-            if cell.is_header or cell.col != 0:
+            if cell.col != 0:
                 continue
 
             key = cell.text.strip()
-            if not key:
-                continue
 
             # Find corresponding value cell
             value = ""
@@ -484,7 +489,12 @@ class TableExtractor:
                     value = other.text.strip()
                     break
 
-            if value:
+            # The first row can be data. An unknown heading is only one suggestion
+            # too many, but a skipped value would be lost without a sign.
+            is_heading = may_be_heading and value.casefold() in self.VALUE_HEADINGS
+            may_be_heading = may_be_heading and not value
+
+            if key and value and not is_heading:
                 # Confidence based on cell text quality
                 confidence = 0.9 if len(key) > 3 and len(value) > 0 else 0.7
                 pairs.append((key, value, confidence))
