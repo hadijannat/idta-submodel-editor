@@ -5,6 +5,7 @@ Only the template download and the LLM call are replaced. Tests that replace
 """
 
 import asyncio
+import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -410,3 +411,52 @@ def test_a_field_with_a_value_does_not_count_as_unread(client, pdf, monkeypatch)
     result = client.get(f"/api/magic-import/jobs/{created['job_id']}/result").json()
 
     assert result["unread_fields"] == [hints[1]["path"]]
+
+
+def test_reading_a_field_again_sends_only_the_reviewed_text(client, monkeypatch):
+    """The preview promises that removed text does not go to the AI."""
+    fitz = pytest.importorskip("pymupdf")
+    with fitz.open() as document:
+        for text in ("Serial number: SN-1", "Manufacturer name: SECRET"):
+            document.new_page().insert_text((72, 72), text)
+        pdf = {"file": ("datasheet.pdf", document.tobytes(), "application/pdf")}
+    preview = client.post("/api/magic-import/jobs/preview", files=pdf, data=FORM).json()
+    reviewed = [s for s in preview["snippets"] if "SECRET" not in s["text"]]
+    assert 0 < len(reviewed) < len(preview["snippets"])
+    reviewed[0]["text"] += " (checked)"
+    # The page does not show these words around a passage.
+    reviewed[0]["context_before"] = reviewed[0]["context_after"] = "SECRET"
+    # Many other passages with a higher score must not push out the right one.
+    others = [
+        {"text": f"other {n}", "page": 5, "start_word_idx": n, "end_word_idx": n, "score": 1.0}
+        for n in range(30)
+    ]
+    form = {**FORM, "snippet_overrides": json.dumps(others + reviewed)}
+    sent = []
+
+    async def ask(self, hints, snippets):
+        sent.extend(s.context_before + s.text + s.context_after for s in snippets)
+        return LLMExtractionResponse(model="test", extractions=[])
+
+    monkeypatch.setattr(Extractor, "extract_fields_async", ask)
+    created = client.post("/api/magic-import/jobs", files=pdf, data=form).json()
+
+    for path in ("SerialNumber", "ManufacturerName"):
+        sent.clear()
+        response = client.post(
+            f"/api/magic-import/jobs/{created['job_id']}/reextract", json={"paths": [path]}
+        )
+        assert response.status_code == 200, response.text
+        assert len(sent) == 20
+        assert not any("SECRET" in text for text in sent)
+        if path == "SerialNumber":
+            assert sent[0] == reviewed[0]["text"]
+
+    # With every passage removed, there is nothing to send.
+    sent.clear()
+    form["snippet_overrides"] = "[]"
+    created = client.post("/api/magic-import/jobs", files=pdf, data=form).json()
+    job = f"/api/magic-import/jobs/{created['job_id']}"
+    response = client.post(f"{job}/reextract", json={"paths": ["SerialNumber"]})
+    assert response.status_code == 200, response.text
+    assert sent == []

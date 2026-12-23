@@ -180,7 +180,9 @@ def _parse_snippet_overrides(raw: str | None) -> list[Snippet] | None:
                 },
             )
 
-        parsed.append(snippet)
+        # The page shows only the text, so send no hidden words around it
+        hidden = {"context_before": "", "context_after": ""}
+        parsed.append(snippet.model_copy(update=hidden))
 
     if _estimate_snippet_tokens(parsed) > MAX_SNIPPET_OVERRIDE_TOKEN_ESTIMATE:
         raise APIError(
@@ -529,6 +531,14 @@ def reextract_fields(  # not async: the services below run their own event loops
         # Retrieve snippets and re-extract
         retriever = SnippetRetriever()
         snippets = retriever.retrieve_snippets(index, hints)
+        reviewed = job_manager.load_artifact(job_id, "snippet_overrides")
+        if reviewed is not None:
+            # Send only text that the user has reviewed, first what fits these fields
+            fitting = {(s.page, s.start_word_idx, s.end_word_idx) for s in snippets}
+            snippets = sorted(
+                (Snippet.model_validate(item) for item in reviewed),
+                key=lambda s: (s.page, s.start_word_idx, s.end_word_idx) not in fitting,
+            )[: Extractor.MAX_SNIPPETS_PER_BATCH]
 
         extractor = Extractor()
         llm_extractions = extractor.extract_fields(hints, snippets)
