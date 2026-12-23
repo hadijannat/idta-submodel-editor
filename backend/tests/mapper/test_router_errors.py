@@ -1,6 +1,7 @@
 """Answers of the Smart Mapper routes when a file cannot be read."""
 
 import io
+import json
 import logging
 import zipfile
 
@@ -142,3 +143,24 @@ def test_server_fault_keeps_its_reason_in_the_log(mapper, caplog):
     assert response.json()["message"] == "Mapper run failed"
     assert profile["profile_id"] not in response.text
     assert profile["profile_id"] in caplog.text
+
+
+@pytest.mark.parametrize("route", ["run", "auto-suggest"])
+@pytest.mark.parametrize(
+    "profile_id", ["../planted", "{folder}/planted", "0" * 5000, "0" * 32 + "\n", "\0", ""]
+)
+def test_profile_id_cannot_name_another_file(mapper, tmp_path, route, profile_id):
+    """A profile names the file that is read, so only our own profiles may be used."""
+    secret = tmp_path / "secret.csv"
+    secret.write_text("Password\nhidden\n")
+    (tmp_path / "planted.json").write_text(
+        json.dumps({"file_path": str(secret), "file_type": "csv", "columns": []})
+    )
+
+    response = TestClient(app, raise_server_exceptions=False).post(
+        f"/api/mapper/{route}",
+        json=_run_request(profile_id.format(folder=tmp_path)),
+    )
+
+    assert response.status_code == 404
+    assert response.json()["message"] == "Profile not found"

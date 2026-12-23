@@ -775,7 +775,8 @@ class MapperService:
 
     def _load_profile(self, profile_id: str) -> dict:
         profile_path = self.profile_dir / f"{profile_id}.json"
-        if not profile_path.exists():
+        # Only ids that profile() creates. Any other text could name a file elsewhere.
+        if not re.fullmatch(r"[0-9a-f]{32}", profile_id) or not profile_path.exists():
             raise APIError(
                 code=ErrorCode.RESOURCE_NOT_FOUND,
                 message="Profile not found",

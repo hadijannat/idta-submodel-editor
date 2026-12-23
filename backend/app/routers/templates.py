@@ -326,6 +326,9 @@ async def invalidate_template_cache(
     """
     Invalidate cache for a specific template.
     """
-    template_path = await fetcher.resolve_template_path(f"published/{template_name}")
+    try:
+        template_path = await fetcher.resolve_template_path(f"published/{template_name}")
+    except ValueError:
+        return {"invalidated": False}
     result = fetcher.invalidate_template(template_path)
     return {"invalidated": result}
