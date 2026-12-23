@@ -14,7 +14,7 @@ P = "0173-1#02-ZZZ991#001"
 P2 = "0173-1#02-ZZZ992#001"
 CLS = "0173-1#01-ZZZ990#001"
 IP = "0112/2///61360_4#ZZZ981#001"
-SECRET = "TOPSECRET-KEY-MATERIAL"
+MADE_UP = "TOPSECRET-KEY-MATERIAL"
 
 
 def _mk(root, org, prov, **kw):
@@ -41,7 +41,7 @@ def _mk(root, org, prov, **kw):
     for n, b in (
         ("online.json", json.dumps(cfg)),
         ("client.pem", "CERT"),
-        ("client-key.pem", SECRET),
+        ("client-key.pem", MADE_UP),
     ):
         (d / n).write_text(b)
         os.chmod(d / n, 0o600)
@@ -202,14 +202,14 @@ def test_control_change_midflight_no_result(root, fetch):
 
 def test_no_secret_echo(root, fetch):
     def boom(c, i):
-        raise RuntimeError(SECRET + str(c.key))
+        raise RuntimeError(MADE_UP + str(c.key))
 
     fetch(boom)
     with pytest.raises(OnlineError) as e:
         svc.resolve(root, "org-a", "eclass", P, REL)
-    assert SECRET not in str(e.value) and e.value.__cause__ is None
+    assert MADE_UP not in str(e.value) and e.value.__cause__ is None
     s = svc.status(root, "org-a", "eclass")
-    assert SECRET not in repr(s) and "client-key" not in repr(s)
+    assert MADE_UP not in repr(s) and "client-key" not in repr(s)
 
 
 def _d(root, org="org-a", prov="eclass"):

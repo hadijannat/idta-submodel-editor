@@ -121,6 +121,7 @@ def test_the_password_only_goes_to_the_right_server(tmp_path, case):
                 return
             conn.sendall(b"S")
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(mine)
             try:
                 with context.wrap_socket(conn, server_side=True) as safe:

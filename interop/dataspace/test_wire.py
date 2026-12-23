@@ -241,6 +241,7 @@ def test_a_client_that_sends_a_byte_now_and_then_is_cut_off(serve, folder, secur
     s = socket.create_connection(("127.0.0.1", int(url.rsplit(":", 1)[1])))
     if secure:
         trust = ssl.create_default_context(cafile=str(cert))
+        trust.minimum_version = ssl.TLSVersion.TLSv1_2
         s = trust.wrap_socket(s, server_hostname="127.0.0.1")
     s.sendall(b"GET / HTTP/1.1\r\n")
     with pytest.raises(OSError):

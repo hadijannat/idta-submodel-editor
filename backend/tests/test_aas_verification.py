@@ -76,9 +76,9 @@ def test_both_copies_are_equal():
 
 
 def test_only_groups_change():
-    before = re.compile(r"^(a|[(\](]+|\(|(?:b)|[^](]\\(c))*$", re.IGNORECASE)
+    before = re.compile(r"^(a|x[(\](]+|y\(|(?:b)|z[^](]\\(c))*$", re.IGNORECASE)
     after = without_groups(before)
-    assert after.pattern == r"^(?:a|[(\](]+|\(|(?:b)|[^](]\\(?:c))*$"
+    assert after.pattern == r"^(?:a|x[(\](]+|y\(|(?:b)|z[^](]\\(?:c))*$"
     assert after.flags == before.flags
 
 
