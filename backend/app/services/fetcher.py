@@ -1306,7 +1306,8 @@ class TemplateFetcherService:
         template_name = parts[1]
         aasx_file = self.local_templates_dir / f"{template_name}.aasx"
 
-        if not aasx_file.exists():
+        # The name comes from the request: "../" or an absolute path would leave the folder.
+        if aasx_file.parent != self.local_templates_dir or not aasx_file.exists():
             raise ValueError(f"Local template not found: {template_name}")
 
         logger.debug(f"Reading local template: {aasx_file}")
