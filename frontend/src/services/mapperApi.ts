@@ -8,6 +8,13 @@ import type {
   MapperRunResponse,
 } from '../types/mapper';
 
+/** The server's message says what to do, for example with a workbook it cannot read. */
+async function failure(response: Response, fallback: string): Promise<ApiError> {
+  const details = await response.json().catch(() => undefined);
+  const message = typeof details?.message === 'string' ? details.message : fallback;
+  return new ApiError(message, response.status, details);
+}
+
 export async function profileMapperFile(
   file: File,
   options: { sheet?: string; headerRow?: number; sampleRows?: number } = {}
@@ -24,13 +31,7 @@ export async function profileMapperFile(
   });
 
   if (!response.ok) {
-    let details: unknown;
-    try {
-      details = await response.json();
-    } catch {
-      details = await response.text();
-    }
-    throw new ApiError('Profile failed', response.status, details);
+    throw await failure(response, 'Profile failed');
   }
 
   return response.json();
@@ -48,13 +49,7 @@ export async function runMapper(
   });
 
   if (!response.ok) {
-    let details: unknown;
-    try {
-      details = await response.json();
-    } catch {
-      details = await response.text();
-    }
-    throw new ApiError('Mapper run failed', response.status, details);
+    throw await failure(response, 'Mapper run failed');
   }
 
   return response.json();
@@ -64,13 +59,7 @@ export async function listMapperRecipes(): Promise<MapperRecipe[]> {
   const response = await fetch(`${API_BASE_URL}/api/mapper/recipes`);
 
   if (!response.ok) {
-    let details: unknown;
-    try {
-      details = await response.json();
-    } catch {
-      details = await response.text();
-    }
-    throw new ApiError('Load recipes failed', response.status, details);
+    throw await failure(response, 'Load recipes failed');
   }
 
   const data = (await response.json()) as { recipes?: MapperRecipe[] };
@@ -87,13 +76,7 @@ export async function saveMapperRecipe(recipe: MapperRecipe): Promise<MapperReci
   });
 
   if (!response.ok) {
-    let details: unknown;
-    try {
-      details = await response.json();
-    } catch {
-      details = await response.text();
-    }
-    throw new ApiError('Save recipe failed', response.status, details);
+    throw await failure(response, 'Save recipe failed');
   }
 
   return response.json();
@@ -108,13 +91,7 @@ export async function deleteMapperRecipe(name: string): Promise<void> {
   );
 
   if (!response.ok) {
-    let details: unknown;
-    try {
-      details = await response.json();
-    } catch {
-      details = await response.text();
-    }
-    throw new ApiError('Delete recipe failed', response.status, details);
+    throw await failure(response, 'Delete recipe failed');
   }
 }
 
@@ -130,13 +107,7 @@ export async function autoSuggestMappings(
   });
 
   if (!response.ok) {
-    let details: unknown;
-    try {
-      details = await response.json();
-    } catch {
-      details = await response.text();
-    }
-    throw new ApiError('Auto-suggest failed', response.status, details);
+    throw await failure(response, 'Auto-suggest failed');
   }
 
   return response.json();
