@@ -15,15 +15,19 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.main import app
 from app.schemas.magic_import import (
+    CandidateSet,
+    ExtractionCandidate,
     JobStatus,
     LLMCandidateResponse,
     LLMExtractionResponse,
     LLMFieldExtraction,
 )
+from app.services import settings_service
 from app.services.fetcher import TemplateFetcherService
 from app.services.magic_import.extractor import Extractor
 from app.services.magic_import.job_manager import JobManager
 from app.services.magic_import.tasks import process_magic_import_job
+from app.services.tools.builtin.magic_import_tool import MagicImportTool
 
 TEMPLATE = (
     Path(__file__).parents[1] / "fixtures" / "aasx" / "digital-nameplate-filled.aasx"
@@ -43,6 +47,7 @@ def client(monkeypatch, tmp_path):
         return TEMPLATE.read_bytes()
 
     llm_calls = []
+    answer = {"value": "ACME GmbH", "confidence": 0.9}
 
     async def candidates(self, hints, snippets):
         llm_calls.append(len(hints))
@@ -51,12 +56,15 @@ def client(monkeypatch, tmp_path):
     async def fields(self, hints, snippets):
         return LLMExtractionResponse(
             model="test",
+            tokens_used=10,
+            prompt_tokens=8,
+            completion_tokens=2,
             extractions=[
                 LLMFieldExtraction(
                     path=hint.path,
-                    value="ACME GmbH",
-                    evidence_quote="ACME GmbH",
-                    confidence=0.9,
+                    value=answer["value"],
+                    evidence_quote=answer["value"],
+                    confidence=answer["confidence"],
                 )
                 for hint in hints
             ],
@@ -75,6 +83,7 @@ def client(monkeypatch, tmp_path):
     with TestClient(app, raise_server_exceptions=False) as test_client:
         test_client.queued_in_event_loop = queued_in_event_loop
         test_client.llm_calls = llm_calls
+        test_client.answer = answer
         yield test_client
 
 
@@ -141,6 +150,140 @@ def test_reading_a_field_again_follows_the_validation_mode(
     assert bool(result["errors"]) is (mode == "strict")
     assert result["is_valid"] is (mode != "strict")
     assert result["skipped"] is (mode == "off")
+
+
+def test_reading_a_field_again_keeps_the_details_of_the_import(client, monkeypatch):
+    fitz = pytest.importorskip("pymupdf")
+    with fitz.open() as document:
+        page = document.new_page()
+        page.insert_text((72, 72), "Manufacturer name: ACME GmbH")
+        rows = [("Zzname", "Zzvalue"), ("Zzowner", "ACME"), ("Zzcolour", "blue")]
+        for number, row in enumerate(rows):
+            for column, text in enumerate(row):
+                cell = fitz.Rect(0, 0, 150, 30) + (150 * column, 30 * number) * 2
+                cell += (72, 150) * 2
+                page.draw_rect(cell)
+                page.insert_text(cell.tl + (5, 20), text)
+        file = ("datasheet.pdf", document.tobytes(), "application/pdf")
+
+    async def nothing_found(self, hints, snippets):
+        return LLMCandidateResponse(
+            model="test",
+            tokens_used=100,
+            prompt_tokens=80,
+            completion_tokens=20,
+            candidate_sets=[
+                CandidateSet(
+                    path=hint.path,
+                    candidates=[
+                        ExtractionCandidate(
+                            path=hint.path,
+                            value="NOT_FOUND",
+                            llm_confidence=0.0,
+                            source="llm",
+                        )
+                    ],
+                )
+                for hint in hints
+            ],
+        )
+
+    monkeypatch.setattr(Extractor, "generate_candidates_async", nothing_found)
+    created = client.post("/api/magic-import/jobs", files={"file": file}, data=FORM)
+    job = f"/api/magic-import/jobs/{created.json()['job_id']}"
+    before = client.get(f"{job}/result").json()
+    assert before["mismatch_reasons"] == ["all_fields_empty", "no_evidence_localized"]
+    assert [item["value"] for item in before["unmapped_findings"]] == [
+        "ACME",
+        "blue",
+    ]
+
+    client.answer["value"] = "ACME"
+    response = client.post(f"{job}/reextract", json={"paths": ["ManufacturerName"]})
+
+    assert response.status_code == 200, response.text
+    after = response.json()
+    # Nothing that the import found out gets lost.
+    assert [key for key in before if before[key] and after[key] is None] == []
+    assert after["llm_called"] is True
+    assert (
+        after["llm_tokens_used"],
+        after["llm_prompt_tokens"],
+        after["llm_completion_tokens"],
+    ) == (
+        before["llm_tokens_used"] + 10,
+        before["llm_prompt_tokens"] + 8,
+        before["llm_completion_tokens"] + 2,
+    )
+    # What depends on the fields counts the new value.
+    assert after["mismatch_reasons"] == []
+    assert [item["value"] for item in after["unmapped_findings"]] == ["blue"]
+    old, new = (item["quality_metrics"] for item in (before, after))
+    assert new["required_field_total"] == old["required_field_total"]
+    assert new["required_field_extracted"] == old["required_field_extracted"] + 1
+    old, new = (item["mismatch_metrics"] for item in (old, new))
+    assert new["keyword_match_ratio"] == old["keyword_match_ratio"] > 0
+    assert new["extraction_yield"] > old["extraction_yield"] == 0
+    assert new["recommended_action"] != "proceed"
+    # A reload shows the same.
+    assert client.get(f"{job}/result").json() == after
+    assert client.get(f"{job}/quality-metrics").json() == after["quality_metrics"]
+
+    # Without the stored tables there is nothing to calculate from.
+    tables = JobManager().artifacts_dir / created.json()["job_id"] / "tables.json"
+    tables.unlink()
+    again = client.post(f"{job}/reextract", json={"paths": ["ManufacturerName"]}).json()
+    assert again["unmapped_findings"] == after["unmapped_findings"]
+
+
+@pytest.mark.parametrize(
+    ("server", "saved", "needs_review"),
+    [(0.5, None, False), (0.99, None, True), (0.5, 0.99, True), (0.99, 0.5, False)],
+)
+def test_import_and_reading_a_field_again_use_the_saved_review_threshold(
+    client, pdf, monkeypatch, server, saved, needs_review
+):
+    """A value that counts as ready goes into the form without a review."""
+    monkeypatch.setattr(get_settings(), "magic_import_confidence_threshold", server)
+    if saved is not None:
+        settings_service.save_llm_settings(
+            settings_service.LLMSettings(confidence_threshold=saved)
+        )
+
+    async def found(self, hints, snippets):
+        candidate = ExtractionCandidate(
+            path="ManufacturerName",
+            value="ACME GmbH",
+            evidence_quote="ACME GmbH",
+            llm_confidence=0.6,
+            source="llm",
+        )
+        return LLMCandidateResponse(
+            model="test",
+            tokens_used=10,
+            candidate_sets=[CandidateSet(path=candidate.path, candidates=[candidate])],
+        )
+
+    monkeypatch.setattr(Extractor, "generate_candidates_async", found)
+    client.answer["confidence"] = 0.6
+    created = client.post("/api/magic-import/jobs", files=pdf, data=FORM)
+    job = f"/api/magic-import/jobs/{created.json()['job_id']}"
+
+    imported = client.get(f"{job}/result")
+    read_again = client.post(f"{job}/reextract", json={"paths": ["ManufacturerName"]})
+
+    for response in (imported, read_again):
+        assert response.status_code == 200, response.text
+        (field,) = (
+            item
+            for item in response.json()["extractions"]
+            if item["path"] == "ManufacturerName"
+        )
+        assert 0.5 < field["confidence"] < 0.99
+        assert field["needs_review"] is needs_review
+    shown = client.get("/api/settings/llm").json()["confidence_threshold"]
+    assert shown == MagicImportTool(None).get_capabilities()["confidence_threshold"]
+    assert shown == (server if saved is None else saved)
 
 
 def test_same_file_twice_without_a_queue_is_processed_once(client, pdf, monkeypatch):

@@ -85,11 +85,7 @@ def process_magic_import_job(self, job_id: str, use_two_pass: bool = True) -> di
         if settings_service.has_llm_settings()
         else None
     )
-    confidence_threshold = (
-        llm_settings.confidence_threshold
-        if llm_settings is not None
-        else settings.magic_import_confidence_threshold
-    )
+    confidence_threshold = settings_service.get_effective_confidence_threshold()
     ocr_enabled = (
         llm_settings.ocr_enabled
         if llm_settings is not None

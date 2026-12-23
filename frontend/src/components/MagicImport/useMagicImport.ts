@@ -77,7 +77,6 @@ export function useMagicImport({
   const [job, setJob] = useState<MagicImportJob | null>(null);
   const [result, setResult] = useState<MagicImportResult | null>(null);
   const [extractions, setExtractions] = useState<FieldExtraction[]>([]);
-  const [unmappedFindings, setUnmappedFindings] = useState<UnmappedFinding[]>([]);
   const [selectedExtractionPath, setSelectedExtractionPath] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isPreparingPreview, setIsPreparingPreview] = useState(false);
@@ -117,7 +116,6 @@ export function useMagicImport({
             const jobResult = await getMagicImportResult(jobId);
             setResult(jobResult);
             setExtractions(jobResult.extractions);
-            setUnmappedFindings(jobResult.unmapped_findings || []);
           } else if (updatedJob.status === 'failed') {
             stopPolling();
             setIsProcessing(false);
@@ -260,7 +258,6 @@ export function useMagicImport({
     setJob(null);
     setResult(null);
     setExtractions([]);
-    setUnmappedFindings([]);
     clearPreview();
     setIsProcessing(false);
     setError(null);
@@ -441,7 +438,6 @@ export function useMagicImport({
     setJob(null);
     setResult(null);
     setExtractions([]);
-    setUnmappedFindings([]);
     setSelectedExtractionPath(null);
     setIsUploading(false);
     setIsPreparingPreview(false);
@@ -457,7 +453,7 @@ export function useMagicImport({
     job,
     result,
     extractions,
-    unmappedFindings,
+    unmappedFindings: result?.unmapped_findings ?? [],
     selectedExtractionPath,
     isUploading,
     isPreparingPreview,

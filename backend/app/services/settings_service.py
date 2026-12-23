@@ -480,6 +480,17 @@ def get_effective_provider() -> ProviderType:
     return _server_provider()
 
 
+def get_effective_confidence_threshold() -> float:
+    """
+    Get the confidence below which an extracted value needs a review.
+
+    Uses stored settings if present, otherwise falls back to environment defaults.
+    """
+    if has_llm_settings():
+        return load_llm_settings().confidence_threshold
+    return get_settings().magic_import_confidence_threshold
+
+
 def get_decrypted_api_key(provider: ProviderType) -> str | None:
     """
     Get the decrypted API key for a provider.

@@ -41,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Magic Import shows the preview, reads single fields again and processes a file itself when the task queue cannot be reached. Before, all three failed for every template. An unknown template status is refused
 - Reading a Magic Import field again follows `MAGIC_IMPORT_VALIDATION_MODE`, as the import does, and fields inside lists are no longer reported as unknown. Before, "Apply to Form" could stay disabled after it
 - The PDF in Magic Import no longer turns upside down when the zoom changes while the page is still being drawn
+- Reading a Magic Import field again keeps the template mismatch warning, the quality figures, the unmapped values and the token counts, and brings them up to date. Before, they were deleted
+- Reading a Magic Import field again uses the confidence threshold saved on the settings page. Before, it used the server default, so a value could count as ready although the import would have asked for a review
 - Saving one value on the LLM settings page no longer changes the others. Before, the first save switched the provider to OpenAI and reset the model, the confidence threshold and OCR, whatever the server was configured for. Files that were already saved keep their values: check the provider and the threshold once. Update the API and the worker together, because an older version reads a new file without a provider as OpenAI
 - A server that is configured for Anthropic, OpenRouter or a local AI without a model uses the default model of that provider. Before, it asked for the preset OpenAI model
 - Only an admin can select the Magic Import provider outside development, as on the settings page
