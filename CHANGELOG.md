@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The optional Kubernetes dataspace component keeps the existing editor selectors and Service prefixes, starts the registry and connector with their database roles, and runs its own queue, worker and scheduler. Render checks reject unknown hosts, wrong namespaces and incorrect ports.
 - The oldest release of a template was loaded instead of the newest
 - Magic Import shows the preview, reads single fields again and processes a file itself when the task queue cannot be reached. Before, all three failed for every template. An unknown template status is refused
+- Reading a Magic Import field again follows `MAGIC_IMPORT_VALIDATION_MODE`, as the import does, and fields inside lists are no longer reported as unknown. Before, "Apply to Form" could stay disabled after it
 - Only the first part of multi-part templates could be opened
 - Value types were emitted as Python class names, so date, number and boolean fields were rendered as text inputs
 - `SMT/SMT/Cardinality` qualifiers were ignored, making optional elements mandatory

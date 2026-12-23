@@ -4,6 +4,7 @@ Tests for ExtractionValidator.
 Validates Magic Import extractions against template schemas.
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,7 +14,9 @@ from app.schemas.magic_import import (
     ValidationError,
     ValidationResult,
 )
+from app.services.magic_import.schema_resolver import SchemaResolver
 from app.services.magic_import.validator import ExtractionValidator
+from app.services.parser import ParserService
 
 
 @pytest.fixture
@@ -275,6 +278,26 @@ class TestSchemaLookupBuilding:
         assert "Markings" in lookup
         assert "Markings[]" in lookup
         assert "Markings[].MarkingName" in lookup
+
+
+    @pytest.mark.parametrize(
+        "template",
+        [
+            "digital-nameplate-filled",
+            "carbon-footprint-filled",
+            "artificial-intelligence-dataset-template",
+        ],
+    )
+    def test_lookup_knows_every_field_that_magic_import_asks_for(
+        self, validator, template
+    ):
+        """The import and the validation must use the same paths."""
+        file = Path(__file__).parents[1] / "fixtures" / "aasx" / f"{template}.aasx"
+        schema = ParserService().parse_aasx_to_ui_schema(file.read_bytes())
+        asked = {hint.path for hint in SchemaResolver()._extract_hints(schema["elements"])}
+
+        assert asked
+        assert asked - validator._build_schema_lookup(schema["elements"]).keys() == set()
 
 
 class TestRequiredPathsExtraction:
