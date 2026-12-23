@@ -189,6 +189,11 @@ class TemplateFetcherService:
         if template_path.startswith("local/"):
             return template_path
 
+        # The path becomes part of a GitHub address that is requested with our token.
+        # "../" would lead to other repositories.
+        if {".", ".."} & set(template_path.split("/")):
+            raise ValueError(f"Template not found: {template_path}")
+
         parts = template_path.split("/", 2)
         if len(parts) < 2:
             return template_path
@@ -693,7 +698,8 @@ class TemplateFetcherService:
         async with httpx.AsyncClient(timeout=30.0) as client:
             url = (
                 "https://api.github.com/repos/"
-                f"{self.github_repo}/contents/{root}?ref={self.github_template_ref}"
+                f"{self.github_repo}/contents/{quote(root, safe='')}"
+                f"?ref={self.github_template_ref}"
             )
             try:
                 response = await client.get(url, headers=self.headers)
@@ -893,7 +899,7 @@ class TemplateFetcherService:
         async with httpx.AsyncClient(timeout=60.0) as client:
             contents_url = (
                 "https://api.github.com/repos/"
-                f"{self.github_repo}/contents/{template_path}"
+                f"{self.github_repo}/contents/{quote(template_path, safe='/')}"
                 f"?ref={self.github_template_ref}"
             )
 
@@ -1185,8 +1191,10 @@ class TemplateFetcherService:
         Returns:
             List of version metadata.
         """
+        if template_path.startswith("local/"):
+            return []
         repo_index = await self.get_repo_index()
-        if repo_index is not None and not template_path.startswith("local/"):
+        if repo_index is not None:
             status, _, name = template_path.strip("/").partition("/")
             entry = repo_index.find_entry(status, name)
             if entry is None:
@@ -1205,7 +1213,7 @@ class TemplateFetcherService:
         async with httpx.AsyncClient(timeout=30.0) as client:
             url = (
                 "https://api.github.com/repos/"
-                f"{self.github_repo}/contents/{template_path}"
+                f"{self.github_repo}/contents/{quote(template_path, safe='/')}"
                 f"?ref={self.github_template_ref}"
             )
             response = await client.get(url, headers=self.headers)
@@ -1306,7 +1314,8 @@ class TemplateFetcherService:
         template_name = parts[1]
         aasx_file = self.local_templates_dir / f"{template_name}.aasx"
 
-        if not aasx_file.exists():
+        # The name comes from the request: "../" or an absolute path would leave the folder.
+        if aasx_file.parent != self.local_templates_dir or not aasx_file.exists():
             raise ValueError(f"Local template not found: {template_name}")
 
         logger.debug(f"Reading local template: {aasx_file}")
