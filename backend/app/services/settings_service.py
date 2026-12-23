@@ -580,7 +580,7 @@ def get_server_model(provider: ProviderType, settings: object) -> str:
     # value means that only the provider was configured.
     preset = provider != "openai" and model == _get_default_model("openai")
     if isinstance(model, str) and model and not preset:
-        return model
+        return RETIRED_MODELS.get(model, model)
     return _get_default_model(provider)
 
 
@@ -592,7 +592,7 @@ def get_effective_model(provider: ProviderType) -> str:
     """
     config = get_provider_config(provider)
     if config and config.model:
-        return config.model
+        return RETIRED_MODELS.get(config.model, config.model)
 
     if provider == _server_provider():
         return get_server_model(provider, get_settings())
@@ -621,11 +621,28 @@ def _get_default_model(provider: ProviderType) -> str:
     """Get default model for a provider."""
     defaults = {
         "openai": "gpt-5.5",
-        "anthropic": "claude-3-5-sonnet-20241022",
-        "openrouter": "anthropic/claude-3.5-sonnet",
+        "anthropic": "claude-sonnet-5-6",
+        "openrouter": "anthropic/claude-sonnet-5.6",
         "local": "llama3.1:8b",
     }
     return defaults.get(provider, "gpt-5.5")
+
+
+# Models that this project offered or documented and that no longer answer,
+# with the current model of the same kind. Settings may still contain them.
+RETIRED_MODELS: dict[str, str] = {
+    "claude-3-haiku": "claude-haiku-5-5",
+    "claude-3-haiku-20240307": "claude-haiku-5-5",
+    "claude-3-5-haiku-20241022": "claude-haiku-5-5",
+    "claude-3-sonnet": "claude-sonnet-5-6",
+    "claude-3-5-sonnet": "claude-sonnet-5-6",
+    "claude-3-5-sonnet-20241022": "claude-sonnet-5-6",
+    "claude-3-opus": "claude-opus-5-6",
+    "claude-3-opus-20240229": "claude-opus-5-6",
+    "anthropic/claude-3.5-sonnet": "anthropic/claude-sonnet-5.6",
+    "anthropic/claude-3.5-haiku": "anthropic/claude-haiku-5.5",
+    "google/gemini-pro-1.5": "google/gemini-3.8-flash",
+}
 
 
 # Model lists by provider
@@ -639,18 +656,17 @@ PROVIDER_MODELS: dict[str, list[str]] = {
         "gpt-4o-mini",
     ],
     "anthropic": [
-        "claude-3-5-sonnet-20241022",
-        "claude-3-5-haiku-20241022",
-        "claude-3-opus-20240229",
+        "claude-sonnet-5-6",
+        "claude-opus-5-6",
+        "claude-haiku-5-5",
     ],
     "openrouter": [
-        "anthropic/claude-3.5-sonnet",
-        "anthropic/claude-3.5-haiku",
+        "anthropic/claude-sonnet-5.6",
+        "anthropic/claude-haiku-5.5",
         "openai/gpt-4o",
         "openai/gpt-4o-mini",
-        "google/gemini-pro-1.5",
+        "google/gemini-3.8-flash",
         "meta-llama/llama-3.1-70b-instruct",
-        "mistralai/mixtral-8x7b-instruct",
     ],
     "local": [
         "llama3.1:8b",

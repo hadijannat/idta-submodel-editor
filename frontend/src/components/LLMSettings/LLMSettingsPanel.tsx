@@ -39,6 +39,8 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
     null
   );
   const [apiKeyInput, setApiKeyInput] = useState('');
+  // Model chosen for a provider that is not active yet, saved with its key
+  const [pendingModel, setPendingModel] = useState<string>();
   const [showApiKey, setShowApiKey] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -55,6 +57,9 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
         : undefined,
     [selectedProvider]
   );
+
+  const isActiveProvider = selectedProvider === settings?.provider;
+  const shownModel = (isActiveProvider ? settings?.model : pendingModel ?? models[0]) || '';
 
   // Load models when provider changes
   useEffect(() => {
@@ -74,8 +79,10 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
 
   const handleProviderSelect = useCallback(
     async (provider: ProviderType) => {
+      if (provider !== selectedProvider) setModels([]);
       setSelectedProviderOverride(provider);
       setApiKeyInput('');
+      setPendingModel(undefined);
       setLocalValidation({ status: 'idle', message: null });
 
       // If provider is already configured, activate it
@@ -83,7 +90,7 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
         await setProvider(provider);
       }
     },
-    [settings, setProvider]
+    [selectedProvider, settings, setProvider]
   );
 
   const handleValidateKey = useCallback(async () => {
@@ -92,11 +99,11 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
     setLocalValidation({ status: 'validating', message: null });
 
     try {
-      const model =
-        selectedProvider === settings?.provider
-          ? settings?.model
-          : models[0] || undefined;
-      const result = await validateCredentials(selectedProvider, apiKeyInput, model);
+      const result = await validateCredentials(
+        selectedProvider,
+        apiKeyInput,
+        shownModel || undefined
+      );
       setLocalValidation({
         status: result.valid ? 'valid' : 'invalid',
         message: result.message,
@@ -107,25 +114,32 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
         message: err instanceof Error ? err.message : 'Validation failed',
       });
     }
-  }, [selectedProvider, settings?.provider, settings?.model, models, apiKeyInput, validateCredentials]);
+  }, [selectedProvider, shownModel, apiKeyInput, validateCredentials]);
 
   const handleSaveKey = useCallback(async () => {
     if (!selectedProvider || !apiKeyInput) return;
 
     try {
-      await setApiKey(selectedProvider, apiKeyInput);
+      // The server keeps the model of the active provider
+      const model = isActiveProvider ? undefined : shownModel || undefined;
+      await setApiKey(selectedProvider, apiKeyInput, model);
       setApiKeyInput('');
+      setPendingModel(undefined);
       setLocalValidation({ status: 'idle', message: null });
     } catch {
       // Error is handled by the hook
     }
-  }, [selectedProvider, apiKeyInput, setApiKey]);
+  }, [selectedProvider, isActiveProvider, shownModel, apiKeyInput, setApiKey]);
 
   const handleModelChange = useCallback(
     async (e: React.ChangeEvent<HTMLSelectElement>) => {
-      await setModel(e.target.value);
+      if (isActiveProvider) {
+        await setModel(e.target.value);
+      } else {
+        setPendingModel(e.target.value);
+      }
     },
-    [setModel]
+    [isActiveProvider, setModel]
   );
 
   const handleThresholdChange = useCallback(
@@ -302,16 +316,13 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
           <h4>Model</h4>
           <select
             className="llm-model-select"
-            value={
-              // If selected provider is the active provider, use settings.model
-              // Otherwise, use first model in list as default for the selected provider
-              selectedProvider === settings?.provider
-                ? settings?.model || ''
-                : models[0] || ''
-            }
+            value={shownModel}
             onChange={handleModelChange}
             disabled={saving}
           >
+            {shownModel && !models.includes(shownModel) && (
+              <option value={shownModel}>{shownModel}</option>
+            )}
             {models.map((model) => (
               <option key={model} value={model}>
                 {model}
@@ -319,7 +330,7 @@ export function LLMSettingsPanel({ onClose, compact = false }: LLMSettingsPanelP
             ))}
           </select>
           <p className="llm-settings-panel__hint">
-            Recommended: gpt-5.5 or claude-3.5-sonnet for best extraction quality
+            Recommended: gpt-5.5 or claude-sonnet-5-6 for best extraction quality
           </p>
         </div>
       )}

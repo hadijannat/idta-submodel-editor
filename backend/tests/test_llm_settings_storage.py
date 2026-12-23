@@ -172,6 +172,21 @@ def test_a_save_keeps_a_copy_of_a_file_it_cannot_read(client, server, damage):
     assert "anthropic" in copy.read_text()
 
 
+@pytest.mark.parametrize(
+    ("provider", "model"), [("local", "chosen-model"), ("openrouter", "anthropic/claude-sonnet-5.6")]
+)
+def test_the_page_can_save_a_key_without_a_model(provider, model, client, monkeypatch):
+    async def accept(*args, **kwargs):
+        return True, "API key is valid"
+
+    monkeypatch.setattr("app.routers.settings._validate_provider_key", accept)
+    key = {"provider": provider, "api_key": "not-a-real-key"}
+
+    assert client.put("/api/settings/llm", json=key).json()["model"] == model
+    client.put("/api/settings/llm", json={"model": "their-model"})
+    assert client.put("/api/settings/llm", json=key).json()["model"] == "their-model"
+
+
 def test_saving_only_a_key_keeps_the_model(client, server):
     server.magic_import_llm_provider = "anthropic"
 
@@ -185,7 +200,7 @@ def test_saving_only_a_key_keeps_the_model(client, server):
     ("provider", "model"),
     [
         ("openai", "gpt-5.5"),
-        ("anthropic", "claude-3-5-sonnet-20241022"),
+        ("anthropic", "claude-sonnet-5-6"),
         ("local", "llama3.1:8b"),
     ],
 )
@@ -237,3 +252,12 @@ def test_only_an_admin_selects_the_provider_outside_development(
     assert response.status_code == status, response.text
     chosen = "openai" if status == 200 else "local"
     assert settings_service.get_effective_provider() == chosen
+
+
+def test_the_health_check_shows_the_model_in_use(client, server):
+    server.magic_import_llm_provider = "anthropic"
+    server.magic_import_llm_model = "claude-3-haiku-20240307"
+
+    health = client.post("/api/magic-import/health").json()
+
+    assert (health["llm_provider"], health["llm_model"]) == ("anthropic", "claude-haiku-5-5")

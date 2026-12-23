@@ -3,7 +3,7 @@ LLM Provider abstraction for Magic Import.
 
 Supports multiple LLM providers:
 - OpenAI (GPT-5.5, GPT-5.5 Pro)
-- Anthropic (Claude 3.5 Sonnet, Claude 3 Haiku)
+- Anthropic (Claude Sonnet 5.6, Opus 5.6, Haiku 5.5)
 - Local (Ollama with Llama 3, Mistral, etc.)
 """
 

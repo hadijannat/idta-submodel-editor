@@ -955,12 +955,15 @@ async def select_provider(
 @router.post("/health")
 async def health_check() -> dict:
     """Check if Magic Import service is healthy."""
+    from app.services import settings_service
+
     settings = get_settings()
+    provider = settings_service.get_effective_provider()
 
     status = {
         "enabled": settings.magic_import_enabled,
-        "llm_provider": settings.magic_import_llm_provider,
-        "llm_model": settings.magic_import_llm_model,
+        "llm_provider": provider,
+        "llm_model": settings_service.get_effective_model(provider),
         "ocr_enabled": settings.magic_import_ocr_enabled,
         "celery_available": False,
     }

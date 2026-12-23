@@ -139,7 +139,7 @@ export const PROVIDERS: ProviderInfo[] = [
   {
     id: 'anthropic',
     name: 'Anthropic',
-    description: 'Claude 3.5 Sonnet, Claude 3.5 Haiku, Claude 3 Opus',
+    description: 'Claude Sonnet 5.6, Opus 5.6, Haiku 5.5',
     icon: '🧠',
     requiresApiKey: true,
     docsUrl: 'https://console.anthropic.com/settings/keys',

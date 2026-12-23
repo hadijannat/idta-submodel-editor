@@ -116,9 +116,13 @@ export OPENAI_API_KEY=sk-...
 
 ```bash
 export MAGIC_IMPORT_LLM_PROVIDER=anthropic
-export MAGIC_IMPORT_LLM_MODEL=claude-3-haiku-20240307  # or claude-3-5-sonnet-20241022
+export MAGIC_IMPORT_LLM_MODEL=claude-sonnet-5-6  # or claude-haiku-5-5, claude-opus-5-6
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
+
+The Claude 3 and 3.5 models are retired. If one of the names that this page or the settings page used to offer is still
+configured, the current model of the same kind is used. `claude-opus-5-6` needs an Anthropic organization with 30-day
+data retention.
 
 ### Local (Ollama)
 
@@ -132,7 +136,7 @@ export OLLAMA_BASE_URL=http://localhost:11434
 
 ```bash
 export MAGIC_IMPORT_LLM_PROVIDER=openrouter
-export MAGIC_IMPORT_LLM_MODEL=anthropic/claude-3.5-sonnet  # or another OpenRouter model
+export MAGIC_IMPORT_LLM_MODEL=anthropic/claude-sonnet-5.6  # or another OpenRouter model
 export OPENROUTER_API_KEY=sk-or-...
 ```
 
@@ -153,7 +157,7 @@ Four providers are supported:
 | Provider | Description | API Key Required |
 |----------|-------------|------------------|
 | **OpenAI** | GPT-5.5, GPT-5.5 Pro, GPT-5.4 | Yes |
-| **Anthropic** | Claude 3.5 Sonnet, Claude 3.5 Haiku, Claude 3 Opus | Yes |
+| **Anthropic** | Claude Sonnet 5.6, Opus 5.6, Haiku 5.5 | Yes |
 | **OpenRouter** | 100+ models via unified API (Claude, GPT, Gemini, Llama) | Yes |
 | **Local (Ollama)** | Self-hosted models (Llama, Mistral, Mixtral) | No |
 

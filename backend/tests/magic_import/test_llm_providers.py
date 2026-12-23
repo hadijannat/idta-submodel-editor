@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.schemas.magic_import import ExtractionHint, Snippet
-from app.services.magic_import.llm.provider_base import LLMProvider
+from app.services.magic_import.llm.provider_base import THINKING_TOKENS, LLMProvider
 
 
 @pytest.fixture
@@ -401,7 +401,7 @@ class TestAnthropicProvider:
         )
 
         provider = AnthropicProvider()
-        assert provider.model == "claude-3-haiku-20240307"
+        assert provider.model == "claude-haiku-5-5"
 
     def test_parse_response_with_markdown(self):
         """Test parsing response with markdown code blocks."""
@@ -489,11 +489,11 @@ class TestAnthropicProvider:
         mock_async_anthropic.assert_called_once_with(api_key="sk-ant-test-key")
         mock_client.messages.create.assert_awaited_once()
         call_kwargs = mock_client.messages.create.await_args.kwargs
-        assert call_kwargs["model"] == "claude-3-haiku-20240307"
-        assert call_kwargs["max_tokens"] == 123
+        assert call_kwargs["model"] == "claude-haiku-5-5"
+        assert call_kwargs["max_tokens"] == 123 + THINKING_TOKENS
         assert call_kwargs["messages"][0]["role"] == "user"
         assert "Respond with ONLY a valid JSON object" in call_kwargs["messages"][0]["content"]
-        assert call_kwargs["temperature"] == 0.1
+        assert "temperature" not in call_kwargs
 
         assert result.tokens_used == 12
         assert result.prompt_tokens == 7
@@ -780,7 +780,7 @@ class TestOpenRouterProvider:
         from app.services.magic_import.llm.openrouter_provider import OpenRouterProvider
 
         assert len(OpenRouterProvider.RECOMMENDED_MODELS) > 0
-        assert "anthropic/claude-3.5-sonnet" in OpenRouterProvider.RECOMMENDED_MODELS
+        assert "anthropic/claude-sonnet-5.6" in OpenRouterProvider.RECOMMENDED_MODELS
         assert "openai/gpt-4o" in OpenRouterProvider.RECOMMENDED_MODELS
 
 

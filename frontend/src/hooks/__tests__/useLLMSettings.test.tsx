@@ -77,12 +77,7 @@ describe('useLLMSettings', () => {
     expect(result.current.validationStatus).toBe('valid');
   });
 
-  it('validates and saves the provider default model when storing an API key', async () => {
-    vi.mocked(settingsApi.getProviderModels).mockResolvedValue({
-      provider: 'openai',
-      models: ['gpt-5.5', 'gpt-5.5-pro'],
-      default_model: 'gpt-5.5',
-    });
+  it('leaves the model to the server when storing only an API key', async () => {
     vi.mocked(settingsApi.validateProvider).mockResolvedValue({
       valid: true,
       message: 'OpenAI credentials valid for gpt-5.5',
@@ -100,16 +95,9 @@ describe('useLLMSettings', () => {
       await result.current.setApiKey('openai', 'sk-test-key');
     });
 
-    expect(settingsApi.validateProvider).toHaveBeenCalledWith({
-      provider: 'openai',
-      api_key: 'sk-test-key',
-      model: 'gpt-5.5',
-    });
-    expect(settingsApi.updateLLMSettings).toHaveBeenCalledWith({
-      provider: 'openai',
-      api_key: 'sk-test-key',
-      model: 'gpt-5.5',
-    });
+    const keyOnly = { provider: 'openai', api_key: 'sk-test-key', model: undefined };
+    expect(settingsApi.validateProvider).toHaveBeenCalledWith(keyOnly);
+    expect(settingsApi.updateLLMSettings).toHaveBeenCalledWith(keyOnly);
     expect(result.current.validationStatus).toBe('valid');
   });
 });

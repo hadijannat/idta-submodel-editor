@@ -1,7 +1,7 @@
 """
 Anthropic LLM provider for Magic Import.
 
-Supports Claude 3.5 Sonnet, Claude 3 Haiku, and Claude 3 Opus.
+The offered models are in `settings_service.PROVIDER_MODELS`.
 """
 
 from __future__ import annotations
@@ -12,7 +12,8 @@ import re
 from typing import TYPE_CHECKING
 
 from app.config import get_settings
-from app.services.magic_import.llm.provider_base import LLMProvider
+from app.services.magic_import.llm.provider_base import THINKING_TOKENS, LLMProvider
+from app.services.settings_service import RETIRED_MODELS
 
 if TYPE_CHECKING:
     from app.schemas.magic_import import ExtractionHint, Snippet
@@ -25,20 +26,11 @@ logger = logging.getLogger(__name__)
 class AnthropicProvider(LLMProvider):
     """Anthropic Claude provider for structured extraction."""
 
-    # Model mapping for common names
-    MODEL_ALIASES = {
-        "claude-3-haiku": "claude-3-haiku-20240307",
-        "claude-3-sonnet": "claude-3-5-sonnet-20241022",
-        "claude-3-5-sonnet": "claude-3-5-sonnet-20241022",
-        "claude-3-opus": "claude-3-opus-20240229",
-    }
-
     def __init__(self, api_key: str | None = None, model: str | None = None) -> None:
         self.settings = get_settings()
         self._client = None
-        # Resolve model alias if needed
         model_name = model or self.settings.magic_import_llm_model
-        self._model = self.MODEL_ALIASES.get(model_name, model_name)
+        self._model = RETIRED_MODELS.get(model_name, model_name)
         self._api_key = api_key or self.settings.anthropic_api_key
 
     @property
@@ -85,13 +77,14 @@ class AnthropicProvider(LLMProvider):
         try:
             response = await self.client.messages.create(
                 model=self._model,
-                max_tokens=max_tokens,
+                max_tokens=max_tokens + THINKING_TOKENS,
                 system=system_prompt,
                 messages=[
                     {"role": "user", "content": user_prompt},
                 ],
-                temperature=0.1,
             )
+            if response.stop_reason in ("refusal", "max_tokens"):
+                raise RuntimeError(f"the answer is incomplete ({response.stop_reason})")
 
             # Extract text content
             content = ""
