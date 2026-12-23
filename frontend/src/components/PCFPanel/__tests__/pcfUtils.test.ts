@@ -202,6 +202,10 @@ describe('pathToFormItemsPath', () => {
       'elements.Parent.elements.PCFActivities.items'
     );
   });
+
+  it('handles array notation in path', () => {
+    expect(pathToFormItemsPath('List[12]')).toBe('elements.List.items.12.items');
+  });
 });
 
 describe('findPcfActivityList', () => {

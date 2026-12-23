@@ -446,7 +446,7 @@ export function pathToFormPath(dotPath: string): string {
     // Handle array notation
     if (part.includes('[')) {
       const [name, indexStr] = part.split('[');
-      const index = indexStr.replace(']', '');
+      const index = indexStr.replace(/\]$/, '');
       formParts.push(name, 'items', index);
     } else {
       formParts.push(part);
@@ -477,7 +477,7 @@ export function pathToFormItemsPath(dotPath: string): string {
 
     if (part.includes('[')) {
       const [name, indexStr] = part.split('[');
-      const index = indexStr.replace(']', '');
+      const index = indexStr.replace(/\]$/, '');
       formParts.push(name, 'items', index);
     } else {
       formParts.push(part);
