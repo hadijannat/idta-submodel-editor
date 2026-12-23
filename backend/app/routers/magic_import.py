@@ -31,6 +31,7 @@ from app.schemas.magic_import import (
     Snippet,
     SnippetPreview,
 )
+from app.routers.settings import _require_admin_outside_development
 from app.services.magic_import.audit_report import AuditReport, AuditReportGenerator
 from app.services.magic_import.job_manager import JobManager
 from app.services.magic_import.outcome_tracker import OutcomeTracker
@@ -840,7 +841,8 @@ async def select_provider(
     Select LLM provider for extraction.
 
     If use_fallback is True and the selected provider is unavailable,
-    will attempt to use fallback providers in order.
+    will attempt to use fallback providers in order. The local provider has
+    no fallback: whoever selects it does not want to send documents away.
     """
     from app.services import settings_service
     from app.services.magic_import.llm.factory import (
@@ -848,6 +850,8 @@ async def select_provider(
         get_provider_with_fallback,
         get_available_providers,
     )
+
+    _require_admin_outside_development(user, "select the LLM provider")
 
     valid_providers = ["openai", "anthropic", "openrouter", "local"]
     if provider not in valid_providers:
@@ -857,7 +861,7 @@ async def select_provider(
         )
 
     # Try to get the provider
-    if use_fallback:
+    if use_fallback and provider != "local":
         preference = [provider] + [p for p in DEFAULT_FALLBACK_ORDER if p != provider]
         actual_provider, fallback_reason = get_provider_with_fallback(
             preference=preference

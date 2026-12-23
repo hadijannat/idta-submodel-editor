@@ -346,7 +346,7 @@ explains which submodel is edited and what to check before sharing.
 | `GET /api/magic-import/analytics/correction-rates` | Aggregated correction analytics |
 | `GET /api/magic-import/provider-status` | Quick provider status |
 | `GET /api/magic-import/providers/info` | Provider capability details |
-| `POST /api/magic-import/providers/select` | Select active provider |
+| `POST /api/magic-import/providers/select` | Select active provider for everyone (admin only outside development) |
 | `POST /api/magic-import/health` | Trigger health check |
 
 ## Template Knowledge
