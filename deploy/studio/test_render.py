@@ -22,6 +22,17 @@ PARAMS = {
 
 
 class DeploymentTest(unittest.TestCase):
+    def test_incident_checkpoint_is_carried_by_all_replicas(self):
+        key = "STUDIO_REJECT_TOKENS_THROUGH"
+        self.assertNotIn(key, json.dumps(render(**PARAMS)))
+        result = render(**PARAMS, reject_tokens_through=1700000000)
+        pod = result["items"][0]["spec"]["template"]["spec"]
+        env = pod["containers"][0]["env"]
+        self.assertIn({"name": key, "value": "1700000000"}, env)
+        for invalid in (-1, 1, True, 9000000000, 1700000000000, "0"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                render(**PARAMS, reject_tokens_through=invalid)
+
     def test_digest_only_and_safe_inputs(self):
         for key, bad in (
             ("image", "studio:latest"),

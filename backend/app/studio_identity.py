@@ -28,6 +28,13 @@ _REFRESH_COOLDOWN = 5
 
 def validate_configuration(settings: Settings) -> None:
     """No development defaults, confidential clients or HTTP issuers in this entry point."""
+    if (
+        settings.studio_reject_tokens_through
+        and settings.studio_reject_tokens_through > int(time.time())
+    ):
+        raise ValueError(
+            "The Studio token checkpoint is in the future. Check the clock."
+        )
     issuer = settings.oidc_issuer_url
     try:
         url = urlsplit(issuer)
@@ -190,6 +197,7 @@ class Keycloak:
             or not isinstance(subject, str)
             or not subject.strip()
             or type(claims["iat"]) is not int
+            or claims["iat"] <= self.settings.studio_reject_tokens_through
             or type(claims["exp"]) is not int
             or not 0 < claims["exp"] - claims["iat"] <= 900
         ):

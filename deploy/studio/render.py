@@ -7,6 +7,7 @@ import argparse
 import ipaddress
 import json
 import re
+import time
 from urllib.parse import urlsplit
 
 APP = "studio-web"
@@ -30,6 +31,7 @@ def render(
     secret: str,
     tls: str,
     ca: str | None = None,
+    reject_tokens_through: int = 0,
 ) -> dict:
     """One same-origin installation. The deployment has no cluster credentials."""
     names = [namespace, ingress_namespace, secret, tls] + (
@@ -106,6 +108,18 @@ def render(
             "OIDC_AUDIENCE": audience,
         }.items()
     ]
+    if type(reject_tokens_through) is not int or (
+        reject_tokens_through != 0
+        and not 1_000_000_000 <= reject_tokens_through <= int(time.time())
+    ):
+        raise ValueError("Provide a past token checkpoint in Unix seconds.")
+    if reject_tokens_through:
+        env.append(
+            {
+                "name": "STUDIO_REJECT_TOKENS_THROUGH",
+                "value": str(reject_tokens_through),
+            }
+        )
     env.append(
         {
             "name": "SECRET_KEY",
@@ -281,6 +295,12 @@ def main():
     )
     parser.add_argument(
         "--ca", help="Optional trusted identity CA ConfigMap with ca.pem."
+    )
+    parser.add_argument(
+        "--reject-tokens-through",
+        type=int,
+        default=0,
+        help="After recovery, reject access tokens issued at or before this Unix second.",
     )
     try:
         manifest = render(**vars(parser.parse_args()))

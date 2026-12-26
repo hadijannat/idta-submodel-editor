@@ -216,6 +216,32 @@ largest approved cases and the expected mix before setting quotas.
   Do not claim a recovery point for the identity or backup systems without
   testing them independently.
 
+### Reopen after identity recovery
+
+Keep ingress closed during a recovery. Reconcile accounts and role changes
+since the last backup with the independent access register. Close restored
+sessions at the issuer and confirm refresh credentials have been revoked.
+If a key may have been disclosed, replace it and restart every verifier before
+reopening. Keep clocks synchronised.
+
+For a restored realm, record the UTC Unix second when the last permission or
+session change completed. Render every managed Studio replica with
+`--reject-tokens-through SECONDS`, or supply
+`STUDIO_REJECT_TOKENS_THROUGH=SECONDS` to the managed image. The setting is
+a ten-digit Unix timestamp in seconds. Zero, the default, disables this
+additional check. A future timestamp stops startup. A token issued in the
+specified second or earlier receives HTTP 401 even if its signature and expiry
+remain valid. This affects **all users**, including monitors. Issue fresh
+tokens after that second. Test an old token, a fresh allowed account and an
+account that has lost access on every replica before allowing traffic.
+
+Keep the checkpoint in subsequent deployments, including rollbacks, until all
+older credentials have expired or are independently invalidated. An earlier
+image may ignore this setting. Keep that image isolated until expiry or key
+replacement and a successful refusal test. This setting does not revoke a
+refresh credential, change an account or protect other services that accept
+tokens from the issuer.
+
 ## Repeat the local rehearsal
 
 Use an isolated local Docker engine with a Unix socket, Python 3.11 or later

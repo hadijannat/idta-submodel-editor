@@ -50,7 +50,9 @@ def _settings():
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch, signing):
+def client(tmp_path, monkeypatch, signing, request):
+    if getattr(request, "param", None) == "recovery":
+        monkeypatch.setenv("STUDIO_REJECT_TOKENS_THROUGH", str(int(time.time()) - 45))
     (tmp_path / ".studio-web").write_text("1")
     (tmp_path / "assets").mkdir()
     (tmp_path / "studio-assets").mkdir()
@@ -111,6 +113,41 @@ def auth(signing, roles=("author",), *, omit=(), kid="primary", **changes):
 def test_web_never_accepts_development_defaults(changes):
     with pytest.raises(ValueError):
         validate_configuration(_settings().model_copy(update=changes))
+
+
+@pytest.mark.parametrize("client", ["recovery"], indirect=True)
+def test_recovery_checkpoint_is_inclusive_for_every_role(client, signing):
+    cutoff = _settings().studio_reject_tokens_through
+    assert cutoff > 0
+    for role, path in (
+        ("author", "/api/session"),
+        ("issue", "/api/session"),
+        ("inspect", "/api/session"),
+        ("monitor", "/ops/metrics"),
+    ):
+        for delta in (-1, 0, 1):
+            response = client.get(
+                path, headers=auth(signing, [role], iat=cutoff + delta)
+            )
+            assert response.status_code == (401 if delta <= 0 else 200)
+            if delta <= 0:
+                assert response.headers["www-authenticate"] == "Bearer"
+                assert "private-user" not in response.text
+
+
+@pytest.mark.parametrize(
+    "value", ["-1", "", "1.0", "1700000000000", " 1700000000", "true"]
+)
+def test_malformed_recovery_checkpoint_fails_closed(monkeypatch, value):
+    monkeypatch.setenv("STUDIO_REJECT_TOKENS_THROUGH", value)
+    with pytest.raises(ValueError):
+        _settings()
+
+
+def test_future_recovery_checkpoint_stops_startup(monkeypatch):
+    monkeypatch.setenv("STUDIO_REJECT_TOKENS_THROUGH", str(int(time.time()) + 600))
+    with pytest.raises(ValueError, match="future"):
+        validate_configuration(_settings())
 
 
 def test_every_studio_operation_has_an_explicit_policy(client, signing):

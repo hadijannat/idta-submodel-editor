@@ -4,9 +4,9 @@ Application configuration using Pydantic Settings.
 Supports environment variables and .env files for configuration.
 """
 
-from functools import lru_cache
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, ClassVar, Literal
 
@@ -114,6 +114,21 @@ class Settings(BaseSettings):
     oidc_audience: str = ""
     oidc_client_id: str = ""
     oidc_client_secret: str = ""
+
+    # Managed Studio can invalidate every access token issued up to an
+    # incident checkpoint, even when the restored issuer keeps its signing key.
+    studio_reject_tokens_through: int = 0
+
+    @field_validator("studio_reject_tokens_through", mode="before")
+    @classmethod
+    def validate_token_checkpoint(cls, value: object) -> int:
+        if type(value) not in (str, int) or not re.fullmatch(
+            r"0|[1-9][0-9]{9}", str(value)
+        ):
+            raise ValueError(
+                "Use zero or a ten-digit Unix timestamp for the Studio token checkpoint."
+            )
+        return int(str(value))
 
     # Redis (for distributed caching)
     redis_url: str | None = None
@@ -274,9 +289,8 @@ class Settings(BaseSettings):
         if not re.match(r"^[a-zA-Z0-9._/-]+$", value):
             raise ValueError(f"Invalid git ref: {value}")
         if (
-            value.startswith("/")
+            value.startswith(("/", "-"))
             or value.endswith("/")
-            or value.startswith("-")
             or ".." in value
             or "//" in value
             or "@{" in value
