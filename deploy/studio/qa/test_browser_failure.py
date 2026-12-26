@@ -60,6 +60,25 @@ class BrowserFailureTests(unittest.TestCase):
                     f" Sign-in step authorization {state}. Inspect the local synthetic run.",
                 )
 
+    def test_submission_state_excludes_issuer_and_form_values(self):
+        for state in ("pending", "failed", "302"):
+            with self.subTest(state=state):
+                result = rehearse.browser_failure(
+                    "Checking account without a role\n"
+                    "Sign-in step submit\n"
+                    f"Sign-in step authentication {state}\n"
+                    "Sign-in step authentication failed?state=private\n"
+                    "Sign-in step authentication pending private\n"
+                    "Sign-in step session pending\n"
+                    "    at enterAs (/qa/scripts/studio-web-lab.mjs:183:7)\n"
+                )
+                self.assertEqual(
+                    result,
+                    "Checking account without a role failed."
+                    f" Sign-in step authentication {state}."
+                    " See studio-web-lab.mjs line 183. Inspect the local synthetic run.",
+                )
+
     def test_stage_changes_reset_status(self):
         message = rehearse.browser_failure(
             "Checking account without a role\nSign-in step submit\n"

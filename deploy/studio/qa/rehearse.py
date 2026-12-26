@@ -73,7 +73,7 @@ def browser_failure(errors: str) -> str:
         if line.startswith("Checking ") and line[9:] in _STEPS:
             step, sign_in = line, ""
         if re.fullmatch(
-            r"Sign-in step (?:start|submit|authorization (?:pending|failed)|"
+            r"Sign-in step (?:start|submit|(?:authorization|authentication) (?:pending|failed)|"
             r"(?:discovery|authorization|authentication|"
             r"callback|exchange|session) [1-5][0-9]{2})",
             line,
