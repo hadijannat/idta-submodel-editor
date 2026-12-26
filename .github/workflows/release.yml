@@ -221,11 +221,14 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/release_guard.py --promote
-          flags=()
+          flags=(--verify-tag --draft)
           if [[ "$PRERELEASE" == "true" ]]; then flags+=(--prerelease); fi
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --verify-tag \
             --title "IDTA Submodel Editor ${VERSION}" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             "${flags[@]}"
+          release_id=$(python3 .github/scripts/release_assets.py dist --draft --tag "$TAG" --commit "$GITHUB_SHA")
+          [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false --silent
+          python3 .github/scripts/release_assets.py dist --published "$release_id" --tag "$TAG" --commit "$GITHUB_SHA"

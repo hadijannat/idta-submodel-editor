@@ -11,8 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from release_version import REPO_ROOT, VersionError, check
 from release_evidence import COMPONENTS, IMAGE_PREFIX, REPOSITORY, digest
+from release_version import REPO_ROOT, VersionError, check
 
 
 def output(*args: str) -> str:
@@ -23,7 +23,7 @@ def api(path: str, *flags: str):
     return json.loads(output("gh", "api", *flags, f"repos/{REPOSITORY}/{path}"))
 
 
-def check_remote(tag: str, commit: str) -> None:
+def check_tag(tag: str, commit: str) -> None:
     ref = api(f"git/ref/tags/{tag}")
     if ref["ref"] != f"refs/tags/{tag}":
         raise ValueError("remote tag name differs")
@@ -38,17 +38,30 @@ def check_remote(tag: str, commit: str) -> None:
             raise ValueError("too many nested annotated tags")
         obj = api(f"git/tags/{obj['sha']}")["object"]
 
+
+
+def release_for_tag(tag: str) -> dict | None:
     # A failed lookup is never permission to publish. The final job has
     # contents:write, so this check includes drafts visible to that token.
     pages = api("releases?per_page=100", "--paginate", "--slurp")
     if not isinstance(pages, list) or not pages or not all(isinstance(p, list) for p in pages):
         raise ValueError("expected release pages from GitHub")
+    matches = []
     for page in pages:
         for release in page:
             if not isinstance(release["tag_name"], str) or not release["tag_name"]:
                 raise ValueError("invalid GitHub release")
             if release["tag_name"] == tag:
-                raise ValueError(f"a draft or published release already exists for {tag}")
+                matches.append(release)
+    if len(matches) > 1:
+        raise ValueError("ambiguous draft or published release")
+    return matches[0] if matches else None
+
+
+def check_remote(tag: str, commit: str) -> None:
+    check_tag(tag, commit)
+    if release_for_tag(tag) is not None:
+        raise ValueError(f"a draft or published release already exists for {tag}")
 
 
 def check_authority() -> str:
