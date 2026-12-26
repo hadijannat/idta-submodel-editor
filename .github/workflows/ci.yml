@@ -631,12 +631,22 @@ jobs:
           python -m scripts.audit_classic ../.idta-template-source --output "$RUNNER_TEMP/conformance.json"
           python -m scripts.classic_table "$RUNNER_TEMP/conformance.json" --check
 
+      - name: Verify release migrations with actual instance IDs and selected files
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          python -m scripts.audit_instance_migrations ../.idta-template-source --report "$RUNNER_TEMP/instance-migrations.json"
+          python -m scripts.audit_draft_migrations ../.idta-template-source --report "$RUNNER_TEMP/draft-migrations.json"
+
       - name: Retain the detailed Classic comparison for review
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: classic-conformance
-          path: ${{ runner.temp }}/conformance.json
+          path: |
+            ${{ runner.temp }}/conformance.json
+            ${{ runner.temp }}/instance-migrations.json
+            ${{ runner.temp }}/draft-migrations.json
           if-no-files-found: ignore
           retention-days: 14
 

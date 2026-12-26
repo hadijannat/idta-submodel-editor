@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from app.services.parser import ParserService
 
 from app.schemas.template_ops import (
+    CheckedAttachment,
     FormDataMigrationRequest,
     FormDataMigrationResult,
     MappingMigrationItem,
@@ -263,7 +264,13 @@ class MigrationService:
 
         moves: list[ValueMigrationItem] = []
         warnings: list[str] = []
-        candidate = project(request.form_data, source_schema, target_schema, moves, warnings)
+        # Session files are never part of a migration preview, saved revision or move.
+        if "attachments" in request.form_data:
+            raise ValueError("Supply selected files separately from draft fields.")
+        candidate = project(
+            request.form_data, source_schema, target_schema, moves, warnings,
+            staged=frozenset(item.path for item in request.attachments),
+        )
         count = sum(move.migrated_path is not None for move in moves)
         source_digest = hashlib.sha256(source_bytes).hexdigest()
         if request.source_sha256 != source_digest:
@@ -306,6 +313,7 @@ class MigrationService:
         verification = check_export(
             candidate, target_schema, target_bytes, self.parser,
             source=source_bytes, source_schema=source_schema,
+            attachments=request.attachments,
         )
         warnings.extend(verification)
         can_apply = bool(count) and count == len(moves) and not warnings
@@ -313,6 +321,10 @@ class MigrationService:
             # Older clients reset their form on any non-null migrated_form_data.
             migrated_form_data=candidate if can_apply else None,
             preview_form_data=candidate if count and not can_apply else None,
+            verified_attachments=[
+                CheckedAttachment(path=item.path, contentType=item.contentType, sha256=item.sha256)
+                for item in request.attachments
+            ] if can_apply else [],
             value_migrations=moves,
             migration_coverage=count / len(moves) if moves else 0.0,
             target_verified=bool(count) and not verification,

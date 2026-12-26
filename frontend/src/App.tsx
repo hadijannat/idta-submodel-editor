@@ -116,7 +116,7 @@ function App() {
     selectVersion(target.template?.version ?? null);
     setActiveUtilityTool(null);
   }, [activateRevision, selectVersion]);
-  const history = useDraftRevisions(form, schema, openRevision);
+  const history = useDraftRevisions(form, schema, openRevision, packageFiles);
 
   const watchedValues = useWatch({ control: form.control }) as
     | SubmodelFormData
@@ -1178,10 +1178,22 @@ function App() {
           {canEdit && history.revisions.length > 0 && (
             <details className="migration-history">
               <summary>Saved migration drafts ({history.revisions.length})</summary>
-              <p>Stored in this browser until removed. Restoring also saves the current draft.</p>
+              <p>Stored in this browser until removed. Restoring also saves the current draft.
+                Keep the original attachments. Reattach them after reopening a session.</p>
               {history.revisions.map((revision) => (
                 <div key={revision.key}>
                   <span>{new Date(revision.timestamp).toLocaleString()}</span>
+                  {revision.review && (
+                    <details>
+                      <summary>Review v{revision.review.from} → v{revision.review.to}</summary>
+                      <p>Confirmed in this browser · {revision.review.paths} matched paths</p>
+                      <p>Source <code>{revision.review.source}</code></p>
+                      <p>Target <code>{revision.review.target}</code></p>
+                      {revision.review.parts.map((part) => (
+                        <p key={part.path}>{part.contentType} · <code>{part.sha256}</code></p>
+                      ))}
+                    </details>
+                  )}
                   <button type="button" className="btn btn-secondary" disabled={history.busy}
                     onClick={() => void history.restore(revision)}>
                     Restore v{revision.version}
@@ -1299,10 +1311,12 @@ function App() {
                   if (!tool) return <p>Tool not found</p>;
                   const ToolComponent = tool.component;
                   return (
-                    <ToolComponent
-                      {...toolProps}
-                      onComplete={() => setActiveUtilityTool(null)}
-                    />
+                    <PackageFilesContext.Provider value={activeUtilityTool === 'template-ops' ? packageFiles : null}>
+                      <ToolComponent
+                        {...toolProps}
+                        onComplete={() => setActiveUtilityTool(null)}
+                      />
+                    </PackageFilesContext.Provider>
                   );
                 })()}
               </Suspense>

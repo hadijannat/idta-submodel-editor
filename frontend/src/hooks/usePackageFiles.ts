@@ -4,6 +4,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState } from
 import type { UseFormReturn } from 'react-hook-form';
 import type { SubmodelFormData } from '../types/aas-elements';
 import type { SubmodelUISchema } from '../types/ui-schema';
+import type { CheckedAttachment } from '../services/templateOpsApi';
 import { newInstanceId } from '../utils/instance-id';
 
 const MIB = 1024 * 1024;
@@ -65,7 +66,7 @@ export function selectPart(file: File, target: Target, existing: string[]): Sele
   return { file, path, contentType, source: !!target.source };
 }
 
-async function encode({ file, path, contentType }: Selection) {
+async function fingerprint({ file, path, contentType }: Selection) {
   if (!globalThis.crypto?.subtle) {
     throw new Error('Use HTTPS or localhost to check attachment digests.');
   }
@@ -75,6 +76,11 @@ async function encode({ file, path, contentType }: Selection) {
   }
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const sha256 = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+  return { path, contentType, sha256, bytes };
+}
+
+async function encode(item: Selection) {
+  const { path, contentType, sha256, bytes } = await fingerprint(item);
   // Chunks divisible by three have no intermediate base64 padding.
   const blocks = [];
   for (let n = 0; n < bytes.length; n += 24576) {
@@ -97,6 +103,8 @@ function referencedPaths(data: unknown, found = new Set<string>()) {
 export function usePackageFiles(form: UseFormReturn<SubmodelFormData>, schema: SubmodelUISchema | null) {
   const [files, setFiles] = useState<Selection[]>([]);
   const active = useRef<Selection[]>([]);
+  // Carry handles across exactly one verified, explicit release switch.
+  const transfer = useRef<{ target: SubmodelUISchema; files: Selection[] } | null>(null);
   const update = useCallback((next: Selection[]) => {
     active.current = next;
     setFiles(next);
@@ -122,7 +130,9 @@ export function usePackageFiles(form: UseFormReturn<SubmodelFormData>, schema: S
   }, [schema, update]);
 
   useEffect(() => {
-    clear();
+    const pending = transfer.current;
+    transfer.current = null;
+    if (!pending || pending.target !== schema || pending.files !== active.current) clear();
     const subscription = form.watch(values => {
       if (!active.current.length) return;
       const used = referencedPaths(values.elements);
@@ -132,18 +142,39 @@ export function usePackageFiles(form: UseFormReturn<SubmodelFormData>, schema: S
     return () => subscription.unsubscribe();
   }, [form, schema, clear, update]);
 
-  const prepare = useCallback(async (data: SubmodelFormData) => {
+  const selectedParts = useCallback(async () => {
     const snapshot = active.current;
-    if (!snapshot.length) return data;
     const attachments = [];
     for (const item of snapshot) {
       attachments.push(await encode(item));
       if (active.current !== snapshot) throw new Error('Attachments changed. Check the package again.');
     }
-    return { ...data, attachments };
+    return attachments;
   }, []);
-  return useMemo(() => ({ files, clear, remove, stage, prepare }),
-    [files, clear, remove, stage, prepare]);
+  const prepare = useCallback(async (data: SubmodelFormData) => {
+    const attachments = await selectedParts();
+    return attachments.length ? { ...data, attachments } : data;
+  }, [selectedParts]);
+
+  const verifyTransfer = useCallback(async (expected: CheckedAttachment[]) => {
+    const snapshot = active.current;
+    function changed(): never {
+      throw new Error('Attachments changed. Compute a new migration preview.');
+    }
+    if (expected.length !== snapshot.length) changed();
+    for (const [index, item] of snapshot.entries()) {
+      const match = expected[index];
+      const { path, contentType, sha256 } = await fingerprint(item);
+      if (path !== match.path || contentType !== match.contentType || sha256 !== match.sha256) changed();
+    }
+    // Guard every asynchronous step including the last local revision save.
+    return (target?: SubmodelUISchema) => {
+      if (active.current !== snapshot) changed();
+      if (target && snapshot.length) transfer.current = { target, files: snapshot };
+    };
+  }, []);
+  return useMemo(() => ({ files, clear, remove, stage, prepare, selectedParts, verifyTransfer }),
+    [files, clear, remove, stage, prepare, selectedParts, verifyTransfer]);
 }
 
 export type PackageFiles = ReturnType<typeof usePackageFiles>;

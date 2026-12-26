@@ -58,7 +58,14 @@ export interface ValueMigrationItem {
   match_reason: 'exact_path' | 'semantic_id' | 'fuzzy' | 'unmapped';
 }
 
+export interface CheckedAttachment {
+  path: string;
+  contentType: string;
+  sha256: string;
+}
+
 export interface FormDataMigrationRequest {
+  attachments?: Array<CheckedAttachment & { dataBase64: string }>;
   source_sha256?: string | null;
   form_data: Record<string, unknown>;
   source_template: string;
@@ -71,6 +78,7 @@ export interface FormDataMigrationRequest {
 }
 
 export interface FormDataMigrationResult {
+  verified_attachments?: CheckedAttachment[];
   preview_form_data?: Record<string, unknown> | null;
   can_apply?: boolean;
   target_verified?: boolean;

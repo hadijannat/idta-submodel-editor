@@ -9,7 +9,7 @@
  * 5. Apply migration
  */
 
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef, useContext } from 'react';
 import type {
   RecipeMigrationRequest,
   RecipeMigrationResult,
@@ -19,6 +19,7 @@ import type {
 } from '../../services/templateOpsApi';
 import { migrateRecipe, migrateFormData } from '../../services/templateOpsApi';
 import MappingTable from './MappingTable';
+import { PackageFilesContext } from '../../hooks/usePackageFiles';
 import './TemplateOps.css';
 
 type WizardStep = 'select-artifact' | 'select-target' | 'preview' | 'review' | 'complete';
@@ -48,6 +49,7 @@ export default function MigrationWizard({
   onMigrationComplete,
   onClose,
 }: MigrationWizardProps) {
+  const files = useContext(PackageFilesContext);
   const [step, setStep] = useState<WizardStep>('select-artifact');
   const [artifactType, setArtifactType] = useState<'recipe' | 'form_data' | null>(null);
   const [selectedRecipe, setSelectedRecipe] = useState<Record<string, unknown> | null>(null);
@@ -111,8 +113,10 @@ export default function MigrationWizard({
         result = await migrateRecipe(request);
       } else if (artifactType === 'form_data' && currentFormData) {
         preview.current = JSON.stringify(currentFormData);
+        const attachments = await files?.selectedParts();
         const request: FormDataMigrationRequest = {
           form_data: JSON.parse(preview.current),
+          ...(attachments?.length ? { attachments } : {}),
           source_template: templateName,
           source_sha256: sourceSha256,
           source_version: templateVersion,
@@ -123,6 +127,10 @@ export default function MigrationWizard({
           min_confidence: 0.5,
         };
         result = await migrateFormData(request);
+        if (result.can_apply && files) {
+          const checkFiles = await files.verifyTransfer(result.verified_attachments ?? []);
+          checkFiles();
+        }
       } else {
         throw new Error('No artifact selected');
       }
@@ -138,6 +146,7 @@ export default function MigrationWizard({
     artifactType,
     selectedRecipe,
     currentFormData,
+    files,
     sourceSha256,
     templateName,
     templateVersion,
@@ -183,6 +192,7 @@ export default function MigrationWizard({
       source_sha256: draft.source_sha256, target_sha256: draft.target_sha256,
       coverage: draft.migration_coverage, target_verified: draft.target_verified === true,
       updates_template_id: !!draft.updated_template_id,
+      attachment_hashes: (draft.verified_attachments ?? []).map(({ sha256 }) => sha256),
       can_apply: draft.can_apply === true, warnings: draft.warnings,
       paths: draft.value_migrations.map(({ original_path, migrated_path, match_reason }) => ({
         original_path, migrated_path, match_reason,
@@ -352,6 +362,10 @@ export default function MigrationWizard({
               Migrating {artifactType === 'recipe' ? 'recipe' : 'form data'} from v
               {templateVersion || 'latest'} to v{targetVersion}
             </p>
+            {artifactType === 'form_data' && !!files?.files.length && (
+              <p>Computing the preview sends {files.files.length} selected attachment(s) to this
+                editor service for verification. The browser keeps file contents out of saved revisions.</p>
+            )}
             {loading ? (
               <div className="wizard-loading">
                 <div className="wizard-loading__spinner" />
@@ -399,6 +413,10 @@ export default function MigrationWizard({
                 {verified ? (
                   <>
                     <p role="status">The exported AASX reopened with the submitted values.</p>
+                    {!!draft.verified_attachments?.length && (
+                      <p>Verified attachments · {draft.verified_attachments.length}. They stay selected
+                        during this switch. Keep the originals for a later session.</p>
+                    )}
                     {draft.updated_template_id && (
                       <p>The inherited Template ID will change to <code>{draft.updated_template_id}</code>.
                         The instance ID stays the same.</p>

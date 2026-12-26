@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.form_data import MAX_ATTACHMENTS, PackageAttachment
 
 # -----------------------------------------------------------------------------
 # Schema Digest (for change detection)
@@ -77,9 +78,20 @@ class ValueMigrationItem(BaseModel):
     match_reason: Literal["exact_path", "semantic_id", "fuzzy", "unmapped"]
 
 
+class CheckedAttachment(BaseModel):
+    """The browser retains the bytes. A revision only names verified parts."""
+
+    path: str
+    contentType: str
+    sha256: str
+
+
 class FormDataMigrationRequest(BaseModel):
     """Request to migrate form data to a new template version."""
 
+    attachments: list[PackageAttachment] = Field(
+        default_factory=list, max_length=MAX_ATTACHMENTS, repr=False
+    )
     form_data: dict
     source_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     source_template: str
@@ -96,6 +108,7 @@ class FormDataMigrationResult(BaseModel):
 
     migrated_form_data: dict | None
     preview_form_data: dict | None = None
+    verified_attachments: list[CheckedAttachment] = Field(default_factory=list)
     # Coverage measures structural matches. Only an independently checked
     # target and an unambiguous draft can be offered for application.
     can_apply: bool = False

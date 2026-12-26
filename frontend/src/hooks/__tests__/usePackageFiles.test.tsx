@@ -112,6 +112,38 @@ describe('Classic package files', () => {
     expect(editor.packageFiles.files).toHaveLength(0);
   });
 
+  it('retains a verified selection for one explicit revision switch only', async () => {
+    render(<Editor />);
+    supply(makeFile());
+    const data = editor.form.getValues();
+    const target = { ...template, idShort: 'NewRelease' };
+    const store = editor.packageFiles;
+    const expected = await store.selectedParts();
+    const transfer = await store.verifyTransfer(expected);
+    transfer(target);
+    await act(async () => editor.activateRevision(target, data));
+    expect(editor.packageFiles.files).toHaveLength(1);
+    expect(await editor.packageFiles.selectedParts()).toEqual(expected);
+    await act(async () => editor.activateRevision(template, data));
+    expect(editor.packageFiles.files).toHaveLength(0);
+  });
+
+  it('refuses changed file digests, paths, types, counts and late replacement', async () => {
+    render(<Editor />);
+    supply(makeFile());
+    const store = editor.packageFiles;
+    const [part] = await store.selectedParts();
+    const check = await store.verifyTransfer([part]);
+    for (const expected of [[], [part, part], [{ ...part, sha256: '0'.repeat(64) }],
+      [{ ...part, path: '/aasx/somewhere-else.txt' }], [{ ...part, contentType: 'text/csv' }]]) {
+      await expect(store.verifyTransfer(expected)).rejects.toThrow('Attachments changed');
+    }
+    act(() => store.clear());
+    supply(makeFile('other'));
+    expect(() => check(template)).toThrow('Attachments changed');
+    await expect(store.verifyTransfer([part])).rejects.toThrow('Attachments changed');
+  });
+
   it('drops a selection after removal of its occurrence', () => {
     render(<Editor />);
     supply(makeFile());

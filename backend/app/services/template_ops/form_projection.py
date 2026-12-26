@@ -7,6 +7,7 @@ import re
 from copy import deepcopy
 
 from app.schemas.template_ops import ValueMigrationItem
+from app.services.list_items import list_sources
 
 _IDENTITY = (
     "modelType",
@@ -34,9 +35,16 @@ def named_children(schema: dict) -> dict[str, dict | None]:
     return index
 
 
-def row_schema(schema: dict, i: int) -> dict | None:
-    # Hydrator edits existing rows in place and clones row zero for new ones.
+def row_schema(schema: dict, i: int, row: dict | None = None) -> dict | None:
+    """Follow a reordered original row, a new clone, or a legacy positional row."""
     existing = schema.get("items") or []
+    origin = (row or {}).get("sourceItem")
+    if origin == "new":
+        return schema.get("itemTemplate")
+    if origin is not None:
+        if type(origin) is not int or not 0 <= origin < len(existing):
+            return None
+        return existing[origin]
     return existing[i] if i < len(existing) else schema.get("itemTemplate")
 
 
@@ -46,6 +54,8 @@ def project(
     target: dict,
     moves: list[ValueMigrationItem],
     warnings: list[str],
+    *,
+    staged: frozenset[str] = frozenset(),
 ) -> dict:
     """Copy by parent and index, recording every submitted node, even on refusal."""
     if not isinstance(form.get("elements"), dict):
@@ -68,7 +78,9 @@ def project(
         if children is not None and rows is not None:
             raise ValueError("Conflicting form containers")
 
-        data = {k: deepcopy(v) for k, v in node.items() if k not in ("elements", "items")}
+        data = {
+            k: deepcopy(v) for k, v in node.items() if k not in ("elements", "items")
+        }
         output = deepcopy(data)
         reason = None
         if left is None or right is None:
@@ -77,7 +89,9 @@ def project(
             changes = [k for k in _IDENTITY if left.get(k) != right.get(k)]
             if changes:
                 reason = "changed " + ", ".join(changes)
-            elif (children is not None) != (left.get("modelType") == "SubmodelElementCollection"):
+            elif (children is not None) != (
+                left.get("modelType") == "SubmodelElementCollection"
+            ):
                 reason = "collection shape differs"
             elif (rows is not None) != (left.get("modelType") == "SubmodelElementList"):
                 reason = "list shape differs"
@@ -89,12 +103,21 @@ def project(
                 if field != "valueId" and output.get(field) != right.get(field):
                     reason = reason or f"incompatible {field}"
             if left.get("modelType") == "File" and data.get("value"):
-                if data["value"] not in (source.get("supplementaryFiles") or []) and not str(
-                    data["value"]
-                ).lower().startswith(("https://", "http://", "urn:")):
+                value = data["value"]
+                if not isinstance(value, str) or (
+                    value not in staged
+                    and value not in (source.get("supplementaryFiles") or [])
+                    and not value.lower().startswith(("https://", "http://", "urn:"))
+                ):
                     warnings.append(f"{path} requires a separate attachment check.")
-            if data.get("occurrences") or data.get("statements") or data.get("annotations"):
-                warnings.append(f"{path} contains nested values that need manual review.")
+            if (
+                data.get("occurrences")
+                or data.get("statements")
+                or data.get("annotations")
+            ):
+                warnings.append(
+                    f"{path} contains nested values that need manual review."
+                )
 
         if path:
             if reason:
@@ -119,12 +142,23 @@ def project(
                 if not isinstance(name, str) or not _NAME.fullmatch(name):
                     raise ValueError("Invalid form element name")
                 child_path = f"{path}.{name}" if path else name
-                copied = visit(child, before.get(name), after.get(name), child_path, depth + 1)
+                copied = visit(
+                    child, before.get(name), after.get(name), child_path, depth + 1
+                )
                 if copied is not None:
                     output["elements"][name] = copied
         if rows is not None:
+            if left is not None:
+                list_sources(rows, len(left.get("items") or []))
             output["items"] = [
-                visit(row, row_schema(src, i), row_schema(dst, i), f"{path}[{i}]", depth + 1) or {}
+                visit(
+                    row,
+                    row_schema(src, i, row),
+                    row_schema(dst, i, row),
+                    f"{path}[{i}]",
+                    depth + 1,
+                )
+                or {}
                 for i, row in enumerate(rows)
             ]
         return None if reason else output

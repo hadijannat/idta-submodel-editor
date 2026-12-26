@@ -186,6 +186,23 @@ you are leaving. These copies contain product data. Remove them when they
 are no longer needed, especially on shared computers. A storage error or a
 different package at the selected version blocks the switch.
 
+### Files and review history
+
+When you choose **Compute Migration**, the browser sends the selected files
+to the editor service so it can check their paths, media types and exact bytes
+against the exported package. Proceed only when the service is approved for
+those files. The browser checks the selection again before switching. In the
+same open form, the selected files follow a verified switch or matching rollback.
+If you replace a file, compute a new preview.
+
+Saved revisions keep the form, package fingerprints, matched path count and
+selected file paths, types and SHA-256 digests. The download includes digests
+and field paths. Both exclude the selected file contents and local filenames.
+A digest may still identify a known document. Treat these records as private.
+Keep the original files separately and reattach them after reopening the browser.
+The local review history records an editor action. It cannot establish the
+identity or authority of the reviewer.
+
 ### API contract
 
 Send the source schema's `templateSha256` as `source_sha256` to
@@ -197,6 +214,13 @@ A blocked request has a null `migrated_form_data`. A partial candidate may
 be available as `preview_form_data` for inspection. This also protects
 older clients that omit the fingerprint. An unreadable release or malformed
 draft produces a structured 422 error.
+
+Include the same optional `attachments` array as for AASX export at the
+top level of the request. Putting it inside `form_data` is refused. Each
+entry includes `path`, `contentType`, `sha256` and `dataBase64`. A successful
+preview echoes only `path`, `contentType` and `sha256` in
+`verified_attachments`. The client checks this list against the selected
+files again before it activates the target.
 
 ### Reproduce the migration audit
 
@@ -213,6 +237,24 @@ The audit checks source hashes, tests required and populated drafts for
 each consecutive pair and repeats the battery and passport cases with
 multiple rows. It fails on an unreported path, a changed mapped value or
 an unsafe Apply decision. A review result is a recorded limitation.
+
+For an additional instance and attachment check, run this from the same
+checkout and mirror.
+
+```bash
+PYTHONPATH=backend python -m scripts.audit_instance_migrations \
+  /path/to/submodel-templates --report /tmp/instance-migrations.json
+```
+
+This separate matrix covers ten published patch pairs and three major
+transitions across Technical Data, Digital Nameplate and Carbon Footprint.
+It submits required and expanded synthetic forms with explicit shell, asset
+and submodel identifiers. It checks files where present and reopens every
+offered target in both JSON-based and XML-based AASX. Four patch cases
+require review on the pinned sources. Three involve changed supplemental
+semantic references. The other changes the order rule for a list of markings.
+All six major cases also require review. The check fails if a required
+scenario disappears or if a previously verified target becomes unavailable.
 
 ---
 
