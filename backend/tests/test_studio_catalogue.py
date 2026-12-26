@@ -571,3 +571,23 @@ def test_resolving_a_known_source_does_not_rebuild_the_quick_start_catalogue(
         models.definitions_for("02004") == entry["environment"]["conceptDescriptions"]
     )
     assert models.source_for("02004@2.0.4")["version"] == "2.0.4"
+
+
+def test_replay_diagnoses_moved_passes_even_if_the_total_did_not_change():
+    from scripts.build_studio_catalogue import drift_report
+
+    releases = [
+        {"version": v, "path": v, "checks": {"buyer": ok, "opens": True}}
+        for v, ok in [("2.0.4", True), ("2.0.3", False)]
+    ]
+    catalogue = {"entries": [{"number": "02004", "releases": releases}]}
+    original = json.dumps(catalogue).encode()
+    for release in releases:
+        release["checks"]["buyer"] = not release["checks"]["buyer"]
+    report = drift_report(original, catalogue)
+    assert "2 changed releases" in report
+    assert "02004@2.0.4 (buyer)" in report
+    assert "02004@2.0.3 (buyer)" in report
+    assert "opens" not in report
+    releases.pop()
+    assert "02004@2.0.3 (removed)" in drift_report(original, catalogue)

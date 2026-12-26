@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Phase A · Catalogue reproducibility · 2026-12-26
+
+**P2 · Stale handoff evidence.** Regenerating `backend/app/services/studio/resources/idta-catalogue.json` against IDTA commit `e629f8ecfa05253b0e3b3e9aa1e2307404855bdd` changed checks on 35 of 235 records. On the newest 75 published patches the synthetic buyer ZIP count moved from 19 to 22. The regenerated reference and README report the new results. No check was relaxed. The CI conformance job replays the pinned Git objects and compares the complete output and guide reference.
+
+Local verification passed both generator checks, 38 catalogue tests, actionlint and strict documentation build. The new regression covers changed per-release outcomes even when totals agree. External CI and industrial acceptance are pending.
+
 ### Carbon footprint panel · 2026-12-23
 
 **Verdict** Approved in the second independent review. The first approved the paths and found item 2. Item 3 comes from the second review and was corrected afterwards as the reviewer described.

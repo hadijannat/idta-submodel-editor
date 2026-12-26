@@ -536,6 +536,33 @@ jobs:
           aas_test_engines check_file --format aasx "$export_dir/fresh-export.aasx"
           aas_test_engines check_file --format json "$export_dir/fresh-export.json"
 
+      - name: Identify the IDTA revision used by the bundled evidence
+        id: studio-source
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, pathlib, re
+          path = pathlib.Path("backend/app/services/studio/resources/idta-catalogue.json")
+          commit = json.loads(path.read_bytes())["commit"]
+          if not re.fullmatch("[0-9a-f]{40}", commit):
+              raise SystemExit("Expected a complete IDTA commit ID")
+          print(f"commit={commit}")
+          PY
+
+      - name: Fetch the pinned IDTA source without retaining credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: admin-shell-io/submodel-templates
+          ref: ${{ steps.studio-source.outputs.commit }}
+          path: .idta-template-source
+          persist-credentials: false
+
+      - name: Replay every Studio catalogue check and verify the guide table
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          python -m scripts.build_studio_catalogue ../.idta-template-source --check
+          python -m scripts.build_studio_reference --check
+
       - name: Reopen the eight-guide battery handoff and check the AAS 3.0 JSON package
         run: |
           set -euo pipefail
