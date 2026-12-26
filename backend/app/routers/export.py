@@ -4,11 +4,17 @@ Export endpoints for generating various output formats.
 Supports AASX, JSON, and PDF export formats.
 """
 
+import io
 import logging
+import re
+import unicodedata
+import zipfile
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from basyx.aas import model
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from app.config import get_settings
@@ -23,6 +29,173 @@ from app.services.parser import ParserService
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/export", tags=["export"])
+
+
+MAX_BATCH_BYTES = 50 * 1024 * 1024
+_UNSAFE_NAME = re.compile(r'[<>:"/\\|?*]')
+_DEVICE = re.compile(r"(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])", re.IGNORECASE)
+
+
+def _component(value: str) -> bool:
+    return (
+        bool(value)
+        and value.isprintable()
+        and value == value.strip()
+        and value[0] != "."
+        and not value.endswith(".")
+        and not _UNSAFE_NAME.search(value)
+    )
+
+
+def _disposition(template_name: str, ext: str) -> str:
+    name = f"{template_name}.{ext}"
+    if name.isascii() and _component(name):
+        return f'attachment; filename="{name}"'
+    return "attachment; filename*=UTF-8''" + quote(name, safe="")
+
+
+def _filenames(requests: list[ExportRequest]) -> list[str]:
+    """Resolve the whole ZIP's names before fetching a template or building a row."""
+    seen: dict[str, int] = {}
+    files = []
+    for index, row in enumerate(requests):
+        name = row.filename
+        if name is None:
+            name = f"{row.template_name}_{index}.{row.format}"
+        name = unicodedata.normalize("NFC", name)
+        if (
+            not _component(row.template_name)
+            or not _component(name)
+            or len(name.encode("utf-8")) > 255
+            or _DEVICE.fullmatch(name.split(".", 1)[0].rstrip())
+            or not name.casefold().endswith("." + row.format)
+        ):
+            raise APIError(
+                ErrorCode.VALIDATION_FAILED,
+                "Use a template name and one portable filename with the selected extension.",
+                detail={"row": index + 1},
+            )
+        key = name.casefold()
+        if key in seen:
+            raise APIError(
+                ErrorCode.VALIDATION_FAILED,
+                "Every file in a batch needs a distinct name.",
+                detail={"row": index + 1, "conflicts_with": seen[key]},
+            )
+        seen[key] = index + 1
+        files.append(name)
+    return files
+
+
+def _render(
+    template: bytes,
+    template_name: str,
+    form: SubmodelFormData,
+    fmt: str,
+    parser: ParserService,
+    hydrator: HydratorService,
+    pdf_service: PDFExportService | None,
+    include_conformance: bool,
+) -> bytes:
+    """Single and batch exports pass through the same validation, including PCF."""
+    data = form.model_dump()
+    schema = parser.parse_aasx_to_ui_schema(template)
+    errors, warnings = validate_export(schema, data)
+    if fmt == "aasx":
+        return hydrator.hydrate_submodel(template, data)
+    if fmt == "json":
+        return hydrator.hydrate_to_json(template, data).encode("utf-8")
+    if fmt != "pdf":
+        raise APIError(ErrorCode.BAD_REQUEST, "Unsupported export format.")
+    if not get_settings().pdf_enabled or pdf_service is None:
+        raise APIError(ErrorCode.FEATURE_DISABLED, "PDF export is not enabled")
+    return pdf_service.generate_pdf_from_form(
+        template,
+        data,
+        include_conformance=include_conformance,
+        errors=errors,
+        warnings=warnings,
+        display_template_name=template_name,
+    )
+
+
+# Static routes must precede /{template_name}. Otherwise FastAPI interprets
+# "batch" as a template and validates the array as a single form.
+@router.post("/batch")
+async def batch_export(
+    requests: Annotated[list[ExportRequest], Body(min_length=1, max_length=100)],
+    fetcher: Annotated[TemplateFetcherService, Depends(get_fetcher)],
+    hydrator: Annotated[HydratorService, Depends(get_hydrator)],
+    parser: Annotated[ParserService, Depends(get_parser)],
+    status: Annotated[
+        Literal["published", "deprecated"],
+        Query(description="Template status filter"),
+    ] = "published",
+    version: Annotated[str | None, Query(description="Template version")] = None,
+    pdf_service: Annotated[PDFExportService | None, Depends(get_pdf_service)] = None,
+) -> Response:
+    """Return one file per input, or report a failed row without a partial ZIP."""
+    filenames = _filenames(requests)
+    buffer = io.BytesIO()
+    total = 0
+    last_path = None
+    template = b""
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for index, (req, name) in enumerate(zip(requests, filenames, strict=True), 1):
+            context = {"row": index, "template_name": req.template_name}
+            try:
+                path = f"{status}/{req.template_name}"
+                if version:
+                    path += f"/{version}"
+                if last_path != path:
+                    template = await fetcher.fetch_template_aasx(path)
+                    last_path = path
+                content = await run_in_threadpool(
+                    _render,
+                    template,
+                    req.template_name,
+                    req.form_data,
+                    req.format,
+                    parser,
+                    hydrator,
+                    pdf_service,
+                    True,
+                )
+                total += len(content)
+                if total > MAX_BATCH_BYTES:
+                    raise APIError(
+                        ErrorCode.FILE_TOO_LARGE,
+                        "The batch exceeds 50 MiB before ZIP compression. Split it into smaller batches.",
+                    )
+                await run_in_threadpool(archive.writestr, name, content)
+            except APIError as exc:
+                raise APIError(
+                    exc.code,
+                    exc.message,
+                    {**(exc.detail or {}), **context},
+                    exc.status_code,
+                ) from exc
+            except model.AASConstraintViolation as exc:
+                raise APIError(
+                    ErrorCode.VALIDATION_FAILED,
+                    "The submitted values violate an AAS constraint.",
+                    detail={**context, "constraint_id": exc.constraint_id},
+                ) from exc
+            except ValueError as exc:
+                raise APIError(ErrorCode.BAD_REQUEST, str(exc), detail=context) from exc
+            except Exception as exc:
+                logger.exception("Batch export failed on row %d", index)
+                raise APIError(
+                    ErrorCode.INTERNAL_ERROR,
+                    "Failed to create batch export",
+                    detail=context,
+                ) from exc
+
+    return Response(
+        content=buffer.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="submodels.zip"'},
+    )
 
 
 @router.post("/{template_name}")
@@ -60,59 +233,27 @@ async def export_submodel(
         if version:
             template_path = f"{template_path}/{version}"
         template_bytes = await fetcher.fetch_template_aasx(template_path)
-        schema = parser.parse_aasx_to_ui_schema(template_bytes)
-        errors, warnings = validate_export(schema, form_data.model_dump())
-
-        if format == "aasx":
-            content = hydrator.hydrate_submodel(template_bytes, form_data.model_dump())
-            return Response(
-                content=content,
-                media_type="application/asset-administration-shell-package+xml",
-                headers={
-                    "Content-Disposition": f'attachment; filename="{template_name}.aasx"'
-                },
-            )
-
-        elif format == "json":
-            content = hydrator.hydrate_to_json(template_bytes, form_data.model_dump())
-            return Response(
-                content=content,
-                media_type="application/json",
-                headers={
-                    "Content-Disposition": f'attachment; filename="{template_name}.json"'
-                },
-            )
-
-        elif format == "pdf":
-            settings = get_settings()
-            if not settings.pdf_enabled or pdf_service is None:
-                raise APIError(
-                    code=ErrorCode.FEATURE_DISABLED,
-                    message="PDF export is not enabled",
-                )
-
-            content = pdf_service.generate_pdf_from_form(
-                template_bytes,
-                form_data.model_dump(),
-                include_conformance=include_conformance,
-                errors=errors,
-                warnings=warnings,
-                display_template_name=template_name,
-            )
-            return Response(
-                content=content,
-                media_type="application/pdf",
-                headers={
-                    "Content-Disposition": f'attachment; filename="{template_name}.pdf"'
-                },
-            )
-
-        else:
-            raise APIError(
-                code=ErrorCode.BAD_REQUEST,
-                message=f"Unsupported format: {format}",
-                detail={"format": format, "supported": ["aasx", "json", "pdf"]},
-            )
+        content = await run_in_threadpool(
+            _render,
+            template_bytes,
+            template_name,
+            form_data,
+            format,
+            parser,
+            hydrator,
+            pdf_service,
+            include_conformance,
+        )
+        media_type = {
+            "aasx": "application/asset-administration-shell-package+xml",
+            "json": "application/json",
+            "pdf": "application/pdf",
+        }[format]
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={"Content-Disposition": _disposition(template_name, format)},
+        )
 
     except APIError:
         raise
@@ -180,7 +321,9 @@ async def preview_submodel(
         )
 
 
-def _summarize_elements(elements: list[dict], depth: int = 0, max_depth: int = 2) -> list[dict]:
+def _summarize_elements(
+    elements: list[dict], depth: int = 0, max_depth: int = 2
+) -> list[dict]:
     """Create a summary of elements for preview."""
     if depth > max_depth:
         return []
@@ -210,66 +353,3 @@ def _summarize_elements(elements: list[dict], depth: int = 0, max_depth: int = 2
         summary.append(elem_summary)
 
     return summary
-
-
-@router.post("/batch")
-async def batch_export(
-    requests: list[ExportRequest],
-    fetcher: Annotated[TemplateFetcherService, Depends(get_fetcher)],
-    hydrator: Annotated[HydratorService, Depends(get_hydrator)],
-    parser: Annotated[ParserService, Depends(get_parser)],
-    status: Annotated[
-        Literal["published", "deprecated"],
-        Query(description="Template status filter"),
-    ] = "published",
-    version: Annotated[str | None, Query(description="Template version")] = None,
-) -> Response:
-    """
-    Export multiple submodels as a ZIP archive.
-    """
-    import io
-    import zipfile
-
-    try:
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-            for idx, req in enumerate(requests):
-                template_path = f"{status}/{req.template_name}"
-                if version:
-                    template_path = f"{template_path}/{version}"
-                template_bytes = await fetcher.fetch_template_aasx(template_path)
-                schema = parser.parse_aasx_to_ui_schema(template_bytes)
-                validate_export(
-                    schema, req.form_data.model_dump(), template_name=req.template_name
-                )
-
-                if req.format == "aasx":
-                    content = hydrator.hydrate_submodel(
-                        template_bytes, req.form_data.model_dump()
-                    )
-                    filename = req.filename or f"{req.template_name}_{idx}.aasx"
-                elif req.format == "json":
-                    content = hydrator.hydrate_to_json(
-                        template_bytes, req.form_data.model_dump()
-                    ).encode()
-                    filename = req.filename or f"{req.template_name}_{idx}.json"
-                else:
-                    continue
-
-                zf.writestr(filename, content)
-
-        buffer.seek(0)
-        return Response(
-            content=buffer.getvalue(),
-            media_type="application/zip",
-            headers={"Content-Disposition": 'attachment; filename="submodels.zip"'},
-        )
-    except APIError:
-        raise
-    except Exception as e:
-        logger.exception("Failed to create batch export")
-        raise APIError(
-            code=ErrorCode.INTERNAL_ERROR,
-            message="Failed to create batch export",
-            detail={"error": str(e)},
-        )

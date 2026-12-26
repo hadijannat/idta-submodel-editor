@@ -226,6 +226,26 @@ Security note: these endpoints should be treated as operational surfaces, not pu
 | `GET /api/export/{template_name}/preview` | Template preview |
 | `POST /api/export/batch` | Batch export ZIP |
 
+### Classic batch export
+
+Send a JSON array of 1–100 entries to `POST /api/export/batch`. Each entry
+needs a `template_name` and the same `form_data` as a single export. The
+optional `format` defaults to `aasx`. Choose `json` for JSON or `pdf` when
+the PDF service is enabled. Query parameters `status` and `version` apply
+to the entire batch. The name `batch` is reserved for this route.
+
+Supply a unique portable `filename` including the selected extension or
+accept the default `<template_name>_<zero-based index>.<format>`. Names
+must be single components of at most 255 UTF-8 bytes. The check compares
+Unicode-normalised names without regard to case.
+
+The response is one ZIP in request order. The combined member size before
+compression may not exceed 50 MiB. A failed export stops the batch and
+returns a JSON error instead of a partial archive. Processing errors identify
+the one-based `detail.row`. Request schema errors use FastAPI's zero-based
+array locations. Supplier Studio has a [separate review endpoint](#supplier-studio)
+that can deliver successful rows alongside a manifest of exceptions.
+
 ### What an export contains
 
 Exports, hydration, dataspace publication and mapper output all produce a

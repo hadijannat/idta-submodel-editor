@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Classic batch export · 2026-12-26
+
+`POST /api/export/batch` matched the single-template handler before it reached the ZIP route. The static route now comes first. The single and batch paths share validation and rendering. Filenames are preflighted as a set, output has a byte budget and the first failed row cancels the archive. PDF availability is checked explicitly. The response never omits a requested format. Studio continues to use its separate manifest and partial-success contract.
+
+The HTTP regression submits 100 mixed JSON and AASX exports, checks every instance with the AAS 3.0 test engine and confirms identifiers, shell links and integers beyond the JavaScript safe range. Additional cases cover invalid input, duplicate file names, limits, disabled PDF creation and upstream failures. The 100-row fixture is one synthetic Classic template.
+
 ### Catalogue continuity under reload · 2026-12-26
 
 IndexedDB returns drafts by primary key. Many imports share a millisecond and therefore appeared in random order after a reload. Imports now use one transaction timestamp. Recovery breaks ties by source digest and numeric row. Later manual changes keep their position ahead of older batches.

@@ -2957,8 +2957,6 @@ class TestOverHttp:
         assert 400 <= response.status_code < 500, response.text[:200]
 
     def test_the_conformance_check_of_a_form_refuses_it_too(self, client):
-        # POST /api/export/batch is declared after /api/export/{template_name}
-        # and is never reached, so there is no third route to ask.
         form = json.dumps(_form(self._uploaded(client)))
         long = form.replace(json.dumps(str(ABOVE_SAFE)), "1" + "0" * 4300, 1)
         assert long != form
@@ -2974,6 +2972,17 @@ class TestOverHttp:
         # of the number and not of the shape of the request.
         assert post(form).status_code == 200, post(form).text[:200]
         assert 400 <= post(long).status_code < 500
+
+        def batch(body):
+            return client.post(
+                "/api/export/batch",
+                content='[{"template_name": "wide", "form_data": %s}]' % body,
+                headers={"Content-Type": "application/json"},
+            )
+
+        valid = batch(form)
+        assert valid.status_code == 200 and valid.headers["content-type"] == "application/zip"
+        assert 400 <= batch(long).status_code < 500
 
     @pytest.mark.parametrize("value_type", ["xs:integer", "xs:long", "xs:string"])
     def test_the_longest_json_number_is_decided_by_the_validate_route(

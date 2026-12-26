@@ -5,7 +5,7 @@ These models define the structure of data submitted from the frontend
 when saving or exporting a submodel.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -81,7 +81,7 @@ class ExportRequest(BaseModel):
 
     template_name: str
     form_data: SubmodelFormData
-    format: str = "aasx"  # aasx, json, pdf
+    format: Literal["aasx", "json", "pdf"] = "aasx"
     filename: str | None = None
 
 

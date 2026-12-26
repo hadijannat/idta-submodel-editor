@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Classic batch ZIP API now routes to the batch handler. Every submitted row must produce a named file. It reports failed rows, refuses ambiguous names and honours the PDF feature setting.
+
 - Spreadsheet imports retain source order after reloading the same catalogue. A browser check reopens a 100-row CSV and a mixed Excel sheet with an independently installed buyer package.
 
 - Pinned the template handoff replay and brought the published result counts back into agreement with the generated records.
