@@ -9,10 +9,10 @@ RUN npm run build && find dist -type f -name '*.map' -delete
 
 FROM python:3.14-slim@sha256:5b3879b6f3cb77e712644d50262d05a7c146b7312d784a18eff7ff5462e77033 AS dependencies
 COPY deploy/studio/requirements.lock /tmp/requirements.lock
-RUN python -m venv /opt/web \
-    && /opt/web/bin/pip install --no-cache-dir --disable-pip-version-check \
+RUN python -m venv --without-pip /opt/web \
+    && python -m pip --python /opt/web install --no-cache-dir --disable-pip-version-check \
        --only-binary=:all: --require-hashes -r /tmp/requirements.lock \
-    && /opt/web/bin/pip check
+    && python -m pip --python /opt/web check
 
 FROM python:3.14-slim@sha256:5b3879b6f3cb77e712644d50262d05a7c146b7312d784a18eff7ff5462e77033
 ARG REVISION

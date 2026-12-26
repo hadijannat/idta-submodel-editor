@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Phase A · Private release verification · 2026-12-26
+
+The public release workflow retains its existing eight artifacts and registry policy. The separate `deploy/studio/candidate.py` path verifies a fixed private file set, an independently supplied approved signing identity, full Git revision and platform, the exact source archive, both Python distributions, runtime application files, notices and image attestations. The shared registry reader also checks statement subjects. Only the private rehearsal uses an ephemeral test key. No keys, release tags, uploads or approved trust roots are supplied by the code.
+
+All 46 release helper tests and eight deployment and receipt tests passed, including a real detached OpenSSH test signature. A local ARM64 rehearsal checked the complete package, refused eight negative controls and loaded the expected index digest. The image now omits installer code from its runtime virtual environment. The full regression at the dependency refresh passed 6,931 backend tests and 2,280 frontend tests. The release owner still needs to approve notices, distribution, a protected signer, the exact target architecture, independent installation and rollback.
+
 ### Phase A · Runtime and test dependency refresh · 2026-12-26
 
 The managed lock audit identified 43 reports against Pillow 12.3.0. The backend, managed image, private Python verifier and desktop build now require [Pillow 13](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html). The 39-package managed lock still reports one [moderate ImageMath advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). As of this check, no fixed version is listed. Studio opens PNG and JPEG through Pillow and the product code has no direct ImageMath calls. Track the upstream fix and review any new image processing before release. No risk acceptance is implied.

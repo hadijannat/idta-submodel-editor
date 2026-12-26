@@ -1,0 +1,4 @@
+# Build the private verifier without resolving dependencies in the signing step.
+# uv pip compile --python-version 3.14 --universal --generate-hashes --no-emit-index-url deploy/studio/build.in -o deploy/studio/build.lock
+build==1.6.1
+hatchling==1.33.0

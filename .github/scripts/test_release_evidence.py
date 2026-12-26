@@ -133,3 +133,30 @@ class EvidenceTest(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 rel.evidence(COMP, INDEX, VERSION, COMMIT)
+
+
+class StudioIndexTest(unittest.TestCase):
+    def test_platform_context_and_oci_subject_are_explicit(self):
+        reg = registry()
+        reg[INDEX, "manifest"]["manifests"][0]["platform"]["architecture"] = "arm64"
+        reg[CONFIG, "blob"]["config"]["Labels"]["org.opencontainers.image.title"] = "IDTA Submodel Editor studio"
+        slsa = reg[PROV, "blob"]["predicate"]
+        slsa["buildDefinition"]["internalParameters"]["targetPlatform"] = "linux/arm64"
+        vcs = slsa["runDetails"]["metadata"]["buildkit_metadata"]["vcs"]
+        vcs.update({"localdir:context": ".", "localdir:dockerfile": "deploy/studio"})
+        binding = reg[ATT, "manifest"]
+        binding["subject"] = {"digest": IMAGE}
+
+        def read(platform="linux/arm64"):
+            return rel.index_evidence("studio", INDEX, VERSION, COMMIT, platform, lambda key, kind: reg[key, kind])
+
+        self.assertEqual(len(read()), 2)
+        with self.assertRaisesRegex(ValueError, "linux/amd64"):
+            read("linux/amd64")
+        binding["subject"]["digest"] = INDEX
+        with self.assertRaisesRegex(ValueError, "OCI subject"):
+            read()
+        binding["subject"]["digest"] = IMAGE
+        vcs["localdir:dockerfile"] = "frontend"
+        with self.assertRaisesRegex(ValueError, "unexpected BuildKit"):
+            read()

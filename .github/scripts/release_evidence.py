@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import subprocess
+from collections.abc import Callable
 
 REPOSITORY = "hadijannat/idta-submodel-editor"
 IMAGE_PREFIX = f"ghcr.io/{REPOSITORY}"
@@ -28,16 +29,17 @@ def fetch(repo: str, sha: str, kind: str) -> dict:
     return json.loads(raw)
 
 
-def check_provenance(data: dict, component: str, commit: str) -> None:
+def check_provenance(data: dict, component: str, commit: str, platform: str = "linux/amd64") -> None:
     definition = data["buildDefinition"]
     metadata = data["runDetails"]["metadata"]["buildkit_metadata"]
     if (
         definition["buildType"]
         != "https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md"
         or not definition["resolvedDependencies"]
-        or definition["internalParameters"]["targetPlatform"] != "linux/amd64"
+        or definition["internalParameters"]["targetPlatform"] != platform
         or metadata["vcs"]["revision"] != commit
-        or metadata["vcs"]["localdir:context"] != component
+        or metadata["vcs"]["localdir:context"] != ("." if component == "studio" else component)
+        or (component == "studio" and metadata["vcs"].get("localdir:dockerfile") != "deploy/studio")
     ):
         raise ValueError(f"{component}: unexpected BuildKit provenance or source revision")
 
@@ -45,11 +47,22 @@ def check_provenance(data: dict, component: str, commit: str) -> None:
 def evidence(component: str, sha: str, version: str, commit: str) -> dict[str, bytes]:
     """Derive both downloads from the signed index, checking every link to its subject."""
     repo = f"{IMAGE_PREFIX}-{component}"
-    manifests = fetch(repo, sha, "manifest")["manifests"]
+    return index_evidence(component, sha, version, commit, "linux/amd64", lambda key, kind: fetch(repo, key, kind))
+
+
+def index_evidence(
+    component: str, sha: str, version: str, commit: str, platform: str,
+    read: Callable[[str, str], dict],
+) -> dict[str, bytes]:
+    """Registry and offline OCI reads must both verify the raw bytes of each digest."""
+    if platform not in ("linux/amd64", "linux/arm64"):
+        raise ValueError(f"{component}: unexpected platform")
+    target = tuple(platform.split("/"))
+    manifests = read(digest(sha), "manifest")["manifests"]
     by_platform = {(m["platform"]["os"], m["platform"]["architecture"]): m for m in manifests}
-    if len(manifests) != 2 or set(by_platform) != {("linux", "amd64"), ("unknown", "unknown")}:
-        raise ValueError(f"{component}: expected one linux/amd64 image and its attestations")
-    image = digest(by_platform["linux", "amd64"]["digest"])
+    if len(manifests) != 2 or set(by_platform) != {target, ("unknown", "unknown")}:
+        raise ValueError(f"{component}: expected one {platform} image and its attestations")
+    image = digest(by_platform[target]["digest"])
     attestation = by_platform["unknown", "unknown"]
     annotations = attestation["annotations"]
     if (
@@ -58,8 +71,8 @@ def evidence(component: str, sha: str, version: str, commit: str) -> dict[str, b
     ):
         raise ValueError(f"{component}: attestations attached to another image")
 
-    config = fetch(repo, image, "manifest")["config"]["digest"]
-    labels = fetch(repo, config, "blob")["config"]["Labels"]
+    config = read(image, "manifest")["config"]["digest"]
+    labels = read(digest(config), "blob")["config"]["Labels"]
     expected = {
         "revision": commit,
         "version": version,
@@ -71,11 +84,14 @@ def evidence(component: str, sha: str, version: str, commit: str) -> dict[str, b
             raise ValueError(f"{component}: wrong image {key}")
 
     predicates = {}
-    for layer in fetch(repo, attestation["digest"], "manifest")["layers"]:
+    binding = read(digest(attestation["digest"]), "manifest")
+    if "subject" in binding and binding["subject"]["digest"] != image:
+        raise ValueError(f"{component}: OCI subject differs from the image")
+    for layer in binding["layers"]:
         kind = layer["annotations"]["in-toto.io/predicate-type"]
         if kind not in {SPDX, SLSA} or kind in predicates:
             raise ValueError(f"{component}: unexpected or duplicate predicate {kind}")
-        statement = fetch(repo, layer["digest"], "blob")
+        statement = read(digest(layer["digest"]), "blob")
         if (
             layer["mediaType"] != "application/vnd.in-toto+json"
             or statement["_type"] != "https://in-toto.io/Statement/v1"
@@ -96,7 +112,7 @@ def evidence(component: str, sha: str, version: str, commit: str) -> dict[str, b
         or not all(p.get("name") for p in spdx["packages"])
     ):
         raise ValueError(f"{component}: invalid SPDX package inventory")
-    check_provenance(predicates[SLSA], component, commit)
+    check_provenance(predicates[SLSA], component, commit, platform)
     return {
         f"idta-submodel-editor-{component}-{version}.{ext}.json": (
             json.dumps(data, sort_keys=True) + "\n"

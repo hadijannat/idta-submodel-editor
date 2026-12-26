@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+
+- A [managed Supplier Studio profile](docs/reference/managed-studio.md) serves the file handoff over HTTPS with separate Keycloak roles, locked workspaces, private metrics and a restricted Kubernetes deployment. The local rehearsal uses temporary accounts and tests English and German receipt flows.
+- A [private candidate bundle](docs/reference/studio-candidate.md) pairs the image, its inventory and provenance, source, notices and the offline verifier. A separate recipient verifies the signed manifest and compares the artifacts with approved source.
+- The [Phase A matrix](docs/planning/11-phase-a.md) covers twelve synthetic handoffs and six adverse cases in both encodings. Buyers can run `idta-smt check-quantities` against independently agreed values and units.
 - Supplier exchanges can give access until a fixed time. The supplier's connector then refuses offers, contracts, transfers and downloads. [Terms of access](docs/features/supplier-exchange.md#terms-of-access)
 - A product with a type identifier can be passed on as a [Catena-X part type](docs/reference/catena-x-part-type.md). The review in Supplier Studio shows it, names the values of the asset and its elements that the model cannot hold, and saves the file. This is no claim of Catena-X compliance
 - Supplier and buyer each run [their own exchange worker](docs/reference/exchange-worker.md) with its own settings, keys, records and connector. It goes on with open contracts after a restart of a connector that has a database. The buyer's inspection runs as a separate program
@@ -29,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Repeatable Supplier Studio benchmarks and read-back comparisons with fictional products (`backend/scripts/studio_benchmark.py`, `backend/scripts/studio_interop.py`, `npm run bench:studio`). Receiver probes are opt-in
 
 ### Fixed
+
+- Pinned the template handoff replay and brought the published result counts back into agreement with the generated records.
+- Updated Pillow to the 13 series across supported builds and refreshed parse5 in the frontend test lock.
 - The carbon footprint panel reads and writes the chosen footprint in the list. Before, its values for CO2, unit, quantity and publication date were missing in the form and in the export. It no longer applies a result when the list has no footprint
 - The OPC UA import refuses NodeSet files with a document type declaration. Before, a file of 4 MB could make the backend use several hundred megabytes of memory. Excel worksheets with XML entities are refused for the same reason
 - Smart Mapper says what to check when a file cannot be read. Before, the page showed only "Profile failed" and the server answered with an internal error that could contain a path of the server. Workbooks with a chart sheet can be read

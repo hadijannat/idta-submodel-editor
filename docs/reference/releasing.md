@@ -2,6 +2,8 @@
 
 The [release workflow](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/release.yml) distributes two Linux AMD64 images and eight named assets. Its scope is the backend and frontend. The macOS application, PLC4X bridge and Python package have separate distribution decisions.
 
+For the authenticated Studio-only image and the offline verifier, follow the [private candidate procedure](studio-candidate.md). It uses a separate trust record and does not change the public release file set.
+
 ## Verify a download
 
 Obtain the expected tag and full 40-character commit ID from the approved change record. Use a reviewed checkout of the verification scripts. Running a script from the unverified archive would let that archive choose its own trust rules.
