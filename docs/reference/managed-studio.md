@@ -6,6 +6,8 @@ The profile provides one HTTPS application, English and German, the Studio API a
 private metrics. It serves neither the Classic API nor the dataspace connectors.
 The general Kubernetes overlay does not configure this profile.
 
+Before site use, assign the [support roles, incident routes and patch window](studio-support.md).
+
 ## Boundaries and recovery responsibilities
 
 | Owner | What to keep | What to test before admitting users |

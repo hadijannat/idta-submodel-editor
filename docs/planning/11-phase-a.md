@@ -53,6 +53,8 @@ second maintainer independent access to the release procedure.
 
 Use the [bilingual first-use protocol](12-user-trial.md) to score A5 independently of the browser automation.
 
+Use the [support and incident record](../reference/studio-support.md) for the interface policy, compatibility matrix, response times and escalation exercise.
+
 ### Operating targets for agreement
 
 Use 25 concurrent users for eight hours on the same candidate, with agreed
