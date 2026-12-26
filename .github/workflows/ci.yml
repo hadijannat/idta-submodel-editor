@@ -146,6 +146,9 @@ jobs:
       - name: Exercise Keycloak, TLS, roles, key rotation and restored browser drafts
         run: |
           python deploy/studio/qa/rehearse.py --image studio-web:ci --output "$RUNNER_TEMP/studio-web.json"
+      - name: Exercise English and German keyboard navigation and reflow
+        run: |
+          python deploy/studio/qa/keyboard.py --image studio-web:ci --output "$RUNNER_TEMP/studio-keyboard.json"
       - name: Reopen a 100-row catalogue with a separately installed buyer
         run: |
           python -m venv "$RUNNER_TEMP/wheel-builder"
@@ -163,6 +166,7 @@ jobs:
           path: |
             ${{ runner.temp }}/studio-web.json
             ${{ runner.temp }}/studio-catalogue.json
+            ${{ runner.temp }}/studio-keyboard.json
           if-no-files-found: error
           retention-days: 7
 

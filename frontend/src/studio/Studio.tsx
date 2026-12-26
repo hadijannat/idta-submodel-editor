@@ -114,6 +114,17 @@ function Workspace({ locked }: { locked: boolean }) {
     document.documentElement.lang = prefs.locale;
     document.title = (!locked && draft?.label ? draft.label + ' · ' : '') + 'Supplier Studio';
   }, [prefs.locale, draft?.label, locked]);
+  // A product change can unmount the opener. Keep an existing field or dialog
+  // focused, and give the keyboard a starting point if focus fell back to the page.
+  const visibleDraft = locked || busy || needed ? undefined : draft?.id;
+  useEffect(() => {
+    if (
+      visibleDraft &&
+      document.activeElement === document.body &&
+      !document.querySelector('dialog[open]')
+    )
+      document.getElementById('studio-heading')?.focus();
+  }, [visibleDraft]);
   function close() {
     setDialog(null);
     setError('');
@@ -368,7 +379,11 @@ function Workspace({ locked }: { locked: boolean }) {
             {draft && (
               <>
                 <span className="separator" />
-                <button className="textButton backHome" onClick={() => visit()}>
+                <button
+                  className="textButton backHome"
+                  aria-label={t('Products', 'Produkte')}
+                  onClick={() => visit()}
+                >
                   <Icon name="grid" size={16} />
                   <span className="desktopOnly">{t('Products', 'Produkte')}</span>
                 </button>
@@ -436,6 +451,7 @@ function Workspace({ locked }: { locked: boolean }) {
                   {t('Open file', 'Datei öffnen')}
                 </button>
                 <button
+                  id="studio-review"
                   className="button primary reviewTop"
                   disabled={!!needed}
                   onClick={dialogTrigger(() => open('review'))}

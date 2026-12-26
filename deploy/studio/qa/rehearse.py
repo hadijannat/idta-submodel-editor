@@ -51,11 +51,22 @@ def _rotate(lab: Lab, process: subprocess.Popen) -> None:
     process.stdin.flush()
 
 
-def browser(lab: Lab, *, replay=None, rotate=False, language="en") -> dict:
+def browser(
+    lab: Lab,
+    *,
+    replay=None,
+    rotate=False,
+    language="en",
+    keyboard_viewport: dict | None = None,
+    appearance="normal",
+) -> dict:
     request = dict(
         lab_config(lab),
         axe=str(AXE),
-        capture=not replay,
+        capture=not replay and keyboard_viewport is None,
+        keys=keyboard_viewport is not None,
+        viewport=keyboard_viewport,
+        appearance=appearance,
         replay=replay,
         rotate=rotate,
         language=language,

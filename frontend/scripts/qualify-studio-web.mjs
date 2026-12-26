@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import { cfg, browser, enterAs, labPage, press, receive } from './studio-web-lab.mjs';
+import { keys, reach, chooseFile, typeValue } from './studio-keyboard.mjs';
 
 const german = cfg.language === 'de';
 const t = (en, de) => (german ? de : en);
@@ -16,11 +17,49 @@ const proof = {
   screens: [],
   errors: [],
 };
+if (cfg.keys) {
+  proof.keys = keys;
+  proof.appearance = cfg.appearance ?? 'normal';
+}
 const digest = (data) => createHash('sha256').update(data).digest('hex');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const dialog = (page) => page.getByRole('dialog');
 const upload = (name, buffer) => ({ name, buffer, mimeType: 'application/octet-stream' });
 const progress = (label) => process.stderr.write('Checking ' + label + '\n');
+
+async function jump(page, action, step) {
+  if (!cfg.keys) return;
+  const heading = page.locator('#studio-heading');
+  await expect(heading).toBeFocused();
+  const shortcut = button(
+    page,
+    action === 'review'
+      ? t('Go to package review', 'Zur Paketprüfung')
+      : t('Go to buyer requirements', 'Zu den Kundenanforderungen')
+  );
+  const before = keys.tabs;
+  await press(shortcut);
+  await expect(page.locator('#studio-' + action)).toBeFocused();
+  keys.jumps[step] = keys.tabs - before;
+  assert.ok(keys.jumps[step] <= 2, 'Too many stops before the product shortcut.');
+}
+
+async function uploadTo(field, file) {
+  if (cfg.keys) return chooseFile(field, file);
+  await field.setInputFiles(file);
+}
+
+async function editField(field, text) {
+  if (cfg.keys) return typeValue(field, text);
+  await field.fill(text);
+}
+
+async function enable(option) {
+  if (!cfg.keys) return option.check();
+  await reach(option);
+  if (!(await option.isChecked())) await option.page().keyboard.press('Space');
+  await expect(option).toBeChecked();
+}
 
 async function download(page, name) {
   const [file] = await Promise.all([page.waitForEvent('download'), press(button(page, name))]);
@@ -29,6 +68,20 @@ async function download(page, name) {
 async function screen(page, label) {
   await page.evaluate(() => document.fonts.ready);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  if (cfg.appearance === 'forced')
+    assert.ok(await page.evaluate(() => matchMedia('(forced-colors: active)').matches));
+  if (cfg.appearance === 'spaced') {
+    const spaces = await page.evaluate(() => {
+      const body = getComputedStyle(document.body);
+      const size = parseFloat(body.fontSize);
+      return [
+        parseFloat(body.letterSpacing) / size,
+        parseFloat(body.wordSpacing) / size,
+        parseFloat(body.lineHeight) / size,
+      ];
+    });
+    assert.ok(spaces[0] >= 0.119 && spaces[1] >= 0.159 && spaces[2] >= 1.49);
+  }
   assert.ok(overflow <= 1, label + ' horizontal overflow ' + overflow);
   const dialogOverflow = await page
     .getByRole('dialog')
@@ -36,7 +89,7 @@ async function screen(page, label) {
       Math.max(0, ...elements.map((el) => el.scrollWidth - el.clientWidth))
     );
   assert.ok(dialogOverflow <= 1, label + ' dialog overflow ' + dialogOverflow);
-  const checks = { label, overflow, dialogOverflow };
+  const checks = { label, ...page.viewportSize(), overflow, dialogOverflow };
   if (cfg.axe) {
     checks.violations = await page.evaluate(async () => {
       const audit = await window.axe.run(document, {
@@ -47,6 +100,7 @@ async function screen(page, label) {
         id: v.id,
         impact: v.impact,
         count: v.nodes.length,
+        summary: v.nodes[0]?.failureSummary,
         targets: v.nodes.slice(0, 4).map((n) => n.target.join(' ')),
       }));
     });
@@ -149,7 +203,8 @@ async function issue() {
   const page = await newPage();
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeVisible();
-  await button(page, 'Deutsch').focus();
+  if (cfg.keys) await reach(button(page, 'Deutsch'));
+  else await button(page, 'Deutsch').focus();
   await expect(button(page, 'Sign in')).toBeEnabled();
   await page.keyboard.press('Tab');
   await expect(button(page, 'Sign in')).toBeFocused();
@@ -157,38 +212,43 @@ async function issue() {
   await expect(button(page, 'Deutsch')).toBeFocused();
   if (german) await press(button(page, 'Deutsch'));
   await screen(page, '01-sign-in');
-  await page.setViewportSize({ width: 320, height: 680 });
-  await screen(page, '01b-sign-in-narrow');
-  await page.setViewportSize({ width: 1440, height: 900 });
+  if (!cfg.viewport) await page.setViewportSize({ width: 320, height: 680 });
+  if (!cfg.viewport) await screen(page, '01b-sign-in-narrow');
+  if (!cfg.viewport) await page.setViewportSize({ width: 1440, height: 900 });
   await login(page, 'issue');
   await screen(page, '02-buyer');
   await press(button(page, t('Design requirements', 'Anforderungen gestalten')));
-  await page
-    .getByLabel(t('Request name', 'Name der Anfrage'), { exact: true })
-    .fill('P-402 buyer trial');
+  await editField(
+    page.getByLabel(t('Request name', 'Name der Anfrage'), { exact: true }),
+    'P-402 buyer trial'
+  );
   await press(
     dialog(page)
       .locator('.designResults')
       .getByRole('button', { name: /IDTA 02006 .*v4[.]0$/ })
   );
+  if (cfg.keys) await screen(page, '02b-guide-selection');
   await press(button(page, t('Field rules', 'Feldregeln')));
-  await page
-    .getByRole('searchbox', { name: t('Find a field', 'Feld suchen') })
-    .fill('SerialNumber');
+  await editField(
+    page.getByRole('searchbox', { name: t('Find a field', 'Feld suchen') }),
+    'SerialNumber'
+  );
   await dialog(page)
     .locator('.designPath')
     .filter({ hasText: /^SerialNumber$/ })
     .waitFor();
+  if (cfg.keys) await screen(page, '02c-field-rule');
   await press(button(page, t('Add rule', 'Regel hinzufügen')));
   await press(button(page, t('Delivery', 'Lieferung')));
-  await page.getByLabel(t('Independent BaSyx read-back', 'Unabhängige BaSyx-Prüfung')).check();
+  await enable(page.getByLabel(t('Independent BaSyx read-back', 'Unabhängige BaSyx-Prüfung')));
+  if (cfg.keys) await screen(page, '02d-delivery');
   await press(button(page, t('Check request', 'Anfrage prüfen')));
   await button(page, t('Download request', 'Anfrage herunterladen')).waitFor();
   assert.equal(await button(page, t('Start product', 'Produkt anlegen')).count(), 0);
   await screen(page, '03-issued-request');
-  await page.setViewportSize({ width: 720, height: 450 });
-  await screen(page, '03b-issued-request-compact');
-  await page.setViewportSize({ width: 1440, height: 900 });
+  if (!cfg.viewport) await page.setViewportSize({ width: 720, height: 450 });
+  if (!cfg.viewport) await screen(page, '03b-issued-request-compact');
+  if (!cfg.viewport) await page.setViewportSize({ width: 1440, height: 900 });
   const original = await download(page, t('Download request', 'Anfrage herunterladen'));
   assert.equal(JSON.parse(original).guides[0].guide, '02006');
   await page.context().close();
@@ -200,16 +260,18 @@ async function author(original) {
   const page = await newPage();
   await login(page, 'author');
   await screen(page, '04-supplier');
-  await page.setViewportSize({ width: 320, height: 740 });
-  await screen(page, '04b-supplier-narrow');
-  await page.setViewportSize({ width: 1440, height: 900 });
+  if (!cfg.viewport) await page.setViewportSize({ width: 320, height: 740 });
+  if (!cfg.viewport) await screen(page, '04b-supplier-narrow');
+  if (!cfg.viewport) await page.setViewportSize({ width: 1440, height: 900 });
   await press(button(page, t('Open example', 'Beispiel öffnen')));
   await button(page, t('Use 52062', 'Übernehmen 52062')).waitFor();
+  await jump(page, 'review', 'opened');
   await press(
     page.getByRole('banner').getByRole('button', { name: t(/^Review/, /^Paket prüfen|^Prüfen/) })
   );
   await page.getByText(t('1 issue to fix', '1 Problem zu beheben')).waitFor();
   assert.equal(await button(page, t('Download AASX', 'Herunterladen AASX')).count(), 0);
+  if (cfg.keys) await screen(page, '04d-review-error');
   await press(button(page, t('Fix', 'Ändern')));
   await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT');
   assert.ok(
@@ -238,9 +300,11 @@ async function author(original) {
     '52062'
   );
   proof.workspace = { differentAccount: 'refused', originalAccount: 'restored' };
+  await jump(page, 'buyer', 'unlocked');
   await press(button(page, t('Buyer requirements', 'Kundenanforderungen')));
-  await dialog(page).locator('input[type=file]').setInputFiles(upload('original.json', original));
+  await uploadTo(dialog(page).locator('input[type=file]'), upload('original.json', original));
   await dialog(page).getByRole('heading', { name: 'P-402 buyer trial' }).waitFor();
+  if (cfg.keys) await screen(page, '04e-accept-request');
   await press(button(page, t('Apply request', 'Anfrage anwenden')));
   await page.getByText(t('Saved on this device', 'Lokal gespeichert'), { exact: true }).waitFor();
   await press(button(page, t('History', 'Verlauf')));
@@ -256,7 +320,8 @@ async function restore(backup) {
   const fresh = await newPage();
   await login(fresh, 'author');
   await press(button(fresh, t('Open file', 'Datei öffnen')));
-  await dialog(fresh).locator('input[type=file]').setInputFiles(upload('pump.studio.json', backup));
+  await uploadTo(dialog(fresh).locator('input[type=file]'), upload('pump.studio.json', backup));
+  if (cfg.keys) await screen(fresh, '05a-backup');
   await press(button(fresh, t('Restore as new draft', 'Als neuen Entwurf wiederherstellen')));
   await fresh.getByText(t('Saved on this device', 'Lokal gespeichert'), { exact: true }).waitFor();
   assert.equal(
@@ -264,13 +329,15 @@ async function restore(backup) {
     '52062'
   );
   await screen(fresh, '05-restored');
-  await fresh.setViewportSize({ width: 375, height: 740 });
-  await screen(fresh, '05b-restored-narrow');
-  await fresh.setViewportSize({ width: 1440, height: 900 });
+  if (!cfg.viewport) await fresh.setViewportSize({ width: 375, height: 740 });
+  if (!cfg.viewport) await screen(fresh, '05b-restored-narrow');
+  if (!cfg.viewport) await fresh.setViewportSize({ width: 1440, height: 900 });
+  await jump(fresh, 'review', 'restored');
   await press(
     fresh.getByRole('banner').getByRole('button', { name: t(/^Review/, /^Paket prüfen|^Prüfen/) })
   );
   await fresh.getByText(t('Ready to download', 'Bereit zum Download')).waitFor();
+  if (cfg.keys) await screen(fresh, '05c-ready');
   const report = JSON.parse(
     (await download(fresh, t('Save report', 'Bericht speichern'))).toString()
   );
@@ -293,12 +360,13 @@ async function inspect(original, zip) {
   progress('incoming inspection and digest comparison');
   const page = await newPage();
   await login(page, 'inspect');
-  await page.setViewportSize({ width: 720, height: 700 });
+  if (!cfg.viewport) await page.setViewportSize({ width: 720, height: 700 });
   await press(button(page, t('Inspect delivery', 'Lieferung prüfen')));
   const fields = dialog(page).locator('input[type=file]');
-  await fields.last().setInputFiles(upload('delivery.zip', zip));
+  await uploadTo(fields.last(), upload('delivery.zip', zip));
   assert.ok(await button(page, t('Inspect files', 'Dateien prüfen')).isDisabled());
-  await fields.first().setInputFiles(upload('original.json', original));
+  await uploadTo(fields.first(), upload('original.json', original));
+  if (cfg.keys) await screen(page, '06a-both-files');
   await press(button(page, t('Inspect files', 'Dateien prüfen')));
   await button(page, t('Save inspection', 'Prüfbericht speichern')).waitFor();
   const report = JSON.parse(

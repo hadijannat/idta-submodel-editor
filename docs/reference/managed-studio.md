@@ -194,6 +194,8 @@ docker build --build-arg REVISION="$(git rev-parse HEAD)" \
 work=$(mktemp -d)
 python deploy/studio/qa/rehearse.py --image supplier-studio:review \
   --output "$work/rehearsal.json"
+python deploy/studio/qa/keyboard.py --image supplier-studio:review \
+  --output "$work/keyboard.json"
 PYTHONPATH=backend python deploy/studio/qa/trial.py --image supplier-studio:review \
   --plan preflight --output "$work/preflight"
 ```
@@ -204,6 +206,22 @@ checks distinct accounts and denied actions, locks, focus, backup, a fresh
 profile, buyer inspection, signing key replacement and an automated accessibility
 scan. It saves only redacted results. Review the [user trial](../planning/11-phase-a.md#acceptance-record)
 with human participants before claiming usability.
+
+The keyboard run follows the buyer, supplier and inspector in both languages.
+It uses Tab to reach the actual Studio controls, Enter and Space for activation,
+and typing for two edits. It checks the focused target for obstruction, drives
+four file choosers and reopens the draft in a fresh profile. From a newly
+opened or restored product heading, Tab once and press Enter to move to Review.
+Tab twice and press Enter to move to Buyer requirements. Press Enter again to
+open the selected action. Escape returns from the shortcut list to the heading.
+
+The run checks 15 states in each language at 1440 × 900, 640 × 450 and
+320 × 225 CSS pixels. It repeats 640 × 450 with forced colours and 320 × 225
+with increased line, paragraph, letter and word spacing. The report retains
+counts and hashes. The request and product must agree across all ten runs.
+The test automates the identity provider and native file selection. Chromium
+viewport sizes, axe checks and emulated settings leave actual browser zoom,
+screen readers, operating-system themes and first-use testing to human review.
 
 Use `--plan eight-hours` in place of `preflight` with a fresh directory for a
 sustained run. There are 25 isolated Chromium sessions and a wave of 25 reviews

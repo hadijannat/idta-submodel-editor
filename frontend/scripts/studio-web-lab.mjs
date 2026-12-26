@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createInterface } from 'node:readline';
 import { stdin } from 'node:process';
 import { chromium, expect } from '@playwright/test';
+import { reach } from './studio-keyboard.mjs';
 
 // Never expose synthetic credentials or callback URLs in process arguments.
 const lines = createInterface({ input: stdin, crlfDelay: Infinity })[Symbol.asyncIterator]();
@@ -24,6 +25,11 @@ export const browser = await chromium.launch({
 });
 
 export async function press(locator) {
+  if (cfg.keys) {
+    await reach(locator);
+    await locator.page().keyboard.press('Enter');
+    return;
+  }
   await locator.waitFor();
   await expect(locator).toBeEnabled();
   await locator.focus();
@@ -32,9 +38,10 @@ export async function press(locator) {
 }
 export async function labPage(onError, screenAudit = false) {
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
+    viewport: cfg.viewport ?? { width: 1440, height: 900 },
     locale: 'en-GB',
     reducedMotion: 'reduce',
+    forcedColors: cfg.appearance === 'forced' ? 'active' : 'none',
   });
   await context.route('**/*', (route) =>
     allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort()
@@ -44,6 +51,16 @@ export async function labPage(onError, screenAudit = false) {
   if (screenAudit && cfg.axe) await page.addInitScript({ path: cfg.axe });
   page.on('pageerror', (e) => onError(e.name));
   await page.goto(cfg.origin + '/studio');
+  if (cfg.appearance === 'spaced') {
+    // Simulate user spacing overrides while keeping the production CSP active.
+    await page.evaluate(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(
+        '*{line-height:1.5!important;letter-spacing:0.12em!important;word-spacing:0.16em!important}p{margin-block-end:2em!important}'
+      );
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    });
+  }
   return page;
 }
 

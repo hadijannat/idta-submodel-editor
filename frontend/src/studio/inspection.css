@@ -114,8 +114,8 @@
   font-size: 19px;
   line-height: 1.35;
 }
-.receiptHeader h3:focus {
-  outline: 0;
+.receiptHeader h3:focus-visible {
+  outline-offset: 2px;
 }
 .receiptHeader p {
   font-size: 13px;
