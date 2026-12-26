@@ -12,7 +12,6 @@ const german = cfg.language === 'de';
 const t = (en, de) => (german ? de : en);
 const proof = {
   language: t('en', 'de'),
-  browser: browser.version(),
   roles: {},
   screens: [],
   errors: [],
@@ -462,6 +461,7 @@ try {
         productSha256: proof.productSha256,
       };
   }
+  proof.browser = browser.version();
   assert.deepEqual(proof.errors, []);
   for (const screen of proof.screens) {
     if (cfg.axe) assert.deepEqual(screen.violations, [], screen.label + ' accessibility');

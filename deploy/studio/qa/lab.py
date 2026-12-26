@@ -224,7 +224,7 @@ class Lab:
                 *(f"trial-{i:02}" for i in range(workers)),
             )
         }
-        self.idp = self.web = ""
+        self.idp = self.web = self.client = ""
 
     def __enter__(self):
         require_local()
@@ -250,6 +250,7 @@ class Lab:
             self.stack.callback(docker, "network", "rm", self.id)
             self.stack.callback(self.stop, "web")
             self.stack.callback(self.stop, "idp")
+            self.stack.callback(self.stop, "client")
             self.start_identity()
             return self
         except BaseException:
@@ -312,6 +313,8 @@ class Lab:
             "--memory=1536m",
             "--network-alias",
             LOGIN,
+            "--network-alias",
+            "identity-fixture",
             "-p",
             f"{LOOPBACK}:{port}:{port}",
             "-v",
@@ -339,6 +342,8 @@ class Lab:
         if not re.fullmatch(r"sha256:[a-f0-9]{64}", identifier):
             raise ValueError("Use one locally installed application image.")
         self.web = self._run(
+            "--network-alias",
+            "web-fixture",
             "--read-only",
             "--cap-drop=ALL",
             "--memory=1536m",

@@ -276,6 +276,41 @@ counts, refusals, errors and digest differences. An interrupted run remains
 incomplete. The lab measures one web container, one local network and synthetic
 data. Re-run the agreed workload at the buyer site on a verified release.
 
+### Move an order between browser engines
+
+Install the NSS `certutil` tool (`libnss3-tools` on Ubuntu or `nss` with
+Homebrew). With the same local build, installed frontend and temporary output
+folder, run the following additional check.
+
+```bash
+docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from engines import PLAYWRIGHT; print(PLAYWRIGHT)')"
+python deploy/studio/qa/engines.py --image supplier-studio:review \
+  --output "$work/engines.json"
+```
+
+This checks six independent English and German handoffs in Playwright’s
+Chromium, Firefox and WebKit. Each browser issues a fresh request, saves a
+draft, switches accounts, restores into empty storage and inspects a delivery.
+Each of the six backups then crosses to a different engine and language.
+The receiving browser verifies both the original ZIP and a regenerated ZIP
+against the original buyer request. Compare the order and inner AASX digests
+across runs. Each ZIP must match its own inspection record. The ZIP can change
+when the delivery report is regenerated.
+
+The host runs the local Chromium check with the same temporary public key
+pins as the upgrade rehearsal. Firefox and WebKit run as a non-root user in
+the pinned Linux browser container. Encrypted connections from its loopback
+ports reach only the two named services on the new Docker network. Firefox
+uses a new NSS certificate database in each profile. WebKit reads the lab CA
+inside the container. The script never installs a CA into the host. It checks
+browser responses against the service audit log and excludes the order bytes,
+identity records and individual request IDs from the final report.
+
+Repeat with your supported browser versions, access tools, network policies
+and real identity provider before making a support commitment. Playwright
+WebKit is an engine check. Safari and managed mobile devices still require
+separate testing.
+
 ## Recover restricted request records
 
 The web process emits one `studio.request` event per API or operations

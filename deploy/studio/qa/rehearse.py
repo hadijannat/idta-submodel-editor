@@ -63,11 +63,29 @@ def browser(
     keyboard_viewport: dict | None = None,
     appearance="normal",
     witness=None,
+    engine="chromium",
 ) -> dict:
+    if engine not in {"chromium", "firefox", "webkit"}:
+        raise ValueError("Unknown browser engine.")
+    command = ["node", str(FRONTEND / "scripts/qualify-studio-web.mjs")]
+    if engine != "chromium":
+        if not re.fullmatch(r"[a-f0-9]{64}", lab.client):
+            raise ValueError("Start a local browser container first.")
+        command = [
+            "docker",
+            "exec",
+            "-i",
+            lab.client,
+            "node",
+            "/qa/scripts/qualify-studio-web.mjs",
+        ]
     request = dict(
         lab_config(lab),
+        engine=engine,
         auditWitness=witness is not None,
-        axe=str(AXE),
+        axe=str(AXE)
+        if engine == "chromium"
+        else "/qa/node_modules/axe-core/axe.min.js",
         capture=not replay and keyboard_viewport is None,
         keys=keyboard_viewport is not None,
         viewport=keyboard_viewport,
@@ -79,7 +97,7 @@ def browser(
     # Keep order bytes inside the lab. Browser failure messages can include
     # callback addresses, so expose only the last named step on failure.
     with subprocess.Popen(
-        ["node", str(FRONTEND / "scripts/qualify-studio-web.mjs")],
+        command,
         cwd=ROOT,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

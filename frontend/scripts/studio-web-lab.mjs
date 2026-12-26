@@ -19,10 +19,13 @@ assert.match(cfg.issuer, /^https:\/\/login\.studio\.localhost:\d+\/realms\/site$
 const allowed = new Set([cfg.origin, new URL(cfg.issuer).origin]);
 const pins = [cfg.pins.web, cfg.pins.login];
 for (const pin of pins) assert.match(pin, /^[a-zA-Z0-9+/]{43}=$/);
-export const browser = await chromium.launch({
-  headless: true,
-  args: ['--ignore-certificate-errors-spki-list=' + pins.join(',')],
-});
+export const browser =
+  cfg.engine && cfg.engine !== 'chromium'
+    ? await (await import('./studio-browser-container.mjs')).launch(cfg)
+    : await chromium.launch({
+        headless: true,
+        args: ['--ignore-certificate-errors-spki-list=' + pins.join(',')],
+      });
 
 export async function press(locator) {
   if (cfg.keys) {
