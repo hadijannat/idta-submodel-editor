@@ -84,7 +84,8 @@ Lab exercises can establish repeatability. A partner-controlled demonstration in
 a relevant environment, followed by operational trials, qualification and
 sustained use, supplies the evidence for higher readiness levels. Assess each
 deployment and integration separately. Follow the [operating trial plan](08-dataspace-qualification.md)
-for the integrated dataspace workflow. Do not extrapolate its results from a
+for the integrated dataspace workflow. Use the [site review](13-site-review.md)
+to reconcile signed exports from independent participants. Do not extrapolate its results from a
 self-hosted file handoff or add up test counts to assign a TRL.
 
 ## A2 · Reproduce the laboratory matrix

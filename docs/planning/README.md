@@ -19,6 +19,8 @@ proven, in which order the work ships, and how the interface is built.
 | 9 | [Qualification evidence](09-qualification-evidence.md) | Verified changes and limitations by milestone |
 | 10 | [Dictionary qualification](10-dictionary-qualification.md) | ECLASS and IEC CDD integration, separate budgets and joint qualification gates |
 | 11 | [Phase A web handoff](11-phase-a.md) | Proposed support matrix, responsibilities, acceptance and stop conditions |
+| 12 | [First use and accessibility](12-user-trial.md) | Human observation and independent output checks |
+| 13 | [Site evidence review](13-site-review.md) | Reconcile the register, supplier, buyer and operator for each site |
 
 ## Status
 
