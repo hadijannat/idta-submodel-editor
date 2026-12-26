@@ -215,6 +215,61 @@ counts, refusals, errors and digest differences. An interrupted run remains
 incomplete. The lab measures one web container, one local network and synthetic
 data. Re-run the agreed workload at the buyer site on a verified release.
 
+## Test a local cluster and recover the service
+
+Use the preceding browser setup with an isolated local Docker engine,
+[kind v0.31.0](https://github.com/kubernetes-sigs/kind/releases/tag/v0.31.0)
+and a kubectl client compatible with Kubernetes 1.35. This exercise runs
+a control plane, two workers, a synthetic identity service and two installations
+with two replicas each. Ensure the workstation has space for the node images
+and capacity for the whole test. The browser uses a local port forward. Four
+separate test pods check the
+[network policy](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+from inside the cluster.
+
+Run at the repository root. Supply the verified local image digest for a
+candidate exercise. The example uses the development tag built above.
+
+```sh
+docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from local_cluster import NODE; print(NODE)')"
+python deploy/studio/qa/cluster.py --image supplier-studio:review \
+  --output "$work/cluster.json"
+```
+
+The exercise creates a dedicated bridge and cluster name. It passes a new
+temporary kubeconfig to the client and confirms the local endpoint and all
+three node names before installing resources. The only change to the rendered
+pod spec is an entry for the synthetic identity hostname. The deployment uses
+the loaded image digest, private test CA, TLS and client roles. The test removes
+its own resources at exit. Keep the redacted report outside the cluster.
+
+* **Placement and policy.** Confirm the runtime digest on both workers in each
+  installation. Each application pod resolves the service through cluster DNS.
+  A matching gateway completes TLS and reads readiness. Clients with the wrong
+  label or namespace must fail. Both service pods must fail to reach an
+  unrelated test listener. Successful controls before and after each group
+  distinguish a blocked path from a stopped service.
+* **Business recovery.** Run the issuer, author and inspector journeys. Inspect
+  the first installation's delivery against the original request in the second
+  installation. Use a new browser and recover an exported draft. Check role
+  refusals and audit redaction before changing the deployment.
+* **Continuity.** Replace one replica and then submit an invalid identity
+  configuration. Require both previous pods to remain ready during the rejected
+  rollout. Undo it. Check the gateway with fresh TLS connections during both
+  operations. Review the sample count and largest interval, including periods
+  between samples.
+* **Cold recovery.** Stop all primary replicas. Restore the reviewed manifest
+  with a new audit key. Verify the gateway and inspect the retained and
+  regenerated deliveries. The same test accounts must receive new audit
+  pseudonyms. Record time to readiness and time to verified business recovery.
+
+Run the suite again after changing the node image, policy or identity
+configuration. On the target installation, check the actual gateway, DNS,
+issuer, audit sink, backup restore, retention and available failure domains.
+The two local installations share a host, control plane, CA and identity
+service. A rehearsal cannot establish site availability or a recovery point
+for independently operated systems.
+
 ## Check large and mixed catalogues
 
 The catalogue check exercises the signed-in author and a separate installation

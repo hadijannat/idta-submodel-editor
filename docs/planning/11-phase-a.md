@@ -32,6 +32,7 @@ A successful synthetic ZIP probe for a template does not qualify a buyer, a
 specific product, a regulatory claim or any third-party implementation.
 
 Use the [managed web deployment and recovery guide](../reference/managed-studio.md) for gates A3, A5 and A6.
+The [two-worker rehearsal](../reference/managed-studio.md#test-a-local-cluster-and-recover-the-service) checks ingress, egress, readiness during replacement, rollback and cold recovery.
 Use the [private candidate procedure](../reference/studio-candidate.md) for A4.
 
 ## Acceptance record

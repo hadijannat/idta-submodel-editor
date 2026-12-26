@@ -98,7 +98,11 @@ def audit(lab: Lab) -> dict:
         text=True,
         timeout=30,
     )
-    log = process.stdout + "\n" + process.stderr
+    return check_audit(lab, process.stdout + "\n" + process.stderr)
+
+
+def check_audit(lab: Lab, log: str) -> dict:
+    """Apply the same redaction and event checks across Docker and Kubernetes."""
     if any(
         fragment in log
         for fragment in (
