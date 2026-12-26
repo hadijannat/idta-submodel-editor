@@ -17,6 +17,10 @@ from pathlib import Path
 
 ROLES = ("register", "supplier", "buyer", "operator")
 NAMESPACE = "idta-smt-site-window-v1"
+FILE_NAMESPACES = {
+    "buyer": "idta-smt-file-buyer-v1",
+    "operator": "idta-smt-file-operator-v1",
+}
 MIB = 1024 * 1024
 
 
@@ -91,18 +95,25 @@ def _read(path, limit):
     return raw
 
 
-def verify(role, public_key, raw, signature):
-    """Use only the signature and input bytes already read from the bundle."""
-    require(role in ROLES, "Unknown export role.")
+def public_signer(public_key):
     require(
         isinstance(public_key, str)
         and re.fullmatch(r"ssh-ed25519 [0-9A-Za-z+/]{68}", public_key),
         "Expected one Ed25519 public key without a comment.",
     )
+
+
+def verify(role, public_key, raw, signature, *, file_receipt=False):
+    """Use only the signature and input bytes already read from the bundle."""
+    require(role in ROLES, "Unknown export role.")
+    if file_receipt:
+        require(role in FILE_NAMESPACES, "Unknown file receipt role.")
+    namespace = FILE_NAMESPACES[role] if file_receipt else NAMESPACE
+    public_signer(public_key)
     with tempfile.TemporaryDirectory() as work:
         signers, sig = Path(work) / "allowed", Path(work) / "signature"
         signers.write_text(
-            f'{role} namespaces="{NAMESPACE}" {public_key}\n', encoding="ascii"
+            f'{role} namespaces="{namespace}" {public_key}\n', encoding="ascii"
         )
         sig.write_bytes(signature)
         check = subprocess.run(
@@ -115,7 +126,7 @@ def verify(role, public_key, raw, signature):
                 "-I",
                 role,
                 "-n",
-                NAMESPACE,
+                namespace,
                 "-s",
                 sig,
             ],
@@ -128,7 +139,8 @@ def verify(role, public_key, raw, signature):
         require(check.returncode == 0, "A required export signature failed.")
 
 
-def window(plan: dict, phase: str, synthetic: bool, now: datetime):
+def plan_bounds(plan: dict, phase: str, synthetic: bool):
+    """Validate a pre-approved plan without reading or accepting any results."""
     fields(
         plan,
         "siteWindow evidenceClass phase site releaseSha256 profileSha256 deploymentSha256 "
@@ -159,7 +171,6 @@ def window(plan: dict, phase: str, synthetic: bool, now: datetime):
         (end - start) <= timedelta(days=1096), "An export spans more than three years."
     )
     cutoff = end + timedelta(seconds=counter(plan["receiptSeconds"], 1))
-    require(cutoff <= now, "Wait until the last receipt deadline has elapsed.")
     counter(plan["minimumOrders"], 200)
     drills = plan["restoreDrills"]
     require(
@@ -192,11 +203,21 @@ def window(plan: dict, phase: str, synthetic: bool, now: datetime):
     return start, end, cutoff
 
 
-def load(directory: Path, expected: str, phase: str, synthetic: bool):
+def window(plan: dict, phase: str, synthetic: bool, now: datetime):
+    start, end, cutoff = plan_bounds(plan, phase, synthetic)
+    require(cutoff <= now, "Wait until the last receipt deadline has elapsed.")
+    return start, end, cutoff
+
+
+def read_plan(directory: Path, expected: str):
     raw = _read(directory / "plan.json", 2 * MIB)
     expected = digest(expected)
     require(hash_bytes(raw) == expected, "The plan does not match the independent pin.")
-    plan = _load(raw)
+    return _load(raw)
+
+
+def load(directory: Path, expected: str, phase: str, synthetic: bool):
+    plan = read_plan(directory, expected)
     start, end, cutoff = window(plan, phase, synthetic, datetime.now(UTC))
     records, hashes = {}, {}
     for role in ROLES:

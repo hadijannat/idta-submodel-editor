@@ -281,7 +281,40 @@ def save_synthetic(folder, reports, plans):
             )
 
 
-def measure(image: str, buyer: Path, save: Path | None = None):
+def receipt_inputs(python, wheel, contracts):
+    """Cross-check the separately installed verifier used for signed file receipts."""
+    from file_receipt import installed_check
+
+    if not contracts:
+        raise ValueError("Missing pilot contracts.")
+    payload = wheel.read_bytes()
+    reports = []
+    for plan in contracts:
+        files = {
+            "verifier.whl": payload,
+            "order.json": base64.b64decode(plan["original"], validate=True),
+            "delivery.zip": base64.b64decode(plan["archive"], validate=True),
+        }
+        if plan["agreement"]:
+            files["agreement.json"] = base64.b64decode(plan["agreement"], validate=True)
+        proof = installed_check(python, files)
+        if (
+            proof["originalSha256"] != plan["expected"]["order"]
+            or proof["deliverySha256"] != plan["deliverySha256"]
+            or proof["productSha256"] != plan["expected"]["product"]
+            or type(proof["attachments"]) is not int
+            or proof["attachments"] != plan["expected"]["files"]
+            or proof["agreementSha256"]
+            != (digest(files["agreement.json"]) if plan["agreement"] else None)
+        ):
+            raise ValueError("The receipt verifier disagreed with a browser delivery.")
+        reports.append({"name": plan["name"], **proof})
+    return {"wheelSha256": digest(payload), "checks": reports}
+
+
+def measure(
+    image: str, buyer: Path, save: Path | None = None, wheel: Path | None = None
+):
     inputs, contracts = cases()
     current = image_id(image)
     proof = {
@@ -305,6 +338,8 @@ def measure(image: str, buyer: Path, save: Path | None = None):
     downloads = result["deliveries"]
     contracts = match_downloads(downloads, contracts)
     proof["cases"] = compare(downloads, contracts, buyer)
+    if wheel is not None:
+        proof["receiptInputs"] = receipt_inputs(buyer, wheel, contracts)
     if save is not None:
         save_synthetic(save, downloads, contracts)
     proof["finished"] = datetime.now(UTC).isoformat()
@@ -315,6 +350,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)
     parser.add_argument("--buyer-python", required=True, type=Path)
+    parser.add_argument(
+        "--buyer-wheel",
+        type=Path,
+        help="Recheck the installed package against this approved project wheel.",
+    )
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument(
         "--save-synthetic",
@@ -324,7 +364,9 @@ def main():
     args = parser.parse_args()
     if args.output.exists() or (args.save_synthetic and args.save_synthetic.exists()):
         parser.error("Choose new output locations.")
-    result = measure(args.image, args.buyer_python.absolute(), args.save_synthetic)
+    result = measure(
+        args.image, args.buyer_python.absolute(), args.save_synthetic, args.buyer_wheel
+    )
     with args.output.open("x", encoding="utf-8") as file:
         json.dump(result, file, indent=2)
         file.write("\n")

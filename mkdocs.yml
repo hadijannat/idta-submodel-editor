@@ -83,6 +83,7 @@ nav:
       - ECLASS and IEC CDD Qualification: planning/10-dictionary-qualification.md
       - Phase A Web Handoff: planning/11-phase-a.md
       - First Use and Accessibility: planning/12-user-trial.md
+      - Signed File Receipts: planning/14-file-receipts.md
       - Site Evidence Review: planning/13-site-review.md
 
 markdown_extensions:

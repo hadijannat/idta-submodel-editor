@@ -178,7 +178,7 @@ jobs:
           "$buyer" -m pip install --no-deps --no-index "$RUNNER_TEMP"/buyer-dist/idta_smt-*.whl
           "$buyer" -m pip check
           python deploy/studio/qa/catalogue.py --image studio-web:ci --buyer-python "$buyer" --output "$RUNNER_TEMP/studio-catalogue.json"
-          PYTHONPATH=backend python deploy/studio/qa/managed_pilot.py --image studio-web:ci --buyer-python "$buyer" --output "$RUNNER_TEMP/studio-pilot.json"
+          PYTHONPATH=backend python deploy/studio/qa/managed_pilot.py --image studio-web:ci --buyer-python "$buyer" --buyer-wheel "$RUNNER_TEMP"/buyer-dist/idta_smt-*.whl --output "$RUNNER_TEMP/studio-pilot.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: managed-studio-rehearsal

@@ -96,7 +96,7 @@ LOOPLINE = "3.1"
 FORMATS = ("aasx-json", "aasx-xml")
 
 
-def _check(url, data, order, positive=True, raw_false=True):
+def _check(url, data, order, positive=True, raw_false=True, *, save=None):
     receipt = rb.inspect_receipt(data, "aasx", order)
     assert isinstance(receipt, dict) and receipt.get("passed") is True, receipt
     assert (receipt.get("reader") or {}).get("status") == "passed", receipt
@@ -123,6 +123,12 @@ def _check(url, data, order, positive=True, raw_false=True):
         assert report["passed"] is True, report
         assert report["restoredExact"] is True, report
         assert rebuilt == data
+        if save is not None:
+            save.mkdir(mode=0o700)
+            with (save / "rebuilt.aasx").open("xb") as file:
+                file.write(rebuilt)
+            with (save / "readback.json").open("x", encoding="utf-8") as file:
+                print(json.dumps(rb.passed_result(report), sort_keys=True), file=file)
     else:
         assert report["passed"] is False, report
         assert report["restoredExact"] is False, report
@@ -206,7 +212,16 @@ def test_pilot(java, case):
         if studio_pilot.handoff.unwrap_delivery(archive).product != uploaded:
             raise ValueError("The browser delivery and its package differ.")
         package = uploaded
-    report = _check(java, package, case.original(), raw_false=False)
+    destination = os.environ.get("STUDIO_TEST_PILOT_READBACK")
+    if destination and not downloads:
+        raise ValueError("Retain a read-back only for pinned browser deliveries.")
+    report = _check(
+        java,
+        package,
+        case.original(),
+        raw_false=False,
+        save=Path(destination) / case.name if destination else None,
+    )
     assert report["verifiedFiles"] == len(body["files"])
     print(
         json.dumps(

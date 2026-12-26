@@ -147,6 +147,10 @@ all twelve packages with their original SHA-256 values. Their digests matched
 the separately installed verifier. Retain the raw counts and re-run this check
 on every receiver upgrade. The buyer must approve any permitted recovery.
 
+Use the [countersigned file procedure](14-file-receipts.md) when recording
+an accepted order. The receiver operator and buyer sign separate statements.
+Preserve refusals and pending orders in the independent register.
+
 ### Repeat the twelve deliveries through managed Studio
 
 Use an isolated engine with the pinned PostgreSQL, Keycloak and Java receiver
@@ -159,6 +163,7 @@ outputs private, even for this synthetic matrix.
 ```sh
 PYTHONPATH=backend python deploy/studio/qa/managed_pilot.py \
   --image "$IMAGE" --buyer-python "$work/buyer/bin/python" \
+  --buyer-wheel "$work"/dist/idta_smt-*.whl \
   --output "$work/browser.json" --save-synthetic "$work/downloads"
 PYTHONPATH=backend python backend/scripts/check_installed_verifier.py \
   "$work/buyer" "$work/battery" --pilot "$work/downloads"
@@ -189,6 +194,12 @@ technical case, also download a product with a deliberately changed unit.
 Compare the browser's combined records with the installed wheel for both
 products. The wrong unit must block the delivery even if ordinary inspection
 passes.
+
+With `--buyer-wheel`, the receipt check also compares the installed package
+and guide files against the separately built wheel. It independently opens
+each delivery and checks the order, ZIP, product, file count and any agreed
+quantities. Preserve the resulting `receiptInputs` together with the wheel
+digest. This step neither signs an order nor records a buyer decision.
 
 The test pins the order and product SHA-256 values and file counts in
 `backend/tests/fixtures/phase-a/expected.json`. Changes to the fixtures,

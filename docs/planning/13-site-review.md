@@ -95,6 +95,12 @@ A release board must decide how to requalify a changed version.
 
 ## Prepare and sign four exports
 
+For a managed file exchange, [check the signed receipt for each accepted
+order](14-file-receipts.md) and retain the original buyer decision and operator
+read-back. After signing the exports, use the per-order audit with the
+approved window digest to verify their links.
+
+
 Each UTF-8 JSON file contains exactly `role`, `planSha256`, `cutoffUTC`
 and `records`. Submit a single row per eligible order per ledger. Use an
 opaque 32-byte random order key encoded in lowercase hex, stable across

@@ -2,8 +2,11 @@
 """A complete browser round trip and an independent buyer verdict are both required."""
 
 import base64
+import tempfile
 import unittest
 from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
 
 import managed_pilot as pilot
 from pilot_buyer import combined_verdict, compare_inspection
@@ -46,6 +49,44 @@ class ManagedPilotTest(unittest.TestCase):
             "changedDeliveryUnit": "refused",
             "differentUnit": "refused",
         }
+
+    def test_receipt_inputs_bind_the_browser_delivery_and_exact_terms(self):
+        order = base64.b64encode(b"request").decode()
+        plan = dict(self.contract, original=order)
+        installed = Path("/separate/buyer/bin/python")
+        proof = {
+            "originalSha256": "b" * 64,
+            "productSha256": "a" * 64,
+            "deliverySha256": pilot.digest(b"zip"),
+            "agreementSha256": pilot.digest(b"terms"),
+            "attachments": 2,
+        }
+        cases = pilot.match_downloads([self.download], [plan])
+        with tempfile.TemporaryDirectory() as work:
+            wheel = Path(work) / "buyer.whl"
+            wheel.write_bytes(b"wheel bytes")
+            with self.assertRaises(ValueError):
+                pilot.receipt_inputs(installed, wheel, [])
+            with patch("file_receipt.installed_check", return_value=proof) as check:
+                status = pilot.receipt_inputs(installed, wheel, cases)
+                self.assertEqual(status["wheelSha256"], pilot.digest(b"wheel bytes"))
+                self.assertEqual(status["checks"], [dict(proof, name="P05")])
+                check.assert_called_once_with(
+                    installed,
+                    {
+                        "verifier.whl": b"wheel bytes",
+                        "order.json": b"request",
+                        "delivery.zip": b"zip",
+                        "agreement.json": b"terms",
+                    },
+                )
+                for key in proof:
+                    check.return_value = {**proof, key: None}
+                    with self.subTest(key=key), self.assertRaises(ValueError):
+                        pilot.receipt_inputs(installed, wheel, cases)
+                check.return_value = dict(proof, agreementSha256=None)
+                pilot.receipt_inputs(installed, wheel, [dict(cases[0], agreement=None)])
+                self.assertNotIn("agreement.json", check.call_args.args[1])
 
     def test_same_product_and_same_original_required(self):
         for update in (

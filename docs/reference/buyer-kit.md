@@ -70,7 +70,7 @@ does not determine distribution rights. Record the review and the printed
 ## Receive and install
 
 Use a new private environment on an approved, disconnected computer with
-OpenSSH signature support, 64-bit CPython and pip with
+OpenSSH signature support, a local account recognised by the operating system, 64-bit CPython and pip with
 [installation reports](https://pip.pypa.io/en/stable/reference/installation-report/).
 Use the approved inventory digest in `$BUYER_INVENTORY`. Mount the verified
 transfer read-only in a dedicated location. Protect the trusted checkout,
