@@ -9,6 +9,10 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Phase A · Coordinated Kubernetes version changes · 2026-12-26
+
+The first staged candidate exposed two failures in the component tests. The base and development API moved to the candidate while the optional dataspace initializer, worker and scheduler kept the previous tag. The version command now checks and updates all three image references. The regression changes versions, deliberately leaves each manifest inconsistent and requires the check to fail. Rehearse on an isolated candidate checkout, since the four processes all use matching tags on the default branch.
+
 ### Phase A · Private release verification · 2026-12-26
 
 The public release workflow retains its existing eight artifacts and registry policy. The separate `deploy/studio/candidate.py` path verifies a fixed private file set, an independently supplied approved signing identity, full Git revision and platform, the exact source archive, both Python distributions, runtime application files, notices and image attestations. The shared registry reader also checks statement subjects. Only the private rehearsal uses an ephemeral test key. No keys, release tags, uploads or approved trust roots are supplied by the code.

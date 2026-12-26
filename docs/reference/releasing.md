@@ -42,7 +42,11 @@ The inventory is SPDX. A buyer requiring CycloneDX needs a separately generated 
 
 ## Prepare a version
 
-The root `VERSION` file drives the backend runtime, frontend, packaging and example deployment tags. Use a numeric version or a candidate ending in `-rc.N`. The macOS short version uses only the three numeric components.
+The root `VERSION` file drives the backend runtime, frontend, packaging and example deployment tags. Use a numeric version or a candidate ending in `-rc.N`. The macOS short version uses only the three numeric components. Keep the optional dataspace initialization, worker and scheduler on the API image tag. After setting a version run the rendered component test before packaging.
+
+```sh
+python .github/scripts/verify_kubernetes_component.py
+```
 
 ```sh
 python3 .github/scripts/release_version.py set 1.1.0-rc.1
