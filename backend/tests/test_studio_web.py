@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from pathlib import Path
+from typing import get_args, get_type_hints
+from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
@@ -157,6 +160,44 @@ def test_future_recovery_checkpoint_stops_startup(monkeypatch):
     monkeypatch.setenv("STUDIO_REJECT_TOKENS_THROUGH", str(int(time.time()) + 600))
     with pytest.raises(ValueError, match="future"):
         validate_configuration(_settings())
+
+
+def test_live_access_policy_covers_every_route_purpose_and_review_mode():
+    source = Path(__file__).resolve().parents[2] / "deploy/studio/access.json"
+    modes = {
+        "/api/studio/open": ("purpose", studio.open_file),
+        "/api/studio/review": ("kind", studio.check),
+    }
+    policy = {
+        **studio_web.POLICY,
+        ("GET", "/api/session"): studio_identity.WORKSPACE_ROLES,
+        ("GET", "/ops/metrics"): {"monitor"},
+    }
+    expected = {}
+    for (method, path), roles in policy.items():
+        if path in modes:
+            parameter, function = modes[path]
+            for value in get_args(get_type_hints(function)[parameter]):
+                expected[method, path, value] = (
+                    studio_identity.WORKSPACE_ROLES
+                    if parameter == "purpose" and value == "request"
+                    else roles
+                )
+        else:
+            expected[method, path, None] = roles
+    actual = {}
+    for row in json.loads(source.read_bytes())["operations"]:
+        parts = urlsplit(row["path"])
+        path = re.sub(
+            r"/(guides|requirements/fields)/[^/]+$", r"/\1/{code}", parts.path
+        )
+        mode = None
+        if path in modes:
+            (mode,) = parse_qs(parts.query, strict_parsing=True)[modes[path][0]]
+        key = (row["method"], path, mode)
+        assert key not in actual
+        actual[key] = set(row["roles"])
+    assert actual == expected
 
 
 def test_every_studio_operation_has_an_explicit_policy(client, signing):

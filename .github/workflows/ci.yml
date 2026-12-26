@@ -150,6 +150,9 @@ jobs:
         run: |
           docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from database_lab import POSTGRES; print(POSTGRES)')"
           python deploy/studio/qa/identity_recovery.py --image studio-web:ci --output "$RUNNER_TEMP/studio-identity.json"
+      - name: Match valid requests to every managed role and protected operation
+        run: |
+          PYTHONPATH=backend python deploy/studio/qa/access.py --image studio-web:ci --output "$RUNNER_TEMP/studio-access.json"
       - name: Check protected monitoring, alert activation and replica recovery
         run: |
           docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from monitoring import PROMETHEUS; print(PROMETHEUS)')"
@@ -180,6 +183,7 @@ jobs:
           name: managed-studio-rehearsal
           path: |
             ${{ runner.temp }}/studio-web.json
+            ${{ runner.temp }}/studio-access.json
             ${{ runner.temp }}/studio-catalogue.json
             ${{ runner.temp }}/studio-keyboard.json
             ${{ runner.temp }}/studio-engines.json

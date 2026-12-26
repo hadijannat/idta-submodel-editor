@@ -305,6 +305,36 @@ counts, refusals, errors and digest differences. An interrupted run remains
 incomplete. The default run measures one web container, one local network and synthetic
 data. Re-run the agreed workload at the buyer site on a verified release.
 
+### Verify every protected operation
+
+Use the local prerequisites above with the managed web lock installed and
+the temporary Keycloak and PostgreSQL images. The browser test has no option
+for pointing it at a live organisation.
+
+```bash
+docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from database_lab import POSTGRES; print(POSTGRES)')"
+PYTHONPATH=backend python deploy/studio/qa/access.py \
+  --image supplier-studio:review --output "$work/access.json"
+```
+
+The versioned policy in `deploy/studio/access.json` lists each role grant
+independently of the web server. The backend tests compare it with all
+protected routes, seven file purposes and three review modes. Test the same
+22 operations under seven separate browser profiles, including a signed-out
+visitor, an account with no grants, each single role and a combination of
+the three workspace roles. Use real inputs from the synthetic P05 delivery
+and check their meaning after success. The 154 attempts must include 59
+verified results, 22 sign-in challenges and 73 refusals. Each response must
+carry a unique request ID and disable caching. Denials expose only a message.
+
+The report reconciles every measured request with its browser profile and
+the server audit. It counts sign-in and startup requests separately from the
+154 attempts. The default exercise covers the browser monitoring role. Run
+the [private collector checks](studio-monitoring.md) for a dedicated
+monitoring identity and verify that it cannot enter a workspace. Before
+field use, repeat the allowed and refused cases with approved site accounts,
+the actual gateway and the agreed separation of roles.
+
 ### Measure the proposed two-replica workload
 
 The paired run uses Keycloak in start mode with PostgreSQL over TLS. Use
