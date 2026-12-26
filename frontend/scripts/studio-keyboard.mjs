@@ -77,11 +77,15 @@ export async function typeValue(locator, text) {
 
 export async function chooseFile(field, data) {
   const button = field.locator('xpath=preceding-sibling::*[1][self::button]');
-  await reach(button);
   const page = button.page();
+  // Subscribe before tabbing. Chromium can otherwise cancel the native picker
+  // before Playwright has enabled interception for the first file on a page.
   const [dialog] = await Promise.all([
     page.waitForEvent('filechooser'),
-    page.keyboard.press('Enter'),
+    (async () => {
+      await reach(button);
+      await page.keyboard.press('Enter');
+    })(),
   ]);
   assert.ok(await field.evaluate((el, opened) => el === opened, dialog.element()));
   await dialog.setFiles(data);
