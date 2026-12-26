@@ -79,6 +79,7 @@ nav:
       - Implementation and Qualification Evidence: planning/09-qualification-evidence.md
       - ECLASS and IEC CDD Qualification: planning/10-dictionary-qualification.md
       - Phase A Web Handoff: planning/11-phase-a.md
+      - First Use and Accessibility: planning/12-user-trial.md
 
 markdown_extensions:
   - pymdownx.highlight:

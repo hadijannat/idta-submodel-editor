@@ -51,6 +51,8 @@ second maintainer independent access to the release procedure.
 | A5 · Usability | Design lead and users | Issue, author and inspect in English and German. At least eight of ten first-time users complete an unaided valid nameplate. Test keyboard, screen reader, zoom, local storage loss and recovery. |
 | A6 · Service | Service owner and buyer | Accept load and recovery results on the named installation. Review security and distribution, close high and critical issues, appoint on-call cover and obtain written acceptance. |
 
+Use the [bilingual first-use protocol](12-user-trial.md) to score A5 independently of the browser automation.
+
 ### Operating targets for agreement
 
 Use 25 concurrent users for eight hours on the same candidate, with agreed
