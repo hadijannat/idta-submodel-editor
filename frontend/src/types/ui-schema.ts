@@ -268,6 +268,15 @@ export interface SpecificationNotes {
  * Complete UI schema for a Submodel.
  */
 export interface SubmodelUISchema {
+  /** The server supports assigning the AAS, asset and submodel together for this template. */
+  instanceIdentity?: boolean;
+  aas?: {
+    id?: string | null;
+    assetInformation?: {
+      globalAssetId?: string | null;
+      specificAssetIds?: Array<{ name: string; value: string }>;
+    } | null;
+  } | null;
   templateName?: string | null;
   templatePath?: string | null;
   templateSha256?: string | null;

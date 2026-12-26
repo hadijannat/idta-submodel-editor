@@ -564,6 +564,47 @@ function App() {
 
           <div className="wizard-card">
             <h3>Instance metadata</h3>
+            {schema?.instanceIdentity && (
+              <>
+                <p className="instance-guide">
+                  Use a separate identifier for each shell, asset and submodel. Review the
+                  proposed IDs before sharing. They stay with this draft and are renewed on reset.
+                </p>
+                <div className="metadata-grid instance-identity">
+                  <label className="form-field">
+                    <span>AAS identifier</span>
+                    <input type="text" required maxLength={2048} {...form.register('metadata.aasId')} />
+                  </label>
+                  <label className="form-field">
+                    <span>Global asset identifier</span>
+                    <input type="text" required maxLength={2048} {...form.register('metadata.globalAssetId')} />
+                  </label>
+                  <label className="form-field">
+                    <span>Asset kind</span>
+                    <select {...form.register('metadata.assetKind')}>
+                      <option value="Instance">Instance</option>
+                      <option value="Type">Type</option>
+                      <option value="Role">Role (AAS 3.1)</option>
+                      <option value="NotApplicable">Not applicable</option>
+                    </select>
+                  </label>
+                </div>
+                {Boolean(schema.aas?.assetInformation?.specificAssetIds?.length) && (
+                  <div className="instance-guide">
+                    <strong>These additional asset IDs will be kept</strong>
+                    <ul>
+                      {schema.aas?.assetInformation?.specificAssetIds?.map((id, i) => (
+                        <li key={i}>{id.name} · {id.value}</li>
+                      ))}
+                    </ul>
+                    <label>
+                      <input type="checkbox" {...form.register('metadata.confirmSpecificAssetIds')} />
+                      I have checked that these IDs belong to this asset.
+                    </label>
+                  </div>
+                )}
+              </>
+            )}
             <div className="metadata-grid">
               <label className="form-field">
                 <span>idShort</span>

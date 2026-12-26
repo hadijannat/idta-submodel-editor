@@ -9,7 +9,12 @@ from app.services.submodel_elements import iterate_all_elements
 
 _Target = TypeVar("_Target", bound=model.Referable)
 _LinkValue = model.ModelReference | set[model.ModelReference]
-_LinkChange = tuple[model.Extension | model.SubmodelElement, str, _LinkValue, _LinkValue]
+_LinkChange = tuple[
+    model.Extension | model.SubmodelElement | model.AssetAdministrationShell,
+    str,
+    _LinkValue,
+    _LinkValue,
+]
 
 
 def first_shell(
@@ -78,18 +83,18 @@ def _retarget(
     ref: model.ModelReference[_Target], new_id: str
 ) -> model.ModelReference[_Target]:
     return model.ModelReference(
-        key=(model.Key(model.KeyTypes.SUBMODEL, new_id), *ref.key[1:]),
+        key=(model.Key(ref.key[0].type, new_id), *ref.key[1:]),
         type_=ref.type,
         referred_semantic_id=ref.referred_semantic_id,
     )
 
 
-def _points_to(ref: model.Reference | None, submodel_id: str) -> bool:
+def _points_to(ref: model.Reference | None, old_id: str, root: model.KeyTypes) -> bool:
     return (
         isinstance(ref, model.ModelReference)
         and bool(ref.key)
-        and ref.key[0].type == model.KeyTypes.SUBMODEL
-        and ref.key[0].value == submodel_id
+        and ref.key[0].type == root
+        and ref.key[0].value == old_id
     )
 
 
@@ -103,20 +108,27 @@ def _referables(
 
 
 def _local_link_changes(
-    store: model.DictIdentifiableStore[model.Identifiable], old_id: str, new_id: str
+    store: model.DictIdentifiableStore[model.Identifiable],
+    old_id: str,
+    new_id: str,
+    root: model.KeyTypes = model.KeyTypes.SUBMODEL,
 ) -> Iterator[_LinkChange]:
     """Stage old and new values without touching semantic or external IDs."""
     for owner in _referables(store):
         for extension in owner.extension:
             refs = extension.refers_to
-            if any(_points_to(ref, old_id) for ref in refs):
+            if any(_points_to(ref, old_id, root) for ref in refs):
                 updated = {
-                    _retarget(ref, new_id) if _points_to(ref, old_id) else ref for ref in refs
+                    _retarget(ref, new_id) if _points_to(ref, old_id, root) else ref
+                    for ref in refs
                 }
                 yield extension, "refers_to", refs, updated
 
         fields: tuple[str, ...]
-        if isinstance(owner, model.ReferenceElement):
+        if isinstance(owner, model.AssetAdministrationShell) and owner.id != old_id:
+            # Keep the new shell's own provenance on the source identifier.
+            fields = ("derived_from",)
+        elif isinstance(owner, model.ReferenceElement):
             fields = ("value",)
         elif isinstance(owner, model.RelationshipElement):
             fields = ("first", "second")
@@ -126,7 +138,7 @@ def _local_link_changes(
             continue
         for field in fields:
             link = getattr(owner, field)
-            if _points_to(link, old_id):
+            if _points_to(link, old_id, root):
                 yield owner, field, link, _retarget(link, new_id)
 
 
@@ -189,6 +201,37 @@ def set_submodel_id(
         store.add(submodel)
         for shell, original, _ in replacements:
             shell.submodel = original
+        for owner, field, original_link, _ in links:
+            setattr(owner, field, original_link)
+        raise
+
+
+def set_shell_id(
+    store: model.DictIdentifiableStore[model.Identifiable],
+    shell: model.AssetAdministrationShell,
+    new_id: str,
+) -> None:
+    """Reindex the shell and retarget local model references, preserving external IDs."""
+    old_id = shell.id
+    if shell not in store or new_id in store:
+        raise ValueError(
+            "The AAS must be in the package and its new identifier must be unique."
+        )
+    links = list(
+        _local_link_changes(
+            store, old_id, new_id, model.KeyTypes.ASSET_ADMINISTRATION_SHELL
+        )
+    )
+    store.remove(shell)
+    try:
+        shell.id = new_id
+        store.add(shell)
+        for owner, field, _, link in links:
+            setattr(owner, field, link)
+    except Exception:
+        store.discard(shell)
+        shell.id = old_id
+        store.add(shell)
         for owner, field, original_link, _ in links:
             setattr(owner, field, original_link)
         raise

@@ -348,6 +348,22 @@ body {
   min-width: 180px;
 }
 
+.instance-guide {
+  margin: 0 0 var(--spacing-md);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.instance-identity {
+  margin-bottom: var(--spacing-md);
+}
+
+.instance-identity input, .instance-identity select {
+  min-width: 0;
+  width: 100%;
+}
+
 .metadata-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

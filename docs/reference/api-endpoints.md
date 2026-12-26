@@ -269,6 +269,48 @@ the one-based `detail.row`. Request schema errors use FastAPI's zero-based
 array locations. Supplier Studio has a [separate review endpoint](#supplier-studio)
 that can deliver successful rows alongside a manifest of exceptions.
 
+### Assign the shell, asset and submodel together
+
+When the template schema returns `instanceIdentity: true`, Classic proposes
+three separate IDs. Replace these with approved values on the identity step.
+The client keeps the IDs for a draft and proposes new ones on a full reset.
+Check each ID before publishing an instance. A deterministic example is
+shown below. The same metadata applies to the single and batch routes.
+
+```json
+{
+  "metadata": {
+    "aasId": "urn:example:shell:42",
+    "globalAssetId": "urn:example:asset:42",
+    "submodelId": "urn:example:nameplate:42",
+    "assetKind": "Instance"
+  }
+}
+```
+
+The optional group becomes mandatory as a whole when any shell or asset
+field is supplied. Choose `Instance`, `Type`, `Role` or `NotApplicable`.
+Use a version of the [AAS metamodel](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/core.html)
+and a receiver that support the chosen value. A role asset requires AAS 3.1.
+Use printable identifiers of at most 2,048 characters without outer spaces.
+The editor checks that all three IDs are distinct and do not reuse an
+existing object or global asset ID from the source. It cannot establish
+global uniqueness outside that package.
+
+The selected submodel must have one unambiguous owning shell. A single
+submodel in a package without a shell can receive a new one. Local model
+links follow the new identities. Semantic identifiers, external references,
+template provenance, other shells and attachments remain in the package.
+If the template has additional specific asset identifiers, check them first.
+Set `metadata.confirmSpecificAssetIds` to the boolean `true` only if they
+apply to the new asset. A conflicting specific ID requires a corrected
+source. A confirmation does not rewrite it.
+
+Older clients sending just a submodel ID keep the original shell and asset.
+Review these legacy exports before use. Explicit instance assignment is
+unavailable in template export mode. The preceding rules apply to the
+Classic routes and do not change signed Supplier Studio requests.
+
 ### What an export contains
 
 Exports, hydration, dataspace publication and mapper output all produce a

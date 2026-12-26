@@ -8,11 +8,11 @@ preserving all metadata (Qualifiers, EmbeddedDataSpecifications) that
 the UI didn't render.
 """
 
+import base64
 import copy
 import json
 import logging
 import re
-import base64
 import uuid
 from decimal import Decimal
 from importlib import import_module
@@ -21,10 +21,13 @@ from pathlib import Path
 from typing import Any, Literal
 
 from basyx.aas import model
-from basyx.aas.adapter import aasx, json as aas_json
+from basyx.aas.adapter import aasx
+from basyx.aas.adapter import json as aas_json
 
+from app.config import get_settings
 from app.services.classic_xml import XmlExportError, check_xml_output
-from app.services.template_profiles import identify_template
+from app.services.instance_identity import apply_instance_identity
+from app.services.instance_identity import requested as identity_requested
 from app.services.occurrences import (
     additional_occurrences,
     is_repeatable,
@@ -32,14 +35,18 @@ from app.services.occurrences import (
     occurrence_id_shorts,
 )
 from app.services.parser import ParserService
+from app.services.pcf.activity_list import ensure_activity_list_in_submodel
 from app.services.submodel_elements import iterate_all_elements
-from app.services.submodel_identity import first_shell, primary_submodel, set_submodel_id
+from app.services.submodel_identity import (
+    first_shell,
+    primary_submodel,
+    set_submodel_id,
+)
+from app.services.template_profiles import identify_template
 from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
 from app.utils.aasx_reader import SafeAASXReader
 from app.utils.aasx_writer import ConformantAASXWriter
 from app.utils.exact_numbers import exact_integer, exact_number
-from app.config import get_settings
-from app.services.pcf.activity_list import ensure_activity_list_in_submodel
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +201,15 @@ class HydratorService:
         elements_data = form_data.get("elements", {})
         self._hydrate_elements(submodel.submodel_element, elements_data)
 
+        settings = get_settings()
+        if output_kind is None:
+            output_kind = getattr(settings, "export_submodel_kind", "instance")
+        metadata = form_data.get("metadata")
+        if metadata and identity_requested(metadata):
+            if output_kind == "template":
+                raise ValueError("Explicit instance identities require instance export mode.")
+            apply_instance_identity(object_store, submodel, metadata)
+
         # Apply the rename last so echoed form values cannot put a reference
         # back on the template ID after it was rewritten.
         self._apply_metadata_with_reference_updates(
@@ -202,9 +218,6 @@ class HydratorService:
             form_data.get("metadata"),
         )
 
-        settings = get_settings()
-        if output_kind is None:
-            output_kind = getattr(settings, "export_submodel_kind", "instance")
         if output_kind != "template":
             self._finalize_instance(object_store, submodel, template_submodel_id)
 
@@ -1145,8 +1158,9 @@ class PDFExportService:
             PDF file as bytes
         """
         try:
-            from jinja2 import Environment, FileSystemLoader
             import inspect
+
+            from jinja2 import Environment, FileSystemLoader
 
             weasyprint: Any = import_module("weasyprint")
             pydyf: Any = import_module("pydyf")

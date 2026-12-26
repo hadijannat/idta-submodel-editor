@@ -314,6 +314,7 @@ class SubmodelUISchema(BaseModel):
     """
 
     aas: AASMetadataSchema | None = None
+    instanceIdentity: bool = False
     templateName: str | None = None
     templatePath: str | None = None
     templateSha256: str | None = None

@@ -335,6 +335,22 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
   }
 }
 
+/** Upgrade a legacy draft once. Never replace an identifier entered by the author. */
+function withInstanceIdentity(schema: SubmodelUISchema | null, data: SubmodelFormData): SubmodelFormData {
+  if (!schema?.instanceIdentity) return data;
+  const metadata = data.metadata ?? {};
+  return {
+    ...data,
+    metadata: {
+      ...metadata,
+      aasId: metadata.aasId ?? newInstanceId(),
+      globalAssetId: metadata.globalAssetId ?? newInstanceId(),
+      submodelId: metadata.submodelId ?? newInstanceId(),
+      assetKind: metadata.assetKind ?? 'Instance',
+    },
+  };
+}
+
 /**
  * Generate default values from UI schema.
  */
@@ -345,7 +361,7 @@ function generateDefaultValues(schema: SubmodelUISchema): SubmodelFormData {
     elements[element.idShort] = generateElementDefaults(element);
   }
 
-  return {
+  return withInstanceIdentity(schema, {
     elements,
     metadata: {
       idShort: schema.idShort ?? '',
@@ -358,7 +374,7 @@ function generateDefaultValues(schema: SubmodelUISchema): SubmodelFormData {
         templateId: schema.administration?.templateId || schema.submodelId || '',
       },
     },
-  };
+  });
 }
 
 /**
@@ -493,6 +509,10 @@ export function useSubmodelForm(
         .object({
           idShort: z.string().optional(),
           submodelId: z.string().optional(),
+          aasId: z.string().optional(),
+          globalAssetId: z.string().optional(),
+          assetKind: z.enum(['Instance', 'Type', 'Role', 'NotApplicable']).optional(),
+          confirmSpecificAssetIds: z.boolean().optional(),
           administration: z
             .object({
               version: z.string().optional(),
@@ -556,13 +576,13 @@ export function useSubmodelForm(
   const recoverDraft = useCallback(async (): Promise<boolean> => {
     const draft = await draftAutoSave.loadDraft();
     if (draft) {
-      form.reset(draft.data, { keepDirty: false });
+      form.reset(withInstanceIdentity(schema, draft.data), { keepDirty: false });
       await draftAutoSave.clearDraft();
       setDraftInfo({ hasDraft: false });
       return true;
     }
     return false;
-  }, [draftAutoSave, form]);
+  }, [draftAutoSave, form, schema]);
 
   // Dismiss/clear saved draft
   const dismissDraft = useCallback(async (): Promise<void> => {
@@ -630,7 +650,9 @@ export function useSubmodelForm(
       prepared.current = null;
       setConformanceResult(null);
       setValidationResult(null);
-      form.reset(revision?.target === schema ? revision.data : generateDefaultValues(schema));
+      form.reset(revision?.target === schema
+        ? withInstanceIdentity(schema, revision.data)
+        : generateDefaultValues(schema));
     }
   }, [schema, form]);
 

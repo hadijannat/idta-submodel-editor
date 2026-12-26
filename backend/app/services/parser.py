@@ -7,8 +7,8 @@ Transforms AAS Submodel structures into UI-neutral JSON schema
 that the frontend can render without knowledge of AAS specifics.
 """
 
-import logging
 import base64
+import logging
 import re
 from io import BytesIO
 from typing import Any, Protocol
@@ -16,28 +16,33 @@ from typing import Any, Protocol
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 
-from app.services.template_profiles import identify_template
+from app.config import get_settings
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
     find_referenced_standards,
 )
-from app.services.submodel_identity import first_shell, inspect_shell_links, primary_submodel
+from app.services.occurrences import is_repeatable
+from app.services.submodel_identity import (
+    first_shell,
+    inspect_shell_links,
+    primary_submodel,
+)
 from app.services.template_constraints import (
     extract_constraints,
     normalize_cardinality,
     qualifier_family,
 )
-from app.services.occurrences import is_repeatable
+from app.services.template_profiles import identify_template
+from app.utils.aasx_reader import SafeAASXReader
+from app.utils.exact_numbers import json_integer
+from app.utils.semantic_index import SemanticIndex
 from app.utils.semantic_resolver import (
     _resolve_concept_description,
     get_unit_from_concept_description,
-    resolve_semantic_label,
     resolve_semantic_description,
+    resolve_semantic_label,
 )
-from app.utils.semantic_index import SemanticIndex
-from app.utils.aasx_reader import SafeAASXReader
-from app.utils.exact_numbers import json_integer
 from app.utils.xsd_mapping import (
     get_input_type,
     get_range_constraints,
@@ -186,6 +191,7 @@ class ParserService:
         )
         schema["readWarnings"] = warnings
         if schema.get("kind") == "Template":
+            schema["instanceIdentity"] = get_settings().export_submodel_kind == "instance"
             # Values in a template are illustrations from the specification,
             # not data of the user's asset.
             for element_schema in schema["elements"]:

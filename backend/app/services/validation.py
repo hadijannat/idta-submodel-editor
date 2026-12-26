@@ -15,13 +15,14 @@ from typing import Any
 
 from app.schemas.form_data import ValidationError
 from app.services.format_rules import check_format
-from app.services.template_constraints import normalize_cardinality
+from app.services.instance_identity import form_identity_errors
 from app.services.occurrences import (
     OCCURRENCES_KEY,
     additional_occurrences,
     is_repeatable,
     max_occurrences,
 )
+from app.services.template_constraints import normalize_cardinality
 from app.utils.exact_numbers import MAX_DIGITS, exact_number, is_whole
 from app.utils.xsd_mapping import get_integer_bounds
 
@@ -64,7 +65,7 @@ def validate_form_data(
     Returns:
         (errors, warnings)
     """
-    errors: list[ValidationError] = []
+    errors = form_identity_errors(schema, form_data.get("metadata"))
     warnings: list[ValidationError] = []
 
     # The limits read for this call are kept until it returns, see ``_limit``.
