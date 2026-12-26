@@ -5,7 +5,7 @@ import { currentCitations } from './model';
 import { fitsModel } from './modelSize';
 import type { Draft, SourceCheck } from './types';
 
-export async function saveDraft(d: Draft) {
+export function draftData(d: Draft) {
   if (!fitsModel(d.environment))
     throw new Error(
       'The model exceeds 6 MiB. Reduce inline data before saving a restorable backup.'
@@ -39,7 +39,12 @@ export async function saveDraft(d: Draft) {
   });
   if (new Blob([data]).size > 35 * 1024 * 1024)
     throw new Error('This draft exceeds 35 MiB. Reduce the attachments before saving a backup.');
-  return download(filename(label) + '.studio.json', data, 'application/json');
+  return data;
+}
+
+export async function saveDraft(d: Draft) {
+  const data = draftData(d);
+  return download(filename(d.label) + '.studio.json', data, 'application/json');
 }
 
 export async function restoreDraft(file: File, signal?: AbortSignal): Promise<Draft> {

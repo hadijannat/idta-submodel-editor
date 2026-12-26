@@ -22,6 +22,7 @@ interface Props extends ProductListProps {
   onInspect: () => void;
   lastImport?: ImportHead;
   onUndoImport: () => void;
+  onBackup: () => void;
 }
 
 export default function Home({
@@ -40,6 +41,7 @@ export default function Home({
   onDelete,
   lastImport,
   onUndoImport,
+  onBackup,
 }: Props) {
   const t = useText();
   const locale = useContext(Language);
@@ -117,6 +119,11 @@ export default function Home({
           </button>
         </div>
       </div>
+      <button className="textButton" onClick={dialogTrigger(onBackup)}>
+        <Icon name={drafts.length ? 'download' : 'upload'} size={16} />
+        {drafts.length ? t('Back up products…', 'Produkte sichern…') :
+          t('Restore products…', 'Produkte wiederherstellen…')}
+      </button>
       {lastImport && (
         <div className="lastImport row gap-sm wrap spread">
           <div className="importSource">

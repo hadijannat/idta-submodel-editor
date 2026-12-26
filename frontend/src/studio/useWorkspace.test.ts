@@ -278,3 +278,46 @@ describe('restoring an imported spreadsheet', () => {
     expect(result.current.drafts).toContain(added);
   });
 });
+
+describe('restoring all products', () => {
+  it('uses a single empty-catalogue transaction and publishes only when the write completes', async () => {
+    vi.mocked(recover).mockResolvedValueOnce([[], defaults]);
+    let finish!: () => void;
+    write.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { result } = renderHook(() => useWorkspace('pump', report));
+    await waitFor(() => expect(result.current.catalogue).toBeDefined());
+    const products = [draft('first'), draft('second')];
+    let outcome!: Promise<boolean>;
+    await act(async () => {
+      outcome = result.current.restoreProducts(products);
+    });
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({ save: products, requireEmpty: true })
+    );
+    expect(result.current.drafts).toEqual([]);
+    await act(async () => {
+      finish();
+      expect(await outcome).toBe(true);
+    });
+    expect(result.current.drafts).toEqual(products);
+    await expect(result.current.restoreProducts(products)).resolves.toBe(false);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves no partially visible rows on quota failure', async () => {
+    vi.mocked(recover).mockResolvedValueOnce([[], defaults]);
+    write.mockRejectedValueOnce(new Error('quota'));
+    const { result } = renderHook(() => useWorkspace('pump', report));
+    await waitFor(() => expect(result.current.catalogue).toBeDefined());
+    await act(async () => {
+      expect(await result.current.restoreProducts([draft('nameplate')])).toBe(false);
+    });
+    expect(result.current.drafts).toEqual([]);
+    expect(result.current.status).toBe('error');
+  });
+});

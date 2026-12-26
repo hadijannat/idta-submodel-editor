@@ -163,6 +163,7 @@ type Write = {
   prefs?: Preferences;
   previous?: Preferences;
   expectedRev?: number;
+  requireEmpty?: boolean;
   sheet?: ImportChange;
 };
 
@@ -205,7 +206,7 @@ export function createWriteQueue(write = persist) {
     settled: () => tail,
     hasConflict: (id?: string) => (id ? conflicts.has(id) : conflicts.size > 0),
     enqueue(change: Write) {
-      const single = change.save.length === 1 && !change.remove && !change.prefs && !change.sheet;
+      const single = change.save.length === 1 && !change.remove && !change.prefs && !change.sheet && !change.requireEmpty;
       if (
         single &&
         pending &&
@@ -320,7 +321,7 @@ function updateImport(
   };
 }
 
-async function persist({ save, remove = [], prefs, previous, expectedRev, sheet }: Write) {
+async function persist({ save, remove = [], prefs, previous, expectedRev, sheet, requireEmpty }: Write) {
   const db = await open();
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction([drafts, settings, attachments], 'readwrite');
@@ -334,6 +335,17 @@ async function persist({ save, remove = [], prefs, previous, expectedRev, sheet 
             'Could not save on this device. Check browser storage and download your work before leaving.'
           )
       );
+    if (requireEmpty) {
+      // The count and every inserted product/file share one transaction.
+      // No other tab can add a product between the check and the last write.
+      const count = storage.count();
+      count.onsuccess = () => {
+        if (count.result !== 0) {
+          conflict = new PreferenceConflict('Another tab added products. Reload before restoring.');
+          tx.abort();
+        }
+      };
+    }
     if (prefs) {
       const preferences = tx.objectStore(settings);
       const req = preferences.get('current');

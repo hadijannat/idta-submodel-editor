@@ -16,6 +16,7 @@ import Home from './Home';
 import CreateDialog from './CreateDialog';
 import ImportData from './ImportData';
 import UndoImportDialog from './UndoImportDialog';
+import ProductBackupDialog from './ProductBackupDialog';
 import { Datasheet } from './Datasheet';
 import { BackupButton, History, Inspector } from './Inspect';
 import { OpenDialog } from './OpenDialog';
@@ -37,6 +38,7 @@ type Dialog =
   | 'open'
   | 'sheet'
   | 'undoImport'
+  | 'productBackup'
   | 'buyer'
   | 'designer'
   | 'incoming'
@@ -101,6 +103,7 @@ function Workspace({ locked }: { locked: boolean }) {
     removeDraft,
     commit,
     importDrafts,
+    restoreProducts,
     lastImport,
     finishImport,
     status,
@@ -608,6 +611,7 @@ function Workspace({ locked }: { locked: boolean }) {
             onImport={() => open('sheet')}
             lastImport={lastImport}
             onUndoImport={() => open('undoImport')}
+            onBackup={() => open('productBackup')}
             onBuyer={() => open('buyer')}
             onDesign={() => open('designer')}
             onInspect={() => open('incoming')}
@@ -620,6 +624,9 @@ function Workspace({ locked }: { locked: boolean }) {
               open('delete');
             }}
           />
+        )}
+        {!locked && dialog === 'productBackup' && can('author') && (
+          <ProductBackupDialog drafts={drafts} verify={verifyCatalogue} restore={restoreProducts} close={close} />
         )}
         {isCreate && (
           <CreateDialog

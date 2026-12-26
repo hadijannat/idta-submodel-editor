@@ -13,7 +13,7 @@ const dialog = (page) => page.getByRole('dialog');
 const digest = (data) => createHash('sha256').update(data).digest('hex');
 const csv = (name, buffer) => ({ name, buffer, mimeType: 'text/csv' });
 
-async function readProfile(page) {
+export async function readProfile(page) {
   const snapshot = await page.evaluate(async () => {
     const names = (await indexedDB.databases()).filter((db) =>
       db.name.startsWith('idta-supplier-studio-')
@@ -59,7 +59,7 @@ async function resume(page) {
 
 export async function undoNewProducts(page, count, stage) {
   stage('undo-checkpoint');
-  await page.keyboard.press('Escape');
+  if (await dialog(page).isVisible()) await page.keyboard.press('Escape');
   await dialog(page).waitFor({ state: 'hidden' });
   const saved = await readProfile(page);
   assert.equal(saved.drafts.length, count);

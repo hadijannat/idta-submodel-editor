@@ -14,7 +14,7 @@ from pathlib import Path
 
 from catalogue_buyer import digest, require
 from lab import KEYCLOAK, Lab
-from rehearse import FRONTEND, ROOT, image_id, lab_config
+from rehearse import AXE, FRONTEND, ROOT, image_id, lab_config
 
 ASSETS = FRONTEND / "public/studio-assets"
 
@@ -104,18 +104,21 @@ def update_sheets() -> list[dict]:
 
 
 def exercise(image: str, verifier: Path):
+    if not AXE.is_file():
+        raise FileNotFoundError("Run npm ci in frontend before the rehearsal.")
     current = image_id(image)
     cases = [spreadsheet(), spreadsheet(mixed=True)]
     proof = {
         "started": datetime.now(UTC).isoformat(),
         "image": current,
         "identity": KEYCLOAK,
-        "scope": "Local Studio. Synthetic Buyer A v1 nameplates. Reopen after reload in separate browser contexts. Independent wheel installation on the same host.",
+        "scope": "Local Studio. Synthetic Buyer A v1 nameplates. Transfer into fresh browser profiles, reload, then export. Independent wheel installation on the same host.",
     }
     with Lab() as lab:
         lab.start_web(current)
         request = dict(
             lab_config(lab),
+            axe=str(AXE),
             sheets=[sheet for sheet, _ in cases],
             updateSheets=update_sheets(),
         )

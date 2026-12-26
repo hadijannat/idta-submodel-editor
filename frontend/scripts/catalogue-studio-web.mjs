@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
+import { recoverProducts } from './catalogue-backup.mjs';
 import { undoNewProducts, undoUpdates } from './catalogue-undo.mjs';
 import { browser, cfg, enterAs, labPage, press } from './studio-web-lab.mjs';
 
@@ -16,7 +17,7 @@ const stage = (value) => {
 };
 async function run(sheet) {
   step = 'sign-in';
-  const page = await labPage((name) => faults.push(name));
+  const page = await labPage((name) => faults.push(name), true);
   const { reply } = await enterAs(page, 'author');
   assert.deepEqual((await reply.json()).roles, ['author']);
   await page.getByRole('heading', { name: 'Products', exact: true }).waitFor();
@@ -69,19 +70,23 @@ async function run(sheet) {
   await expect(
     page.getByText(sheet.rows + ' of ' + sheet.rows + ' products', { exact: true })
   ).toBeVisible();
-  await press(button(page, 'Check catalogue'));
+  const recovered = await recoverProducts(page, sheet.rows, stage, faults);
+  const restored = recovered.page;
+  await press(button(restored, 'Check catalogue'));
   step = 'selection';
-  await expect(dialog.getByText(sheet.rows + ' selected', { exact: true })).toBeVisible();
+  const batch = restored.getByRole('dialog');
+  await expect(batch.getByText(sheet.rows + ' selected', { exact: true })).toBeVisible();
   step = 'batch';
   const begin = performance.now();
-  await press(button(dialog, 'Run checks'));
-  const download = button(dialog, 'Download ZIP');
+  await press(button(batch, 'Run checks'));
+  const download = button(batch, 'Download ZIP');
   await download.waitFor({ timeout: 90000 });
   const reviewMs = Math.round(performance.now() - begin);
   step = 'download';
-  const [file] = await Promise.all([page.waitForEvent('download'), press(download)]);
+  const [file] = await Promise.all([restored.waitForEvent('download'), press(download)]);
   assert.equal(file.suggestedFilename(), 'supplier-catalogue.zip');
   const archive = await readFile(await file.path());
+  await restored.context().close();
   const undo = await undoNewProducts(page, sheet.rows, stage);
   const updates = sheet.rows === 100 ? await undoUpdates(page, stage, faults) : undefined;
   assert.deepEqual(faults, []);
@@ -92,6 +97,7 @@ async function run(sheet) {
     savedMs,
     reviewMs,
     cancelledPreviewDiscarded: true,
+    recovery: recovered.proof,
     undo,
     updates,
     archive: archive.toString('base64'),

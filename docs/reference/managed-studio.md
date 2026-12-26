@@ -30,6 +30,49 @@ the identity service and close the browser profile when leaving the device.
 Prohibit shared terminals unless the site provides isolated, disposable profiles
 and an approved backup process.
 
+## Move all products to a clean profile
+
+Use **Back up products…** on the Products screen after saving changes. Choose
+**Prepare backup**. Check the draft, attachment and activity counts. Download
+both the product file and its SHA-256 checksum. Confirm both downloads
+completed. A browser can cancel a download after Studio hands it off.
+
+* One product set holds 1–100 drafts, up to 35 MiB including the file
+  contents and JSON framing. It includes product identities, values, buyer
+  requirements, attachments, spreadsheet rows, history and source notes.
+  Use individual draft backups when a set exceeds those limits.
+* Keep the unencrypted product file in approved private storage. Retain the
+  checksum separately with an authenticated record of the source and date.
+  Keep the original requests, inspection records and accepted deliveries
+  independently. Saved buyer profiles, import mappings, undo data, tokens,
+  previous delivery approvals and editor preferences are excluded.
+* A managed backup includes a salted check of the signed-in workspace. It
+  helps prevent accidentally sending drafts from another account to the
+  service. Anyone with file access can still read the contents. Protect the
+  file and checksum against replacement. Neither identifies a trusted signer.
+
+On a clean profile, sign in with the same issuer, subject and author access.
+Choose **Restore products…**. Select the product file and the separately
+retained checksum, or paste its 64 hexadecimal characters. Check the service
+and data handling policy before choosing **Check all products**. The browser
+checks the entire file, workspace and every draft digest before sending any
+draft for validation. Each file goes through the normal single-draft endpoint.
+An error keeps the catalogue empty. Investigate the indicated position using
+the private original.
+
+Check the totals and choose **Restore all products**. The application stores
+the full set and shared attachment contents in one IndexedDB transaction.
+An intervening product in another tab stops the write. It never replaces
+existing drafts. Each restored draft has a fresh local ID and revision
+sequence. The product identifiers in the model remain unchanged. Source
+notes are marked as restored. Reload, compare the activity and file counts,
+run a fresh review and independently inspect the resulting delivery.
+
+Test this procedure before removing the original profile, changing identity
+configuration or updating the service. This is a user-controlled snapshot.
+It cannot recover newer edits, provide continuous backup or coordinate
+multiple authors in a shared server-side workspace.
+
 ## Set up the identity service
 
 Use a maintained Keycloak deployment with HTTPS, protected administration,

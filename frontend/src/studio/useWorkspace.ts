@@ -131,7 +131,8 @@ export function useWorkspace(active: string, setError: (message: string) => void
       products: Draft[],
       remove?: Draft[],
       preferences?: Preferences,
-      sheet?: ImportChange
+      sheet?: ImportChange,
+      requireEmpty?: boolean
     ): Promise<'saved' | 'conflict' | 'settings' | 'unavailable'> => {
       if (storageFailed.current) return 'unavailable';
       if (!queued.current) persistenceStatus('saving');
@@ -144,6 +145,7 @@ export function useWorkspace(active: string, setError: (message: string) => void
           prefs: preferences,
           previous: prefs,
           sheet,
+          ...(requireEmpty ? { requireEmpty } : {}),
         });
         setLastImport((prior) => {
           if (sheet) return 'record' in sheet ? sheet.record : undefined;
@@ -220,6 +222,15 @@ export function useWorkspace(active: string, setError: (message: string) => void
     return result;
   }
 
+  async function restoreProducts(products: Draft[]) {
+    if (!products.length || current.current.length || queued.current || writes.hasConflict())
+      return false;
+    const result = await save(products, undefined, undefined, undefined, true);
+    if (result !== 'saved') return false;
+    publish(products);
+    return true;
+  }
+
   async function importDrafts(products: Draft[], preferences?: Preferences) {
     const record = recordImport(products, current.current);
     if (!record) return 'conflict' as const;
@@ -269,6 +280,7 @@ export function useWorkspace(active: string, setError: (message: string) => void
     removeDraft,
     commit,
     importDrafts,
+    restoreProducts,
     lastImport,
     finishImport,
     status,
