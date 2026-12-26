@@ -70,6 +70,27 @@ with a zero-based index where applicable. Exit 1 means a failed check. Exit 2
 means refusal, including a different original request. A successful generic
 `inspect` alone cannot establish that the separately agreed quantities match.
 
+### Prepare the agreement in Studio
+
+1. As a buyer with permission to issue requests, choose **Agree values
+   and units**. Select the original v2 request for an AASX delivery. Studio
+   sends the request to the configured service for validation. Compare the
+   displayed SHA-256 with the retained file before entering any values.
+2. Use the asset and submodel identifiers agreed with the supplier. For
+   each measurement enter the property's semantic ID, the exact decimal
+   text and the unit ID. The decimal separator is a point. Adding another
+   row copies the previous submodel ID. Change it when needed.
+3. Choose **Review agreement** and read every row, including the identifiers.
+   Editing the list discards the preview. Download the agreement and check
+   its SHA-256 before closing. The editor keeps these entries in memory only.
+   Keep both originals with the buyer and communicate the approved terms
+   through your usual controlled channel. The file carries no signature.
+
+The issuer needs the supplier's intended identifiers in advance. Do not copy
+values from an incoming delivery and use them as the acceptance criteria.
+If you cannot send the request to the service, prepare the same JSON locally
+as shown above and use the offline command.
+
 ### Use the same agreement in the browser
 
 Choose **Inspect delivery** and upload the original request file. Use the

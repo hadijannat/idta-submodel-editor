@@ -48,7 +48,83 @@ async function login(account, german = false, audit = false) {
     assert.equal(status, account === 'inspect' ? 415 : 403);
     quantityRoles[account] = status;
   }
+  if (account !== 'issue')
+    await expect(
+      button(page, german ? 'Werte und Einheiten festlegen' : 'Agree values and units')
+    ).toHaveCount(0);
   return { page, token: response.credentials };
+}
+
+async function createAgreement(c) {
+  stage(c, 'prepare buyer agreement');
+  const german = ['P06', 'P08'].includes(c.name);
+  const t = (en, de) => (german ? de : en);
+  const { page } = await login('issue', german, true);
+  const expected = Buffer.from(c.agreement, 'base64');
+  const data = JSON.parse(expected);
+  const [row] = data.quantities;
+  const input = (field) => page.locator('#agreement-' + field);
+  const check = async (state) => {
+    const label = [c.name, german ? 'de' : 'en', 'issuer', state].join('-');
+    const problem = await checkDialog(page, label, screens);
+    if (problem) {
+      process.stderr.write('Dialog check ' + problem.error + '\n');
+      throw new Error('Review the accessibility results.');
+    }
+  };
+  await button(page, t('Agree values and units', 'Werte und Einheiten festlegen')).click();
+  await check('select');
+  await dialog(page)
+    .locator('input[type=file]')
+    .setInputFiles(upload('original.json', Buffer.from(c.original, 'base64')));
+  await input('asset').waitFor();
+  await expect(page.getByText(c.expected.order, { exact: true })).toBeVisible();
+  let requestsWhileEditing = 0;
+  page.context().on('request', (request) => {
+    if (/^https?:/.test(request.url())) requestsWhileEditing++;
+  });
+  const review = button(page, t('Review agreement', 'Vereinbarung prüfen'));
+  const save = t('Download agreement', 'Vereinbarung herunterladen');
+  await input('asset').fill(data.globalAssetId);
+  for (const [key, value] of Object.entries(row)) await input('0-' + key).fill(value);
+  await check('entered');
+  // A decimal comma and a duplicate semantic property must have visible corrections.
+  await input('0-value').fill('6,0');
+  await review.click();
+  await expect(input('0-value')).toBeFocused();
+  await expect(button(page, save)).toHaveCount(0);
+  await check('invalid');
+  await input('0-value').fill(row.value);
+  await button(page, t('Add measurement', 'Messwert hinzufügen')).click();
+  await expect(input('1-submodelId')).toHaveValue(row.submodelId);
+  await input('1-semanticId').fill(row.semanticId);
+  await review.click();
+  await expect(input('1-semanticId')).toBeFocused();
+  await expect(button(page, save)).toHaveCount(0);
+  await button(page, t('Remove measurement 2', 'Messwert entfernen · 2')).click();
+  await page.keyboard.press('Escape');
+  await button(page, t('Keep editing', 'Weiter bearbeiten')).click();
+  await expect(input('0-value')).toHaveValue(row.value);
+  await review.click();
+  await expect(page.getByText(hash(expected), { exact: true })).toBeVisible();
+  await check('review');
+  await button(page, t('Edit measurements', 'Messwerte bearbeiten')).click();
+  await expect(button(page, save)).toHaveCount(0);
+  await review.click();
+  const actual = await download(page, save);
+  assert.deepEqual(actual, expected);
+  await check('download');
+  await button(
+    page,
+    t('I have saved the agreement', 'Ich habe die Vereinbarung gesichert')
+  ).click();
+  await expect(dialog(page)).toHaveCount(0);
+  assert.equal(requestsWhileEditing, 0);
+  const proof = { name: c.name, agreementSha256: hash(actual), requestsWhileEditing };
+  await page.context().close();
+  // Feed the real downloaded file into both fresh inspector sessions.
+  c.agreement = actual.toString('base64');
+  return proof;
 }
 
 async function issue() {
@@ -250,6 +326,8 @@ try {
   assert.equal((await enterAs(denied, 'denied')).reply.status(), 403);
   await denied.context().close();
   const orders = await issue();
+  const issuedTerms = [];
+  for (const c of cfg.cases) if (c.agreement) issuedTerms.push(await createAgreement(c));
   const deliveries = [];
   for (const c of cfg.cases) {
     const { archive, product, ordinary, explicit } = await write(c);
@@ -276,6 +354,7 @@ try {
     JSON.stringify({
       orders: orders.size,
       quantityRoles,
+      issuedTerms,
       screens,
       browser: browser.version(),
       deliveries,

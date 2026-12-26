@@ -19,6 +19,7 @@ interface Props extends ProductListProps {
   onOpen: () => void;
   onBuyer: () => void;
   onDesign: () => void;
+  onAgreement: () => void;
   onInspect: () => void;
   lastImport?: ImportHead;
   onUndoImport: () => void;
@@ -36,6 +37,7 @@ export default function Home({
   onImport,
   onBuyer,
   onDesign,
+  onAgreement,
   onInspect,
   onBatch,
   onDelete,
@@ -61,9 +63,14 @@ export default function Home({
                 'Die genauen Vorlagenversionen und Anforderungen für den Lieferanten wählen. Die Originalanfrage für die Prüfung aufbewahren.'
               )}
             </p>
-            <button className="button primary" onClick={dialogTrigger(onDesign)}>
-              {t('Design requirements', 'Anforderungen gestalten')}
-            </button>
+            <div className="row gap-sm wrap">
+              <button className="button primary" onClick={dialogTrigger(onDesign)}>
+                {t('Design requirements', 'Anforderungen gestalten')}
+              </button>
+              <button className="button light" onClick={dialogTrigger(onAgreement)}>
+                {t('Agree values and units', 'Werte und Einheiten festlegen')}
+              </button>
+            </div>
           </section>
         )}
         {can('inspect') && (
@@ -97,6 +104,11 @@ export default function Home({
             <button className="button light designLaunch" onClick={dialogTrigger(onDesign)}>
               <Icon name="list" />
               {t('Design requirements', 'Anforderungen gestalten')}
+            </button>
+          )}
+          {can('issue') && (
+            <button className="button light" onClick={dialogTrigger(onAgreement)}>
+              {t('Agree values and units', 'Werte und Einheiten festlegen')}
             </button>
           )}
           {can('inspect') && (

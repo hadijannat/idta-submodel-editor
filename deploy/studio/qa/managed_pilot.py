@@ -111,12 +111,33 @@ def run_browser(lab, inputs):
         raise ValueError("The browser run omitted an order or delivery.")
     check_screens(result["screens"])
     check_roles(result["quantityRoles"])
+    check_issued_terms(result["issuedTerms"], inputs)
     return result
 
 
 def check_roles(roles):
     if roles != {"issue": 403, "author": 403, "inspect": 415}:
         raise ValueError("Missing or incorrect quantity role checks.")
+
+
+def check_issued_terms(proof, inputs):
+    expected = [
+        {
+            "name": row["name"],
+            "agreementSha256": digest(
+                base64.b64decode(row["agreement"], validate=True)
+            ),
+            "requestsWhileEditing": 0,
+        }
+        for row in inputs
+        if row["agreement"]
+    ]
+    if (
+        len(expected) != 4
+        or proof != expected
+        or any(type(row["requestsWhileEditing"]) is not int for row in proof)
+    ):
+        raise ValueError("Check all four private agreement downloads.")
 
 
 def check_screens(screens):
@@ -132,6 +153,17 @@ def check_screens(screens):
         for state in ("select", "selected", "result")
         for width, height in ((1440, 900), (320, 225))
     }
+    expected.update(
+        (f"{case}-{language}-issuer-{state}", width, height)
+        for case, language in (
+            ("P05", "en"),
+            ("P06", "de"),
+            ("P07", "en"),
+            ("P08", "de"),
+        )
+        for state in ("select", "entered", "invalid", "review", "download")
+        for width, height in ((1440, 900), (320, 225))
+    )
     observed = {(row["label"], row["width"], row["height"]) for row in screens}
     if (
         len(screens) != len(expected)
@@ -254,7 +286,7 @@ def measure(image: str, buyer: Path, save: Path | None = None):
     current = image_id(image)
     proof = {
         "started": datetime.now(UTC).isoformat(),
-        "scope": "Synthetic v2 orders submitted through the issue API. Author edits, profile selection, download and buyer inspection use the managed UI. Separate installed wheel rechecks the exact bytes.",
+        "scope": "Synthetic v2 orders submitted through the issue API. Agreement creation from the exact retained file, author edits, profile selection, download and buyer inspection use the managed UI. Separate installed wheel rechecks the exact bytes.",
         "image": current,
         "identityImage": KEYCLOAK,
         "databaseImage": POSTGRES,
@@ -266,6 +298,7 @@ def measure(image: str, buyer: Path, save: Path | None = None):
             browser=result["browser"],
             orders=result["orders"],
             quantityRoles=result["quantityRoles"],
+            issuedTerms=result["issuedTerms"],
             screens=result["screens"],
             audit=audit(lab, result["witness"]),
         )

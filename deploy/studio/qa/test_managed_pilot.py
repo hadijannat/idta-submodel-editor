@@ -118,6 +118,33 @@ class ManagedPilotTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare_inspection(installed, installed)
 
+    def test_agreement_downloads_and_network_silence(self):
+        cases = [
+            {"name": f"P{i:02}", "agreement": base64.b64encode(bytes([i])).decode()}
+            for i in range(5, 9)
+        ]
+        rows = [
+            {
+                "name": f"P{i:02}",
+                "agreementSha256": pilot.digest(bytes([i])),
+                "requestsWhileEditing": 0,
+            }
+            for i in range(5, 9)
+        ]
+        pilot.check_issued_terms(rows, [{"name": "P01", "agreement": None}, *cases])
+        for invalid in (
+            rows[:-1],
+            rows + rows[:1],
+            rows[::-1],
+            [dict(rows[0], agreementSha256=rows[1]["agreementSha256"]), *rows[1:]],
+            [dict(rows[0], requestsWhileEditing=1), *rows[1:]],
+            [dict(rows[0], requestsWhileEditing=False), *rows[1:]],
+        ):
+            with self.assertRaises(ValueError):
+                pilot.check_issued_terms(invalid, cases)
+        with self.assertRaises(ValueError):
+            pilot.check_issued_terms(rows[:-1], cases[:-1])
+
     def test_require_the_whole_dialog_matrix(self):
         rows = [
             {
@@ -132,6 +159,19 @@ class ManagedPilotTest(unittest.TestCase):
             for state in ["select", "selected", "result"]
             for w, h in [(320, 225), (1440, 900)]
         ]
+        rows.extend(
+            {
+                "label": f"P0{i}-{language}-issuer-{state}",
+                "width": w,
+                "height": h,
+                "overflow": 0,
+                "violations": [],
+            }
+            for i, language in enumerate(["en", "de", "en", "de"], 5)
+            for state in ["select", "entered", "invalid", "review", "download"]
+            for w, h in [(320, 225), (1440, 900)]
+        )
+        self.assertEqual(len(rows), 88)
         pilot.check_screens(rows)
         for incomplete in [rows[:-1], [rows[1], *rows[1:]], rows + rows[:1]]:
             with self.assertRaises(ValueError):

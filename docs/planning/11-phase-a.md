@@ -166,7 +166,15 @@ STUDIO_TEST_LOCAL_BASYX=1 STUDIO_TEST_PILOT=1 \
 ```
 
 The issuer submits each of the six distinct requests through the issue API.
-The two fill levels share an order. In a clean browser profile, an author
+The two fill levels share an order. For the four technical cases the buyer
+also prepares the agreement in Studio, in English or German. Each original
+request is checked before entry. There must be no HTTP requests during
+editing, review or download. The downloaded bytes must equal the independent
+fixture. Use this file in both inspections. The matrix checks 40 states of
+the issuer dialog and 48 states of the inspector dialog at two viewport
+sizes in total, including validation failures and changed units.
+
+In a clean browser profile, an author
 restores a deliberately unfinished synthetic draft and edits the postal code,
 order code or document version. The author reviews the default export, enables
 the explicit order profile and downloads a ZIP. A different user supplies

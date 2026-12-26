@@ -5,6 +5,7 @@ import StudioWeb from './StudioWeb';
 import { useProductNavigation } from './useProductNavigation';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
+import AgreementDesigner from './AgreementDesigner';
 import BuyerDesigner from './BuyerDesigner';
 import IncomingInspection from './IncomingInspection';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
@@ -41,6 +42,7 @@ type Dialog =
   | 'productBackup'
   | 'buyer'
   | 'designer'
+  | 'agreement'
   | 'incoming'
   | 'review'
   | 'history'
@@ -83,7 +85,8 @@ function Workspace({ locked }: { locked: boolean }) {
     // Back and Forward change the destination, but a pending save still owns its modal.
     // Keep unsaved buyer terms open over the destination. A hash change
     // must never turn a new-product action into an edit of that product.
-    if (!reserved.current.size) setDialog((value) => (value === 'designer' ? value : null));
+    if (!reserved.current.size)
+      setDialog((value) => (value === 'designer' || value === 'agreement' ? value : null));
     setIndex(0);
     setScreen('maker');
     setFocus({ key: '', sequence: 0 });
@@ -614,6 +617,7 @@ function Workspace({ locked }: { locked: boolean }) {
             onBackup={() => open('productBackup')}
             onBuyer={() => open('buyer')}
             onDesign={() => open('designer')}
+            onAgreement={() => open('agreement')}
             onInspect={() => open('incoming')}
             onBatch={(visible) => {
               setBatchIds(visible);
@@ -663,6 +667,7 @@ function Workspace({ locked }: { locked: boolean }) {
             }}
           />
         )}
+        {dialog === 'agreement' && can('issue') && <AgreementDesigner close={close} />}
         {dialog === 'incoming' && (
           <IncomingInspection profiles={prefs.buyers} catalogue={catalogue} close={close} />
         )}
