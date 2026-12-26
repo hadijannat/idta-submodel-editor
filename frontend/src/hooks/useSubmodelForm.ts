@@ -531,6 +531,7 @@ export function useSubmodelForm(
           assetKind: z.enum(['Instance', 'Type', 'Role', 'NotApplicable']).optional(),
           confirmSpecificAssetIds: z.boolean().optional(),
           conceptSelections: z.record(z.string(), z.string()).optional(),
+          acceptTextListsFor: z.string().optional(),
           administration: z
             .object({
               version: z.string().optional(),

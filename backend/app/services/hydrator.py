@@ -9,6 +9,7 @@ the UI didn't render.
 """
 
 import base64
+import hashlib
 import copy
 import json
 import logging
@@ -201,6 +202,17 @@ class HydratorService:
         # Load the template
         with SafeAASXReader(BytesIO(template_aasx_bytes)) as reader:
             reader.read_into(object_store, file_store)
+            if reader.incomplete:
+                raise ValueError(
+                    "The source contains unreadable elements or shortened names. "
+                    "Repair the source before exporting."
+                )
+            if reader.text_proposals and (form_data.get("metadata") or {}).get(
+                "acceptTextListsFor"
+            ) != hashlib.sha256(template_aasx_bytes).hexdigest():
+                raise ValueError(
+                    "Review the proposed text type for the empty Property lists in this source."
+                )
             inventory = ConceptInventory(reader.original_concepts, object_store)
 
         # Find the submodel

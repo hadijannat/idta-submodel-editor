@@ -227,7 +227,11 @@ function App() {
 
   const canConfigure = !!selectedTemplate;
   const canEdit = !!schema && !loading && !error;
-  const reviewed = reviewedDefinitions(schema?.conceptChoices, watchedValues?.metadata?.conceptSelections);
+  const conceptsReady = reviewedDefinitions(schema?.conceptChoices, watchedValues?.metadata?.conceptSelections);
+  const proposedLists = Object.entries(schema?.textListProposals ?? {});
+  const acceptedLists = Boolean(schema?.templateSha256)
+    && watchedValues?.metadata?.acceptTextListsFor === schema?.templateSha256;
+  const reviewed = conceptsReady && (!proposedLists.length || acceptedLists);
   const openSteps = useMemo(() => openStepIds(wizardSteps), [wizardSteps]);
   const progress = useMemo(
     () => ({ template: canConfigure, schema: canEdit && reviewed }),
@@ -571,7 +575,35 @@ function App() {
           </div>
 
           <div className="wizard-card">
-            {(Boolean(schema?.conceptChoices?.length) || !reviewed) && (
+            {schema?.incompleteSource && (
+              <p className="app-error" role="alert">
+                The reader could not retain every element or name. You can inspect this form.
+                Repair the source before exporting a product.
+              </p>
+            )}
+            {proposedLists.length > 0 && (
+              <section className="instance-guide" aria-labelledby="text-lists">
+                <h3 id="text-lists">Check missing list types</h3>
+                <p>
+                  These empty lists declare Property rows with no value type.
+                  Classic can use text (xs:string) for all of them. If any row
+                  needs another type, correct the source package before continuing.
+                </p>
+                <ul>
+                  {proposedLists.map(([name, count]) => <li key={name}>{name} · {count}</li>)}
+                </ul>
+                <label>
+                  <input type="checkbox" checked={acceptedLists}
+                    onChange={(event) => form.setValue(
+                      'metadata.acceptTextListsFor',
+                      event.target.checked ? schema?.templateSha256 : undefined,
+                      { shouldDirty: true }
+                    )} />
+                  I have confirmed that all listed values should be text in this version.
+                </label>
+              </section>
+            )}
+            {(Boolean(schema?.conceptChoices?.length) || !conceptsReady) && (
               <ConceptReview choices={schema?.conceptChoices ?? []} />
             )}
             <h3>Instance metadata</h3>
@@ -1184,7 +1216,14 @@ function App() {
         {selectedTemplate && canEdit && schema && (
           <aside className="app-export-sidebar">
             {packageFiles && <PackageFilesPanel schema={schema} store={packageFiles} />}
-            <ExportPanel
+            {!reviewed || schema.incompleteSource ? (
+              <div className="instance-guide" role="status">
+                <strong>Export on hold</strong>
+                <p>{schema.incompleteSource
+                  ? 'Repair the source to keep every element and name.'
+                  : 'Review source choices in Configure Instance to enable export.'}</p>
+              </div>
+            ) : <ExportPanel
               templateName={selectedTemplate.name}
               onExportAasx={exportAasx}
               onExportJson={exportJson}
@@ -1196,7 +1235,7 @@ function App() {
               onReset={resetForm}
               validating={validating}
               validationResult={validationResult}
-            />
+            />}
           </aside>
         )}
       </div>

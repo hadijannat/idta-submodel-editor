@@ -28,7 +28,9 @@ def list_sources(items: list[dict[str, Any]], size: int) -> list[int | None]:
     return sources
 
 
-def check_item_shape(item: dict[str, Any], definition: dict[str, Any]) -> None:
+def check_item_shape(
+    item: dict[str, Any], definition: dict[str, Any], *, open_text_list: bool
+) -> None:
     """A stale or mismatched row must not discard edits to a different definition."""
     kind = definition.get("modelType")
     if item.get("modelType") not in (None, kind):
@@ -54,7 +56,7 @@ def check_item_shape(item: dict[str, Any], definition: dict[str, Any]) -> None:
         "globalAssetId",
     )
     if kind == "Property" and (
-        isinstance(item.get("value"), (list, dict))
+        (open_text_list and isinstance(item.get("value"), (list, dict)))
         or any(item.get(k) is not None for k in complex_fields)
     ):
         raise ValueError("This list row accepts a single property value.")

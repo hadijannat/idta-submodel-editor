@@ -283,6 +283,8 @@ export interface SubmodelUISchema {
   /** The server supports assigning the AAS, asset and submodel together for this template. */
   instanceIdentity?: boolean;
   conceptChoices?: ConceptChoice[];
+  incompleteSource?: boolean;
+  textListProposals?: Record<string, number>;
   aas?: {
     id?: string | null;
     assetInformation?: {

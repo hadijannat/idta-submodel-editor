@@ -69,6 +69,23 @@ def validate_form_data(
         (errors, warnings)
     """
     errors = form_identity_errors(schema, form_data.get("metadata"))
+    if schema.get("incompleteSource"):
+        errors.append(
+            ValidationError(
+                field="source", code="source_incomplete",
+                message="Repair unreadable elements or shortened names in the source before export.",
+            )
+        )
+    if schema.get("textListProposals") and (
+        not schema.get("templateSha256")
+        or (form_data.get("metadata") or {}).get("acceptTextListsFor") != schema["templateSha256"]
+    ):
+        errors.append(
+            ValidationError(
+                field="metadata.acceptTextListsFor", code="list_type",
+                message="Review the text type proposed for the empty Property lists in this source.",
+            )
+        )
     selections = (form_data.get("metadata") or {}).get("conceptSelections")
     for key, message in selection_errors(schema.get("conceptChoices") or [], selections).items():
         field = "metadata.conceptSelections" + (f".{key}" if key else "")
@@ -336,7 +353,12 @@ def _validate_element(
             if not definition:
                 continue
             try:
-                check_item_shape(item, definition)
+                check_item_shape(
+                    item,
+                    definition,
+                    open_text_list=not existing
+                    and schema_elem.get("typeValueListElement") in ("SubmodelElement", "DataElement"),
+                )
             except ValueError as exc:
                 errors.append(ValidationError(field=item_path, message=str(exc), code="list_shape"))
                 continue

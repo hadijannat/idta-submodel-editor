@@ -312,6 +312,21 @@ If a concept and another object use the same identifier, assign the other
 object a fresh instance ID. The original concept is then restored. Rewriting
 a template with that conflict unresolved would discard an object and is blocked.
 
+### Review an empty Property list without a value type
+
+AASd-109 requires a value type for Property lists. If the declaration is
+missing and the list has no rows, Classic can propose `xs:string`. The form
+lists the affected names and counts under **Check missing list types**.
+Approve only when every affected list should hold text. For an API request
+send the current schema's `templateSha256` in `metadata.acceptTextListsFor`.
+A changed package needs a new review. When any list needs another type,
+correct the source instead. Existing values never receive this repair.
+
+If the reader lost elements or shortened an overlong name, the schema reports
+`incompleteSource`. The remaining fields can still be inspected. Validation
+and export stop until the original is repaired. AAS 3.1 display names retain
+up to 128 characters per language.
+
 ### Keep list rows linked to the template
 
 A list can have different fields on each row. When moving a row, keep its

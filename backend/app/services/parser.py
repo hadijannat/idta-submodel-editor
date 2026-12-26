@@ -8,6 +8,7 @@ that the frontend can render without knowledge of AAS specifics.
 """
 
 import base64
+import hashlib
 import logging
 import re
 from io import BytesIO
@@ -155,6 +156,11 @@ class ParserService:
             raise ValueError("No Submodel found in AASX file")
 
         schema = self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
+        if reader.incomplete:
+            schema["incompleteSource"] = True
+        if reader.text_proposals:
+            schema["textListProposals"] = dict(reader.text_proposals)
+            schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
         if inventory.conflicts:
             schema["conceptChoices"] = inventory.choices()
         if profile := identify_template(aasx_bytes):

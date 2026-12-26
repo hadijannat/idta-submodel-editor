@@ -344,6 +344,21 @@ _shortened_names: ContextVar[Counter[int] | None] = ContextVar(
 )
 
 
+# Empty Property lists without a type occur in real templates. Propose text
+# only for a genuinely empty list, never reinterpret an existing data value.
+_text_proposals: ContextVar[Counter[str] | None] = ContextVar(
+    "empty_property_lists", default=None
+)
+
+
+def _propose_text(identifier: str | None) -> bool:
+    pending = _text_proposals.get()
+    if pending is None:
+        return False
+    pending[identifier or "(unnamed list)"] += 1
+    return True
+
+
 def _bounded_name(text: str, max_len: int) -> str:
     if len(text) <= max_len:
         return text
@@ -388,6 +403,13 @@ class TemplateAASFromJsonDecoder(json_deserialization.AASFromJsonDecoder):
     def _construct_submodel_element_list(cls, dct, object_class=model.SubmodelElementList):
         if object_class is model.SubmodelElementList:
             object_class = construct_template_list
+        if (
+            dct.get("typeValueListElement") == "Property"
+            and "valueTypeListElement" not in dct
+            and dct.get("value") in (None, [])
+            and _propose_text(dct.get("idShort"))
+        ):
+            dct = dict(dct, valueTypeListElement="xs:string")
         return super()._construct_submodel_element_list(dct, object_class)
 
 
@@ -458,6 +480,18 @@ class TemplateAASFromXmlDecoder(xml_deserialization.AASFromXmlDecoder):
     ):
         if object_class is model.SubmodelElementList:
             object_class = construct_template_list
+        ns = xml_deserialization.NS_AAS
+        values = element.find(ns + "value")
+        if (
+            element.findtext(ns + "typeValueListElement") == "Property"
+            and element.find(ns + "valueTypeListElement") is None
+            and (values is None or (not len(values) and not (values.text or "").strip()))
+            and _propose_text(element.findtext(ns + "idShort"))
+        ):
+            # This is the SDK's temporary parsed element, never the source file.
+            child = element.makeelement(ns + "valueTypeListElement")
+            child.text = "xs:string"
+            element.append(child)
         return super().construct_submodel_element_list(element, object_class, **kwargs)
 
 
@@ -587,6 +621,8 @@ class SafeAASXReader(aasx.AASXReader):
         super().__init__(file)
         self.read_issues: list[str] = []
         self.original_concepts: list[model.ConceptDescription] = []
+        self.text_proposals: Counter[str] = Counter()
+        self.incomplete = False
 
     def read_into(self, *args: Any, **kwargs: Any):
         collector = _ReadErrorCollector()
@@ -596,11 +632,14 @@ class SafeAASXReader(aasx.AASXReader):
         sdk_logger.addHandler(collector)
         shortened: Counter[int] = Counter()
         token = _shortened_names.set(shortened)
+        self.text_proposals = Counter()
+        text_token = _text_proposals.set(self.text_proposals)
         try:
             with inventory.collect_concepts() as concepts:
                 result = super().read_into(*args, **kwargs)
             self.original_concepts = concepts
         finally:
+            _text_proposals.reset(text_token)
             _shortened_names.reset(token)
             sdk_logger.removeHandler(collector)
 
@@ -618,6 +657,12 @@ class SafeAASXReader(aasx.AASXReader):
             self.read_issues.append(
                 f"The reader shortened {count} {'name' if count == 1 else 'names'} "
                 f"to {limit} characters. Check the original file before delivery."
+            )
+        self.incomplete = bool(self._lost_elements or shortened)
+        if self.text_proposals:
+            self.read_issues.append(
+                f"{self.text_proposals.total()} empty Property list(s) have no declared "
+                "value type. Review the proposed text type before export."
             )
         for issue in self.read_issues:
             logger.warning("AASX read issue: %s", issue)
