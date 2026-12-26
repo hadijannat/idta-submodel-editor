@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Retain ordered definitions before a BaSyx object store folds identical IDs."""
+"""Keep ordered shell references and concept definitions during BaSyx decoding."""
 
 from __future__ import annotations
 
@@ -72,6 +72,13 @@ def collect_concepts() -> Iterator[list[model.ConceptDescription]]:
         yield concepts
     finally:
         _concepts.reset(token)
+
+
+def ordered_shell(*args, **kwargs) -> model.AssetAdministrationShell:
+    """Both BaSyx readers add references individually to a default unordered set."""
+    shell = model.AssetAdministrationShell(*args, **kwargs)
+    shell.submodel = InSourceOrder(shell.submodel)
+    return shell
 
 
 def ordered_concept(*args, **kwargs) -> model.ConceptDescription:

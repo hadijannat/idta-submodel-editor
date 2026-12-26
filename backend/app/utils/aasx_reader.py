@@ -32,7 +32,7 @@ from xml.parsers import expat
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 from basyx.aas.adapter.json import json_deserialization, read_aas_json_file
-from basyx.aas.adapter.xml import xml_deserialization, read_aas_xml_file
+from basyx.aas.adapter.xml import read_aas_xml_file, xml_deserialization
 
 from app.config import get_settings
 from app.utils import concept_inventory as inventory
@@ -382,6 +382,14 @@ class TemplateAASFromJsonDecoder(json_deserialization.AASFromJsonDecoder):
         return inventory.ordered_pairs(pairs, decoded)
 
     @classmethod
+    def _construct_asset_administration_shell(
+        cls, data, object_class=model.AssetAdministrationShell, **kwargs
+    ):
+        if object_class is model.AssetAdministrationShell:
+            object_class = inventory.ordered_shell
+        return super()._construct_asset_administration_shell(data, object_class, **kwargs)
+
+    @classmethod
     def _construct_concept_description(cls, data, object_class=model.ConceptDescription, **kwargs):
         if object_class is model.ConceptDescription:
             object_class = inventory.ordered_concept
@@ -455,6 +463,14 @@ class TemplateAASFromXmlDecoder(xml_deserialization.AASFromXmlDecoder):
         with inventory.collect_pairs() as pairs:
             decoded = super().construct_value_list(*args, **kwargs)
         return inventory.ordered_pairs(pairs, decoded)
+
+    @classmethod
+    def construct_asset_administration_shell(
+        cls, data, object_class=model.AssetAdministrationShell, **kwargs
+    ):
+        if object_class is model.AssetAdministrationShell:
+            object_class = inventory.ordered_shell
+        return super().construct_asset_administration_shell(data, object_class, **kwargs)
 
     @classmethod
     def construct_concept_description(cls, data, object_class=model.ConceptDescription, **kwargs):

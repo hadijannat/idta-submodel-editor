@@ -6,6 +6,7 @@ from typing import TypeVar
 from basyx.aas import model
 
 from app.services.submodel_elements import iterate_all_elements
+from app.utils.concept_inventory import InSourceOrder
 
 _Target = TypeVar("_Target", bound=model.Referable)
 _LinkValue = model.ModelReference | set[model.ModelReference]
@@ -222,10 +223,10 @@ def set_submodel_id(
             if target == old_id:
                 matched = True
         if matched and new_id != old_id:
-            updated = {
+            updated = InSourceOrder(
                 _retarget(ref, new_id) if ref.key[0].value == old_id else ref
                 for ref in shell.submodel
-            }
+            )
             replacements.append((shell, shell.submodel, updated))
 
     if new_id == old_id:

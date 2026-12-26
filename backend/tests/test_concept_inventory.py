@@ -8,14 +8,14 @@ from zipfile import ZipFile
 
 import pytest
 from aas_core3_1 import jsonization, xmlization
+from fastapi.testclient import TestClient
+
 from app.dependencies import get_fetcher
 from app.main import app
 from app.services.hydrator import HydratorService
 from app.services.parser import ParserService
 from app.services.validation import validate_form_data
 from app.utils.concept_inventory import digest
-from fastapi.testclient import TestClient
-
 from tests.test_aasx_reader_templates import _package
 
 
@@ -192,3 +192,51 @@ def test_concurrent_reads_never_merge_definitions_or_change_their_digests():
     assert all(v == values[i % 4] for i, v in enumerate(values))
     assert len({v[0]["sha256"] for v in values}) == 1
     assert len({v[1]["sha256"] for v in values}) == 4
+
+
+@pytest.mark.parametrize("xml", [True, False])
+@pytest.mark.parametrize("rename", [True, False])
+def test_shell_references_retain_source_order_and_the_selected_target(xml, rename):
+    names = ("Third", "First", "Second", "Fourth", "Zero")
+    ids = ["urn:test:" + name for name in names]
+    data = {
+        "assetAdministrationShells": [
+            {
+                "modelType": "AssetAdministrationShell",
+                "id": "urn:test:shell",
+                "assetInformation": {
+                    "assetKind": "Instance",
+                    "globalAssetId": "urn:test:asset",
+                },
+                "submodels": [
+                    {
+                        "type": "ModelReference",
+                        "keys": [{"type": "Submodel", "value": key}],
+                    }
+                    for key in ids
+                ],
+            }
+        ],
+        "submodels": [
+            {"modelType": "Submodel", "id": "urn:test:" + name, "idShort": name}
+            for name in names
+        ],
+    }
+    raw = (
+        _package(
+            xmlization.to_str(jsonization.environment_from_jsonable(data)).encode()
+        )
+        if xml
+        else _package(json.dumps(data).encode(), part="aasx/data.json")
+    )
+    form = {"metadata": {"submodelId": "urn:test:replacement"}} if rename else {}
+    doc = json.loads(
+        HydratorService().hydrate_to_json(
+            raw, form, output_kind="instance" if rename else "template"
+        )
+    )
+    # The editor selects the first shell's lowest ID (First), at source index 1.
+    refs = doc["assetAdministrationShells"][0]["submodels"]
+    assert [ref["keys"][0]["value"] for ref in refs] == (
+        [ids[0], "urn:test:replacement", *ids[2:]] if rename else ids
+    )
