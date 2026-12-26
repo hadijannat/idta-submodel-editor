@@ -15,6 +15,6 @@ cryptography>=50.0.0,<51
 python-multipart>=0.0.32,<1
 openpyxl>=3.1.5,<4
 defusedxml>=0.7.1,<1
-pillow>=12.3.0,<13
+pillow>=13.0.0,<14
 pdfplumber>=0.11.10,<0.12
 prometheus-client>=0.26.0,<1

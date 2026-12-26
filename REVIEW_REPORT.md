@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Phase A · Runtime and test dependency refresh · 2026-12-26
+
+The managed lock audit identified 43 reports against Pillow 12.3.0. The backend, managed image, private Python verifier and desktop build now require [Pillow 13](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html). The 39-package managed lock still reports one [moderate ImageMath advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). As of this check, no fixed version is listed. Studio opens PNG and JPEG through Pillow and the product code has no direct ImageMath calls. Track the upstream fix and review any new image processing before release. No risk acceptance is implied.
+
+The frontend lock now selects [parse5 8.1.1](https://github.com/advisories/GHSA-wp8c-jm64-5g84) through jsdom and its required entities version. The npm audit reported zero advisories. The focused Python suite passed 378 checks with Pillow 13. Re-audit on the deployment date and review the base image and operational controls independently.
+
 ### Phase A · Managed web installation and service checks · 2026-12-26
 
 The new web entry point serves only a marked Studio build and the authenticated Studio router. Production settings, an HTTPS Keycloak realm, exact client and audience, signature validation and client roles are mandatory. The default editor and desktop entry points retain their existing behaviour. Locking a workspace hides the editor and drops the token. Users still need a private device profile and off-device backups. A new session cannot take over an open draft under a different subject or role set. Unexpected exceptions use a correlation ID. Worker admission now budgets uploads separately from idle connections.
