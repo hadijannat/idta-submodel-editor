@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { buffer } from 'node:stream/consumers';
 import { expect, type Page } from '@playwright/test';
 import type {
   BuyerRequest,
@@ -26,7 +27,8 @@ export async function chooseCatalogueEntry(page: Page, code: string) {
 
 export async function download(page: Page, name: string) {
   const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
-  return readFile(await file.path());
+  // The browser and the test runner may use different filesystems.
+  return buffer(await file.createReadStream());
 }
 
 export async function openPlan(page: Page, code: string): Promise<Plan> {
