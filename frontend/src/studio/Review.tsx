@@ -24,7 +24,7 @@ import type {
 } from './types';
 import { ReviewHeading } from './ReviewHeading';
 import { ChangeList } from './ChangeList';
-import { standalone } from './runtime';
+import { studioOnly } from './runtime';
 
 const Meaning = lazy(() => import('../semantic/Meaning'));
 
@@ -340,7 +340,7 @@ export default function Review({
           )}
           {errors.length > 0 && <Problems items={errors} fix={fix} />}
           {/* The desktop app serves the Studio routes only. */}
-          {!standalone && (
+          {!studioOnly && (
             <Suspense fallback={null}>
               <Meaning environment={draft.environment} />
             </Suspense>

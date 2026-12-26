@@ -674,6 +674,13 @@ def generate_required_form_data(schema: dict[str, Any]) -> dict[str, Any]:
     return {"elements": build_required_children(schema.get("elements", []) or [])}
 
 
+def _sample_reference(element: dict[str, Any], key: str, fallback: str) -> str:
+    """Retain a model path's last key, especially a list position (AASd-128)."""
+    if (element.get("referenceTargets") or {}).get(key) and element.get(key):
+        return str(element[key])
+    return fallback
+
+
 def build_required_element(
     element: dict[str, Any], *, force: bool = False
 ) -> dict[str, Any] | None:
@@ -729,12 +736,15 @@ def build_required_element(
         )
 
     if model_type == "ReferenceElement":
-        return {"value": "urn:example"} if required else None
+        return {"value": _sample_reference(element, "value", "urn:example")} if required else None
 
     if model_type in ("RelationshipElement", "AnnotatedRelationshipElement"):
         if not required:
             return None
-        data: dict[str, Any] = {"first": "urn:example:first", "second": "urn:example:second"}
+        data: dict[str, Any] = {
+            "first": _sample_reference(element, "first", "urn:example:first"),
+            "second": _sample_reference(element, "second", "urn:example:second"),
+        }
         if model_type == "AnnotatedRelationshipElement":
             annotations = []
             for annotation in element.get("annotations", []) or []:

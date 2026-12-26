@@ -6,6 +6,7 @@
 
 import type { SubmodelUISchema, UIElementSchema } from '../types/ui-schema';
 import type { ElementFormData, SubmodelFormData } from '../types/aas-elements';
+import { listDefinition } from './listItems';
 import { isTemplateExample } from './fieldRequirements';
 
 export interface ExampleField {
@@ -67,7 +68,7 @@ function collect(
     case 'SubmodelElementList': {
       const items = data.items ?? [];
       items.forEach((item, index) => {
-        const itemSchema = element.items?.[index] ?? element.itemTemplate;
+        const itemSchema = listDefinition(element, item, index);
         if (itemSchema) {
           collect(itemSchema, item, `${path}.items.${index}`, found);
         }

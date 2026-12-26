@@ -1,8 +1,20 @@
 import { API_BASE_URL } from '../services/apiBase';
 import { hash } from './integrity';
-import { standalone } from './runtime';
+import { standalone, managed, studioOnly } from './runtime';
+import { authorizedHeaders, lockWorkspace } from './webSession';
 
-const api = (standalone ? '' : API_BASE_URL) + '/api/studio';
+const api = (studioOnly ? '' : API_BASE_URL) + '/api/studio';
+
+// The only requests made before opening an authenticated workspace.
+// Both endpoints are same-origin. A redirect must never forward the token.
+export function sessionResponse(signal: AbortSignal, token?: string) {
+  return fetch(token ? '/api/session' : '/api/session/config', {
+    signal,
+    credentials: 'omit',
+    redirect: 'error',
+    ...(token ? { headers: { Authorization: 'Bearer ' + token } } : {}),
+  });
+}
 
 export class RejectedFile extends Error {}
 
@@ -18,10 +30,17 @@ export async function request<T>(path: string, init?: RequestInit, sha256?: stri
   try {
     const response = await fetch(api + path, {
       ...init,
+      ...(managed
+        ? {
+            headers: authorizedHeaders(init?.headers),
+            redirect: 'error' as const,
+          }
+        : {}),
       credentials: standalone ? 'same-origin' : 'omit',
       signal: controller.signal,
     });
     controller.signal.throwIfAborted();
+    if (managed && response.status === 401) lockWorkspace();
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       controller.signal.throwIfAborted();

@@ -2,44 +2,12 @@ import { download } from './downloads';
 import { filename } from './fileData';
 import { upload } from './api';
 import { currentCitations } from './model';
-import { fitsModel } from './modelSize';
+import { draftData, checkSnapshot } from './productBackup';
 import type { Draft, SourceCheck } from './types';
 
 export async function saveDraft(d: Draft) {
-  if (!fitsModel(d.environment))
-    throw new Error(
-      'The model exceeds 6 MiB. Reduce inline data before saving a restorable backup.'
-    );
-  const {
-    label,
-    environment,
-    files,
-    buyer,
-    format,
-    target,
-    example,
-    sourceRow,
-    citations,
-    importIssues,
-    history,
-  } = d;
-  const data = JSON.stringify({
-    studioDraft: 1,
-    label,
-    environment,
-    files,
-    buyer,
-    format,
-    target,
-    example,
-    sourceRow,
-    citations,
-    importIssues,
-    history,
-  });
-  if (new Blob([data]).size > 35 * 1024 * 1024)
-    throw new Error('This draft exceeds 35 MiB. Reduce the attachments before saving a backup.');
-  return download(filename(label) + '.studio.json', data, 'application/json');
+  const data = draftData(d);
+  return download(filename(d.label) + '.studio.json', data, 'application/json');
 }
 
 export async function restoreDraft(file: File, signal?: AbortSignal): Promise<Draft> {
@@ -54,6 +22,16 @@ export async function restoreDraft(file: File, signal?: AbortSignal): Promise<Dr
   // A restored note is a user-provided record, never new or independently verified evidence.
   draft.citations = currentCitations(draft);
   return draft;
+}
+
+/** Only this module sends a verified snapshot's individual drafts to the server. */
+export function readSnapshot(
+  selected: File,
+  expected: string,
+  signal: AbortSignal,
+  progress: (done: number, total: number) => void
+): Promise<Draft[]> {
+  return checkSnapshot(selected, expected, signal, progress, restoreDraft);
 }
 
 export async function matchesReceipt(file: File, source: SourceCheck): Promise<boolean> {

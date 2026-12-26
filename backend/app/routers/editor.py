@@ -9,14 +9,15 @@ import logging
 from io import BytesIO
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, UploadFile, Query
-from fastapi.responses import Response
 from basyx.aas import model
 from basyx.aas.adapter import aasx
+from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi.responses import Response
 
 from app.config import get_settings
 from app.dependencies import get_fetcher, get_hydrator, get_parser
 from app.errors import APIError, ErrorCode
+from app.routers.classic_forms import ClassicFormRoute
 from app.schemas.concept_description import ConceptDescriptionResponse
 from app.schemas.form_data import (
     LocalTemplateInfo,
@@ -26,9 +27,10 @@ from app.schemas.form_data import (
     ValidationResult,
 )
 from app.schemas.ui_schema import SubmodelUISchema
+from app.services.classic_files import PackageFileError
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService
-from app.services.parser import ParserService
+from app.services.parser import ParserService, schema_for_submission
 from app.services.pcf.activity_list import ensure_activity_list_schema
 from app.services.pcf.validator import is_pcf_template
 from app.services.spec_notes import get_specification_notes
@@ -42,7 +44,7 @@ from app.utils.upload_security import FileType, UploadValidator, read_upload_fil
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/editor", tags=["editor"])
+router = APIRouter(route_class=ClassicFormRoute, prefix="/api/editor", tags=["editor"])
 
 
 async def _describe_template(
@@ -232,10 +234,11 @@ async def hydrate_template(
         if version:
             template_path = f"{template_path}/{version}"
         template_bytes = await fetcher.fetch_template_aasx(template_path)
-        schema = parser.parse_aasx_to_ui_schema(template_bytes)
+        data = form_data.for_hydration()
+        schema = schema_for_submission(parser, template_bytes, data)
         if is_pcf_template(schema):
             schema = ensure_activity_list_schema(schema)
-        errors, warnings = run_validation(schema, form_data.model_dump())
+        errors, warnings = run_validation(schema, data)
         if errors:
             raise APIError(
                 code=ErrorCode.VALIDATION_FAILED,
@@ -245,7 +248,7 @@ async def hydrate_template(
                     "warnings": [w.model_dump() for w in warnings],
                 },
             )
-        hydrated_aasx = hydrator.hydrate_submodel(template_bytes, form_data.model_dump())
+        hydrated_aasx = hydrator.hydrate_submodel(template_bytes, data)
 
         return Response(
             content=hydrated_aasx,
@@ -256,6 +259,8 @@ async def hydrate_template(
         )
     except APIError:
         raise
+    except PackageFileError as exc:
+        raise APIError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
     except ValueError as e:
         raise APIError(
             code=ErrorCode.BAD_REQUEST,
@@ -292,10 +297,11 @@ async def hydrate_template_json(
         if version:
             template_path = f"{template_path}/{version}"
         template_bytes = await fetcher.fetch_template_aasx(template_path)
-        schema = parser.parse_aasx_to_ui_schema(template_bytes)
+        data = form_data.for_hydration()
+        schema = schema_for_submission(parser, template_bytes, data)
         if is_pcf_template(schema):
             schema = ensure_activity_list_schema(schema)
-        errors, warnings = run_validation(schema, form_data.model_dump())
+        errors, warnings = run_validation(schema, data)
         if errors:
             raise APIError(
                 code=ErrorCode.VALIDATION_FAILED,
@@ -305,7 +311,7 @@ async def hydrate_template_json(
                     "warnings": [w.model_dump() for w in warnings],
                 },
             )
-        json_output = hydrator.hydrate_to_json(template_bytes, form_data.model_dump())
+        json_output = hydrator.hydrate_to_json(template_bytes, data)
 
         return Response(
             content=json_output,
@@ -316,6 +322,8 @@ async def hydrate_template_json(
         )
     except APIError:
         raise
+    except PackageFileError as exc:
+        raise APIError(ErrorCode.VALIDATION_FAILED, str(exc)) from exc
     except ValueError as e:
         raise APIError(
             code=ErrorCode.BAD_REQUEST,
@@ -413,16 +421,19 @@ async def validate_template_form_data(
 
     Checks cardinality constraints and value types.
     """
+    if form_data.attachments:
+        raise APIError(ErrorCode.VALIDATION_FAILED, "Check attachments with AASX conformance.")
     try:
         template_path = f"{status}/{template_name}"
         if version:
             template_path = f"{template_path}/{version}"
         aasx_bytes = await fetcher.fetch_template_aasx(template_path)
-        schema = parser.parse_aasx_to_ui_schema(aasx_bytes)
+        data = form_data.for_hydration()
+        schema = schema_for_submission(parser, aasx_bytes, data)
         if is_pcf_template(schema):
             schema = ensure_activity_list_schema(schema)
 
-        errors, warnings = run_validation(schema, form_data.model_dump())
+        errors, warnings = run_validation(schema, data)
 
         return ValidationResult(
             valid=len(errors) == 0,

@@ -45,6 +45,7 @@ LIBRARIES = {
     "buyer_schema": {"pydantic"},
     "guide_integers": {"aas_core3_1"},
     "model_codecs": {"aas_core3", "aas_core3_1"},
+    "quantities": {"pydantic"},
     "reader": {"basyx"},
     "requirement_fields": {"pydantic"},
     "requirements": {"aas_core3", "aas_core3_1", "pydantic"},

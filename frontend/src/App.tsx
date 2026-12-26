@@ -9,6 +9,11 @@ import { FormProvider, useWatch } from 'react-hook-form';
 import { useDraftRevisions } from './hooks/useDraftRevisions';
 import type { SpecificationNote, TemplateInfo, SubmodelUISchema } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
+import { PackageFilesContext } from './hooks/usePackageFiles';
+import { reviewedDefinitions } from './utils/reviewedDefinitions';
+import { ConceptReview } from './components/ConceptReview';
+import { ClassicRecovery } from './components/ClassicRecovery';
+import { PackageFilesPanel } from './components/PackageFiles';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
 import { useTemplateSelection } from './hooks/useTemplateSelection';
 import { useDataspaceSwitch } from './hooks/useDataspaceSwitch';
@@ -89,6 +94,8 @@ function App() {
     loadSchema,
     validate,
     exportAasx,
+    packageFiles,
+    draftInfo, saveDraft, recoverDraft, dismissDraft, downloadDraft,
     exportJson,
     exportPdf,
     verifyExport,
@@ -109,7 +116,7 @@ function App() {
     selectVersion(target.template?.version ?? null);
     setActiveUtilityTool(null);
   }, [activateRevision, selectVersion]);
-  const history = useDraftRevisions(form, schema, openRevision);
+  const history = useDraftRevisions(form, schema, openRevision, packageFiles);
 
   const watchedValues = useWatch({ control: form.control }) as
     | SubmodelFormData
@@ -220,10 +227,15 @@ function App() {
 
   const canConfigure = !!selectedTemplate;
   const canEdit = !!schema && !loading && !error;
+  const conceptsReady = reviewedDefinitions(schema?.conceptChoices, watchedValues?.metadata?.conceptSelections);
+  const proposedLists = Object.entries(schema?.textListProposals ?? {});
+  const acceptedLists = Boolean(schema?.templateSha256)
+    && watchedValues?.metadata?.acceptTextListsFor === schema?.templateSha256;
+  const reviewed = conceptsReady && (!proposedLists.length || acceptedLists);
   const openSteps = useMemo(() => openStepIds(wizardSteps), [wizardSteps]);
   const progress = useMemo(
-    () => ({ template: canConfigure, schema: canEdit }),
-    [canConfigure, canEdit]
+    () => ({ template: canConfigure, schema: canEdit && reviewed }),
+    [canConfigure, canEdit, reviewed]
   );
 
   const getNextStepId = useCallback(
@@ -563,7 +575,79 @@ function App() {
           </div>
 
           <div className="wizard-card">
+            {schema?.incompleteSource && (
+              <p className="app-error" role="alert">
+                The reader could not retain every element or name. You can inspect this form.
+                Repair the source before exporting a product.
+              </p>
+            )}
+            {proposedLists.length > 0 && (
+              <section className="instance-guide" aria-labelledby="text-lists">
+                <h3 id="text-lists">Check missing list types</h3>
+                <p>
+                  These empty lists declare Property rows with no value type.
+                  Classic can use text (xs:string) for all of them. If any row
+                  needs another type, correct the source package before continuing.
+                </p>
+                <ul>
+                  {proposedLists.map(([name, count]) => <li key={name}>{name} · {count}</li>)}
+                </ul>
+                <label>
+                  <input type="checkbox" checked={acceptedLists}
+                    onChange={(event) => form.setValue(
+                      'metadata.acceptTextListsFor',
+                      event.target.checked ? schema?.templateSha256 : undefined,
+                      { shouldDirty: true }
+                    )} />
+                  I have confirmed that all listed values should be text in this version.
+                </label>
+              </section>
+            )}
+            {(Boolean(schema?.conceptChoices?.length) || !conceptsReady) && (
+              <ConceptReview choices={schema?.conceptChoices ?? []} />
+            )}
             <h3>Instance metadata</h3>
+            {schema?.instanceIdentity && (
+              <>
+                <p className="instance-guide">
+                  Use a separate identifier for each shell, asset and submodel. Review the
+                  proposed IDs before sharing. They stay with this draft and are renewed on reset.
+                </p>
+                <div className="metadata-grid instance-identity">
+                  <label className="form-field">
+                    <span>AAS identifier</span>
+                    <input type="text" required maxLength={2048} {...form.register('metadata.aasId')} />
+                  </label>
+                  <label className="form-field">
+                    <span>Global asset identifier</span>
+                    <input type="text" required maxLength={2048} {...form.register('metadata.globalAssetId')} />
+                  </label>
+                  <label className="form-field">
+                    <span>Asset kind</span>
+                    <select {...form.register('metadata.assetKind')}>
+                      <option value="Instance">Instance</option>
+                      <option value="Type">Type</option>
+                      <option value="Role">Role (AAS 3.1)</option>
+                      <option value="NotApplicable">Not applicable</option>
+                    </select>
+                  </label>
+                </div>
+                {Boolean(schema.aas?.assetInformation?.specificAssetIds?.length) && (
+                  <div className="instance-guide">
+                    <strong>These additional asset IDs will be kept</strong>
+                    <ul>
+                      {schema.aas?.assetInformation?.specificAssetIds?.map((id, i) => (
+                        <li key={i}>{id.name} · {id.value}</li>
+                      ))}
+                    </ul>
+                    <label>
+                      <input type="checkbox" {...form.register('metadata.confirmSpecificAssetIds')} />
+                      I have checked that these IDs belong to this asset.
+                    </label>
+                  </div>
+                )}
+              </>
+            )}
             <div className="metadata-grid">
               <label className="form-field">
                 <span>idShort</span>
@@ -628,7 +712,7 @@ function App() {
               type="button"
               className="btn btn-primary"
               onClick={() => handleStepChange(getNextStepId(2))}
-              disabled={!schema}
+              disabled={!schema || !reviewed}
             >
               Continue
             </button>
@@ -1086,14 +1170,30 @@ function App() {
         </aside>
 
         <main className="app-main wizard-main">
+          {canEdit && draftInfo && (
+            <ClassicRecovery info={draftInfo} save={saveDraft} restore={recoverDraft}
+              discard={dismissDraft} download={downloadDraft} />
+          )}
           {history.error && <p role="alert">{history.error}</p>}
           {canEdit && history.revisions.length > 0 && (
             <details className="migration-history">
               <summary>Saved migration drafts ({history.revisions.length})</summary>
-              <p>Stored in this browser until removed. Restoring also saves the current draft.</p>
+              <p>Stored in this browser until removed. Restoring also saves the current draft.
+                Keep the original attachments. Reattach them after reopening a session.</p>
               {history.revisions.map((revision) => (
                 <div key={revision.key}>
                   <span>{new Date(revision.timestamp).toLocaleString()}</span>
+                  {revision.review && (
+                    <details>
+                      <summary>Review v{revision.review.from} → v{revision.review.to}</summary>
+                      <p>Confirmed in this browser · {revision.review.paths} matched paths</p>
+                      <p>Source <code>{revision.review.source}</code></p>
+                      <p>Target <code>{revision.review.target}</code></p>
+                      {revision.review.parts.map((part) => (
+                        <p key={part.path}>{part.contentType} · <code>{part.sha256}</code></p>
+                      ))}
+                    </details>
+                  )}
                   <button type="button" className="btn btn-secondary" disabled={history.busy}
                     onClick={() => void history.restore(revision)}>
                     Restore v{revision.version}
@@ -1113,9 +1213,11 @@ function App() {
           {schema ? (
             <FormProvider {...form}>
               <FormOptionsContext.Provider value={formOptions}>
-                <form className="submodel-form" onSubmit={form.handleSubmit(() => {})}>
-                  {renderStepContent()}
-                </form>
+                <PackageFilesContext.Provider value={packageFiles}>
+                  <form className="submodel-form" onSubmit={form.handleSubmit(() => {})}>
+                    {renderStepContent()}
+                  </form>
+                </PackageFilesContext.Provider>
               </FormOptionsContext.Provider>
             </FormProvider>
           ) : (
@@ -1123,9 +1225,17 @@ function App() {
           )}
         </main>
 
-        {selectedTemplate && schema && (
+        {selectedTemplate && canEdit && schema && (
           <aside className="app-export-sidebar">
-            <ExportPanel
+            {packageFiles && <PackageFilesPanel schema={schema} store={packageFiles} />}
+            {!reviewed || schema.incompleteSource ? (
+              <div className="instance-guide" role="status">
+                <strong>Export on hold</strong>
+                <p>{schema.incompleteSource
+                  ? 'Repair the source to keep every element and name.'
+                  : 'Review source choices in Configure Instance to enable export.'}</p>
+              </div>
+            ) : <ExportPanel
               templateName={selectedTemplate.name}
               onExportAasx={exportAasx}
               onExportJson={exportJson}
@@ -1137,7 +1247,7 @@ function App() {
               onReset={resetForm}
               validating={validating}
               validationResult={validationResult}
-            />
+            />}
           </aside>
         )}
       </div>
@@ -1201,10 +1311,12 @@ function App() {
                   if (!tool) return <p>Tool not found</p>;
                   const ToolComponent = tool.component;
                   return (
-                    <ToolComponent
-                      {...toolProps}
-                      onComplete={() => setActiveUtilityTool(null)}
-                    />
+                    <PackageFilesContext.Provider value={activeUtilityTool === 'template-ops' ? packageFiles : null}>
+                      <ToolComponent
+                        {...toolProps}
+                        onComplete={() => setActiveUtilityTool(null)}
+                      />
+                    </PackageFilesContext.Provider>
                   );
                 })()}
               </Suspense>

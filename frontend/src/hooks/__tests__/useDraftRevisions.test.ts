@@ -6,6 +6,7 @@ import type { SubmodelFormData } from '../../types/aas-elements';
 import type { SubmodelUISchema } from '../../types/ui-schema';
 import localforage from 'localforage';
 import { getTemplateSchema } from '../../services/api';
+import type { PackageFiles } from '../usePackageFiles';
 import { useDraftRevisions } from '../useDraftRevisions';
 
 vi.mock('localforage', () => ({ default: { keys: vi.fn(), getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() } }));
@@ -23,10 +24,10 @@ const preview = {
 };
 let values: SubmodelFormData;
 
-function setup() {
+function setup(files?: PackageFiles) {
   const activate = vi.fn();
   const form = { getValues: () => values } as unknown as UseFormReturn<SubmodelFormData>;
-  const { result } = renderHook(() => useDraftRevisions(form, schema, activate));
+  const { result } = renderHook(() => useDraftRevisions(form, schema, activate, files));
   return { apply: result.current.apply, activate, snapshot: JSON.stringify(values), ctrl: new AbortController() };
 }
 
@@ -48,6 +49,60 @@ describe('useDraftRevisions.apply', () => {
     expect(lf.setItem).toHaveBeenCalledWith(expect.stringMatching(/^migration:published:T:/),
       expect.objectContaining({ version: '1.0', sha256: 'src', data: values }));
     expect(activate).toHaveBeenCalledWith(target, preview.migrated_form_data);
+  });
+
+  it('binds both revisions to checked hashes and keeps the file bytes out of storage', async () => {
+    const part = { path: '/aasx/proof.txt', contentType: 'text/plain', sha256: 'a'.repeat(64) };
+    const bind = vi.fn();
+    const verifyTransfer = vi.fn(async () => bind);
+    const { apply, snapshot, ctrl, activate } = setup({ verifyTransfer } as unknown as PackageFiles);
+    const response = { ...preview, verified_attachments: [{ ...part, dataBase64: 'dGVzdA==' }] };
+    await act(() => apply(response, snapshot, ctrl.signal));
+    expect(verifyTransfer).toHaveBeenCalledWith([part]);
+    expect(lf.setItem).toHaveBeenCalledTimes(2);
+    for (const [, revision] of lf.setItem.mock.calls) {
+      expect(revision).toMatchObject({
+        review: { from: '1.0', to: '2.0', source: 'src', target: 'tgt', paths: 0, parts: [part] },
+      });
+      expect(JSON.stringify(revision)).not.toContain('dataBase64');
+    }
+    expect(bind).toHaveBeenLastCalledWith(target);
+    expect(activate).toHaveBeenCalledOnce();
+  });
+
+  it('refuses verified parts without live file handles and refuses file content in form data', async () => {
+    const { apply, snapshot, ctrl, activate } = setup();
+    const part = { path: '/aasx/proof.txt', contentType: 'text/plain', sha256: 'a'.repeat(64) };
+    await expect(apply({ ...preview, verified_attachments: [part] }, snapshot, ctrl.signal))
+      .rejects.toThrow('verified attachments');
+    await expect(apply({ ...preview, migrated_form_data: { elements: {}, attachments: [part] } },
+      snapshot, ctrl.signal)).rejects.toThrow('file contents');
+    expect(lf.setItem).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('removes only attempted copies when the selection changes during the last write', async () => {
+    let changed = false;
+    const verifyTransfer = async () => () => {
+      if (changed) throw new Error('Attachments changed');
+    };
+    const { apply, snapshot, ctrl, activate } = setup({ verifyTransfer } as unknown as PackageFiles);
+    lf.setItem.mockImplementation(async (_key, value) => {
+      if (lf.setItem.mock.calls.length === 2) changed = true;
+      return value;
+    });
+    await expect(apply(preview, snapshot, ctrl.signal)).rejects.toThrow('Attachments changed');
+    expect(lf.setItem).toHaveBeenCalledTimes(2);
+    expect(lf.removeItem.mock.calls).toEqual(lf.setItem.mock.calls.map(([key]) => [key]));
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('retains the original draft and reports cleanup failure if storage refuses both writes and removals', async () => {
+    const { apply, snapshot, ctrl, activate } = setup();
+    lf.setItem.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('quota'));
+    lf.removeItem.mockRejectedValueOnce(new Error('busy'));
+    await expect(apply(preview, snapshot, ctrl.signal)).rejects.toThrow('could not be removed');
+    expect(activate).not.toHaveBeenCalled();
   });
 
   it('rejects mismatched source or target hashes without activating', async () => {

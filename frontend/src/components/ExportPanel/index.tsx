@@ -4,19 +4,19 @@
 
 import React, { useState } from 'react';
 import { ApiError } from '../../services/api';
-import type { ConformanceCheckResult } from '../../services/api';
+import type { AasxExportFormat, ConformanceCheckResult } from '../../services/api';
 
 interface ExportPanelProps {
   /** Template name */
   templateName: string;
   /** Export as AASX */
-  onExportAasx: (filename?: string) => Promise<void>;
+  onExportAasx: (filename?: string, format?: AasxExportFormat) => Promise<void>;
   /** Export as JSON */
   onExportJson: (filename?: string) => Promise<void>;
   /** Export as PDF */
   onExportPdf: (filename?: string) => Promise<void>;
   /** Verify export without downloading */
-  onVerify: () => Promise<void>;
+  onVerify: (format?: AasxExportFormat) => Promise<void>;
   /** Whether conformance verification is running */
   conformanceChecking?: boolean;
   /** Last conformance result */
@@ -54,6 +54,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   const [exporting, setExporting] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [packageFormat, setPackageFormat] = useState<AasxExportFormat>('aasx');
   const [customFilename, setCustomFilename] = useState('');
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [serverWarnings, setServerWarnings] = useState<string[]>([]);
@@ -152,7 +153,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         return;
       }
 
-      await onVerify();
+      await onVerify(packageFormat);
     } catch (err) {
       if (captureServerIssues(err)) {
         setError('Server-side validation failed. Please review the errors below.');
@@ -181,6 +182,29 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         />
       </div>
 
+      <div className="export-filename">
+        <label htmlFor="package-format">Model inside AASX</label>
+        <select
+          id="package-format"
+          className="export-filename-input"
+          aria-describedby="encoding-scope"
+          value={packageFormat}
+          disabled={!!exporting || verifying || conformanceChecking}
+          onChange={event => {
+            setPackageFormat(event.target.value === 'aasx-xml' ? 'aasx-xml' : 'aasx');
+            setError(null);
+            clearServerIssues();
+          }}
+        >
+          <option value="aasx">JSON (default)</option>
+          <option value="aasx-xml">XML (AAS 3.1)</option>
+        </select>
+      </div>
+      <p className="export-scope" id="encoding-scope">
+        {packageFormat === 'aasx-xml'
+          ? 'XML export checks AAS 3.1 and reopens the package to compare the model and its files.'
+          : 'Verify checks the JSON-based AASX with the AAS 3.0 test engine.'}
+      </p>
       <p className="export-scope" id="export-scope">
         JSON and AASX include all loaded submodels and concept descriptions. AASX also includes
         their referenced files. Check the full package before sharing.
@@ -191,7 +215,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           type="button"
           className="btn btn-primary btn-export"
           aria-describedby="export-scope"
-          onClick={() => handleExport('aasx', onExportAasx)}
+          onClick={() => handleExport('aasx', filename => onExportAasx(filename, packageFormat))}
           disabled={!!exporting || verifying}
         >
           {exporting === 'aasx' ? 'Exporting...' : 'Export AASX'}
@@ -231,6 +255,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           type="button"
           className="btn btn-verify"
           onClick={handleVerify}
+          aria-describedby="encoding-scope"
           disabled={validating || verifying || !!exporting || conformanceChecking}
         >
           {verifying || conformanceChecking ? 'Verifying...' : 'Verify'}
@@ -313,7 +338,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         </div>
       )}
 
-      {conformanceResult && (
+      {conformanceResult && (conformanceResult.format === 'aasx-xml') === (packageFormat === 'aasx-xml') && (
         <div
           className={`validation-result ${
             conformanceResult.passed ? 'valid' : 'invalid'

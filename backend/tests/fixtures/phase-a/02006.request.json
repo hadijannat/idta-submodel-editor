@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "name": "Synthetic P-402 procurement",
+  "version": "2026.1",
+  "target": "3.1",
+  "format": "aasx-json",
+  "template": "any",
+  "languages": [],
+  "require": [
+    "reader"
+  ],
+  "guides": [
+    {
+      "guide": "02006",
+      "version": "4.0",
+      "releaseHash": "24b42340b56e6cd98967ef10549eaff7c3eb68d38dc6ddf7426954aa0749a222",
+      "rules": [
+        {
+          "field": "SerialNumber",
+          "operator": "equals",
+          "values": [
+            "P402-0007"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "AddressInformation.CountryCode",
+          "operator": "equals",
+          "values": [
+            "DE"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "Markings[].MarkingFile",
+          "operator": "mediaTypes",
+          "values": [
+            "image/svg+xml"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    }
+  ]
+}

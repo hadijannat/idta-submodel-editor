@@ -1,0 +1,111 @@
+.agreement,
+.agreement .agreementSource,
+.agreement .agreementEditor,
+.agreement .agreementItem,
+.agreement .agreementFields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agreement > *,
+.agreement .agreementFields > *,
+.agreement dl,
+.agreement dd,
+.agreement code {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.agreement .agreementSource {
+  border-radius: 10px;
+  background: #eef5f7;
+  color: #22495a;
+  padding: 14px 16px;
+  gap: 6px;
+}
+.agreement p {
+  margin: 0;
+  line-height: 1.5;
+}
+.agreement h3:focus {
+  outline: none;
+}
+.agreement h3,
+.agreement legend,
+.agreement button,
+.agreement input {
+  scroll-margin-block: 36px;
+}
+.agreement code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+  font-size: 13px;
+}
+.agreement dl > div {
+  margin-top: 6px;
+}
+.agreement dt,
+.agreement .agreementSource span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.agreement dd {
+  padding: 4px 0;
+}
+.agreement .agreementItem {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.agreement .agreementEditor {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.agreement legend {
+  font-weight: 650;
+  max-width: 100%;
+  margin-bottom: 6px;
+  line-height: 1.45;
+}
+.agreement .field input[aria-invalid='true'] {
+  border-color: #ad4038;
+  outline-color: #ad4038;
+}
+.agreement .agreementFields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.agreement .textButton {
+  justify-self: start;
+}
+.agreement .button {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+}
+.agreementActions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.agreement .modal .agreementActions {
+  margin-top: 15px;
+}
+@media (max-width: 680px) {
+  .agreement .agreementFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agreement .agreementItem,
+  .agreement .agreementSource {
+    padding: 10px;
+  }
+  .agreementActions .button {
+    width: 100%;
+  }
+}

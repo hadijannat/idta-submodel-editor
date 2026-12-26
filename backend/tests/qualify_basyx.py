@@ -16,6 +16,7 @@ from app.services.studio.delivery import review
 from scripts import studio_interop as interop
 from scripts import studio_readback as rb
 
+from . import studio_pilot
 from .studio_battery import build, order_bytes
 from .test_studio_published import GUIDES, product
 
@@ -95,7 +96,7 @@ LOOPLINE = "3.1"
 FORMATS = ("aasx-json", "aasx-xml")
 
 
-def _check(url, data, order, positive=True, raw_false=True):
+def _check(url, data, order, positive=True, raw_false=True, *, save=None):
     receipt = rb.inspect_receipt(data, "aasx", order)
     assert isinstance(receipt, dict) and receipt.get("passed") is True, receipt
     assert (receipt.get("reader") or {}).get("status") == "passed", receipt
@@ -122,6 +123,12 @@ def _check(url, data, order, positive=True, raw_false=True):
         assert report["passed"] is True, report
         assert report["restoredExact"] is True, report
         assert rebuilt == data
+        if save is not None:
+            save.mkdir(mode=0o700)
+            with (save / "rebuilt.aasx").open("xb") as file:
+                file.write(rebuilt)
+            with (save / "readback.json").open("x", encoding="utf-8") as file:
+                print(json.dumps(rb.passed_result(report), sort_keys=True), file=file)
     else:
         assert report["passed"] is False, report
         assert report["restoredExact"] is False, report
@@ -174,3 +181,56 @@ def test_guide(java, code, fmt):
         body["buyer"]["require"] = ["reader"]
     data = _delivered(body)
     _check(java, data, json.dumps(body["buyer"]).encode(), raw_false=False)
+
+
+@pytest.mark.skipif(
+    os.environ.get("STUDIO_TEST_PILOT") != "1",
+    reason="set STUDIO_TEST_PILOT=1 for the Phase A matrix",
+)
+@pytest.mark.parametrize("case", studio_pilot.CASES, ids=lambda c: c.name)
+def test_pilot(java, case):
+    body = studio_pilot.build(case)
+    package = _delivered(body)
+    downloads = os.environ.get("STUDIO_TEST_PILOT_DOWNLOADS")
+    if downloads:
+        # Never pass an arbitrary file to the receiver. Its bytes and order
+        # must match the pinned synthetic case before any HTTP transfer.
+        folder = Path(downloads)
+        pins = json.loads(
+            (studio_pilot.FIXTURES / "phase-a/expected.json").read_bytes()
+        )
+        order = (folder / f"{case.name}.request.json").read_bytes()
+        uploaded = (folder / f"{case.name}.aasx").read_bytes()
+        if (
+            order != case.original()
+            or uploaded != package
+            or studio_pilot.digest(order) != pins[case.name]["order"]
+            or studio_pilot.digest(uploaded) != pins[case.name]["product"]
+        ):
+            raise ValueError("Only pinned synthetic downloads may be replayed.")
+        archive = (folder / f"{case.name}.buyer.zip").read_bytes()
+        if studio_pilot.handoff.unwrap_delivery(archive).product != uploaded:
+            raise ValueError("The browser delivery and its package differ.")
+        package = uploaded
+    destination = os.environ.get("STUDIO_TEST_PILOT_READBACK")
+    if destination and not downloads:
+        raise ValueError("Retain a read-back only for pinned browser deliveries.")
+    report = _check(
+        java,
+        package,
+        case.original(),
+        raw_false=False,
+        save=Path(destination) / case.name if destination else None,
+    )
+    assert report["verifiedFiles"] == len(body["files"])
+    print(
+        json.dumps(
+            {
+                "case": case.name,
+                "image": IMAGE,
+                "browserDownload": bool(downloads),
+                **report,
+            },
+            sort_keys=True,
+        )
+    )

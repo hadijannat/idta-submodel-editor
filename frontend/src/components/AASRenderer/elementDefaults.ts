@@ -43,7 +43,9 @@ export function createDefaultItem(template: UIElementSchema | null): ElementForm
 
     case 'SubmodelElementList':
       return withSemanticDefaults({
-        items: (template.items || []).map((item) => createDefaultItem(item)),
+        items: (template.items || []).map((item, sourceItem) => ({
+          ...createDefaultItem(item), sourceItem,
+        })),
         semanticIdListElement: template.semanticIdListElement ?? null,
       }, template);
 

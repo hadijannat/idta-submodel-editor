@@ -8,7 +8,7 @@ aas-core3.1==1.0.0
 aas-core3.0==1.1.4
 python-multipart>=0.0.32,<1.0.0
 openpyxl>=3.1.5,<4.0.0
-pillow>=12.3.0,<13.0.0
+pillow>=13.0.0,<14.0.0
 pdfplumber>=0.11.10,<0.12.0
 cryptography>=50.0.0,<51.0.0
 pyinstaller==6.22.3

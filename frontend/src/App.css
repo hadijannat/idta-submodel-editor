@@ -348,6 +348,69 @@ body {
   min-width: 180px;
 }
 
+.concept-review {
+  margin-bottom: var(--spacing-lg);
+  overflow-wrap: anywhere;
+}
+
+.concept-review fieldset {
+  min-width: 0;
+  margin: var(--spacing-md) 0;
+  border: 1px solid var(--border-color, currentColor);
+}
+
+.concept-review legend {
+  max-width: 100%;
+  font-weight: 600;
+}
+
+.concept-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--spacing-md);
+}
+
+.concept-options > div {
+  min-width: 0;
+  padding: var(--spacing-sm);
+}
+
+.concept-options label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding-block: var(--spacing-md);
+  cursor: pointer;
+}
+
+.concept-options pre {
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.concept-options summary {
+  cursor: pointer;
+  padding-block: var(--spacing-sm);
+}
+
+.instance-guide {
+  margin: 0 0 var(--spacing-md);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.instance-identity {
+  margin-bottom: var(--spacing-md);
+}
+
+.instance-identity input, .instance-identity select {
+  min-width: 0;
+  width: 100%;
+}
+
 .metadata-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -2596,6 +2659,7 @@ body {
 }
 
 .migration-history {
+  overflow-wrap: anywhere;
   margin-bottom: 1rem;
   padding: 0.75rem 1rem;
   border: 1px solid var(--color-border, #cbd5e1);
@@ -2609,4 +2673,94 @@ body {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.5rem;
+}
+
+/* Classic file selections live only in the open form. */
+.classic-package-files {
+  padding-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+  font-size: .875rem;
+  line-height: 1.45;
+}
+
+.classic-package-files summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.classic-package-files p,
+.classic-file-picker,
+.classic-file-entry {
+  margin: var(--spacing-sm) 0;
+}
+
+.classic-file-entry,
+.classic-file-picker {
+  display: grid;
+  gap: var(--spacing-xs);
+  justify-items: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.classic-file-entry {
+  padding: var(--spacing-sm);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.classic-file-picker input {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+}
+
+.classic-file-picker input::file-selector-button {
+  cursor: pointer;
+  padding: .45rem .65rem;
+  margin-right: .4rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-bg);
+  color: inherit;
+}
+
+.aas-file-fields > * {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .aas-file-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.classic-recovery {
+  margin-bottom: var(--spacing-md);
+  padding: var(--spacing-md);
+  background: var(--color-bg-alt);
+  color: var(--color-text);
+  border-left: 3px solid var(--color-primary);
+  border-radius: 4px;
+  font-size: .875rem;
+  line-height: 1.4;
+}
+
+.classic-recovery p {
+  margin: 0 0 var(--spacing-xs);
+}
+
+.classic-recovery p[role="status"] {
+  font-weight: 600;
+}
+
+.classic-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-sm);
 }

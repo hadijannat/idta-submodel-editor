@@ -1,13 +1,12 @@
 """Tests for conformance service subprocess integration."""
 
+import subprocess
 from importlib import metadata
 from pathlib import Path
-import subprocess
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
 import pytest
-
 from app.errors import APIError
 from app.services.conformance import get_engine_version, run_conformance_check
 
@@ -66,7 +65,10 @@ def test_run_conformance_check_parses_json_output(tmp_path: Path):
             stderr="",
         )
 
-    with patch("app.services.conformance.subprocess.run", side_effect=fake_run):
+    with (
+        patch("app.services.conformance._needs_file_api", return_value=False),
+        patch("app.services.conformance.subprocess.run", side_effect=fake_run),
+    ):
         result = run_conformance_check(artifact, "json")
 
     assert check_commands == [
@@ -96,7 +98,10 @@ def test_run_conformance_check_falls_back_when_json_output_unsupported(tmp_path:
             )
         return CompletedProcess(cmd, 0, stdout="WARNING legacy warning", stderr="")
 
-    with patch("app.services.conformance.subprocess.run", side_effect=fake_run):
+    with (
+        patch("app.services.conformance._needs_file_api", return_value=False),
+        patch("app.services.conformance.subprocess.run", side_effect=fake_run),
+    ):
         result = run_conformance_check(artifact, "aasx")
 
     assert check_commands == [
@@ -105,6 +110,41 @@ def test_run_conformance_check_falls_back_when_json_output_unsupported(tmp_path:
     ]
     assert result.passed is True
     assert [issue.message for issue in result.warnings] == ["WARNING legacy warning"]
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [
+        ("{}", None),
+        ('{"submodels":[{}]}', "Missing attribute id"),
+        ('{"submodels":[', "Invalid JSON"),
+    ],
+)
+def test_isolated_file_checker_uses_the_real_engine(tmp_path, content, problem):
+    artifact = tmp_path / "input with spaces.json"
+    artifact.write_text(content)
+    with patch("app.services.conformance._needs_file_api", return_value=True):
+        result = run_conformance_check(artifact, "json")
+
+    assert result.passed is (problem is None), result
+    if problem is None:
+        assert not result.errors
+    else:
+        assert any(problem in error.message for error in result.errors)
+
+
+def test_file_checker_failure_cannot_retry_another_entry_point(tmp_path):
+    with (
+        patch("app.services.conformance._needs_file_api", return_value=True),
+        patch("app.services.conformance.subprocess.run") as run,
+    ):
+        run.return_value = CompletedProcess([], 2, "", "unrecognized arguments: --output")
+        result = run_conformance_check(tmp_path / "input.aasx", "aasx")
+
+    assert not result.passed and result.errors
+    run.assert_called_once()
+    assert run.call_args.args[0][1] == "-I"
+    assert run.call_args.kwargs["timeout"] == 90
 
 
 def test_run_conformance_check_failure_without_structured_output(tmp_path: Path):
@@ -154,9 +194,11 @@ def test_run_conformance_check_missing_cli(tmp_path: Path):
     artifact = tmp_path / "artifact.aasx"
     artifact.write_bytes(b"PK\x03\x04dummy")
 
-    with patch("app.services.conformance.subprocess.run", side_effect=FileNotFoundError()):
-        with pytest.raises(APIError) as exc_info:
-            run_conformance_check(artifact, "aasx")
+    with (
+        patch("app.services.conformance.subprocess.run", side_effect=FileNotFoundError()),
+        pytest.raises(APIError) as exc_info,
+    ):
+        run_conformance_check(artifact, "aasx")
 
     assert exc_info.value.code.value == "UPSTREAM_UNAVAILABLE"
 
@@ -165,12 +207,14 @@ def test_run_conformance_check_timeout(tmp_path: Path):
     artifact = tmp_path / "artifact.aasx"
     artifact.write_bytes(b"PK\x03\x04dummy")
 
-    with patch(
-        "app.services.conformance.subprocess.run",
-        side_effect=subprocess.TimeoutExpired(cmd="aas_test_engines", timeout=90),
+    with (
+        patch(
+            "app.services.conformance.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(cmd="aas_test_engines", timeout=90),
+        ),
+        pytest.raises(APIError) as exc_info,
     ):
-        with pytest.raises(APIError) as exc_info:
-            run_conformance_check(artifact, "aasx")
+        run_conformance_check(artifact, "aasx")
 
     assert exc_info.value.code.value == "UPSTREAM_UNAVAILABLE"
     assert exc_info.value.message == "Conformance check timed out"

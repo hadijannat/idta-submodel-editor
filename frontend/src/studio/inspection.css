@@ -114,8 +114,8 @@
   font-size: 19px;
   line-height: 1.35;
 }
-.receiptHeader h3:focus {
-  outline: 0;
+.receiptHeader h3:focus-visible {
+  outline-offset: 2px;
 }
 .receiptHeader p {
   font-size: 13px;
@@ -231,3 +231,18 @@
     min-width: 0;
   }
 }
+
+.quantityAgreement {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.quantityAgreement .check { align-items: flex-start; }
+.quantityAgreement button { justify-self: start; max-width: 100%; }
+.quantityAgreement ul { margin: 0; padding-inline-start: 1.3em; }
+.quantityAgreement p, .quantityScope { font-size: 13px; line-height: 1.55; }

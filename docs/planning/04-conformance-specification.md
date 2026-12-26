@@ -1,6 +1,42 @@
 # 4. Conformance Specification
 
-Status: draft for maintainer review.
+A [reproducible matrix](../reference/conformance.md) covers the pinned corpus.
+This document also describes proposed policies for future qualification.
+
+## What runs today
+
+The conformance job exercises all release lines with four versions in
+`backend/constraints-classic.txt`. The results page gives the commands.
+`backend/scripts/audit_classic.py` reads the pinned Git objects and verifies
+their digests. The FastAPI test client exercises the schema, validation,
+export and CLI check routes. A local fetcher supplies the verified bytes.
+
+The job compares a CSV baseline for each line and profile and a generated
+table. The CLI targets AAS 3.0. Its messages, including inherited messages
+and the 3.1 namespace limitation, are recorded separately from 3.1 SDK
+results. A new message warrants investigation. It cannot by itself establish
+the cause. A matched error is still a failure.
+
+The 3.1 comparison covers submitted values, local model reference prefixes,
+row counts, occurrence names, the selected shell and submodel, the original
+inventory of concept definitions and cross-format equality. Numeric lexical
+variants compare by exact decimal value. An omitted submodel kind means
+`Instance`. AASX additionally requires the stock BaSyx reader, exact part
+hashes, file types and package relationships. Standalone JSON has no embedded
+files. The test only checks submitted values and the retained model's local
+attachments for exact delivery. Comparing every inherited, unedited element
+and confirming business semantics still require separate review.
+
+A test fixture can acknowledge additional asset IDs, select the first competing
+concept definition or opt in to text for an untyped, empty Property list. The
+runner first checks that the server refuses an unresolved decision. Never
+transfer these decisions to customer data. A conflict still counts in the
+original concept comparison. The guide table runs independently, without
+those test approvals. Read-only and excluded alternatives are recorded.
+
+The job keeps both the previous small fixtures and the new audit. Review the
+complete JSON before updating fingerprints. Weekly refresh, public release
+badges, external issue filing and independent qualification are still proposals.
 
 ## Purpose
 
@@ -23,7 +59,7 @@ named ecosystem model. Neither table awards ecosystem certification.
 ## Corpus
 
 - Every published and deprecated entry of `admin-shell-io/submodel-templates`,
-  each at its newest release. Baseline: 66 published, 8 deprecated.
+  each at its newest release. The current snapshot contains 75 published and 9 deprecated lines.
 - The corpus is the pinned snapshot of ADR-005. The upstream commit is recorded
   in the result.
 - Template parts (for example battery passport parts 1 to 7) are separate rows.
@@ -70,7 +106,7 @@ The generator is deterministic: the same snapshot and seed give the same data.
 - Conformance to the template itself is covered by steps 5 and 8 and by the
   qualifier tests of requirement VAL-2.
 
-## Result classes
+## Proposed release classifications
 
 | Class | Meaning | Effect in CI |
 |---|---|---|
@@ -106,7 +142,7 @@ the list can only shrink.
 
 The `full` and `examples` profiles have no baseline.
 
-## Outputs
+## Proposed publication outputs
 
 1. `conformance.json`: one record per template and profile with every recorded
    field, the snapshot commit, the editor commit and the engine version.
@@ -119,7 +155,7 @@ The `full` and `examples` profiles have no baseline.
 3. A summary line for the README and a badge: templates passing out of total.
 4. For each `upstream-defect`, a text block ready to file as an upstream issue.
 
-## Where it runs
+## Proposed publication schedule
 
 | Trigger | Scope | Blocking |
 |---|---|---|
@@ -131,7 +167,7 @@ The `full` and `examples` profiles have no baseline.
 Baseline timings suggest the job is cheap: schema generation takes at most
 0.6 s per template and export about 50 ms.
 
-## Relation to existing files
+## Planned consolidation
 
 - `backend/scripts/audit_template_coverage.py` covers steps 1, 3, 4 and part of
   8. It is extended, not replaced, and gains steps 2, 5 to 7 and 9.

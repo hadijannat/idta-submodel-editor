@@ -32,12 +32,27 @@ def test_published_reference_is_current_and_links_each_release():
         )
     assert Counter(row[3] for row in rows) == {"Opens": 74, "Blocked": 1}
     assert [row[0] for row in rows if row[3] == "Blocked"] == ["| 02035-6"]
-    assert Counter(row[4] for row in rows) == {"Passed": 61, "Check": 14}
+    assert Counter(row[4] for row in rows) == {"Passed": 46, "Check": 29}
     assert Counter(row[5].removesuffix(" |") for row in rows) == {
-        "Passed": 19,
-        "Blocked": 52,
-        "N/A": 4,
+        "Passed": 21,
+        "Blocked": 40,
+        "N/A": 14,
     }
+    readme = (reference.TARGET.parents[2] / "README.md").read_text(encoding="utf-8")
+    classic = sum(row[4] == "Passed" for row in rows)
+    assert f"**{classic}** passed the classic editor checks" in readme
+    assert {row[0] for row in rows if row[0] in {"| 02062", "| 02076"} and row[4] == "Passed"} == {
+        "| 02062", "| 02076"
+    }
+    passed = sum(row[5] == "Passed |" for row in rows)
+    assert f"**{passed}** passed a separate buyer ZIP test" in readme
+    feature = (reference.TARGET.parents[1] / "features/supplier-studio.md").read_text(
+        encoding="utf-8"
+    )
+    common = sum(row[3:] == ["Opens", "Passed", "Passed |"] for row in rows)
+    assert f"{classic} passed the combined classic checks" in feature
+    assert f"{passed} could be delivered and reopened" in feature
+    assert f"intersection contains {common} published lines" in feature
 
 
 def test_guide_reproduction_checks_missing_and_stale_files(tmp_path, monkeypatch):

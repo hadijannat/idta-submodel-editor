@@ -18,6 +18,8 @@ export interface ElementFormData {
 
   // For SubmodelElementList
   items?: ElementFormData[];
+  /** Original row in the pinned source, independent of display order. */
+  sourceItem?: number | 'new';
   semanticIdListElement?: string | null;
 
   // For Range

@@ -37,6 +37,11 @@ class ComputeChangedPathsTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.module = load_module()
 
+    def test_managed_studio_profile_selects_the_web_rehearsal(self) -> None:
+        for path in ("deploy/studio/Dockerfile", "deploy/studio/requirements.lock", "deploy/studio/qa/lab.py"):
+            with self.subTest(path=path):
+                self.assertTrue(self.module.classify_changed_files([path])["backend"])
+
     def test_verifier_build_inputs_select_backend_checks(self) -> None:
         for path in ("pyproject.toml", "VERSION", "docs/reference/offline-inspection.md", "LICENSE.txt"):
             with self.subTest(path=path):

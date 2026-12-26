@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { filename } from './fileData';
 import { getPlan, rejectedSourceGuide, upload } from './api';
 import { saveJson } from './downloads';
-import { standalone } from './runtime';
+import { studioOnly } from './runtime';
 import { buyerFeedback } from './buyerRequest';
 import BuyerSummary from './BuyerSummary';
 import { restoreDraft } from './backup';
@@ -420,7 +420,7 @@ export function OpenDialog({
                   </button>
                 )
               ) : template || shells.length > 1 ? (
-                standalone ? (
+                studioOnly ? (
                   <button className="button primary" onClick={close}>
                     {t('Done', 'Fertig')}
                   </button>

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MPL-2.0
+# Optional top-level fragment for prometheus.yml. One private deployment.
+alerting:
+  alertmanagers:
+    - scheme: https
+      api_version: v2
+      follow_redirects: false
+      tls_config:
+        ca_file: /etc/studio/alert-ca.pem
+        cert_file: /etc/studio/alert-client.crt
+        key_file: /etc/studio/alert-client.key
+        min_version: TLS12
+      static_configs:
+        - targets: ["alerts.example.org:9093"]

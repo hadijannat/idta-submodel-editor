@@ -1,202 +1,228 @@
-/**
- * Hook for auto-saving form drafts and preventing data loss.
- *
- * Features:
- * - Auto-saves to localStorage every AUTO_SAVE_INTERVAL_MS when form is dirty
- * - beforeunload warning when navigating away with unsaved changes
- * - Draft recovery on page load
- */
+// SPDX-License-Identifier: MPL-2.0
+/** Recoverable Classic form values, scoped to one template and one release. */
 
-import { useEffect, useCallback, useRef } from 'react';
-import { UseFormReturn } from 'react-hook-form';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFormState, type UseFormReturn } from 'react-hook-form';
 import localforage from 'localforage';
 import type { SubmodelFormData } from '../types/aas-elements';
+import { newInstanceId } from '../utils/instance-id';
 
-/** Auto-save interval in milliseconds */
-const AUTO_SAVE_INTERVAL_MS = 30000; // 30 seconds
+const INTERVAL = 30_000;
+const LIFETIME = 7 * 24 * 60 * 60 * 1000;
 
-/** Maximum draft age in milliseconds before expiration */
-const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+interface Source {
+  templateName: string;
+  templateVersion?: string | null;
+  templateSha256?: string | null;
+}
 
-/** Draft storage key prefix */
-const DRAFT_KEY_PREFIX = 'draft:';
-
-interface DraftData {
+interface DraftData extends Source {
   data: SubmodelFormData;
   timestamp: number;
-  templateName: string;
-  templateVersion?: string | null;
-  templateSha256?: string | null;
+  revision?: string;
 }
 
-interface UseDraftAutoSaveOptions {
-  /** The template name (used as storage key) */
-  templateName: string;
-  /** Optional template version */
-  templateVersion?: string | null;
-  templateSha256?: string | null;
-  /** Whether auto-save is enabled */
-  enabled?: boolean;
+interface Options extends Source {
+  enabled: boolean;
+  onRecover: (data: SubmodelFormData) => void;
 }
 
-interface UseDraftAutoSaveReturn {
-  /** Check if a draft exists */
-  hasDraft: () => Promise<boolean>;
-  /** Load draft data */
-  loadDraft: () => Promise<DraftData | null>;
-  /** Clear saved draft */
-  clearDraft: () => Promise<void>;
-  /** Manually save draft */
-  saveDraft: () => Promise<void>;
-  /** Get draft age in human-readable format */
-  getDraftAge: (timestamp: number) => string;
+export interface DraftInfo {
+  pending: boolean;
+  compatible: boolean;
+  timestamp?: number;
+  message?: string;
+  busy: boolean;
+  dirty: boolean;
 }
 
-/**
- * Generate storage key for draft.
- */
+interface Session {
+  scope: string;
+  ready: boolean;
+  pending: boolean;
+  busy: boolean;
+  saved: DraftData | null;
+  edits: number;
+  persisted: number;
+}
+
 export function getDraftKey(templateName: string, templateVersion?: string | null): string {
-  const versionSuffix = templateVersion ? `@${templateVersion}` : '';
-  return `${DRAFT_KEY_PREFIX}${templateName}${versionSuffix}`;
+  return 'draft:' + templateName + (templateVersion ? '@' + templateVersion : '');
 }
 
-/**
- * Format draft age for display.
- */
-function formatDraftAge(timestamp: number): string {
-  const ageMs = Date.now() - timestamp;
-  const minutes = Math.floor(ageMs / 60000);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-
-  if (days > 0) return `${days} day${days > 1 ? 's' : ''} ago`;
-  if (hours > 0) return `${hours} hour${hours > 1 ? 's' : ''} ago`;
-  if (minutes > 0) return `${minutes} minute${minutes > 1 ? 's' : ''} ago`;
-  return 'just now';
+function valuesOnly(values: SubmodelFormData): SubmodelFormData {
+  // File handles and base64 submissions never belong to an autosave or restore.
+  return structuredClone({
+    elements: values.elements,
+    ...(values.metadata ? { metadata: values.metadata } : {}),
+  });
 }
 
-/**
- * Hook for auto-saving form drafts and preventing data loss.
- */
-export function useDraftAutoSave(
-  form: UseFormReturn<SubmodelFormData>,
-  options: UseDraftAutoSaveOptions
-): UseDraftAutoSaveReturn {
-  const { templateName, templateVersion, templateSha256, enabled = true } = options;
-  const draftKey = getDraftKey(templateName, templateVersion);
-  const lastSaveRef = useRef<number>(0);
+function compatible(draft: DraftData | null, source: Source) {
+  return !!draft && !!draft.data?.elements && typeof draft.data.elements === 'object' &&
+    !Array.isArray(draft.data.elements) && draft.templateName === source.templateName &&
+    (draft.templateVersion ?? null) === (source.templateVersion ?? null) &&
+    !!source.templateSha256 && draft.templateSha256 === source.templateSha256;
+}
 
-  // Save draft to storage
-  const saveDraft = useCallback(async () => {
-    if (!enabled || !templateName) return;
+function identity(record: DraftData | null) {
+  // Legacy saves predate revision identifiers.
+  return record?.revision ?? JSON.stringify(record);
+}
 
-    const data = form.getValues();
-    const draft: DraftData = {
-      data,
-      timestamp: Date.now(),
-      templateName,
-      templateVersion,
-      templateSha256,
-    };
+async function exclusive<T>(key: string, run: () => Promise<T>): Promise<T> {
+  // Web Locks serialize read/check/write across same-origin tabs where available.
+  // Else compare the observed revision immediately before every change.
+  return navigator.locks ? navigator.locks.request('classic:' + key, run) : run();
+}
 
+export function useDraftAutoSave(form: UseFormReturn<SubmodelFormData>, options: Options) {
+  const { templateName, templateVersion, templateSha256, enabled, onRecover } = options;
+  const key = getDraftKey(templateName, templateVersion);
+  const scope = JSON.stringify([key, templateSha256, enabled]);
+  const active = useRef<Session | null>(null);
+  const [view, setView] = useState<(DraftInfo & { scope: string }) | null>(null);
+  // Subscribe during render. Reading an unsubscribed formState from a later
+  // timer misses the first edit and can leave the recovery store empty.
+  const { isDirty } = useFormState({ control: form.control });
+
+  const show = useCallback((session: Session, message?: string) => {
+    if (active.current !== session) return;
+    setView({
+      scope: session.scope,
+      pending: session.pending,
+      timestamp: session.saved?.timestamp,
+      compatible: compatible(session.saved, { templateName, templateVersion, templateSha256 }),
+      busy: session.busy,
+      dirty: session.edits !== session.persisted,
+      message,
+    });
+  }, [templateName, templateVersion, templateSha256]);
+
+  const perform = useCallback(async (action: 'open' | 'save' | 'recover' | 'discard') => {
+    const session = active.current;
+    if (!session || session.scope !== scope || session.busy) return false;
+    if (action !== 'open' && !session.ready) return false;
+    if (action === 'save' && (session.pending || session.edits === session.persisted)) return false;
+    const startingEdit = session.edits;
+    session.busy = true;
+    let message: string | undefined;
+    if (action !== 'open') show(session);
     try {
-      await localforage.setItem(draftKey, draft);
-      lastSaveRef.current = Date.now();
-    } catch (err) {
-      console.warn('Failed to save draft:', err);
-    }
-  }, [enabled, templateName, templateVersion, templateSha256, draftKey, form]);
-
-  // Check if draft exists
-  const hasDraft = useCallback(async (): Promise<boolean> => {
-    try {
-      const draft = await localforage.getItem<DraftData>(draftKey);
-      if (!draft) return false;
-
-      // Check if draft is expired
-      if (Date.now() - draft.timestamp > DRAFT_MAX_AGE_MS) {
-        await localforage.removeItem(draftKey);
-        return false;
-      }
-
-      return true;
+      return await exclusive(key, async () => {
+        let saved = await localforage.getItem<DraftData>(key);
+        if (active.current !== session) return false;
+        if (action === 'open') {
+          if (saved && Date.now() - saved.timestamp > LIFETIME) {
+            await localforage.removeItem(key);
+            saved = null;
+          }
+          session.ready = true;
+          session.saved = saved;
+          session.pending = !!saved;
+          return true;
+        }
+        if (identity(session.saved) !== identity(saved)) {
+          session.saved = saved;
+          session.pending = true;
+          message = 'Another tab changed the saved copy. Review it before continuing.';
+          return false;
+        }
+        if (action === 'discard') {
+          if (saved) await localforage.removeItem(key);
+          session.saved = null;
+          session.pending = false;
+          return true;
+        }
+        if (action === 'recover') {
+          if (!saved || !compatible(saved, { templateName, templateVersion, templateSha256 })) {
+            message = 'Choose the exact source template before restoring this copy.';
+            return false;
+          }
+          if (session.edits !== startingEdit) {
+            message = 'The form changed. Review your edits before restoring.';
+            return false;
+          }
+          onRecover(valuesOnly(saved.data));
+          session.persisted = session.edits;
+          session.pending = false;
+          // Keep the recovery copy until its next successful save or explicit deletion.
+          return true;
+        }
+        const edited = session.edits;
+        const next: DraftData = {
+          templateName, templateVersion, templateSha256, timestamp: Date.now(),
+          revision: newInstanceId(), data: valuesOnly(form.getValues()),
+        };
+        await localforage.setItem(key, next);
+        session.saved = next;
+        session.persisted = edited;
+        return true;
+      });
     } catch {
+      message = 'Browser storage is unavailable or full. Keep this page open and export your work.';
       return false;
+    } finally {
+      session.busy = false;
+      show(session, message);
     }
-  }, [draftKey]);
+  }, [scope, key, form, templateName, templateVersion, templateSha256, onRecover, show]);
 
-  // Load draft data
-  const loadDraft = useCallback(async (): Promise<DraftData | null> => {
-    try {
-      const draft = await localforage.getItem<DraftData>(draftKey);
-      if (!draft) return null;
-
-      // Check if draft is expired
-      if (Date.now() - draft.timestamp > DRAFT_MAX_AGE_MS) {
-        await localforage.removeItem(draftKey);
-        return null;
-      }
-
-      return draft;
-    } catch {
-      return null;
-    }
-  }, [draftKey]);
-
-  // Clear saved draft
-  const clearDraft = useCallback(async (): Promise<void> => {
-    try {
-      await localforage.removeItem(draftKey);
-    } catch (err) {
-      console.warn('Failed to clear draft:', err);
-    }
-  }, [draftKey]);
-
-  // Get draft age in human-readable format
-  const getDraftAge = useCallback((timestamp: number): string => {
-    return formatDraftAge(timestamp);
-  }, []);
-
-  // Auto-save effect
   useEffect(() => {
     if (!enabled) return;
-
-    const interval = setInterval(() => {
-      const { isDirty } = form.formState;
-      if (isDirty) {
-        saveDraft();
+    const session: Session = {
+      scope, ready: false, pending: false, busy: false, saved: null, edits: 0, persisted: 0,
+    };
+    active.current = session;
+    void perform('open');
+    const subscription = form.watch((_, change) => {
+      // Reset and schema activation are not user edits. A change back to the
+      // original value still needs to update a previously persisted revision.
+      if (!change.name) return;
+      session.edits++;
+      if (session.edits === session.persisted + 1 && session.ready) {
+        setView(old => old && old.scope === scope ? { ...old, dirty: true } : old);
       }
-    }, AUTO_SAVE_INTERVAL_MS);
+    });
+    const timer = window.setInterval(() => { void perform('save'); }, INTERVAL);
+    return () => {
+      active.current = null;
+      subscription.unsubscribe();
+      window.clearInterval(timer);
+    };
+  }, [enabled, scope, form, perform]);
 
-    return () => clearInterval(interval);
-  }, [enabled, form, saveDraft]);
-
-  // Navigation guard effect (beforeunload)
-  // Note: We depend on `form` (stable reference) not `form.formState` (changing proxy)
-  // to avoid unnecessary re-registrations. isDirty is read inside the handler.
   useEffect(() => {
-    if (!enabled) return;
-
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      // Read isDirty inside handler to get current value without effect dependency
-      if (form.formState.isDirty) {
-        e.preventDefault();
-        // Modern browsers require returnValue to be set
-        e.returnValue = '';
-        return '';
+    if (!enabled || !isDirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      const session = active.current;
+      if (session && session.edits !== session.persisted) {
+        event.preventDefault();
+        event.returnValue = '';
       }
     };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [enabled, isDirty]);
 
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [enabled, form]);
+  function downloadDraft() {
+    const saved = active.current?.saved;
+    if (!saved?.data?.elements || active.current?.scope !== scope) return;
+    const data = JSON.stringify({ ...saved, data: valuesOnly(saved.data) }, null, 2);
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'classic-draft.json';
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   return {
-    hasDraft,
-    loadDraft,
-    clearDraft,
-    saveDraft,
-    getDraftAge,
+    draftInfo: enabled && view?.scope === scope ? view : null,
+    saveDraft: () => perform(active.current?.ready ? 'save' : 'open'),
+    recoverDraft: () => perform('recover'),
+    dismissDraft: () => perform('discard'),
+    downloadDraft,
   };
 }
 

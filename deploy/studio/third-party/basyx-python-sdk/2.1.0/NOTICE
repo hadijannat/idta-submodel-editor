@@ -1,0 +1,15 @@
+Eclipse BaSyx Python SDK
+========================
+
+Copyright 2019-2024 the Eclipse BaSyx Authors.
+
+The Eclipse BaSyx Python SDK was started as a Python implementation of the Industry 4.0 Asset Administration Shell
+under the name of PyI40AAS at the Chair of Process Control Engineering, RWTH Aachen University
+(https://www.plt.rwth-aachen.de/) as a part of the project "BaSys 4.2", funded by the German Federal Ministry
+of Education and Research (BMBF), grant number 01IS19022.
+
+
+Declared Project License
+------------------------
+The artifacts of this project are made available under the terms of the MIT License.
+Please refer to the LICENSE file for more information.

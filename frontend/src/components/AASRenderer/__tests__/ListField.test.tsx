@@ -94,3 +94,41 @@ describe('ListField', () => {
     });
   });
 });
+
+describe('list row identity', () => {
+  const vendor = { ...blobTemplate, idShort: 'Vendor', modelType: 'Property' as const };
+  const product = { ...vendor, idShort: 'Product' };
+  const definition = { ...listSchema, items: [vendor, product], itemTemplate: vendor };
+
+  it('keeps the original definition when moving, removing and adding legacy rows', () => {
+    const Harness = () => {
+      const form = useForm({
+        defaultValues: { items: { items: [{ value: 'A' }, { value: '007' }] } },
+      });
+      return (
+        <FormProvider {...form}>
+          <ListField
+            path="items" schema={definition} depth={0}
+            renderItem={(path, _index, schema) => (
+              <span data-testid="data">{schema.idShort} {path}</span>
+            )}
+          />
+          <output data-testid="rows">{JSON.stringify(form.watch('items.items'))}</output>
+        </FormProvider>
+      );
+    };
+    render(<Harness />);
+    const rows = () => JSON.parse(screen.getByTestId('rows').textContent ?? '[]');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    expect(rows()).toEqual([{ sourceItem: 1, value: '007' }, { sourceItem: 0, value: 'A' }]);
+    expect(screen.getAllByTestId('data')[0]).toHaveTextContent('Product items.items.0');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove item' })[1]);
+    expect(rows()).toEqual([{ sourceItem: 1, value: '007' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+    expect(rows()[1]).toMatchObject({ sourceItem: 'new', value: '' });
+    expect(screen.getAllByTestId('data')[1]).toHaveTextContent('Vendor');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move up' })[1]);
+    expect(rows().map((row: { sourceItem: number | 'new' }) => row.sourceItem)).toEqual(['new', 1]);
+    expect(screen.getAllByTestId('data')[1]).toHaveTextContent('Product items.items.1');
+  });
+});

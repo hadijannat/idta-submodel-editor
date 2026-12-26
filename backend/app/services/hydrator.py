@@ -8,11 +8,12 @@ preserving all metadata (Qualifiers, EmbeddedDataSpecifications) that
 the UI didn't render.
 """
 
+import base64
+import hashlib
 import copy
 import json
 import logging
 import re
-import base64
 import uuid
 from decimal import Decimal
 from importlib import import_module
@@ -21,9 +22,21 @@ from pathlib import Path
 from typing import Any, Literal
 
 from basyx.aas import model
-from basyx.aas.adapter import aasx, json as aas_json
+from basyx.aas.adapter import aasx
+from basyx.aas.adapter import json as aas_json
 
-from app.services.template_profiles import identify_template
+from app.config import get_settings
+from app.services.classic_files import (
+    PackageFileError,
+    check_package_files,
+    local_parts,
+    require_local_files,
+)
+from app.services.classic_uploads import add_attachments
+from app.services.classic_xml import XmlExportError, check_xml_output
+from app.services.instance_identity import apply_instance_identity
+from app.services.instance_identity import requested as identity_requested
+from app.services.list_items import list_sources
 from app.services.occurrences import (
     additional_occurrences,
     is_repeatable,
@@ -31,14 +44,21 @@ from app.services.occurrences import (
     occurrence_id_shorts,
 )
 from app.services.parser import ParserService
-from app.services.submodel_elements import iterate_all_elements
-from app.services.submodel_identity import first_shell, primary_submodel, set_submodel_id
-from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
-from app.utils.aasx_reader import SafeAASXReader
-from app.utils.aasx_writer import ConformantAASXWriter
-from app.utils.exact_numbers import exact_integer, exact_number
-from app.config import get_settings
 from app.services.pcf.activity_list import ensure_activity_list_in_submodel
+from app.services.submodel_elements import iterate_all_elements
+from app.services.submodel_identity import (
+    check_list_targets,
+    first_shell,
+    list_targets,
+    primary_submodel,
+    set_submodel_id,
+)
+from app.services.template_profiles import identify_template
+from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
+from app.utils.aasx_reader import SafeAASXReader, specialize_text_list
+from app.utils.aasx_writer import ConformantAASXWriter
+from app.utils.concept_inventory import ConceptInventory
+from app.utils.exact_numbers import exact_integer, exact_number
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +145,8 @@ class HydratorService:
         template_aasx_bytes: bytes,
         form_data: dict[str, Any],
         output_kind: OutputKind | None = None,
+        *,
+        write_json: bool = True,
     ) -> bytes:
         """
         Hydrate a submodel template with form data.
@@ -134,6 +156,7 @@ class HydratorService:
             form_data: Form data with structure matching UI schema
             output_kind: ``"instance"`` or ``"template"``; defaults to the
                 ``EXPORT_SUBMODEL_KIND`` setting
+            write_json: Select JSON (default) or checked AAS 3.1 XML inside AASX.
 
         Returns:
             Hydrated AASX file as bytes
@@ -141,7 +164,13 @@ class HydratorService:
         object_store, file_store = self.hydrate_to_stores(
             template_aasx_bytes, form_data, output_kind
         )
-        return self.serialize_stores_to_aasx(object_store, file_store)
+        return self.serialize_stores_to_aasx(
+            object_store,
+            file_store,
+            write_json=write_json,
+            template=(output_kind or getattr(get_settings(), "export_submodel_kind", "instance"))
+            == "template",
+        )
 
     def hydrate_to_stores(
         self,
@@ -173,6 +202,18 @@ class HydratorService:
         # Load the template
         with SafeAASXReader(BytesIO(template_aasx_bytes)) as reader:
             reader.read_into(object_store, file_store)
+            if reader.incomplete:
+                raise ValueError(
+                    "The source contains unreadable elements or shortened names. "
+                    "Repair the source before exporting."
+                )
+            if reader.text_proposals and (form_data.get("metadata") or {}).get(
+                "acceptTextListsFor"
+            ) != hashlib.sha256(template_aasx_bytes).hexdigest():
+                raise ValueError(
+                    "Review the proposed text type for the empty Property lists in this source."
+                )
+            inventory = ConceptInventory(reader.original_concepts, object_store)
 
         # Find the submodel
         aas_obj = first_shell(object_store)
@@ -188,7 +229,18 @@ class HydratorService:
 
         # Hydrate the submodel elements
         elements_data = form_data.get("elements", {})
+        original_targets = list_targets(object_store, submodel)
         self._hydrate_elements(submodel.submodel_element, elements_data)
+        check_list_targets(original_targets, object_store, submodel)
+
+        settings = get_settings()
+        if output_kind is None:
+            output_kind = getattr(settings, "export_submodel_kind", "instance")
+        metadata = form_data.get("metadata")
+        if metadata and identity_requested(metadata):
+            if output_kind == "template":
+                raise ValueError("Explicit instance identities require instance export mode.")
+            apply_instance_identity(object_store, submodel, metadata)
 
         # Apply the rename last so echoed form values cannot put a reference
         # back on the template ID after it was rewritten.
@@ -198,15 +250,18 @@ class HydratorService:
             form_data.get("metadata"),
         )
 
-        settings = get_settings()
-        if output_kind is None:
-            output_kind = getattr(settings, "export_submodel_kind", "instance")
         if output_kind != "template":
             self._finalize_instance(object_store, submodel, template_submodel_id)
 
-        # A generated instance ID can free a template ID for a concept.
+        inventory.apply(
+            object_store, (metadata or {}).get("conceptSelections"), exporting=True
+        )
+        # Source definitions always take precedence over a local catalogue.
         if settings.semantic_embed_concept_descriptions:
             self._embed_concept_descriptions(object_store, submodel)
+
+        if form_data.get("attachments"):
+            add_attachments(object_store, file_store, form_data["attachments"])
 
         return object_store, file_store, submodel
 
@@ -257,16 +312,37 @@ class HydratorService:
         self,
         object_store: model.DictObjectStore[model.Identifiable],
         file_store: aasx.DictSupplementaryFileContainer,
+        *,
+        write_json: bool = True,
+        template: bool = False,
     ) -> bytes:
         """Serialize hydrated stores to AASX bytes."""
+        require_local_files(object_store, file_store)
         # write_aas follows shell links and can drop other submodels and
         # concept descriptions. Serialize the same complete store as JSON.
         output = BytesIO()
-        with _ExportAASXWriter(output) as writer:
-            writer.write_all_aas_objects(
-                "/aasx/data.json", object_store, file_store, write_json=True
+        try:
+            with _ExportAASXWriter(output) as writer:
+                writer.write_all_aas_objects(
+                    "/aasx/data.json" if write_json else "/aasx/data.xml",
+                    object_store,
+                    file_store,
+                    write_json=write_json,
+                )
+        except (KeyError, ValueError, UnicodeError) as exc:
+            if write_json:
+                raise
+            raise XmlExportError(
+                "The XML writer could not preserve this model. Check local files and text values."
+            ) from exc
+        result = output.getvalue()
+        if not write_json:
+            check_xml_output(
+                result, self.serialize_stores_to_json(object_store), object_store, file_store
             )
-        return output.getvalue()
+        elif local_parts(object_store):
+            check_package_files(result, object_store, file_store, template=template)
+        return result
 
     def serialize_stores_to_json(
         self,
@@ -295,6 +371,8 @@ class HydratorService:
         Returns:
             Hydrated submodel as JSON string
         """
+        if form_data.get("attachments"):
+            raise PackageFileError("Use AASX to include attachments.")
         object_store, _ = self.hydrate_to_stores(
             template_aasx_bytes, form_data, output_kind
         )
@@ -431,7 +509,6 @@ class HydratorService:
             pristine = None
             if occurrences:
                 pristine = self._clone_element(element)
-                self._clear_values(pristine)
 
             self._hydrate_single_element(element, value_data)
 
@@ -442,7 +519,7 @@ class HydratorService:
                 occurrence = self._clone_element(pristine)
                 occurrence.id_short = name
                 taken.add(name)
-                self._hydrate_single_element(occurrence, occurrence_data)
+                self._fill_new_copy(occurrence, occurrence_data)
                 ordered.append(occurrence)
                 added = True
 
@@ -659,6 +736,9 @@ class HydratorService:
             return
 
         existing_items = list(element.value)
+        sources = list_sources(items_data, len(existing_items))
+        if items_data and not existing_items:
+            specialize_text_list(element)
 
         # Clear and rebuild the list
         element.value.clear()
@@ -669,15 +749,13 @@ class HydratorService:
         # re-added), and its values are blanked so that a new item never
         # inherits the template's example values.
         template_item: model.SubmodelElement | None = None
-        if existing_items and len(items_data) > len(existing_items):
+        if existing_items and None in sources:
             template_item = self._clone_element(existing_items[0])
             self._ensure_list_item_id_short(template_item)
-            self._clear_values(template_item)
 
-        for idx, item_data in enumerate(items_data):
-            if idx < len(existing_items):
-                # Update existing item
-                item = existing_items[idx]
+        for idx, (item_data, source) in enumerate(zip(items_data, sources)):
+            if source is not None:
+                item = existing_items[source]
                 self._hydrate_single_element(item, item_data)
                 self._ensure_list_item_id_short(item)
                 element.value.add(item)
@@ -691,9 +769,14 @@ class HydratorService:
                     new_item = self._create_list_item(element, idx)
 
                 if new_item is None:
-                    continue
+                    raise ValueError(
+                        f"Cannot construct row {idx + 1} of list {element.id_short}."
+                    )
 
-                self._hydrate_single_element(new_item, item_data)
+                if template_item is None:
+                    self._hydrate_single_element(new_item, item_data)
+                else:
+                    self._fill_new_copy(new_item, item_data)
                 self._ensure_list_item_id_short(new_item)
                 element.value.add(new_item)
 
@@ -1077,6 +1160,26 @@ class HydratorService:
         finally:
             element.parent = parent
 
+    def _fill_new_copy(self, element: model.SubmodelElement, data: dict[str, Any]) -> None:
+        """Reuse the template key paths on repeated items, never their unedited values.
+
+        The original reference object is only a shape for _build_reference.
+        That method always creates a new object for a submitted value, even
+        when the last key is unchanged. Omitted values remain empty.
+        """
+        reference_shapes = [
+            (child, child.value)
+            for child in iterate_all_elements([element])
+            if isinstance(child, model.ReferenceElement) and child.value is not None
+        ]
+        self._clear_values(element)
+        for child, shape in reference_shapes:
+            child.value = shape
+        self._hydrate_single_element(element, data)
+        for child, shape in reference_shapes:
+            if child.value is shape:
+                child.value = None
+
     def _clear_values(self, element: model.SubmodelElement) -> None:
         """Remove the values of an element and of everything nested in it."""
         if isinstance(element, (model.Property, model.MultiLanguageProperty)):
@@ -1124,8 +1227,9 @@ class PDFExportService:
             PDF file as bytes
         """
         try:
-            from jinja2 import Environment, FileSystemLoader
             import inspect
+
+            from jinja2 import Environment, FileSystemLoader
 
             weasyprint: Any = import_module("weasyprint")
             pydyf: Any = import_module("pydyf")

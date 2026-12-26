@@ -50,6 +50,7 @@ nav:
       - Exchange with a Buyer: features/supplier-exchange.md
   - Reference:
       - Guided IDTA templates: reference/studio-guides.md
+      - Classic export checks: reference/conformance.md
       - Configuration: reference/configuration.md
       - Operate the Exchange: reference/exchange-operations.md
       - Run the Exchange Worker: reference/exchange-worker.md
@@ -61,6 +62,11 @@ nav:
       - Licensing and distribution: reference/licensing.md
       - Offline buyer inspection: reference/offline-inspection.md
       - Catena-X part type: reference/catena-x-part-type.md
+      - Managed Supplier Studio: reference/managed-studio.md
+      - Studio support and incidents: reference/studio-support.md
+      - Private Studio monitoring: reference/studio-monitoring.md
+      - Private Studio candidate: reference/studio-candidate.md
+      - Offline buyer kit: reference/buyer-kit.md
       - Releasing: reference/releasing.md
       - Review Playbook: reference/review-playbook.md
   - Planning:
@@ -75,6 +81,10 @@ nav:
       - Dataspace Qualification: planning/08-dataspace-qualification.md
       - Implementation and Qualification Evidence: planning/09-qualification-evidence.md
       - ECLASS and IEC CDD Qualification: planning/10-dictionary-qualification.md
+      - Phase A Web Handoff: planning/11-phase-a.md
+      - First Use and Accessibility: planning/12-user-trial.md
+      - Signed File Receipts: planning/14-file-receipts.md
+      - Site Evidence Review: planning/13-site-review.md
 
 markdown_extensions:
   - pymdownx.highlight:

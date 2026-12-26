@@ -78,6 +78,13 @@ class FormatHintSchema(BaseModel):
     source: str = "description"
 
 
+class ReferenceTargetSchema(BaseModel):
+    """Fixed path preceding an editable reference key."""
+
+    kind: Literal["list-index", "id-short", "fragment"]
+    prefix: list[str]
+
+
 class ElementSchema(BaseModel):
     """
     Schema for a SubmodelElement.
@@ -148,6 +155,8 @@ class ElementSchema(BaseModel):
     constraints: ConstraintSchema | None = None
     unit: str | None = None
     valueId: str | None = None
+
+    referenceTargets: dict[str, ReferenceTargetSchema] | None = None
 
     # Collection-specific fields
     elements: list["ElementSchema"] | None = None
@@ -306,6 +315,14 @@ class TemplateValidationProfile(BaseModel):
     sha256: str
 
 
+class PackageFileIssue(BaseModel):
+    """A missing or inconsistent file in the source package."""
+
+    path: str
+    expectedTypes: list[str]
+    storedType: str | None
+
+
 class SubmodelUISchema(BaseModel):
     """
     Complete UI schema for a Submodel.
@@ -314,6 +331,10 @@ class SubmodelUISchema(BaseModel):
     """
 
     aas: AASMetadataSchema | None = None
+    instanceIdentity: bool = False
+    incompleteSource: bool = False
+    textListProposals: dict[str, int] = Field(default_factory=dict)
+    conceptChoices: list[dict[str, Any]] = Field(default_factory=list)
     templateName: str | None = None
     templatePath: str | None = None
     templateSha256: str | None = None
@@ -331,6 +352,7 @@ class SubmodelUISchema(BaseModel):
     administration: AdministrationSchema | None = None
     elements: list[ElementSchema]
     supplementaryFiles: list[str] = Field(default_factory=list)
+    fileIssues: list[PackageFileIssue] = Field(default_factory=list)
     pcfActivityListInjected: bool | None = None
     readWarnings: list[str] = Field(
         default_factory=list,

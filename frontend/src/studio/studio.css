@@ -156,7 +156,7 @@ h3 {
   overflow-wrap: anywhere;
 }
 :focus-visible {
-  outline: 3px solid #0b81795c;
+  outline: 3px solid var(--teal-dark);
   outline-offset: 3px;
 }
 ::selection {
@@ -713,6 +713,33 @@ h3 {
   border-color: #f5e5bf;
   color: var(--amber);
 }
+.productShortcuts {
+  position: fixed;
+  inset: 12px auto auto 12px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px;
+  z-index: 20;
+  overflow: auto;
+  background: var(--paper);
+  border: 1px solid var(--teal-dark);
+  border-radius: 12px;
+  box-shadow: 0 4px 24px #172f3933;
+}
+.productShortcuts:not(:focus-within) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.productShortcuts .button {
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  min-height: 40px;
+  scroll-margin: 10px;
+}
 .editor .pageHeading {
   margin: 16px 0 22px;
 }
@@ -893,8 +920,8 @@ select:focus,
 textarea:focus,
 .search:focus-within {
   outline: 0;
-  border-color: #168e7d;
-  box-shadow: 0 0 0 3px #168e7d1a;
+  border-color: var(--teal-dark);
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--teal-dark);
 }
 input::placeholder {
   color: #7b909a;
@@ -2713,6 +2740,15 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
   }
 }
 @media (max-width: 400px) {
+  /* Leave the labelled home action in place when a product adds more controls. */
+  .topInner:has(.reviewTop) .brand {
+    min-width: 32px;
+    min-height: 36px;
+    justify-content: center;
+  }
+  .topInner:has(.reviewTop) .brand span {
+    display: none;
+  }
   .topInner .fullLink {
     padding: 5px 7px;
     font-size: 11px;
@@ -3118,5 +3154,32 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
   .reviewFacts .inspectRefs {
     margin-inline-start: 0;
     display: flex;
+  }
+}
+
+@media (max-width: 470px) {
+  .topInner .locale .icon {
+    display: block;
+  }
+  .topInner .locale {
+    min-width: 32px;
+    gap: 0;
+  }
+  .topInner .locale span {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible,
+  input:not([type='checkbox'], [type='radio'], [type='file']):focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  .search:focus-within {
+    outline: 2px solid Highlight;
+  }
+  .productShortcuts {
+    background: Canvas;
+    border-color: CanvasText;
   }
 }

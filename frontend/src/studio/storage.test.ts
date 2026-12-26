@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  compareSavedDrafts,
   createWriteQueue,
   defaults,
   mergePreferences,
@@ -10,6 +11,36 @@ import type { Draft } from './types';
 import { draft } from '../../tests/studioFixtures';
 
 const edit = (rev: number, id = 'pump') => ({ ...draft(id), rev });
+
+describe('reloading a catalogue', () => {
+  const product = (row: number, sha256 = 'a', updated = 1): Draft => ({
+    ...draft(String(102 - row)),
+    sourceRow: { name: 'catalogue.csv', sha256, row, columns: [], cells: [] },
+    updated,
+  });
+
+  it('preserves all 100 spreadsheet rows after a transaction, across primary-key order', () => {
+    const rows = Array.from({ length: 100 }, (_, i) => product(i + 2));
+    const byKey = [...rows].sort((a, b) => a.id.localeCompare(b.id));
+    expect(byKey).not.toEqual(rows);
+    expect(byKey.sort(compareSavedDrafts)).toEqual(rows);
+  });
+
+  it('keeps later edits first and does not interleave different spreadsheets on ties', () => {
+    const recent = product(6, 'a', 2);
+    const plain = draft('manual');
+    const a2 = product(2);
+    const a4 = product(4);
+    const b3 = product(3, 'b');
+    expect([a4, b3, plain, a2, recent].sort(compareSavedDrafts)).toEqual([
+      recent,
+      plain,
+      a2,
+      a4,
+      b3,
+    ]);
+  });
+});
 
 describe('draft write queue', () => {
   it('coalesces slow consecutive saves and checks the revision before the first pending edit', async () => {

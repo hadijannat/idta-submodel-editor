@@ -1,0 +1,116 @@
+# Verify a buyer kit offline
+
+Use a kit when the recipient needs the
+[inspection command](offline-inspection.md) without the managed web image.
+One kit covers one release, operating system, CPU architecture and CPython
+minor version. Only format 3 [private candidates](studio-candidate.md)
+provide the signed dependency pins and supplemental notices used here.
+Keep previous approved versions available in separate directories for rollback.
+
+## Agree on trust and review
+
+The release lead verifies the complete private candidate and confirms the
+distribution terms. A recipient obtains the following **independently of
+the kit** through an approved channel.
+
+* The exact version, full commit SHA and web image platform of the release.
+  The latter can differ from the buyer's computer.
+* The expected signing principal and the approved OpenSSH allowed signers
+  file for the `idta-smt-studio-candidate` namespace.
+* Reviewed verification code from the same commit, in its repository layout.
+  Use the trusted checkout to run these commands. Do not execute code
+  supplied inside a transfer.
+* The approved SHA-256 of `inventory.json` for this buyer platform. Wait
+  for the reviewer to approve it after preparation.
+
+The original release signature binds the verifier wheel, release record,
+universal dependency lock and supplemental notices. The separate inventory
+digest identifies the **selected** wheels and notices. A digest sent only
+next to those files cannot establish the reviewer's decision.
+
+## Assemble the files
+
+Download the dependencies on a connected build machine matching the intended
+buyer. Use a fresh, empty wheel directory. Keep the approved source and
+release immutable throughout preparation.
+
+```sh
+python -m pip download --only-binary=:all: --require-hashes \
+  --dest "$WHEELS" -r deploy/studio/buyer.lock
+```
+
+On the trusted release machine, provide the full verified candidate, the
+download directory and a new kit path. Use the actual target, for example
+`linux/amd64/cp314`, `linux/arm64/cp314` or `macos/arm64/cp311`.
+The identifiers describe the recipient environment. The destination check
+still has to establish actual wheel compatibility.
+
+```sh
+python3 deploy/studio/buyer_kit.py prepare \
+  --source "$BUNDLE" --dependencies "$WHEELS" --output "$KIT" \
+  --target "$BUYER_TARGET" --version "$VERSION" --commit "$COMMIT" \
+  --image-platform "$PLATFORM" --signers "$APPROVED_SIGNERS" \
+  --identity "$APPROVED_PRINCIPAL"
+```
+
+The command verifies the complete candidate. It then copies only the
+release checksum list and signature, release record, verifier and selected
+dependency wheels, locks, notices and inventory. All dependency hashes must
+come from their own release pins. Built packages only, one wheel per name.
+The filename tags must equal the tags in each wheel. A dependency requiring
+a direct URL is refused. Repeating preparation for the same platform with
+the same files yields the same inventory.
+
+Review the exact wheel and notice hashes, any licence declarations and the
+concatenated notices. The BaSyx 2.1.0 wheel needs the supplement in
+`buyer-notices.txt`. A missing licence expression or the presence of a notice
+does not determine distribution rights. Record the review and the printed
+`inventorySha256`. Keep that decision outside the kit.
+
+## Receive and install
+
+Use a new private environment on an approved, disconnected computer with
+OpenSSH signature support, a local account recognised by the operating system, 64-bit CPython and pip with
+[installation reports](https://pip.pypa.io/en/stable/reference/installation-report/).
+Use the approved inventory digest in `$BUYER_INVENTORY`. Mount the verified
+transfer read-only in a dedicated location. Protect the trusted checkout,
+signers file and interpreter from other writers.
+
+```sh
+python3 -m venv "$VERIFIER"
+buyer="$VERIFIER/bin/python"
+"$buyer" deploy/studio/buyer_kit.py verify "$KIT" \
+  --inventory-sha256 "$BUYER_INVENTORY" \
+  --version "$VERSION" --commit "$COMMIT" --image-platform "$PLATFORM" \
+  --signers "$APPROVED_SIGNERS" --identity "$APPROVED_PRINCIPAL"
+```
+
+Stop on any nonzero exit. The command checks the original signature,
+the expected release, the local platform, every transfer file and a
+[pip dry run](https://pip.pypa.io/en/stable/cli/pip_install/). It compares
+every selected name and hash. An extra file, including a hidden one, must
+be investigated before use. This check installs nothing. It does not cover
+the server image or source archive omitted from the kit. Their verification
+belongs to the release lead.
+
+Only after independent approval and a successful result, install from the
+same protected directory in the same environment. For these shell commands,
+use absolute paths. The operating system's package index and pip cache are
+unnecessary.
+
+```sh
+PIP_CONFIG_FILE=/dev/null "$buyer" -I -m pip --disable-pip-version-check \
+  --no-input --no-cache-dir install --no-index --only-binary=:all: \
+  --require-hashes --find-links "$KIT/wheels" -r "$KIT/install.lock"
+"$buyer" -I -m pip check
+"$buyer" -I -m idta_smt inspect "$ORIGINAL" "$DELIVERY"
+```
+
+Use a known approved delivery and compare the product, original and file
+digests with the independent record. Repeat with a deliberately different
+order and require refusal. Perform the separate quantity comparison whenever
+the agreement requires it. Record the environment, commands, results and
+installer. Switch to the new environment only after the results match.
+For rollback, select the previously verified environment and repeat the same
+positive and negative controls. Follow the [hash-checking guidance](https://pip.pypa.io/en/stable/topics/secure-installs/)
+for any change to the build or installation process.

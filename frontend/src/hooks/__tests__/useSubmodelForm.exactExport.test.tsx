@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { FormProvider } from 'react-hook-form';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,16 +50,19 @@ const schema: SubmodelUISchema = {
   supplementaryFiles: [],
 };
 
-let exportNow: () => Promise<void>;
+let exportNow: (format?: 'aasx' | 'aasx-xml') => Promise<void>;
+let verifyNow: () => Promise<void>;
 
 function Editor() {
-  const { form, exportAasx } = useSubmodelForm({
+  const { form, exportAasx, verifyExport, conformanceResult } = useSubmodelForm({
     templateName: 'wide',
     initialSchema: schema,
   });
-  exportNow = () => exportAasx();
+  exportNow = format => exportAasx(undefined, format);
+  verifyNow = () => verifyExport('aasx-xml');
   return (
     <FormProvider {...form}>
+      {conformanceResult?.passed && <span>Checked form revision</span>}
       {schema.elements.map((item) => (
         <AASRenderer key={item.idShort} schema={item} path={`elements.${item.idShort}`} depth={0} />
       ))}
@@ -81,6 +84,7 @@ beforeEach(() => {
         statusText: 'OK',
         headers: new Headers(),
         blob: async () => new Blob(['package']),
+        json: async () => ({ format: 'aasx-xml', passed: true, errors: [], warnings: [] }),
       } as unknown as Response;
     })
   );
@@ -108,6 +112,35 @@ async function exported() {
 }
 
 describe('the export request of the editor form', () => {
+  it('requests XML from both routes and invalidates the report on the next change', async () => {
+    render(<Editor />);
+    type(field('Serial.value'), ABOVE_SAFE);
+    await act(async () => verifyNow());
+    expect(screen.getByText('Checked form revision')).toBeInTheDocument();
+    const verification = requests.find(r => r.url.includes('/api/conformance/check/form'));
+    expect(JSON.parse(verification!.body)).toMatchObject({
+      format_name: 'aasx-xml',
+      form_data: { elements: { Serial: { value: ABOVE_SAFE } } },
+    });
+    await exportNow('aasx-xml');
+    const sent = requests.find(r => r.url.includes('/api/export/'))!;
+    expect(sent.url).toContain('format=aasx-xml');
+    expect(JSON.parse(sent.body)).toEqual(JSON.parse(verification!.body).form_data);
+    type(field('Serial.value'), LONG_MAX);
+    expect(screen.queryByText('Checked form revision')).not.toBeInTheDocument();
+  });
+
+  it('shows a rejected export reason without attempting to download an invalid package', async () => {
+    render(<Editor />);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
+      message: 'AAS 3.1 verification failed.', detail: { format: 'aasx-xml' },
+    }), { status: 422, headers: { 'Content-Type': 'application/json' } }));
+    await expect(exportNow('aasx-xml')).rejects.toMatchObject({
+      message: 'AAS 3.1 verification failed.', status: 422,
+    });
+    expect(window.URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
   it('sends the digits that were typed into 64-bit fields', async () => {
     render(<Editor />);
 

@@ -1,0 +1,71 @@
+import { useFormContext, useWatch } from 'react-hook-form';
+import type { ConceptChoice } from '../types/ui-schema';
+import type { SubmodelFormData } from '../types/aas-elements';
+
+function varyingFields(choice: ConceptChoice): string[] {
+  const keys = new Set(choice.options.flatMap(({ definition }) => Object.keys(definition)));
+  return [...keys].filter((key) =>
+    new Set(choice.options.map(({ definition }) => JSON.stringify(definition[key]))).size > 1
+  );
+}
+
+/** Show every option from the package. Only the two SHA-256 identifiers travel in the form. */
+export function ConceptReview({ choices }: { choices: ConceptChoice[] }) {
+  const { control, setValue } = useFormContext<SubmodelFormData>();
+  const stored = useWatch({ control, name: 'metadata.conceptSelections' });
+  const selected = stored && typeof stored === 'object' && !Array.isArray(stored)
+    ? stored as Record<string, unknown> : {};
+  return (
+    <section className="concept-review" aria-labelledby="concept-review-title">
+      <h3 id="concept-review-title">Choose the concept definitions to deliver</h3>
+      {choices.length === 0 ? (
+        <p>Stored choices belong to a different source package. Clear them to continue.</p>
+      ) : <p>
+        These IDs have more than one definition in the source package. Compare the
+        differences and select the definition agreed with the buyer for each ID.
+        Server validation uses the selected definition. If the choice is unclear,
+        keep the draft and ask the template owner.
+      </p>}
+      {choices.map((choice) => {
+        const differences = varyingFields(choice);
+        return (
+          <fieldset key={choice.key}>
+            <legend>{choice.id}</legend>
+            <div className="concept-options">
+              {choice.options.map(({ sha256, definition }, index) => (
+                <div key={sha256}>
+                  <label>
+                    <input type="radio" value={sha256} required
+                      name={`concept-${choice.key}`}
+                      checked={selected[choice.key] === sha256}
+                      onChange={() => setValue(
+                        'metadata.conceptSelections',
+                        { ...selected, [choice.key]: sha256 },
+                        { shouldDirty: true }
+                      )} />
+                    <strong>Definition {index + 1}</strong>
+                    <code>{sha256.slice(0, 12)}</code>
+                  </label>
+                  {differences.map((name) => (
+                    <div key={name}>
+                      <strong>{name}</strong>
+                      <pre>{JSON.stringify(definition[name], null, 2) ?? 'Absent'}</pre>
+                    </div>
+                  ))}
+                  <details>
+                    <summary>Full definition and SHA-256</summary>
+                    <code>{sha256}</code>
+                    <pre>{JSON.stringify(definition, null, 2)}</pre>
+                  </details>
+                </div>
+              ))}
+            </div>
+          </fieldset>
+        );
+      })}
+      <button type="button" className="btn btn-secondary" onClick={() =>
+        setValue('metadata.conceptSelections', {}, { shouldDirty: true })
+      }>Clear concept choices</button>
+    </section>
+  );
+}

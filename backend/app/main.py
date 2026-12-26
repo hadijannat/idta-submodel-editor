@@ -234,7 +234,14 @@ def create_application() -> FastAPI:
         response = ErrorResponse(
             code=ErrorCode.VALIDATION_FAILED,
             message="Request validation failed",
-            detail={"errors": exc.errors()},
+            # Pydantic may include an entire invalid row or base64 file in input.
+            # Only return the description and field location to the caller.
+            detail={
+                "errors": [
+                    {k: error[k] for k in ("type", "loc", "msg") if k in error}
+                    for error in exc.errors()
+                ]
+            },
             correlation_id=correlation_id,
         )
         return JSONResponse(

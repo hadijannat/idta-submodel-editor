@@ -1,0 +1,149 @@
+# Verify a private Studio candidate
+
+This procedure builds a portable, single-platform [managed Studio](managed-studio.md)
+image and the [offline inspection command](offline-inspection.md) from one committed
+version. It does not publish to GitHub, a registry or PyPI. The organisation's
+release lead decides whether the recipient may receive it. The
+[public release workflow](releasing.md) keeps its separate Sigstore identity,
+file set and approval checks.
+
+## 1. Agree on the trust record
+
+The recipient obtains these through an approved channel independent of the bundle.
+
+* Exact version, full commit SHA, deployment platform and corresponding trusted Git history.
+* A reviewed checkout of this verification code and its dependencies in
+  `.github/scripts`. Never execute code from a received archive before verification.
+* The expected signing principal, an OpenSSH allowed signers file with an
+  independently verified key and the scope of that key's authority.
+* The previous accepted digest, compatible configuration and tested rollback plan.
+
+Use a dedicated release identity with restricted key access, key replacement
+procedures and separate people for signing and installation. Follow the
+[OpenSSH signature and allowed signers documentation](https://man.openbsd.org/ssh-keygen).
+Restrict the key to namespace `idta-smt-studio-candidate`. A self-generated key
+can demonstrate the mechanics in an isolated rehearsal. It establishes no
+authority to distribute or accept an industrial release.
+
+## 2. Prepare from a reviewed commit
+
+The build uses a fresh local clone at HEAD. The root VERSION, all generated copies
+and the dated changelog section must already agree. Make changes to these using
+the [version procedure](releasing.md#prepare-a-version). Review source, notices
+and rights before transferring anything. Run the tests on that commit.
+
+Use Git, a trusted local Buildx builder with the OCI exporter, Python 3.14 and
+a new build environment. The compiler lock includes the same Hatchling version
+as the package. Run these commands from the trusted repository root.
+
+```sh
+work=$(mktemp -d)
+python3.14 -m venv "$work/builder"
+"$work/builder/bin/python" -m pip install --only-binary=:all: --require-hashes \
+  -r deploy/studio/build.lock
+"$work/builder/bin/python" deploy/studio/candidate.py prepare "$work/bundle" \
+  --platform "$PLATFORM"
+```
+
+Choose `linux/amd64` or `linux/arm64` to match the site. Test each architecture
+independently. The build downloads locked inputs and writes the following eight
+payloads and a SHA256SUMS file to the new directory.
+
+| Payload | Check before signing |
+|---|---|
+| Git source archive | The committed version and file contents match an independent Git export |
+| Single-platform OCI tar | All blob digests, descriptor lengths, configured user, profile marker and application source match |
+| SPDX image inventory | It comes from the same image subject as the deployed manifest |
+| BuildKit provenance | Its platform, context, Dockerfile directory and revision match the approved build |
+| Verifier wheel and source distribution | Both match the selected source and resources. The wheel record, entry point and dependency declarations agree. |
+| NOTICES.txt | Includes project and reference credits, the font and browser dependencies, Python and Debian notices and their common licence files |
+| candidate.json | Records version, commit, image index, runtime manifest, package metadata and inventory exceptions. Format 3 also binds the buyer dependency pins and supplemental notices. |
+
+The [BuildKit statements](https://docs.docker.com/build/metadata/attestations/attestation-storage/)
+bind the two evidence files to the image manifest. The inventory covers the image.
+The separately installed Python dependencies vary by recipient system. Record and
+review them as a [separate buyer kit](buyer-kit.md) for the target OS, CPU
+and interpreter.
+
+### Review the runtime inventory
+
+For format 2 and 3 candidates, use the verification code in the approved source
+revision. Retain the verifier belonging to each previous revision for rollback.
+The checker reads the OCI layers without starting the container. It compares
+the installed web distributions with the managed lock and compares their
+names and versions and those of the Debian packages with the image SPDX
+records. It checks the Python licence, resolves direct Debian documentation
+links, and looks for package notices. The managed runtime excludes pip and
+its bootstrap copy. A copy can still be present in the lower base layers.
+
+1. Open `runtimeInventory.installedNotices` in `candidate.json`. Look up the
+   distribution under `webDistributions` or `debianPackages`. Each entry gives
+   the installed version and the file headings in `NOTICES.txt`. The SHA-256
+   values identify the original files in the image.
+2. Review every row of `runtimeInventory.reviewPointers`, including entries
+   without links. The original scanner result is preserved. The scanner can
+   produce several records for one library as well as a document root. Check
+   embedded libraries, native components, matching source obligations and all
+   base layers separately. A notice file alone cannot establish release rights.
+3. For the SDK, compare the [upstream files](https://github.com/eclipse-basyx/basyx-python-sdk/tree/5754d62e09f7cfdc993205534d06240e5746a076)
+   with the versioned supplement under `deploy/studio/third-party/`. The
+   2.1.0 wheel omits the original LICENSE and NOTICE. The web image ships both.
+   Supply the same supplement for the offline buyer when using that wheel.
+4. Keep a dated decision per unresolved item. Record the component, version,
+   source, notice path, reviewer, result and follow-up. If a package lacks
+   evidence or required material, hold the delivery until the reviewer resolves it.
+   See the [packaging checklist](licensing.md).
+
+A change to the Python minor version, Debian layout, inventory scanner or
+a lock marker may require a corresponding checker change. Review those changes
+with the image upgrade. Tests use synthetic layers and the pinned SDK files.
+
+## 3. Sign after review
+
+The signing key stays with the approved signer. The signer reviews the release
+record, the exact file list, the image and verifier receipts, test evidence,
+licence decisions and any open security exceptions. Recalculate checksums before
+signing and retain the signer and time in the change record.
+
+```sh
+ssh-keygen -Y sign -f "$RELEASE_KEY" -n idta-smt-studio-candidate "$work/bundle/SHA256SUMS"
+```
+
+Keep the ten regular files together in a protected, versioned store. Record the
+manifest hash independently. Never include a private key, the trusted signers
+file, a test realm, customer orders or a credential in this directory.
+
+## 4. Verify before loading
+
+On another workstation, use Python 3.11 or later, Git and OpenSSH with detached
+signature support. The approved commit must be available locally. No network
+access or package installation is needed for verification.
+
+```sh
+python3 deploy/studio/candidate.py verify "$BUNDLE" \
+  --version "$VERSION" --commit "$COMMIT" --platform "$PLATFORM" \
+  --signers "$APPROVED_SIGNERS" --identity "$APPROVED_PRINCIPAL"
+```
+
+Stop on any nonzero exit. The command rejects an incorrect signature, a changed
+file, an extra or missing asset, an unapproved version, a different platform
+or a mismatch between the source, verifier, notices and image evidence.
+It reads a fixed file set. It neither installs the wheel nor extracts the archive
+into the working tree.
+
+After successful verification, load the OCI tar in a clean local container store
+or import it into the site's approved immutable registry. Compare the resulting
+index digest with the verified `indexDigest`. A platform manifest digest is a
+separate value. Stop if the tool drops attestations or rewrites the index.
+Install the verified wheel and the reviewed dependency set in a clean environment
+and run the [handoff matrix](../planning/11-phase-a.md#a2-reproduce-the-laboratory-matrix).
+Use the wheel from the signed bundle in place of the locally built file.
+
+## 5. Exercise upgrade and rollback
+
+Use the [local rehearsal](managed-studio.md#repeat-the-local-rehearsal) with the
+two verified digests. Retain the report, request SHA-256 values, restored product
+digests, recovery timings, operator identities and decision. Rehearse on the
+target infrastructure with the operator and buyer. Verify all credentials,
+backups and receipt checks independently. A passing local rehearsal alone
+cannot establish site readiness, a service guarantee or a technology readiness level.

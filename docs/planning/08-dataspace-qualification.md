@@ -188,6 +188,11 @@ incident suspend the affected route, preserve evidence and investigate.
 Requalify changed components and restart the affected observation window
 after a material change. Record the scope and expiry of the resulting decision.
 
+Use the [offline site review](13-site-review.md) to check the signed exports,
+one site at a time and then jointly. Evidence from exercises stays separate
+from field results. The same procedure covers additional routine operation
+after a joint qualification decision.
+
 ## Joint qualification
 
 Dictionary and DS evidence are reviewed together at each Q stage. A gate passes only when both refer to the same build. Q4 pairs with the sandbox, Q5 with DS1, Q6 with DS3, Q7 with DS5 and Q8 with DS6. A missing licence holds the gate and no access is assumed. See the [joint plan](10-dictionary-qualification.md) for criteria and failure rules.

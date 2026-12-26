@@ -58,7 +58,14 @@ export interface ValueMigrationItem {
   match_reason: 'exact_path' | 'semantic_id' | 'fuzzy' | 'unmapped';
 }
 
+export interface CheckedAttachment {
+  path: string;
+  contentType: string;
+  sha256: string;
+}
+
 export interface FormDataMigrationRequest {
+  attachments?: Array<CheckedAttachment & { dataBase64: string }>;
   source_sha256?: string | null;
   form_data: Record<string, unknown>;
   source_template: string;
@@ -70,7 +77,15 @@ export interface FormDataMigrationRequest {
   min_confidence?: number;
 }
 
+export interface MigrationReview {
+  sha256: string;
+  selected_file_sha256s: string[];
+  groups: { reason: string; paths: string[]; warning_indexes: number[] }[];
+}
+
 export interface FormDataMigrationResult {
+  review?: MigrationReview | null;
+  verified_attachments?: CheckedAttachment[];
   preview_form_data?: Record<string, unknown> | null;
   can_apply?: boolean;
   target_verified?: boolean;
@@ -209,9 +224,11 @@ export async function migrateRecipe(
  * Migrate form data to a new template version.
  */
 export async function migrateFormData(
-  request: FormDataMigrationRequest
+  request: FormDataMigrationRequest,
+  signal?: AbortSignal
 ): Promise<FormDataMigrationResult> {
   return apiFetch<FormDataMigrationResult>('/api/template-ops/migrate-form', {
+    signal,
     method: 'POST',
     body: JSON.stringify(request),
   });

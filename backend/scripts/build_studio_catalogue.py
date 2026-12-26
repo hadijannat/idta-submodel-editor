@@ -378,6 +378,40 @@ def render(result: dict) -> str:
     )
 
 
+def drift_report(current: bytes, regenerated: dict) -> str:
+    """Identify changed releases even when the pass totals are unchanged."""
+
+    def releases(document: dict) -> dict:
+        return {
+            release["path"]: (entry["number"], release)
+            for entry in document["entries"]
+            for release in entry["releases"]
+        }
+
+    before = releases(json.loads(current))
+    after = releases(regenerated)
+    changes = []
+    for path in sorted(before.keys() | after.keys()):
+        if before.get(path) == after.get(path):
+            continue
+        number, release = after[path] if path in after else before[path]
+        if path not in before or path not in after:
+            reason = "added" if path in after else "removed"
+        else:
+            old = before[path][1]["checks"]
+            new = after[path][1]["checks"]
+            fields = sorted(
+                k for k in old.keys() | new.keys()
+                if k not in old or k not in new or old[k] != new[k]
+            )
+            reason = ", ".join(fields) or "metadata"
+        changes.append(f"{number}@{release['version']} ({reason})")
+    return "Studio catalogue is out of date. " + (
+        f"{len(changes)} changed releases: " + ", ".join(changes)
+        if changes else "Check the upstream pin, ordering, metadata and formatting."
+    )
+
+
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("checkout", type=Path)
@@ -388,8 +422,9 @@ if __name__ == "__main__":
     result = asyncio.run(build(repository(args.checkout)))
     output = render(result)
     if args.check:
-        if OUTPUT.read_bytes() != output.encode():
-            raise SystemExit("Studio catalogue is out of date")
+        current = OUTPUT.read_bytes()
+        if current != output.encode():
+            raise SystemExit(drift_report(current, result))
     else:
         OUTPUT.write_bytes(output.encode())
     print(f"Verified {len(result['entries'])} release lines at {UPSTREAM}.")
