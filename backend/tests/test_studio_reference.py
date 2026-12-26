@@ -34,10 +34,13 @@ def test_published_reference_is_current_and_links_each_release():
     assert [row[0] for row in rows if row[3] == "Blocked"] == ["| 02035-6"]
     assert Counter(row[4] for row in rows) == {"Passed": 61, "Check": 14}
     assert Counter(row[5].removesuffix(" |") for row in rows) == {
-        "Passed": 19,
-        "Blocked": 52,
-        "N/A": 4,
+        "Passed": 22,
+        "Blocked": 50,
+        "N/A": 3,
     }
+    readme = (reference.TARGET.parents[2] / "README.md").read_text(encoding="utf-8")
+    passed = sum(row[5] == "Passed |" for row in rows)
+    assert f"**{passed}** passed a separate buyer ZIP test" in readme
 
 
 def test_guide_reproduction_checks_missing_and_stale_files(tmp_path, monkeypatch):
