@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import tempfile
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from site_records import (
     require,
     utc,
 )
+from site_review import minutes, order_tables
 
 PINS = (
     "sitePlanSha256 orderKey transferKey releaseSha256 profileSha256 revisionSha256 receiverSha256 "
@@ -317,8 +319,6 @@ def record(args, plan, receipt, checked, now):
 
 def check_scope(site, plan, synthetic):
     """Refuse a different operating plan before issuing either signing input."""
-    from site_review import minutes
-
     phase, directory, pin = site
     require(pin == plan["sitePlanSha256"], "Wrong independent operating plan digest.")
     approved = records.read_plan(Path(directory), pin)
@@ -346,70 +346,80 @@ def match_scope(approved, plan):
         )
 
 
-def match_window(window, plan, accepted, observed):
-    """Match one independently verifiable order to its signed operating extracts."""
-    phase, directory, pin = window
-    approved, _, start, end, cutoff, exports, _ = records.load(
-        Path(directory), pin, phase, plan["evidenceClass"] == "synthetic"
-    )
-    require(pin == plan["sitePlanSha256"], "The signed operating plan changed.")
-    match_scope(approved, plan)
+class SignedWindow:
+    """One verified snapshot, reusable across every order in an operating review."""
 
-    def unique(role):
-        entries = exports[role]
-        require(
-            isinstance(entries, list)
-            and all(isinstance(item, dict) for item in entries),
-            "Invalid order export.",
+    def __init__(self, selection, synthetic):
+        phase, directory, pin = selection
+        self.selection = (phase, Path(directory), pin)
+        self.loaded = records.load(Path(directory), pin, phase, synthetic)
+        (self.plan, self.pin, self.start, self.end, self.cutoff, exports, _) = (
+            self.loaded
         )
-        found = [item for item in entries if item.get("orderKey") == plan["orderKey"]]
-        require(len(found) == 1, "Order missing or repeated in a signed export.")
-        item = found[0]
+        self.register, self.supplier, self.buyer = order_tables(exports)
+        self.receipt_uses = Counter(
+            digest(r["receiptSha256"]) for r in self.buyer.values()
+        )
+
+    def match(self, plan, accepted, observed):
         require(
-            item.get("originalSha256") == plan["originalSha256"],
+            self.pin == plan["sitePlanSha256"]
+            and self.plan["evidenceClass"] == plan["evidenceClass"],
+            "The signed operating plan changed.",
+        )
+        match_scope(self.plan, plan)
+        key = plan["orderKey"]
+        require(
+            key in self.register and key in self.supplier and key in self.buyer,
+            "Order missing from a signed export.",
+        )
+        register, supplier, buyer = (
+            self.register[key],
+            self.supplier[key],
+            self.buyer[key],
+        )
+        require(
+            register["originalSha256"]
+            == supplier["originalSha256"]
+            == buyer["originalSha256"]
+            == plan["originalSha256"],
             "Changed original in a signed export.",
         )
-        return item
-
-    register, supplier, buyer = unique("register"), unique("supplier"), unique("buyer")
-    fields(register, "orderKey originalSha256 startedUTC")
-    fields(
-        supplier,
-        "orderKey originalSha256 productSha256 deliveredUTC state attempts auditSha256",
-    )
-    counter(supplier["attempts"], 1)
-    digest(supplier["auditSha256"])
-    require(
-        supplier["state"] == "transferred"
-        and supplier["productSha256"] == plan["productSha256"],
-        "Wrong product or incomplete transfer.",
-    )
-    require(
-        buyer == accepted
-        and sum(
-            r.get("receiptSha256") == accepted["receiptSha256"]
-            for r in exports["buyer"]
+        counter(supplier["attempts"], 1)
+        digest(supplier["auditSha256"])
+        require(
+            supplier["state"] == "transferred"
+            and supplier["productSha256"] == plan["productSha256"],
+            "Wrong product or incomplete transfer.",
         )
-        == 1,
-        "The registered decision is missing, reused or changed.",
-    )
-    began, delivered, verified = (
-        utc(register["startedUTC"]),
-        utc(supplier["deliveredUTC"]),
-        utc(buyer["verifiedUTC"]),
-    )
-    require(
-        start <= began < end and began <= delivered <= observed <= verified <= cutoff,
-        "Receipt does not follow the recorded transfer.",
-    )
-    return {
-        "planSha256": pin,
-        "matched": True,
-        "timely": verified <= began + timedelta(seconds=approved["receiptSeconds"]),
-    }
+        require(
+            buyer == accepted and self.receipt_uses[accepted["receiptSha256"]] == 1,
+            "The registered decision is missing, reused or changed.",
+        )
+        began, delivered, verified = (
+            utc(register["startedUTC"]),
+            utc(supplier["deliveredUTC"]),
+            utc(buyer["verifiedUTC"]),
+        )
+        require(
+            self.start <= began < self.end
+            and began <= delivered <= observed <= verified <= self.cutoff,
+            "Receipt does not follow the recorded transfer.",
+        )
+        return {
+            "planSha256": self.pin,
+            "matched": True,
+            "timely": verified
+            <= began + timedelta(seconds=self.plan["receiptSeconds"]),
+        }
 
 
-def process(args):
+def match_window(window, plan, accepted, observed):
+    signed_window = SignedWindow(window, plan["evidenceClass"] == "synthetic")
+    return signed_window.match(plan, accepted, observed)
+
+
+def process(args, *, signed_window=None):
     folder = args.folder
     require(
         folder.is_dir() and not folder.is_symlink(), "Use a private working directory."
@@ -417,6 +427,11 @@ def process(args):
     plan = policy(
         records._read(folder / "plan.json", 16384), args.plan_sha256, args.synthetic
     )
+    if signed_window is not None:
+        require(
+            args.action == "audit" and tuple(args.window) == signed_window.selection,
+            "Different snapshot requested for a receipt audit.",
+        )
     check_scope(args.window or args.site_plan, plan, args.synthetic)
     delivery = bound(folder / "delivery.zip", 22 * MIB, plan["deliverySha256"])
     bound(folder / "rebuilt.aasx", 20 * MIB, plan["productSha256"])
@@ -460,7 +475,9 @@ def process(args):
         "The agreed window is closed.",
     )
     outcome = record(args, plan, receipt, checked, verified)
-    if args.window:
+    if signed_window is not None:
+        outcome["window"] = signed_window.match(plan, outcome["record"], observed)
+    elif args.window:
         outcome["window"] = match_window(args.window, plan, outcome["record"], observed)
     return outcome
 

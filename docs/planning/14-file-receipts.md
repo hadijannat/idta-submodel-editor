@@ -210,3 +210,73 @@ A matching record returns exit 0. Check `window.timely` separately. An invalid
 file, signature, unapproved change or conflicting decision returns exit 2.
 Review every accepted receipt. Run the full operating review separately for
 missing orders, rejected transfers, coverage, recovery and joint acceptance.
+
+## Audit an entire file window
+
+Use this additional check when every acceptance in a pilot or routine window
+comes from the file process above. Freeze a read-only copy of the complete
+register for this window. Have a separate reviewer reconcile the approved
+index against the external order register, including rejections and missing
+transfers. Record the index digest independently. Never derive an approval
+list solely from the submissions you received.
+
+The following index template shows one acceptance. Complete the empty fields
+with independent approvals. Site, receiver and verifier pins apply across
+the whole period. Each order may impose stricter recovery limits.
+
+```json
+{
+  "fileReview": 1,
+  "evidenceClass": "synthetic",
+  "sitePlanSha256": "",
+  "receiverSha256": "",
+  "verifierWheelSha256": "",
+  "recoveryLimits": {
+    "changedRecords": 0,
+    "movedFiles": 0,
+    "alignedNamedArrays": 0,
+    "restoredQualifierDefaults": 0
+  },
+  "orders": [
+    {"orderKey": "", "folder": "P01", "planSha256": ""}
+  ]
+}
+```
+
+* Add one entry for each signed acceptance. Keep every rejection, failure,
+  missing receipt and retry in the operating exports. The checker uses
+  the full registered order count to calculate the on-time rate.
+* Each code starts with an uppercase ASCII letter. Use at most 63 uppercase
+  letters, digits, hyphens or underscores. Use a unique order key, transfer
+  key, code and policy digest for each acceptance.
+* Put the complete transaction for `P01` in `$CASES/P01`. Keep the buyer's
+  originals independently under `$ORIGINALS/P01.request.json` and, when
+  agreed, `$ORIGINALS/P01.quantities.json`. Use the same convention for the
+  remaining codes. Keep each transaction separate from the retained files.
+* Set `LEDGER` to the dedicated snapshot of first acceptances. Its only
+  entries must be the original files named by order key with the `.json`
+  extension. Preserve the underlying register and each signed decision.
+  Reconcile extra entries independently. Do not remove them to pass the check.
+* Set `INDEX` and `INDEX_PIN` to the reviewer-approved index and its
+  independently obtained digest. Select an unused private `REPORT` path
+  outside all evidence directories.
+
+```sh
+python3 deploy/studio/qa/file_review.py --synthetic \
+  --window pilot "$WINDOW" "$WINDOW_PIN" --index "$INDEX" "$INDEX_PIN" \
+  --cases "$CASES" --originals "$ORIGINALS" --ledger "$LEDGER" \
+  --python "$BUYER" --wheel "$WHEEL" --output "$REPORT"
+```
+
+The check verifies the four signed operating exports once. It then verifies
+both signatures, the read-back and the installed buyer's inspection for
+each accepted order. The eligible total, original timeliness and incident
+findings survive the comparison. The report contains aggregate counts and
+digests. Store it privately.
+
+Exit 0 means the single window is ready for human review. Exit 1 preserves
+a valid `hold` or `stop` report. Exit 2 means invalid evidence, an existing
+output path or a failed check. Retain the previous evidence and investigate
+before proceeding. Run the separate [joint site review](13-site-review.md)
+for independent sites and later routine periods. A complete register alone
+does not establish operational readiness.

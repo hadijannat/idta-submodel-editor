@@ -98,7 +98,10 @@ A release board must decide how to requalify a changed version.
 For a managed file exchange, [check the signed receipt for each accepted
 order](14-file-receipts.md) and retain the original buyer decision and operator
 read-back. After signing the exports, use the per-order audit with the
-approved window digest to verify their links.
+approved window digest to verify their links. For an all-file window, use the
+[complete acceptance audit](14-file-receipts.md#audit-an-entire-file-window)
+to check every approved order, both signatures and the first receipt register
+against the four signed exports before comparing the sites.
 
 
 Each UTF-8 JSON file contains exactly `role`, `planSha256`, `cutoffUTC`

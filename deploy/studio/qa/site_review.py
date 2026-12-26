@@ -65,12 +65,18 @@ def _index(rows, names):
     return result
 
 
-def exchange(plan, start, end, cutoff, records, findings):
+def order_tables(records):
+    """Index the three order streams, requiring unique keys within each export."""
     register = _index(records["register"], "startedUTC")
     supplier = _index(
         records["supplier"], "attempts state deliveredUTC productSha256 auditSha256"
     )
     buyer = _index(records["buyer"], "decision verifiedUTC productSha256 receiptSha256")
+    return register, supplier, buyer
+
+
+def exchange(plan, start, end, cutoff, records, findings):
+    register, supplier, buyer = order_tables(records)
     unexpected = (supplier.keys() | buyer.keys()) - register.keys()
     if unexpected:
         findings.stop.add("unregistered-activity")
