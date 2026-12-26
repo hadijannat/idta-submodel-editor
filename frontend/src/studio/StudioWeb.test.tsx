@@ -5,14 +5,14 @@ import StudioWeb from './StudioWeb';
 import { signIn } from '../shared/signIn';
 
 vi.mock('../shared/signIn', () => ({ signIn: vi.fn() }));
-vi.mock('./Studio', () => ({
-  default: () => (
+function Editor() {
+  return (
     <label>
       Draft
       <input defaultValue="original" />
     </label>
-  ),
-}));
+  );
+}
 
 const config = {
   issuer: 'https://login.example.org/realms/site',
@@ -59,7 +59,7 @@ it('preserves edits when the session expires and configuration is unavailable at
     .mockResolvedValueOnce(reply({}, 503))
     .mockResolvedValueOnce(reply(config))
     .mockResolvedValueOnce(reply(identity));
-  render(<StudioWeb />);
+  render(<StudioWeb Editor={Editor} />);
   const button = await screen.findByRole('button', { name: 'Sign in' });
   await waitFor(() => expect(button).toBeEnabled());
   vi.useFakeTimers();
@@ -82,7 +82,7 @@ it('preserves edits when the session expires and configuration is unavailable at
 
 it('does not render a workspace for a valid identity without a Studio role', async () => {
   vi.mocked(fetch).mockResolvedValueOnce(reply(config)).mockResolvedValueOnce(reply({}, 403));
-  render(<StudioWeb />);
+  render(<StudioWeb Editor={Editor} />);
   await enter();
   expect(await screen.findByRole('alert')).toHaveTextContent('no Studio role');
   expect(screen.queryByRole('textbox')).toBeNull();

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { managed, standalone, studioOnly } from './runtime';
 import { can, lockWorkspace } from './webSession';
+import StudioWeb from './StudioWeb';
 import { useProductNavigation } from './useProductNavigation';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
@@ -50,7 +51,11 @@ type Dialog =
   | 'help'
   | null;
 
-export default function Studio({ locked = false }: { locked?: boolean } = {}) {
+export default function Studio() {
+  return managed ? <StudioWeb Editor={Workspace} /> : <Workspace locked={false} />;
+}
+
+function Workspace({ locked }: { locked: boolean }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const access = useLogin();
   const [candidate, setCandidate] = useState<Candidate>();

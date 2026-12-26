@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { signIn, type Login } from '../shared/signIn';
 import { authorizeWorkspace, lockWorkspace, type Workspace } from './webSession';
-import Studio from './Studio';
+import { sessionResponse } from './http';
+import type { ComponentType } from 'react';
 import './studioWeb.css';
 
 function Access({ resume, unlock }: { resume: boolean; unlock: (until: number) => void }) {
@@ -22,11 +23,7 @@ function Access({ resume, unlock }: { resume: boolean; unlock: (until: number) =
     const controller = new AbortController();
     element.showModal();
     const timeout = setTimeout(() => controller.abort(new Error('Timeout')), 10000);
-    fetch('/api/session/config', {
-      signal: controller.signal,
-      credentials: 'omit',
-      redirect: 'error',
-    })
+    sessionResponse(controller.signal)
       .then(async (response) => {
         if (!response.ok) throw new Error();
         const value: Login = await response.json();
@@ -54,12 +51,7 @@ function Access({ resume, unlock }: { resume: boolean; unlock: (until: number) =
       const session = await signIn(config, t, controller.signal, {
         keycloak: true,
       });
-      const response = await fetch('/api/session', {
-        headers: { Authorization: 'Bearer ' + session.token },
-        signal: controller.signal,
-        credentials: 'omit',
-        redirect: 'error',
-      });
+      const response = await sessionResponse(controller.signal, session.token);
       if (response.status === 403) {
         setError('refused');
         return;
@@ -167,7 +159,7 @@ function Access({ resume, unlock }: { resume: boolean; unlock: (until: number) =
   );
 }
 
-export default function StudioWeb() {
+export default function StudioWeb({ Editor }: { Editor: ComponentType<{ locked: boolean }> }) {
   const [opened, setOpened] = useState(false);
   const [until, setUntil] = useState(0);
   useEffect(() => {
@@ -189,7 +181,7 @@ export default function StudioWeb() {
     <>
       {opened && (
         <div hidden={!until}>
-          <Studio locked={!until} />
+          <Editor locked={!until} />
         </div>
       )}
       {!until && (

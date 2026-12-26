@@ -5,6 +5,17 @@ import { authorizedHeaders, lockWorkspace } from './webSession';
 
 const api = (studioOnly ? '' : API_BASE_URL) + '/api/studio';
 
+// The only requests made before opening an authenticated workspace.
+// Both endpoints are same-origin. A redirect must never forward the token.
+export function sessionResponse(signal: AbortSignal, token?: string) {
+  return fetch(token ? '/api/session' : '/api/session/config', {
+    signal,
+    credentials: 'omit',
+    redirect: 'error',
+    ...(token ? { headers: { Authorization: 'Bearer ' + token } } : {}),
+  });
+}
+
 export class RejectedFile extends Error {}
 
 export async function request<T>(path: string, init?: RequestInit, sha256?: string): Promise<T> {
