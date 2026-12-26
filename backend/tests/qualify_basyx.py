@@ -17,6 +17,7 @@ from scripts import studio_interop as interop
 from scripts import studio_readback as rb
 
 from . import studio_pilot
+from .pilot_reference import reference
 from .studio_battery import build, order_bytes
 from .test_studio_published import GUIDES, product
 
@@ -188,49 +189,28 @@ def test_guide(java, code, fmt):
     reason="set STUDIO_TEST_PILOT=1 for the Phase A matrix",
 )
 @pytest.mark.parametrize("case", studio_pilot.CASES, ids=lambda c: c.name)
-def test_pilot(java, case):
-    body = studio_pilot.build(case)
-    package = _delivered(body)
+def test_pilot(java, case, record_property):
     downloads = os.environ.get("STUDIO_TEST_PILOT_DOWNLOADS")
-    if downloads:
-        # Never pass an arbitrary file to the receiver. Its bytes and order
-        # must match the pinned synthetic case before any HTTP transfer.
-        folder = Path(downloads)
-        pins = json.loads(
-            (studio_pilot.FIXTURES / "phase-a/expected.json").read_bytes()
-        )
-        order = (folder / f"{case.name}.request.json").read_bytes()
-        uploaded = (folder / f"{case.name}.aasx").read_bytes()
-        if (
-            order != case.original()
-            or uploaded != package
-            or studio_pilot.digest(order) != pins[case.name]["order"]
-            or studio_pilot.digest(uploaded) != pins[case.name]["product"]
-        ):
-            raise ValueError("Only pinned synthetic downloads may be replayed.")
-        archive = (folder / f"{case.name}.buyer.zip").read_bytes()
-        if studio_pilot.handoff.unwrap_delivery(archive).product != uploaded:
-            raise ValueError("The browser delivery and its package differ.")
-        package = uploaded
+    package, order = reference(case, Path(downloads) if downloads else None)
     destination = os.environ.get("STUDIO_TEST_PILOT_READBACK")
     if destination and not downloads:
         raise ValueError("Retain a read-back only for pinned browser deliveries.")
     report = _check(
         java,
         package,
-        case.original(),
+        order,
         raw_false=False,
         save=Path(destination) / case.name if destination else None,
     )
-    assert report["verifiedFiles"] == len(body["files"])
-    print(
-        json.dumps(
-            {
-                "case": case.name,
-                "image": IMAGE,
-                "browserDownload": bool(downloads),
-                **report,
-            },
-            sort_keys=True,
-        )
+    assert report["verifiedFiles"] == len(studio_pilot.build(case)["files"])
+    trial = json.dumps(
+        {
+            "case": case.name,
+            "image": IMAGE,
+            "browserDownload": bool(downloads),
+            **report,
+        },
+        sort_keys=True,
     )
+    record_property("trial", trial)
+    print(trial)
