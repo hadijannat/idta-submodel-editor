@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 
 from recover_audit import decode, restore
@@ -22,7 +22,7 @@ MARKER = b'{"event":"studio.request"'
 CHECKPOINT_WAVES = 10
 
 
-def _follow(stream, pending):
+def _follow(stream, pending, replica=None):
     try:
         for line in stream:
             start = line.find(MARKER)
@@ -33,7 +33,7 @@ def _follow(stream, pending):
             raw = line[start:]
             event = decode(raw)
             if event["route"] == REVIEW:
-                pending.put(raw)
+                pending.put(raw if replica is None else (replica, raw))
     except (ValueError, OSError):
         # Never pass fragments of the container log into diagnostics.
         pending.put(None)
@@ -42,12 +42,16 @@ def _follow(stream, pending):
 class Journal:
     """Hold only synthetic review events, with a separate browser witness."""
 
-    def __init__(self, primary: Path, backup: Path, pending: queue.Queue):
+    def __init__(
+        self, primary: Path, backup: Path, pending: queue.Queue, replicas: int = 1
+    ):
         self.sources = {"events": primary / "events", "witness": primary / "witness"}
         self.copies = {name: backup / name for name in self.sources}
         self.hashes = {name: hashlib.sha256() for name in self.sources}
         self.offsets = dict.fromkeys(self.sources, 0)
         self.pending = pending
+        self.totals = [0] * replicas
+        self.balanced_waves = 0
         self.last = time.monotonic()
         self.longest = 0.0
         self.requests = self.waves = self.backups = 0
@@ -69,6 +73,7 @@ class Journal:
                 decode(raw, witness=True)
                 witness.write(raw)
                 self.hashes["witness"].update(raw)
+        counts = [0] * len(self.totals)
         with self.sources["events"].open("ab") as events:
             for _ in rows:
                 try:
@@ -77,9 +82,13 @@ class Journal:
                     raise RuntimeError("The audit collector fell behind.") from None
                 if raw is None:
                     raise RuntimeError("The audit collector refused a record.")
+                replica, raw = raw if isinstance(raw, tuple) else (0, raw)
+                counts[replica] += 1
+                self.totals[replica] += 1
                 events.write(raw)
                 self.hashes["events"].update(raw)
                 self.requests += 1
+        self.balanced_waves += int(all(counts))
         self.waves += 1
         if self.waves % CHECKPOINT_WAVES == 0:
             self.checkpoint()
@@ -130,27 +139,26 @@ class Journal:
             "longestCheckpointIntervalSeconds": round(self.longest, 3),
             "verifiedSeconds": round(time.monotonic() - start, 3),
             "reviewsPerPseudonym": self.waves,
+            "reviewsByReplica": self.totals,
+            "wavesUsingAllReplicas": self.balanced_waves,
         }
 
 
 @contextmanager
-def archive(web: str, primary: Path, backup: Path):
-    pending = queue.Queue()
+def _collector(web: str, pending: queue.Queue, replica: int):
     with subprocess.Popen(
         ["docker", "logs", "--follow", web],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     ) as process:
         reader = threading.Thread(
-            target=_follow, args=(process.stdout, pending), daemon=True
+            target=_follow, args=(process.stdout, pending, replica), daemon=True
         )
         reader.start()
-        journal = Journal(primary, backup, pending)
         try:
-            yield journal
-            if not journal.requests or process.poll() is not None:
+            yield
+            if process.poll() is not None or not reader.is_alive():
                 raise RuntimeError("The live audit stream is incomplete.")
-            journal.checkpoint()
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -160,18 +168,36 @@ def archive(web: str, primary: Path, backup: Path):
                 process.kill()
                 process.wait(timeout=5)
             reader.join(timeout=5)
-        if reader.is_alive() or not pending.empty():
-            raise RuntimeError("The audit collector has unmatched events.")
+        if reader.is_alive():
+            raise RuntimeError("The audit collector did not stop.")
+
+
+@contextmanager
+def archive(instances: tuple[str, ...], primary: Path, backup: Path):
+    if not instances or len(set(instances)) != len(instances):
+        raise ValueError("Each service instance needs its own audit stream.")
+    pending = queue.Queue()
+    with ExitStack() as stack:
+        for index, web in enumerate(instances):
+            stack.enter_context(_collector(web, pending, index))
+        journal = Journal(primary, backup, pending, len(instances))
+        yield journal
+        if not journal.requests:
+            raise RuntimeError("No reviews were recorded.")
+        journal.checkpoint()
+    if not pending.empty():
+        raise RuntimeError("The audit collector has unmatched events.")
 
 
 def audited_trial(measure, lab, image, plan, samples, users):
+    instances = (lab.web, lab.peer) if lab.peer else (lab.web,)
     with (
         tempfile.TemporaryDirectory() as backup,
         tempfile.TemporaryDirectory() as fresh,
     ):
         with (
             tempfile.TemporaryDirectory() as primary,
-            archive(lab.web, Path(primary), Path(backup)) as journal,
+            archive(instances, Path(primary), Path(backup)) as journal,
         ):
             report = measure(lab, image, plan, samples, journal)
         proof = journal.rebuild(Path(fresh), users)
@@ -180,5 +206,7 @@ def audited_trial(measure, lab, image, plan, samples, users):
             report["thresholdsMet"]
             and proof["longestCheckpointIntervalSeconds"] <= 900
             and proof["verifiedSeconds"] <= 14_400
+            and proof["wavesUsingAllReplicas"] == report["waves"]
+            and sum(proof["reviewsByReplica"]) == report["summary"]["count"]
         )
         return report

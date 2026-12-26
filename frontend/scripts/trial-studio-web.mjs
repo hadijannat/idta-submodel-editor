@@ -7,7 +7,7 @@ import { browser, cfg, enterAs, labPage, press } from './studio-web-lab.mjs';
 const clients = [];
 const faults = [];
 const emit = (value) => process.stdout.write(JSON.stringify(value) + '\n');
-const workers = 25;
+const workers = cfg.workers;
 const cycle = 30_000;
 let stage = 'setup';
 let currentWave = 0;
@@ -94,9 +94,15 @@ async function review({ page, credentials }, sample) {
 }
 
 try {
-  assert.ok(['preflight', 'eight-hours'].includes(cfg.plan));
+  const plans = new Map([
+    ['preflight', [25, 3]],
+    ['eight-hours', [25, 961]],
+    ['burst', [50, 11]],
+    ['twenty-four-hours', [25, 2881]],
+  ]);
+  assert.deepEqual(plans.get(cfg.plan), [workers, cfg.waves]);
   assert.equal(cfg.cases.length, 4);
-  const last = cfg.plan === 'eight-hours' ? 960 : 2;
+  const last = cfg.waves - 1;
   await signIn(false);
   const epoch = Date.now();
   const start = performance.now();
@@ -106,7 +112,7 @@ try {
     const due = start + wave * cycle;
     if (
       wave &&
-      ((last === 2 && wave === 1) ||
+      ((last <= 10 && wave === last / 2) ||
         Math.min(...clients.map((c) => c.until)) < Date.now() + 120_000)
     )
       await signIn(true);

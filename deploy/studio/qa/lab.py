@@ -228,7 +228,7 @@ class Lab:
                 *(f"trial-{i:02}" for i in range(workers)),
             )
         }
-        self.idp = self.web = self.client = ""
+        self.idp = self.web = self.peer = self.client = ""
 
     def __enter__(self):
         require_local()
@@ -253,6 +253,7 @@ class Lab:
             docker("network", "create", "--label", f"studio.qa={self.id}", self.id)
             self.stack.callback(docker, "network", "rm", self.id)
             self.stack.callback(self.stop, "web")
+            self.stack.callback(self.stop, "peer")
             self.stack.callback(self.stop, "idp")
             self.stack.callback(self.stop, "client")
             self.start_identity()
@@ -343,29 +344,39 @@ class Lab:
             f"https://{LOOPBACK}:{port}/realms/site/.well-known/openid-configuration",
         )
 
-    def start_web(self, image: str):
-        if self.web:
+    def start_web(
+        self, image: str, *, paired_port: int | None = None, peer: bool = False
+    ):
+        """For the paired load trial only, assign each copy a dedicated loopback port."""
+        if peer and paired_port is None:
+            raise ValueError("A peer needs a separate port.")
+        target = "peer" if peer else "web"
+        if getattr(self, target):
             raise RuntimeError("Stop the old web service first.")
+        port = self.web_port if paired_port is None else paired_port
+        if type(port) is not int or not (1024 <= port <= 65535):
+            raise ValueError("Use a local unprivileged port.")
         identifier = docker("image", "inspect", "--format", "{{.Id}}", image)
         if not re.fullmatch(r"sha256:[a-f0-9]{64}", identifier):
             raise ValueError("Use one locally installed application image.")
-        self.web = self._run(
+        cid = self._run(
             "--network-alias",
-            "web-fixture",
+            "peer-fixture" if peer else "web-fixture",
             "--read-only",
             "--cap-drop=ALL",
             "--memory=1536m",
-            "--cpus=3",
+            "--cpus=2" if paired_port is not None else "--cpus=3",
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,nodev,size=128m",
             "--env-file",
             str(self.env),
             "-p",
-            f"{LOOPBACK}:{self.web_port}:8443",
+            f"{LOOPBACK}:{port}:8443",
             "-v",
             f"{self.root}/web:/tls:ro",
             "-v",
             f"{self.ca}:/trust/ca.pem:ro",
             identifier,
         )
-        self._wait(self.web, f"https://{LOOPBACK}:{self.web_port}/health/ready")
+        setattr(self, target, cid)
+        self._wait(cid, f"https://{LOOPBACK}:{port}/health/ready")

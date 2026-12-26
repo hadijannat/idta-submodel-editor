@@ -299,8 +299,55 @@ one of four reviewed P-402 fixtures, including both JSON and XML packages.
 The two larger packages exercise five submodels as a service workload. They
 do not expand the three-guide support matrix. Report all launch delays, sample
 counts, refusals, errors and digest differences. An interrupted run remains
-incomplete. The lab measures one web container, one local network and synthetic
+incomplete. The default run measures one web container, one local network and synthetic
 data. Re-run the agreed workload at the buyer site on a verified release.
+
+### Measure the proposed two-replica workload
+
+The paired run uses Keycloak in start mode with PostgreSQL over TLS. Use
+the same prerequisites and a fresh output directory for each run. Supply
+the verified local image ID instead of the example tag for release evidence.
+
+```bash
+docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from database_lab import POSTGRES; print(POSTGRES)')"
+PYTHONPATH=backend python deploy/studio/qa/trial.py --postgres --pair \
+  --image supplier-studio:review --plan preflight --output "$work/two-copies"
+PYTHONPATH=backend python deploy/studio/qa/trial.py --postgres \
+  --image supplier-studio:review --plan burst --output "$work/burst"
+```
+
+| Plan | Accounts | Waves at 30 s intervals | Expected reviews | Duration between first and last launches |
+|---|---:|---:|---:|---:|
+| `preflight` | 25 | 3 | 75 | 1 min |
+| `eight-hours` | 25 | 961 | 24,025 | 8 h |
+| `burst` | 50 | 11 | 550 | 5 min |
+| `twenty-four-hours` | 25 | 2,881 | 72,025 | 24 h |
+
+The last two plans require `--postgres` and always use a pair. For the other
+plans, add `--postgres --pair` for two copies, or omit `--pair` for the
+single-container reference with three CPUs. Both paired processes run the
+same digest, with two CPUs and 1,536 MiB each, as in the managed manifests.
+A temporary loopback endpoint distributes new TCP connections in turn. It
+forwards TLS intact and makes no retries. There is one host, local storage
+and one identity service. Kubernetes, ingress controller behaviour and a
+real site network need separate measurements.
+
+The coordinator checks the UTC duration against its monotonic clock, checks
+every scheduled launch within five seconds, and recomputes overlap from all
+browser timestamps. It rejects a truncated series, a missing account, an
+unverified success or an unexpected refusal. The p95 and service error limits
+are the same for every plan. Each server has its own live event stream. Both
+must serve reviews in every paired wave. Match every response, restore the
+private journal and count the expected reviews for each account before
+accepting the run. Review `trial.json` for totals, limits, account counts,
+replica distribution, case latency, integrity and recovery. Preserve the
+redacted `samples.jsonl` if a check fails. Starting again creates a new run.
+Adding partial runs together cannot establish uninterrupted service.
+
+Use the 50-account run to test twice this proposed peak. Agree the real peak,
+duration and mix with the operator before using either plan for qualification.
+Keep the load driver on an independent host for site measurements. These
+commands intentionally accept only a disposable local lab.
 
 ### Move an order between browser engines
 

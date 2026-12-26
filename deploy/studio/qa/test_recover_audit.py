@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from recover_audit import COMMON, MAX_LINE, decode, restore
-from trial_audit import REVIEW, Journal, _follow
+from trial_audit import REVIEW, Journal, _follow, archive
 
 
 def event(number, **updates):
@@ -214,6 +214,43 @@ class RecoverAuditTest(unittest.TestCase):
         self.assertEqual(result["reviewsPerPseudonym"], 11)
         self.assertEqual(result["checkpoints"], 2)
         self.assertTrue(result["primaryJournalOffline"])
+
+    def test_two_collectors_preserve_each_copy_and_report_unbalanced_waves(self):
+        pending = queue.Queue()
+        with tempfile.TemporaryDirectory() as primary:
+            journal = Journal(Path(primary), self.root, pending, replicas=2)
+            for i in range(2):
+                samples = []
+                for j, actor in enumerate(("a" * 32, "b" * 32)):
+                    n = i * 2 + j
+                    _follow(
+                        io.BytesIO(raw(event(n, actor=actor))),
+                        pending,
+                        j if i == 0 else 0,
+                    )
+                    samples.append(
+                        {
+                            "request": f"{n:032x}",
+                            "at": 1000000,
+                            "ms": 22.0,
+                            "status": 200,
+                        }
+                    )
+                journal.record(samples)
+            journal.checkpoint()
+        with patch.object(time, "time", return_value=1015):
+            result = journal.rebuild(self.root, 2)
+        self.assertEqual(result["reviewsByReplica"], [3, 1])
+        self.assertEqual(result["requestsMatched"], 4)
+        self.assertEqual(result["wavesUsingAllReplicas"], 1)
+
+    def test_duplicate_service_streams_are_invalid(self):
+        for instances in ((), ("same", "same")):
+            with (
+                self.assertRaises(ValueError),
+                archive(instances, self.root, self.root),
+            ):
+                self.fail("A duplicate service cannot count twice.")
 
     def test_role_rehearsal_matches_verbatim_traces_and_preserves_no_identifiers(self):
         from types import SimpleNamespace

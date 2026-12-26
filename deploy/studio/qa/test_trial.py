@@ -3,40 +3,56 @@
 
 import os
 import unittest
+from datetime import UTC, datetime
 from unittest.mock import patch
 
 from lab import Lab, _realm, require_local
-from trial import HASHES, USERS, WAVE_MS, records, summarize
+from trial import HASHES, PLANS, USERS, WAVE_MS, records, summarize
 
 
-def run_events():
+def run_events(plan="preflight"):
+    users, waves = PLANS[plan]
+    base = 1700000000000
+    end = (waves - 1) * WAVE_MS + 1000
+
+    def stamp(elapsed):
+        return datetime.fromtimestamp((base + elapsed) / 1000, UTC).isoformat()
+
     records = [
-        {"type": "trial", "plan": "preflight"},
-        {"type": "sessions", "users": USERS, "renew": False},
-        {"type": "start"},
+        {
+            "type": "trial",
+            "plan": plan,
+            "users": users,
+            "waveIntervalMs": WAVE_MS,
+            "replicas": 1 if plan == "preflight" else 2,
+            "identityProfile": {"mode": "start"},
+        },
+        {"type": "sessions", "users": users, "renew": False},
+        {"type": "start", "utc": stamp(0)},
     ]
-    for i in range(3):
+    for i in range(waves):
         records.append(
             {
                 "type": "wave",
                 "wave": i,
                 "elapsedMs": WAVE_MS * i,
-                "spreadMs": 5,
-                "overlapMs": 400,
+                "spreadMs": 0,
+                "overlapMs": 100,
                 "driftMs": 0,
                 "rows": [
                     {
                         "case": list(HASHES)[(i + j) % 4],
                         "status": 200,
                         "verified": True,
+                        "at": base + WAVE_MS * i,
                         "ms": 100 + j,
                     }
-                    for j in range(USERS)
+                    for j in range(users)
                 ],
             }
         )
-    records.insert(4, {"type": "sessions", "users": USERS, "renew": True})
-    records.append({"type": "finish"})
+    records.insert(4, {"type": "sessions", "users": users, "renew": True})
+    records.append({"type": "finish", "elapsedMs": end, "utc": stamp(end)})
     return records
 
 
@@ -50,6 +66,47 @@ class QualificationTest(unittest.TestCase):
         self.assertEqual(result["overlappingWaves"], 3)
         events[0]["plan"] = "eight-hours"
         self.assertFalse(summarize(events)["thresholdsMet"])
+
+    def test_two_replica_limits_and_account_counts(self):
+        for plan, count in [
+            ("burst", 550),
+            ("eight-hours", 24025),
+            ("twenty-four-hours", 72025),
+        ]:
+            events = run_events(plan)
+            result = summarize(events)
+            self.assertTrue(result["thresholdsMet"], plan)
+            self.assertEqual(result["summary"]["verified"], count)
+            if plan != "eight-hours":
+                events[0]["replicas"] = 1
+                self.assertFalse(summarize(events)["thresholdsMet"])
+        for change in (
+            {"plan": "eight-hours"},
+            {"users": 25},
+            {"identityProfile": {"mode": "start-dev"}},
+            {"waveIntervalMs": 1},
+        ):
+            events = run_events("burst")
+            events[0].update(change)
+            self.assertFalse(summarize(events)["thresholdsMet"])
+
+    def test_recalculate_clock_and_overlap_instead_of_trusting_declared_totals(self):
+        for mutation in (
+            lambda es: es[-1].update(utc=es[2]["utc"]),
+            lambda es: es[-1].update(elapsedMs=120000),
+            lambda es: es[3]["rows"][1].update(at=10),
+            lambda es: es[3].update(spreadMs=1),
+            lambda es: es[3].update(overlapMs=101),
+            lambda es: es[3]["rows"][0].update(verified=1),
+            lambda es: es[3]["rows"][0].update(status=200.0),
+            lambda es: es.insert(5, {"type": "interrupted"}),
+            lambda es: es.insert(5, es[4]),
+            lambda es: es.insert(5, es[2]),
+            lambda es: es.insert(5, es[-1]),
+        ):
+            events = run_events()
+            mutation(events)
+            self.assertFalse(summarize(events)["thresholdsMet"])
 
     def test_stream_accounts_for_coalesced_events_and_rejects_bad_diagnostics(self):
         reader, writer = os.pipe()
