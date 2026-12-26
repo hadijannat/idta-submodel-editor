@@ -153,10 +153,11 @@ jobs:
       - name: Match valid requests to every managed role and protected operation
         run: |
           PYTHONPATH=backend python deploy/studio/qa/access.py --image studio-web:ci --output "$RUNNER_TEMP/studio-access.json"
-      - name: Check protected monitoring, alert activation and replica recovery
+      - name: Check protected monitoring, private alert delivery, retries and recovery
         run: |
           docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from monitoring import PROMETHEUS; print(PROMETHEUS)')"
-          python deploy/studio/qa/monitoring.py --image studio-web:ci --output "$RUNNER_TEMP/studio-monitoring.json"
+          docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from notification_drill import ALERTMANAGER; print(ALERTMANAGER)')"
+          python deploy/studio/qa/notification_drill.py --image studio-web:ci --output "$RUNNER_TEMP/studio-monitoring.json"
       - name: Exercise English and German keyboard navigation and reflow
         run: |
           python deploy/studio/qa/keyboard.py --image studio-web:ci --output "$RUNNER_TEMP/studio-keyboard.json"

@@ -145,10 +145,13 @@ class MonitoringLab(DatabaseLab):
             if client.get("/api/studio/templates").status_code != 401:
                 raise ValueError("An operator token reached the editor.")
 
+    def configure(self, path: Path) -> None:
+        (path / "prometheus.yml").write_text(lab_config(self.issuer))
+
     def collect(self) -> int:
         path = self.root / "monitoring"
         path.mkdir()
-        (path / "prometheus.yml").write_text(lab_config(self.issuer))
+        self.configure(path)
         (path / "rules.yml").write_bytes((CONFIG / "rules.yml").read_bytes())
         for ca in ("issuer-ca.pem", "web-ca.pem"):
             (path / ca).write_bytes(self.ca.read_bytes())

@@ -58,7 +58,9 @@ def _port() -> int:
 
 
 def _certificates(
-    folder: Path, extra: tuple[tuple[str, str], ...] = ()
+    folder: Path,
+    extra: tuple[tuple[str, str], ...] = (),
+    client_certs: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
     """One temporary trust root, separate keys for login and application."""
     now = datetime.now(UTC)
@@ -124,7 +126,14 @@ def _certificates(
                 critical=False,
             )
             .add_extension(
-                x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False
+                x509.ExtendedKeyUsage(
+                    [
+                        ExtendedKeyUsageOID.CLIENT_AUTH
+                        if service in client_certs
+                        else ExtendedKeyUsageOID.SERVER_AUTH
+                    ]
+                ),
+                critical=False,
             )
             .sign(ca_key, hashes.SHA256())
         )
@@ -210,6 +219,7 @@ class Lab:
     """A unique project with explicit ownership of each disposable resource."""
 
     extra_hosts: tuple[tuple[str, str], ...] = ()
+    client_certs: frozenset[str] = frozenset()
 
     def __init__(self, *, workers: int = 0):
         self.stack = ExitStack()
@@ -236,7 +246,7 @@ class Lab:
             self.root = Path(
                 self.stack.enter_context(tempfile.TemporaryDirectory(prefix=self.id))
             )
-            self.pins = _certificates(self.root, self.extra_hosts)
+            self.pins = _certificates(self.root, self.extra_hosts, self.client_certs)
             self.ca = self.root / "ca.pem"
             self.trust = ssl.create_default_context(cafile=str(self.ca))
             self.realm = self.root / "site-realm.json"

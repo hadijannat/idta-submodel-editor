@@ -113,6 +113,59 @@ test uses the actual scrape and evaluation intervals. Allow several minutes.
 The report contains aggregate observations only. A site must still test
 cluster DNS, policy enforcement, paging, acknowledgement and escalation.
 
+### Test alert delivery, retry and recovery
+
+This separate exercise repeats the two-worker trial. It sends alerts to
+two temporary HTTPS paths on the disposable network. Neither receiver has
+a route to a person or to a real incident queue.
+
+```bash
+docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from notification_drill import ALERTMANAGER; print(ALERTMANAGER)')"
+python deploy/studio/qa/notification_drill.py --image supplier-studio:review \
+  --output "$work/notification-recovery.json"
+```
+
+Prometheus sends firing alerts to a private Alertmanager using mutual TLS.
+The test requires it to refuse connections without the collector certificate.
+Both test queues refuse a missing bearer token or one intended for the other queue.
+The service queue returns 503 on the first attempt for the missing worker.
+It must receive a successful retry and a resolution after recovery. The
+access queue must separately receive the warning about repeated refusals.
+The warning remains active when the exercise ends. A queue receipt cannot
+demonstrate human acknowledgement, escalation or buyer acceptance.
+
+For a real installation, have the operator review the following files from
+`deploy/studio/monitoring` in a separate environment.
+
+1. Append the top-level `alerting.yml` section to `prometheus.yml` only after
+   replacing the example target. Mount the server trust root, client
+   certificate and private key at the listed paths. Verify DNS, peer names,
+   rotation and expiry. Keep this identity separate from the OAuth client
+   that reads Studio metrics.
+2. Run the operator's Alertmanager with `--config.file` pointing to
+   `alertmanager.yml` and `--web.config.file` pointing to
+   `alertmanager-web.yml`. Supply its own server certificate and key. Trust
+   only the authorised collector client CA. Restrict its API and cluster
+   traffic to their intended peers. A client certificate grants access to
+   the web interface as well. Limit the routes with an approved gateway if
+   needed. Keep silences, administration and the notification log private.
+3. Mount the trusted receiver CA and two separately approved HTTPS endpoints
+   and bearer secrets from the operator's secret store. The files under
+   `/run/studio` use the names `operations-url`, `operations-token`,
+   `access-url` and `access-token`. Block redirects and all unapproved
+   destinations. Match each queue to a named owner and restrict access to
+   the notices. The general service queue receives every other alert in
+   this single-installation profile.
+4. Review the grouping and repeat intervals for the site. Rehearse queue
+   failure, duplicate notices and recovery. Have the primary and deputy
+   [exercise the escalation procedure](studio-support.md#rehearse-the-escalation)
+   with a fallback independent of the collector. Keep the operator's
+   acknowledgement and authorisation to resume as separate evidence.
+
+See the [Prometheus alerting configuration](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#alertmanager_config),
+[Alertmanager routing and receivers](https://prometheus.io/docs/alerting/latest/configuration/)
+and [TLS options](https://prometheus.io/docs/prometheus/latest/configuration/https/).
+
 ### Verify discovery after a Kubernetes pod replacement
 
 With the same images and [local cluster prerequisites](managed-studio.md#test-a-local-cluster-and-recover-the-service),
