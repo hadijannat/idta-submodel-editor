@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0-rc.5] - 2026-12-26
+
+Private laboratory rehearsal. No public release or site approval.
+
 ### Added
 
 - A [managed Supplier Studio profile](docs/reference/managed-studio.md) serves the file handoff over HTTPS with separate Keycloak roles, locked workspaces, private metrics and a restricted Kubernetes deployment. The local rehearsal uses temporary accounts and tests English and German receipt flows.
