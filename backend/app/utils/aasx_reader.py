@@ -35,6 +35,7 @@ from basyx.aas.adapter.json import json_deserialization, read_aas_json_file
 from basyx.aas.adapter.xml import xml_deserialization, read_aas_xml_file
 
 from app.config import get_settings
+from app.utils import concept_inventory as inventory
 
 logger = logging.getLogger(__name__)
 
@@ -329,7 +330,8 @@ _EXPECTED_AAS_XML_NAMESPACE = (
 )
 
 _LENIENT_LANG_STRING_MAX_LENGTH = {
-    model.MultiLanguageNameType: 64,
+    # IDTA-01001 3.1.2 MultiLanguageNameType and BaSyx 2.1 allow 128.
+    model.MultiLanguageNameType: 128,
     model.PreferredNameTypeIEC61360: 255,
     model.ShortNameTypeIEC61360: 18,
 }
@@ -353,6 +355,23 @@ def _bounded_name(text: str, max_len: int) -> str:
 
 class TemplateAASFromJsonDecoder(json_deserialization.AASFromJsonDecoder):
     """JSON decoder that keeps template content the strict model rejects."""
+
+    @classmethod
+    def _construct_value_reference_pair(cls, *args, **kwargs):
+        return inventory.record_pair(super()._construct_value_reference_pair(*args, **kwargs))
+
+    @classmethod
+    def _construct_value_list(cls, *args, **kwargs):
+        with inventory.collect_pairs() as pairs:
+            decoded = super()._construct_value_list(*args, **kwargs)
+        return inventory.ordered_pairs(pairs, decoded)
+
+    @classmethod
+    def _construct_concept_description(cls, data, object_class=model.ConceptDescription, **kwargs):
+        if object_class is model.ConceptDescription:
+            object_class = inventory.ordered_concept
+        cd = super()._construct_concept_description(data, object_class, **kwargs)
+        return inventory.record_concept(cd)
 
     @classmethod
     def _amend_abstract_attributes(cls, obj, dct):
@@ -404,6 +423,23 @@ class LenientAASFromJsonDecoder(TemplateAASFromJsonDecoder):
 
 class TemplateAASFromXmlDecoder(xml_deserialization.AASFromXmlDecoder):
     """XML decoder that keeps template content the strict model rejects."""
+
+    @classmethod
+    def construct_value_reference_pair(cls, *args, **kwargs):
+        return inventory.record_pair(super().construct_value_reference_pair(*args, **kwargs))
+
+    @classmethod
+    def construct_value_list(cls, *args, **kwargs):
+        with inventory.collect_pairs() as pairs:
+            decoded = super().construct_value_list(*args, **kwargs)
+        return inventory.ordered_pairs(pairs, decoded)
+
+    @classmethod
+    def construct_concept_description(cls, data, object_class=model.ConceptDescription, **kwargs):
+        if object_class is model.ConceptDescription:
+            object_class = inventory.ordered_concept
+        cd = super().construct_concept_description(data, object_class, **kwargs)
+        return inventory.record_concept(cd)
 
     @classmethod
     def _amend_abstract_attributes(cls, obj, element):
@@ -550,6 +586,7 @@ class SafeAASXReader(aasx.AASXReader):
             file = BytesIO(repaired if repaired is not None else data)
         super().__init__(file)
         self.read_issues: list[str] = []
+        self.original_concepts: list[model.ConceptDescription] = []
 
     def read_into(self, *args: Any, **kwargs: Any):
         collector = _ReadErrorCollector()
@@ -560,7 +597,9 @@ class SafeAASXReader(aasx.AASXReader):
         shortened: Counter[int] = Counter()
         token = _shortened_names.set(shortened)
         try:
-            result = super().read_into(*args, **kwargs)
+            with inventory.collect_concepts() as concepts:
+                result = super().read_into(*args, **kwargs)
+            self.original_concepts = concepts
         finally:
             _shortened_names.reset(token)
             sdk_logger.removeHandler(collector)

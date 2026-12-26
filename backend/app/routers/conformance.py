@@ -27,7 +27,7 @@ from app.services.conformance import run_conformance_check
 from app.services.export_validation import validate_export
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService
-from app.services.parser import ParserService
+from app.services.parser import ParserService, schema_for_submission
 from app.utils.upload_security import FileType, UploadValidator, read_upload_file
 
 router = APIRouter(route_class=ClassicFormRoute, prefix="/api/conformance", tags=["conformance"])
@@ -148,7 +148,7 @@ def _check_form(
     if request.form_data.attachments and request.format_name == "json":
         raise APIError(ErrorCode.VALIDATION_FAILED, "Use AASX to include attachments.")
     form_payload = request.form_data.for_hydration()
-    schema = parser.parse_aasx_to_ui_schema(template_bytes)
+    schema = schema_for_submission(parser, template_bytes, form_payload)
     validate_export(schema, form_payload)
     if request.format_name == "json":
         content = hydrator.hydrate_to_json(template_bytes, form_payload).encode("utf-8")

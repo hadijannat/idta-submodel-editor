@@ -270,12 +270,19 @@ export interface SpecificationNotes {
   notes: Record<string, SpecificationNote>;
 }
 
+export interface ConceptChoice {
+  id: string;
+  key: string;
+  options: Array<{ sha256: string; definition: Record<string, unknown> }>;
+}
+
 /**
  * Complete UI schema for a Submodel.
  */
 export interface SubmodelUISchema {
   /** The server supports assigning the AAS, asset and submodel together for this template. */
   instanceIdentity?: boolean;
+  conceptChoices?: ConceptChoice[];
   aas?: {
     id?: string | null;
     assetInformation?: {

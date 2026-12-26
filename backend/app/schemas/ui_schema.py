@@ -332,6 +332,7 @@ class SubmodelUISchema(BaseModel):
 
     aas: AASMetadataSchema | None = None
     instanceIdentity: bool = False
+    conceptChoices: list[dict[str, Any]] = Field(default_factory=list)
     templateName: str | None = None
     templatePath: str | None = None
     templateSha256: str | None = None

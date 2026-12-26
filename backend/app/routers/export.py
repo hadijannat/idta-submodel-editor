@@ -27,7 +27,7 @@ from app.services.classic_xml import XmlExportError
 from app.services.export_validation import validate_export
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService, PDFExportService
-from app.services.parser import ParserService
+from app.services.parser import ParserService, schema_for_submission
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ def _render(
     if form.attachments and fmt not in ("aasx", "aasx-xml"):
         raise APIError(ErrorCode.VALIDATION_FAILED, "Use AASX to include attachments.")
     data = form.for_hydration()
-    schema = parser.parse_aasx_to_ui_schema(template)
+    schema = schema_for_submission(parser, template, data)
     errors, warnings = validate_export(schema, data)
     if fmt in ("aasx", "aasx-xml"):
         try:

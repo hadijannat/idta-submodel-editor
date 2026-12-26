@@ -25,6 +25,7 @@ from app.services.occurrences import (
 )
 from app.services.reference_fields import reference_issue
 from app.services.template_constraints import normalize_cardinality
+from app.utils.concept_inventory import selection_errors
 from app.utils.exact_numbers import MAX_DIGITS, exact_number, is_whole
 from app.utils.xsd_mapping import get_integer_bounds
 
@@ -68,6 +69,10 @@ def validate_form_data(
         (errors, warnings)
     """
     errors = form_identity_errors(schema, form_data.get("metadata"))
+    selections = (form_data.get("metadata") or {}).get("conceptSelections")
+    for key, message in selection_errors(schema.get("conceptChoices") or [], selections).items():
+        field = "metadata.conceptSelections" + (f".{key}" if key else "")
+        errors.append(ValidationError(field=field, message=message, code="concept_selection"))
     warnings: list[ValidationError] = []
 
     # The limits read for this call are kept until it returns, see ``_limit``.

@@ -38,6 +38,7 @@ from app.services.template_constraints import (
 from app.services.template_profiles import identify_template
 from app.utils.aasx_reader import SafeAASXReader
 from app.utils.exact_numbers import json_integer
+from app.utils.concept_inventory import ConceptInventory
 from app.utils.semantic_index import SemanticIndex
 from app.utils.semantic_resolver import (
     _resolve_concept_description,
@@ -126,7 +127,9 @@ class ParserService:
     - Cardinality from Qualifiers
     """
 
-    def parse_aasx_to_ui_schema(self, aasx_bytes: bytes) -> dict[str, Any]:
+    def parse_aasx_to_ui_schema(
+        self, aasx_bytes: bytes, *, concept_selections: Any = None
+    ) -> dict[str, Any]:
         """
         Parse AASX file and generate UI schema.
 
@@ -141,7 +144,9 @@ class ParserService:
 
         with SafeAASXReader(BytesIO(aasx_bytes)) as reader:
             reader.read_into(object_store, file_store)
-            read_warnings = reader.read_issues
+            inventory = ConceptInventory(reader.original_concepts, object_store)
+            inventory.apply(object_store, concept_selections, exporting=False)
+            read_warnings = [*reader.read_issues, *inventory.notices()]
 
         # Find the AAS and submodel
         aas = first_shell(object_store)
@@ -150,6 +155,8 @@ class ParserService:
             raise ValueError("No Submodel found in AASX file")
 
         schema = self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
+        if inventory.conflicts:
+            schema["conceptChoices"] = inventory.choices()
         if profile := identify_template(aasx_bytes):
             schema["validationProfile"] = profile
         return schema
@@ -1040,3 +1047,11 @@ def iterate_elements(
         elif isinstance(element, model.Entity):
             result.extend(iterate_elements(element.statement, depth + 1))
     return result
+
+
+def schema_for_submission(parser: ParserService, source: bytes, data: dict) -> dict:
+    """Apply the exact reviewed definitions when deriving server constraints."""
+    selections = (data.get("metadata") or {}).get("conceptSelections")
+    if selections is None:
+        return parser.parse_aasx_to_ui_schema(source)
+    return parser.parse_aasx_to_ui_schema(source, concept_selections=selections)

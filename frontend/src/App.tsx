@@ -10,6 +10,7 @@ import { useDraftRevisions } from './hooks/useDraftRevisions';
 import type { SpecificationNote, TemplateInfo, SubmodelUISchema } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
 import { PackageFilesContext } from './hooks/usePackageFiles';
+import { ConceptReview, reviewedDefinitions } from './components/ConceptReview';
 import { ClassicRecovery } from './components/ClassicRecovery';
 import { PackageFilesPanel } from './components/PackageFiles';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
@@ -225,10 +226,11 @@ function App() {
 
   const canConfigure = !!selectedTemplate;
   const canEdit = !!schema && !loading && !error;
+  const reviewed = reviewedDefinitions(schema?.conceptChoices, watchedValues?.metadata?.conceptSelections);
   const openSteps = useMemo(() => openStepIds(wizardSteps), [wizardSteps]);
   const progress = useMemo(
-    () => ({ template: canConfigure, schema: canEdit }),
-    [canConfigure, canEdit]
+    () => ({ template: canConfigure, schema: canEdit && reviewed }),
+    [canConfigure, canEdit, reviewed]
   );
 
   const getNextStepId = useCallback(
@@ -568,6 +570,9 @@ function App() {
           </div>
 
           <div className="wizard-card">
+            {(Boolean(schema?.conceptChoices?.length) || !reviewed) && (
+              <ConceptReview choices={schema?.conceptChoices ?? []} />
+            )}
             <h3>Instance metadata</h3>
             {schema?.instanceIdentity && (
               <>
@@ -674,7 +679,7 @@ function App() {
               type="button"
               className="btn btn-primary"
               onClick={() => handleStepChange(getNextStepId(2))}
-              disabled={!schema}
+              disabled={!schema || !reviewed}
             >
               Continue
             </button>

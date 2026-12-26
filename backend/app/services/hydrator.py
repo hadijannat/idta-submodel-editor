@@ -56,6 +56,7 @@ from app.services.template_profiles import identify_template
 from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
 from app.utils.aasx_reader import SafeAASXReader, specialize_text_list
 from app.utils.aasx_writer import ConformantAASXWriter
+from app.utils.concept_inventory import ConceptInventory
 from app.utils.exact_numbers import exact_integer, exact_number
 
 logger = logging.getLogger(__name__)
@@ -200,6 +201,7 @@ class HydratorService:
         # Load the template
         with SafeAASXReader(BytesIO(template_aasx_bytes)) as reader:
             reader.read_into(object_store, file_store)
+            inventory = ConceptInventory(reader.original_concepts, object_store)
 
         # Find the submodel
         aas_obj = first_shell(object_store)
@@ -239,7 +241,10 @@ class HydratorService:
         if output_kind != "template":
             self._finalize_instance(object_store, submodel, template_submodel_id)
 
-        # A generated instance ID can free a template ID for a concept.
+        inventory.apply(
+            object_store, (metadata or {}).get("conceptSelections"), exporting=True
+        )
+        # Source definitions always take precedence over a local catalogue.
         if settings.semantic_embed_concept_descriptions:
             self._embed_concept_descriptions(object_store, submodel)
 

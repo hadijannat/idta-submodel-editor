@@ -290,6 +290,28 @@ to preserve unfilled entity placeholders and checks the same file bytes.
 The server rejects explicit attachments on model-only downloads. A standalone
 JSON file may still reference another file that must be supplied separately.
 
+### Review conflicting concept definitions
+
+When different concept descriptions use the same ID, the initial form has
+no preferred definition for that ID. In **Configure Instance**, compare the
+differing attributes or open a full definition. Choose the definition agreed
+with the buyer for every affected ID. Server validation and export use those
+exact choices. Stop if none of the definitions fits the buyer's request.
+Clear the choices and review again after changing the template.
+
+For API clients, the schema's `conceptChoices` holds an array of groups.
+Map each group's `key` to an option's `sha256` in
+`metadata.conceptSelections`. Only choose an option after comparing its
+`definition` with the approved version. The key hashes the UTF-8 identifier.
+The option hashes its parsed, compact, key-sorted UTF-8 JSON. Both use SHA-256.
+Neither hash authenticates the source. Store the source file digest separately.
+Missing, unknown and stale choices fail the check. Identical repetitions are
+reported and included once.
+
+If a concept and another object use the same identifier, assign the other
+object a fresh instance ID. The original concept is then restored. Rewriting
+a template with that conflict unresolved would discard an object and is blocked.
+
 ### Keep list rows linked to the template
 
 A list can have different fields on each row. When moving a row, keep its
