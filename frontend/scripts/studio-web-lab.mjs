@@ -96,6 +96,9 @@ async function loginForm(page, account, mode) {
   const [popup] = await Promise.all([page.waitForEvent('popup'), press(enter)]);
   popup.setDefaultTimeout(15000);
   await popup.locator('input[name="password"]').waitFor();
+  // The issuer can still move focus while loading its login form. Wait for
+  // that document, after the initial blank popup has navigated, before typing.
+  await popup.waitForLoadState('load');
   assert.equal(new URL(popup.url()).origin, new URL(cfg.issuer).origin);
   const username = popup.locator('input[name="username"]');
   if (await username.isVisible()) await username.fill(account);
@@ -136,13 +139,39 @@ export async function checkRecoveredDenials(page, fixture) {
 }
 
 export async function enterAs(page, account, mode = 'start') {
-  const { password } = await loginForm(page, account, mode);
-  const [reply] = await Promise.all([
-    page.waitForResponse((r) => r.url() === cfg.origin + '/api/session'),
-    password.press('Enter'),
+  // Report only a fixed step and an HTTP status. Playwright errors can
+  // contain the sign-in URL, form contents or bearer credentials.
+  const stages = new Map([
+    [cfg.issuer + '/.well-known/openid-configuration', 'discovery'],
+    [cfg.issuer + '/protocol/openid-connect/auth', 'authorization'],
+    [cfg.issuer + '/login-actions/authenticate', 'authentication'],
+    [cfg.origin + '/studio-assets/signed-in.html', 'callback'],
+    [cfg.issuer + '/protocol/openid-connect/token', 'exchange'],
+    [cfg.origin + '/api/session', 'session'],
   ]);
-  // Use only the temporary realm's own tokens and this lab's same-origin routes.
-  const credentials = await reply.request().headerValue('authorization');
-  assert.ok(credentials);
-  return { reply, credentials };
+  let last = 'start';
+  const track = (response) => {
+    const url = new URL(response.url());
+    const stage = stages.get(url.origin + url.pathname);
+    if (stage) last = stage + ' ' + response.status();
+  };
+  const context = page.context();
+  context.on('response', track);
+  try {
+    const { password } = await loginForm(page, account, mode);
+    last = 'submit';
+    const [reply] = await Promise.all([
+      page.waitForResponse((r) => r.url() === cfg.origin + '/api/session'),
+      password.press('Enter'),
+    ]);
+    // Use only the temporary realm's own tokens and this lab's same-origin routes.
+    const credentials = await reply.request().headerValue('authorization');
+    assert.ok(credentials);
+    return { reply, credentials };
+  } catch (error) {
+    process.stderr.write('Sign-in step ' + last + '\n');
+    throw error;
+  } finally {
+    context.off('response', track);
+  }
 }

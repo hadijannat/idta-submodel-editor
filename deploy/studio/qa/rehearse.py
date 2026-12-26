@@ -53,6 +53,42 @@ def _rotate(lab: Lab, process: subprocess.Popen) -> None:
     process.stdin.flush()
 
 
+_STEPS = {
+    "account without a role",
+    "monitor account",
+    "buyer issuance",
+    "supplier authoring, postal correction and backup",
+    "workspace lock, account change and reauthentication",
+    "restore into empty browser storage",
+    "incoming inspection and digest comparison",
+    "signing key replacement in the synthetic realm",
+    "disabled accounts after identity restore",
+}
+
+
+def browser_failure(errors: str) -> str:
+    """Keep predefined stages and script line numbers, never browser messages."""
+    step, sign_in, line_number = "Browser start", "", ""
+    for line in errors.splitlines():
+        if line.startswith("Checking ") and line[9:] in _STEPS:
+            step, sign_in = line, ""
+        if re.fullmatch(
+            r"Sign-in step (?:start|submit|(?:discovery|authorization|authentication|"
+            r"callback|exchange|session) [1-5][0-9]{2})",
+            line,
+        ):
+            sign_in = " " + line + "."
+        if not line_number:
+            found = re.fullmatch(
+                r"\s+at .*/(qualify-studio-web|studio-web-lab|studio-keyboard|"
+                r"studio-browser-container)\.mjs:([1-9][0-9]{0,3}):[0-9]{1,4}\)?",
+                line,
+            )
+            if found:
+                line_number = f" See {found[1]}.mjs line {found[2]}."
+    return f"{step} failed.{sign_in}{line_number} Inspect the local synthetic run."
+
+
 def browser(
     lab: Lab,
     *,
@@ -96,7 +132,7 @@ def browser(
         language=language,
     )
     # Keep order bytes inside the lab. Browser failure messages can include
-    # callback addresses, so expose only the last named step on failure.
+    # callback addresses, so allowlist the diagnostics on failure.
     with subprocess.Popen(
         command,
         cwd=ROOT,
@@ -115,13 +151,7 @@ def browser(
             if process.poll() is None:
                 process.kill()
         if process.returncode:
-            steps = [
-                line
-                for line in errors.splitlines()
-                if re.fullmatch(r"Checking [a-zA-Z ,]+", line)
-            ]
-            step = steps[-1] if steps else "Browser start"
-            raise RuntimeError(f"{step} failed. Inspect the local synthetic run.")
+            raise RuntimeError(browser_failure(errors))
     proof = json.loads(output)
     if witness is not None:
         witness.extend(proof.pop("witness"))

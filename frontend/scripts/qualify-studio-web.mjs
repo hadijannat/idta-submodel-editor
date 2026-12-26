@@ -455,6 +455,7 @@ try {
     }
   }
   for (const role of ['denied', 'monitor']) {
+    progress(role === 'denied' ? 'account without a role' : 'monitor account');
     const denied = await newPage();
     await login(denied, role);
     await denied.context().close();
