@@ -16,6 +16,7 @@ from typing import Any
 from app.schemas.form_data import ValidationError
 from app.services.format_rules import check_format
 from app.services.instance_identity import form_identity_errors
+from app.services.list_items import check_item_shape, list_sources
 from app.services.occurrences import (
     OCCURRENCES_KEY,
     additional_occurrences,
@@ -318,11 +319,23 @@ def _validate_element(
                 )
             )
 
-        item_template = schema_elem.get("itemTemplate")
-        if item_template:
-            for idx, item in enumerate(items):
-                item_path = f"{elem_path}[{idx}]"
-                _validate_element(item_template, item, errors, warnings, item_path)
+        existing = schema_elem.get("items") or []
+        try:
+            sources = list_sources(items, len(existing))
+        except ValueError as exc:
+            errors.append(ValidationError(field=elem_path, message=str(exc), code="list_source"))
+            return
+        for idx, (item, source) in enumerate(zip(items, sources)):
+            item_path = f"{elem_path}[{idx}]"
+            definition = existing[source] if source is not None else schema_elem.get("itemTemplate")
+            if not definition:
+                continue
+            try:
+                check_item_shape(item, definition)
+            except ValueError as exc:
+                errors.append(ValidationError(field=item_path, message=str(exc), code="list_shape"))
+                continue
+            _validate_element(definition, item, errors, warnings, item_path)
 
     elif model_type == "Property":
         value = form_elem.get("value") if form_elem else None

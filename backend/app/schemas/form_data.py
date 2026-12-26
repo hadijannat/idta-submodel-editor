@@ -7,7 +7,7 @@ when saving or exporting a submodel.
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
 
 class ElementFormData(BaseModel):
@@ -28,6 +28,7 @@ class ElementFormData(BaseModel):
 
     # For SubmodelElementList
     items: list["ElementFormData"] | None = None
+    sourceItem: StrictInt | Literal["new"] | None = None
     semanticIdListElement: str | None = None
 
     # For Range

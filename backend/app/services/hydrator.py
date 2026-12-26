@@ -35,6 +35,7 @@ from app.services.classic_uploads import add_attachments
 from app.services.classic_xml import XmlExportError, check_xml_output
 from app.services.instance_identity import apply_instance_identity
 from app.services.instance_identity import requested as identity_requested
+from app.services.list_items import list_sources
 from app.services.occurrences import (
     additional_occurrences,
     is_repeatable,
@@ -45,13 +46,15 @@ from app.services.parser import ParserService
 from app.services.pcf.activity_list import ensure_activity_list_in_submodel
 from app.services.submodel_elements import iterate_all_elements
 from app.services.submodel_identity import (
+    check_list_targets,
     first_shell,
+    list_targets,
     primary_submodel,
     set_submodel_id,
 )
 from app.services.template_profiles import identify_template
 from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
-from app.utils.aasx_reader import SafeAASXReader
+from app.utils.aasx_reader import SafeAASXReader, specialize_text_list
 from app.utils.aasx_writer import ConformantAASXWriter
 from app.utils.exact_numbers import exact_integer, exact_number
 
@@ -212,7 +215,9 @@ class HydratorService:
 
         # Hydrate the submodel elements
         elements_data = form_data.get("elements", {})
+        original_targets = list_targets(object_store, submodel)
         self._hydrate_elements(submodel.submodel_element, elements_data)
+        check_list_targets(original_targets, object_store, submodel)
 
         settings = get_settings()
         if output_kind is None:
@@ -714,6 +719,9 @@ class HydratorService:
             return
 
         existing_items = list(element.value)
+        sources = list_sources(items_data, len(existing_items))
+        if items_data and not existing_items:
+            specialize_text_list(element)
 
         # Clear and rebuild the list
         element.value.clear()
@@ -724,14 +732,13 @@ class HydratorService:
         # re-added), and its values are blanked so that a new item never
         # inherits the template's example values.
         template_item: model.SubmodelElement | None = None
-        if existing_items and len(items_data) > len(existing_items):
+        if existing_items and None in sources:
             template_item = self._clone_element(existing_items[0])
             self._ensure_list_item_id_short(template_item)
 
-        for idx, item_data in enumerate(items_data):
-            if idx < len(existing_items):
-                # Update existing item
-                item = existing_items[idx]
+        for idx, (item_data, source) in enumerate(zip(items_data, sources)):
+            if source is not None:
+                item = existing_items[source]
                 self._hydrate_single_element(item, item_data)
                 self._ensure_list_item_id_short(item)
                 element.value.add(item)
@@ -745,7 +752,9 @@ class HydratorService:
                     new_item = self._create_list_item(element, idx)
 
                 if new_item is None:
-                    continue
+                    raise ValueError(
+                        f"Cannot construct row {idx + 1} of list {element.id_short}."
+                    )
 
                 if template_item is None:
                     self._hydrate_single_element(new_item, item_data)

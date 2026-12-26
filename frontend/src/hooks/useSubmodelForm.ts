@@ -19,6 +19,7 @@ import {
   type AasxExportFormat,
 } from '../services/api';
 import { getListItemBounds, isRequired } from '../types/aas-elements';
+import { sourceOf } from '../utils/listItems';
 import { newInstanceId } from '../utils/instance-id';
 import { usePackageFiles, type PackageFiles } from './usePackageFiles';
 import { useDraftAutoSave, type DraftInfo } from './useDraftAutoSave';
@@ -236,13 +237,31 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
     }
 
     case 'SubmodelElementList': {
-      const itemSchema = element.itemTemplate
-        ? generateZodSchema(element.itemTemplate)
-        : z.any();
+      const template = element.itemTemplate ? generateZodSchema(element.itemTemplate) : z.any();
+      const originals = (element.items ?? []).map(generateZodSchema);
       const { min: minItems, max: maxItems } = getListItemBounds(element);
-      const itemsSchema = maxItems
-        ? z.array(itemSchema).min(minItems).max(maxItems)
-        : z.array(itemSchema).min(minItems);
+      const rows = z.array(z.looseObject({
+        sourceItem: z.union([z.number().int().nonnegative(), z.literal('new')]).optional(),
+      })).min(minItems);
+      const itemsSchema = (maxItems ? rows.max(maxItems) : rows).superRefine((items, ctx) => {
+        const used = new Set<number>();
+        items.forEach((item, index) => {
+          const source = sourceOf(item, index, originals.length);
+          if (source !== 'new') {
+            if (source >= originals.length || used.has(source)) {
+              ctx.addIssue({ code: 'custom', path: [index], message: 'Invalid or repeated source row' });
+              return;
+            }
+            used.add(source);
+          }
+          const result = (source === 'new' ? template : originals[source]).safeParse(item);
+          if (!result.success) {
+            for (const issue of result.error.issues) {
+              ctx.addIssue({ code: 'custom', path: [index, ...issue.path], message: issue.message });
+            }
+          }
+        });
+      });
       return withSemanticFields(
         z.object({
           items: itemsSchema,
@@ -405,8 +424,8 @@ function generateElementDefaults(element: UIElementSchema): ElementFormData {
 
     case 'SubmodelElementList': {
       const items: ElementFormData[] = [];
-      for (const item of element.items || []) {
-        items.push(generateElementDefaults(item));
+      for (const [sourceItem, item] of (element.items ?? []).entries()) {
+        items.push({ ...generateElementDefaults(item), sourceItem });
       }
       return withSemanticDefaults({
         items,

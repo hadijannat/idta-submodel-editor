@@ -107,6 +107,62 @@ def _referables(
             yield from iterate_all_elements(obj.submodel_element)
 
 
+def _link_fields(owner: model.Referable, old_id: str) -> tuple[str, ...]:
+    if isinstance(owner, model.AssetAdministrationShell) and owner.id != old_id:
+        # Keep the new shell's own provenance on the source identifier.
+        return ("derived_from",)
+    if isinstance(owner, model.ReferenceElement):
+        return ("value",)
+    if isinstance(owner, model.RelationshipElement):
+        return ("first", "second")
+    if isinstance(owner, model.BasicEventElement):
+        return ("observed", "message_broker")
+    return ()
+
+
+def _list_links(owner: model.Referable, source: str) -> Iterator[tuple[int, str, model.Reference]]:
+    for extension in owner.extension:
+        for ref in extension.refers_to:
+            yield id(extension), "refers_to", ref
+    for field in _link_fields(owner, source):
+        yield id(owner), field, getattr(owner, field)
+
+
+def list_targets(
+    store: model.DictIdentifiableStore[model.Identifiable], submodel: model.Submodel
+) -> dict[tuple[int, str, tuple[str, ...]], model.Referable | None]:
+    """Capture each local list row addressed by a model link, including nested lists."""
+    targets = {}
+    for owner in _referables(store):
+        for origin, field, ref in _list_links(owner, submodel.id):
+            if not _points_to(ref, submodel.id, model.KeyTypes.SUBMODEL):
+                continue
+            for index, key in enumerate(ref.key[1:-1], 1):
+                if key.type != model.KeyTypes.SUBMODEL_ELEMENT_LIST:
+                    continue
+                path = tuple(k.value for k in ref.key[1:index + 2])
+                try:
+                    row = submodel.get_referable(path)
+                except (KeyError, ValueError, TypeError):
+                    row = None
+                targets[origin, field, path] = row
+    return targets
+
+
+def check_list_targets(
+    before: dict, store: model.DictIdentifiableStore[model.Identifiable], submodel: model.Submodel
+) -> None:
+    """An unchanged positional link must still address the same retained row."""
+    if not before:
+        return
+    for key, row in list_targets(store, submodel).items():
+        if before.get(key) is not None and before[key] is not row:
+            raise ValueError(
+                "A list edit would change or remove the target of an existing model link. "
+                "Update the reference or restore the original row order."
+            )
+
+
 def _local_link_changes(
     store: model.DictIdentifiableStore[model.Identifiable],
     old_id: str,
@@ -124,18 +180,7 @@ def _local_link_changes(
                 }
                 yield extension, "refers_to", refs, updated
 
-        fields: tuple[str, ...]
-        if isinstance(owner, model.AssetAdministrationShell) and owner.id != old_id:
-            # Keep the new shell's own provenance on the source identifier.
-            fields = ("derived_from",)
-        elif isinstance(owner, model.ReferenceElement):
-            fields = ("value",)
-        elif isinstance(owner, model.RelationshipElement):
-            fields = ("first", "second")
-        elif isinstance(owner, model.BasicEventElement):
-            fields = ("observed", "message_broker")
-        else:
-            continue
+        fields = _link_fields(owner, old_id)
         for field in fields:
             link = getattr(owner, field)
             if _points_to(link, old_id, root):

@@ -290,6 +290,21 @@ to preserve unfilled entity placeholders and checks the same file bytes.
 The server rejects explicit attachments on model-only downloads. A standalone
 JSON file may still reference another file that must be supplied separately.
 
+### Keep list rows linked to the template
+
+A list can have different fields on each row. When moving a row, keep its
+`sourceItem` value with its edits. This is the zero-based row in the original
+template. Provide `"new"` for a fresh copy of the first row. If a form omits
+the marker, the server uses the row position for compatibility with earlier
+drafts. It rejects duplicate or out-of-range markers and fields from a different
+row. Changing or removing a target of an unchanged local model link also stops
+the download. Review the reference and update its position in the same edit.
+
+In an empty list that declares only `SubmodelElement` or `DataElement`, the
+first new row creates a list of `Property` with `xs:string` values. Keeping
+that list empty retains its original declaration. Other concrete types in an
+existing list retain their own definitions. Unsupported rows stop export.
+
 ### Recover a Classic draft
 
 On a trusted browser, Classic saves edited form values every 30 seconds or

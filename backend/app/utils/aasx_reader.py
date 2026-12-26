@@ -138,13 +138,38 @@ def construct_template_list(*args: Any, **kwargs: Any) -> model.SubmodelElementL
         try:
             strict_check(new, existing)
         except model.AASConstraintViolation as exc:
-            if exc.constraint_id != 108 or not isinstance(new, declared):
+            if (
+                exc.constraint_id != 108
+                or list_.type_value_list_element not in _ABSTRACT_ELEMENT_TYPES
+                or not isinstance(new, declared)
+            ):
                 raise
             # The strict check clears the generated idShort before it raises.
             new.id_short = id_short
 
     items._item_add_hook = check
     return list_
+
+
+def specialize_text_list(list_: model.SubmodelElementList) -> None:
+    """Give the first text row of a previously empty abstract list a concrete type.
+
+    BaSyx 2.1 exposes both type properties as read-only. Keep its narrow
+    compatibility bridge next to the abstract-list reader. Updating the two
+    backing fields together preserves ownership, order and all metadata. The
+    SDK hook now enforces both the exact property class and the value type.
+    """
+    if list_.value or list_.type_value_list_element not in (
+        model.SubmodelElement, model.DataElement
+    ):
+        return
+    list_._type_value_list_element = model.Property
+    list_._value_type_list_element = model.datatypes.String
+    if (
+        list_.type_value_list_element is not model.Property
+        or list_.value_type_list_element is not model.datatypes.String
+    ):
+        raise ValueError("This SDK could not set the list's property and value types.")
 
 
 def drop_duplicate_qualifiers_in_xml(element: Any) -> None:

@@ -912,6 +912,11 @@ class ParserService:
 
         Used when SubmodelElementList has no items but specifies the type.
         """
+        # Expose an explicit, constructible choice for an unconstrained empty
+        # list. Keep the declared list type and all existing items unchanged.
+        if element_type in (model.SubmodelElement, model.DataElement):
+            element_type, value_type = model.Property, "xs:string"
+
         type_name = element_type.__name__ if hasattr(element_type, "__name__") else str(element_type)
 
         template: dict[str, Any] = {
