@@ -187,6 +187,9 @@ export async function enterAs(page, account, mode = 'start') {
     assert.ok(credentials);
     return { reply, credentials };
   } catch (error) {
+    // A navigation can reject before the context emits requestfailed.
+    if (last === 'authorization pending' && error.name !== 'TimeoutError')
+      last = 'authorization failed';
     process.stderr.write('Sign-in step ' + last + '\n');
     throw error;
   } finally {
