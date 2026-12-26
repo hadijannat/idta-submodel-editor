@@ -27,7 +27,7 @@ def verify(receiver: rb.Repository, data: bytes, order: bytes) -> dict:
         ):
             raise ValueError("The receiver inventory differs from the reference.")
         inventory[kind] = len(wanted)
-    report, rebuilt = rb.read_back(receiver, data, order)
+    report, rebuilt = rb.read_back(receiver, data, order, with_blob_values=True)
     if (
         report.get("passed") is not True
         or rebuilt != data

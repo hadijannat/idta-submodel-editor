@@ -211,6 +211,13 @@ PYTHONPATH=backend python -m scripts.studio_readback \
 
 `--out` must point into an existing folder where no file with that name exists yet. The tool sends only GET requests to the local loopback address. It never uploads data and never contacts external addresses.
 
+For a local receiver that omits embedded binary values from its default
+response, add `--with-blob-values`. The tool then requests
+`?extent=withBlobValue` on individual submodel reads, using the
+[AAS extent modifier](https://industrialdigitaltwin.io/aas-specifications/IDTA-01002/v3.1/specification/interfaces-operation-parameters.html).
+It never retries a refused request with a reduced response. A changed or
+missing value still prevents the verifier from writing a recovered file.
+
 #### How recovery works
 
 - The tool reads each record by original ID and each attachment by submodel ID and element path. It never follows returned file locations.
@@ -302,7 +309,8 @@ Keep real orders out of this lab.
 Each FA³ST instance runs without external networking or a published port.
 A separate read-only verifier joins that network namespace and contacts the
 [HTTP endpoint](https://faaast-service.readthedocs.io/en/latest/interfaces/endpoint.html)
-on loopback at `/api/v3.1`. Plain HTTP is confined to the isolated test. Both
+on loopback at `/api/v3.1`. It explicitly requests embedded Blob values during
+submodel retrieval. Plain HTTP is confined to the isolated test. Both
 containers run unprivileged with read-only input mounts. The service reports
 that AAS4j constraint checks are unavailable. Studio separately checks the
 source and reconstructed products with its independent reader.

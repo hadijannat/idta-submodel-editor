@@ -3,6 +3,7 @@
 
 import base64
 import copy
+import json
 
 import pytest
 from app.services.studio import handoff
@@ -86,6 +87,8 @@ class Records(rb.Repository):
         if path in self.inventory:
             return 200, self.inventory[path]
         for kind, identifier, route in interop._routes(self.env):
+            if kind == "submodels":
+                route += "?extent=withBlobValue"
             if route == path:
                 return 200, next(x for x in self.env[kind] if x["id"] == identifier)
         return 404, None
@@ -255,3 +258,29 @@ def test_failed_checks_clean_up_only_the_two_labelled_containers(monkeypatch, fa
     with pytest.raises(TimeoutError if failure == "timeout" else ValueError):
         lab.exercise("sha256:" + "c" * 64, b"a", b"b")
     assert [a[2] for a in calls if a[0] == "rm"] == [service, verifier]
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("returned", ["identical", "changed", "omitted"])
+def test_embedded_blob_uses_full_extent_and_must_match(fmt, returned):
+    from tests.qualify_basyx import _delivered
+    from tests.test_studio_published import product
+
+    body = product("02008@1.1.3", fmt)
+    data = _delivered(body)
+    order = json.dumps(body["buyer"]).encode()
+    receiver = Records(data)
+    (submodel,) = receiver.env["submodels"]
+    (blob,) = [e for _, e in interop.elements(submodel) if e["modelType"] == "Blob"]
+    assert blob["value"]
+    if returned == "changed":
+        blob["value"] = "YWJj"
+    if returned == "omitted":
+        del blob["value"]
+    if returned == "identical":
+        assert probe.verify(receiver, data, order)["report"]["rawExact"]
+    else:
+        with pytest.raises(ValueError, match="read-back"):
+            probe.verify(receiver, data, order)
+    requested = [p for p in receiver.calls if p.startswith("/submodels/")]
+    assert len(requested) == 1 and requested[0].endswith("?extent=withBlobValue")

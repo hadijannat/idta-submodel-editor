@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Verify a local BaSyx repository against a reviewed AASX and the buyer's order.
+"""Verify a local AAS repository against a reviewed AASX and the buyer's order.
 
 Use only the identifiers and attachment bindings from the inspected reference.
 The receiver is read-only. Report raw differences even when recovery succeeds.
@@ -98,7 +98,9 @@ class Repository(interop.Receiver):
         return content, value
 
 
-def retrieve(receiver, expected: dict) -> dict:
+def retrieve(receiver, expected: dict, *, with_blob_values: bool = False) -> dict:
+    if not isinstance(with_blob_values, bool):
+        raise ReadbackError("with_blob_values must be a bool.")
     if not isinstance(receiver, Repository) or not isinstance(expected, dict):
         raise ReadbackError("Read-back input is invalid.")
     budget = _bound(expected)
@@ -113,6 +115,10 @@ def retrieve(receiver, expected: dict) -> dict:
         if not isinstance(identifier, str) or (kind, identifier) in seen:
             raise ReadbackError("Expected records are incomplete or duplicated.")
         seen.add((kind, identifier))
+        # AAS Part 2 permits a response without embedded values by default.
+        # Never retry with less data when the caller requires the full extent.
+        if with_blob_values and kind == "submodels":
+            route += "?extent=withBlobValue"
         status, body = receiver.json(route)
         if status != 200 or not isinstance(body, dict) or body.get("id") != identifier:
             raise ReadbackError("Read-back record did not match.")
@@ -401,7 +407,12 @@ def _bare_count(expected: dict, retrieved: dict) -> int:
 
 
 def read_back(
-    receiver, reference: bytes, order: bytes, *, mongodb_files: bool = False
+    receiver,
+    reference: bytes,
+    order: bytes,
+    *,
+    mongodb_files: bool = False,
+    with_blob_values: bool = False,
 ) -> tuple[dict, bytes | None]:
     if not isinstance(mongodb_files, bool):
         raise ReadbackError("mongodb_files must be a bool.")
@@ -417,7 +428,7 @@ def read_back(
     receipt = verified(reference)
     product = read_product(reference, "aasx", receipt["target"])
     expected = product.environment
-    retrieved = retrieve(receiver, expected)
+    retrieved = retrieve(receiver, expected, with_blob_values=with_blob_values)
     restored, parts, moved = recover_files(
         receiver, expected, retrieved, product.parts, mongodb_files=mongodb_files
     )
@@ -483,6 +494,11 @@ def main(argv=None) -> int:
 
     for flag in ("--url", "--reference", "--order", "--out"):
         p.add_argument(flag, required=True)
+    p.add_argument(
+        "--with-blob-values",
+        action="store_true",
+        help="Request embedded Blob bytes on every individual submodel GET.",
+    )
     try:
         a = p.parse_args(argv)
     except SystemExit as exc:
@@ -505,7 +521,9 @@ def main(argv=None) -> int:
         # Read-only: loopback receivers only, GET-only read-back.
         target = interop.loopback_target(a.url)
         receiver = Repository(target, authorization=None, timeout=120)
-        report, data = read_back(receiver, reference, request)
+        report, data = read_back(
+            receiver, reference, request, with_blob_values=a.with_blob_values
+        )
     except (
         interop.ComparisonLimit,
         interop.ResponseLimit,

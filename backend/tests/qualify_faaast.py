@@ -47,5 +47,6 @@ def test_pilot(case, record_property):
         case=case.name,
         browserDownload=bool(downloads),
         method="startup",
+        extent="withBlobValue",
     )
     record_property("trial", json.dumps(result, sort_keys=True))
