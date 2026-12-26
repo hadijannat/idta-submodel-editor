@@ -23,6 +23,7 @@ from typing import Any, Literal
 from basyx.aas import model
 from basyx.aas.adapter import aasx, json as aas_json
 
+from app.services.classic_xml import XmlExportError, check_xml_output
 from app.services.template_profiles import identify_template
 from app.services.occurrences import (
     additional_occurrences,
@@ -125,6 +126,8 @@ class HydratorService:
         template_aasx_bytes: bytes,
         form_data: dict[str, Any],
         output_kind: OutputKind | None = None,
+        *,
+        write_json: bool = True,
     ) -> bytes:
         """
         Hydrate a submodel template with form data.
@@ -134,6 +137,7 @@ class HydratorService:
             form_data: Form data with structure matching UI schema
             output_kind: ``"instance"`` or ``"template"``; defaults to the
                 ``EXPORT_SUBMODEL_KIND`` setting
+            write_json: Select JSON (default) or checked AAS 3.1 XML inside AASX.
 
         Returns:
             Hydrated AASX file as bytes
@@ -141,7 +145,7 @@ class HydratorService:
         object_store, file_store = self.hydrate_to_stores(
             template_aasx_bytes, form_data, output_kind
         )
-        return self.serialize_stores_to_aasx(object_store, file_store)
+        return self.serialize_stores_to_aasx(object_store, file_store, write_json=write_json)
 
     def hydrate_to_stores(
         self,
@@ -257,16 +261,33 @@ class HydratorService:
         self,
         object_store: model.DictObjectStore[model.Identifiable],
         file_store: aasx.DictSupplementaryFileContainer,
+        *,
+        write_json: bool = True,
     ) -> bytes:
         """Serialize hydrated stores to AASX bytes."""
         # write_aas follows shell links and can drop other submodels and
         # concept descriptions. Serialize the same complete store as JSON.
         output = BytesIO()
-        with _ExportAASXWriter(output) as writer:
-            writer.write_all_aas_objects(
-                "/aasx/data.json", object_store, file_store, write_json=True
+        try:
+            with _ExportAASXWriter(output) as writer:
+                writer.write_all_aas_objects(
+                    "/aasx/data.json" if write_json else "/aasx/data.xml",
+                    object_store,
+                    file_store,
+                    write_json=write_json,
+                )
+        except (KeyError, ValueError, UnicodeError) as exc:
+            if write_json:
+                raise
+            raise XmlExportError(
+                "The XML writer could not preserve this model. Check local files and text values."
+            ) from exc
+        result = output.getvalue()
+        if not write_json:
+            check_xml_output(
+                result, self.serialize_stores_to_json(object_store), object_store, file_store
             )
-        return output.getvalue()
+        return result
 
     def serialize_stores_to_json(
         self,

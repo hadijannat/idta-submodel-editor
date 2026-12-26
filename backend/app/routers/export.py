@@ -20,7 +20,8 @@ from fastapi.responses import Response
 from app.config import get_settings
 from app.dependencies import get_fetcher, get_hydrator, get_parser, get_pdf_service
 from app.errors import APIError, ErrorCode
-from app.schemas.form_data import ExportRequest, SubmodelFormData
+from app.schemas.form_data import ExportFormat, ExportRequest, SubmodelFormData
+from app.services.classic_xml import XmlExportError
 from app.services.export_validation import validate_export
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService, PDFExportService
@@ -34,6 +35,10 @@ router = APIRouter(prefix="/api/export", tags=["export"])
 MAX_BATCH_BYTES = 50 * 1024 * 1024
 _UNSAFE_NAME = re.compile(r'[<>:"/\\|?*]')
 _DEVICE = re.compile(r"(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])", re.IGNORECASE)
+
+
+def _extension(fmt: ExportFormat) -> str:
+    return "aasx" if fmt == "aasx-xml" else fmt
 
 
 def _component(value: str) -> bool:
@@ -61,14 +66,14 @@ def _filenames(requests: list[ExportRequest]) -> list[str]:
     for index, row in enumerate(requests):
         name = row.filename
         if name is None:
-            name = f"{row.template_name}_{index}.{row.format}"
+            name = f"{row.template_name}_{index}.{_extension(row.format)}"
         name = unicodedata.normalize("NFC", name)
         if (
             not _component(row.template_name)
             or not _component(name)
             or len(name.encode("utf-8")) > 255
             or _DEVICE.fullmatch(name.split(".", 1)[0].rstrip())
-            or not name.casefold().endswith("." + row.format)
+            or not name.casefold().endswith("." + _extension(row.format))
         ):
             raise APIError(
                 ErrorCode.VALIDATION_FAILED,
@@ -91,7 +96,7 @@ def _render(
     template: bytes,
     template_name: str,
     form: SubmodelFormData,
-    fmt: str,
+    fmt: ExportFormat,
     parser: ParserService,
     hydrator: HydratorService,
     pdf_service: PDFExportService | None,
@@ -103,6 +108,15 @@ def _render(
     errors, warnings = validate_export(schema, data)
     if fmt == "aasx":
         return hydrator.hydrate_submodel(template, data)
+    if fmt == "aasx-xml":
+        try:
+            return hydrator.hydrate_submodel(template, data, write_json=False)
+        except XmlExportError as exc:
+            raise APIError(
+                ErrorCode.VALIDATION_FAILED,
+                str(exc),
+                detail={"format": fmt, "template_name": template_name},
+            ) from exc
     if fmt == "json":
         return hydrator.hydrate_to_json(template, data).encode("utf-8")
     if fmt != "pdf":
@@ -203,7 +217,7 @@ async def export_submodel(
     template_name: str,
     form_data: SubmodelFormData,
     format: Annotated[
-        Literal["aasx", "json", "pdf"],
+        ExportFormat,
         Query(description="Export format"),
     ] = "aasx",
     status: Annotated[
@@ -224,7 +238,8 @@ async def export_submodel(
     Export a filled submodel in the specified format.
 
     Formats:
-    - aasx: AASX package (default)
+    - aasx: AASX package with a JSON model (default)
+    - aasx-xml: AASX package with a checked AAS 3.1 XML model
     - json: JSON serialization
     - pdf: PDF report
     """
@@ -248,11 +263,11 @@ async def export_submodel(
             "aasx": "application/asset-administration-shell-package+xml",
             "json": "application/json",
             "pdf": "application/pdf",
-        }[format]
+        }[_extension(format)]
         return Response(
             content=content,
             media_type=media_type,
-            headers={"Content-Disposition": _disposition(template_name, format)},
+            headers={"Content-Disposition": _disposition(template_name, _extension(format))},
         )
 
     except APIError:

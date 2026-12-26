@@ -16,6 +16,7 @@ import {
   exportAsPdf,
   checkConformanceForTemplate,
   type ConformanceCheckResult,
+  type AasxExportFormat,
 } from '../services/api';
 import { getListItemBounds, isRequired } from '../types/aas-elements';
 import { newInstanceId } from '../utils/instance-id';
@@ -73,13 +74,13 @@ interface UseSubmodelFormReturn {
   /** Validate the form */
   validate: () => Promise<boolean>;
   /** Export as AASX */
-  exportAasx: (filename?: string) => Promise<void>;
+  exportAasx: (filename?: string, format?: AasxExportFormat) => Promise<void>;
   /** Export as JSON */
   exportJson: (filename?: string) => Promise<void>;
   /** Export as PDF */
   exportPdf: (filename?: string) => Promise<void>;
   /** Verify export without downloading */
-  verifyExport: () => Promise<void>;
+  verifyExport: (format?: AasxExportFormat) => Promise<void>;
   /** Whether conformance verification is running */
   conformanceChecking: boolean;
   /** Last conformance check result */
@@ -665,7 +666,7 @@ export function useSubmodelForm(
 
   // Export functions
   const handleExportAasx = useCallback(
-    async (filename?: string) => {
+    async (filename?: string, format: AasxExportFormat = 'aasx') => {
       if (!templateName) throw new Error('No template loaded');
       const formData = form.getValues();
       await exportAsAasx(
@@ -673,7 +674,8 @@ export function useSubmodelForm(
         formData,
         filename,
         templateStatus,
-        templateVersion
+        templateVersion,
+        format
       );
     },
     [templateName, form, templateStatus, templateVersion]
@@ -709,7 +711,20 @@ export function useSubmodelForm(
     [templateName, form, templateStatus, templateVersion]
   );
 
-  const handleVerifyExport = useCallback(async () => {
+  // A result belongs to one exact revision, even if a response arrives
+  // after another edit, a reset or a new template selection.
+  const revision = useRef(0);
+  useEffect(() => {
+    revision.current++;
+    const subscription = form.watch(() => {
+      revision.current++;
+      setConformanceResult(null);
+    });
+    return () => subscription.unsubscribe();
+  }, [form, schema]);
+
+  const handleVerifyExport = useCallback(async (format: AasxExportFormat = 'aasx') => {
+    const checkedRevision = revision.current;
     if (!templateName) throw new Error('No template loaded');
     const formData = form.getValues();
     setConformanceChecking(true);
@@ -718,11 +733,11 @@ export function useSubmodelForm(
       const result = await checkConformanceForTemplate(
         templateName,
         formData,
-        'aasx',
+        format,
         templateStatus,
         templateVersion
       );
-      setConformanceResult(result);
+      if (checkedRevision === revision.current) setConformanceResult(result);
     } catch (err) {
       setConformanceResult(null);
       throw err;

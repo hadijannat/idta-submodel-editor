@@ -76,12 +76,15 @@ class SubmodelFormData(BaseModel):
         return v
 
 
+ExportFormat = Literal["aasx", "aasx-xml", "json", "pdf"]
+
+
 class ExportRequest(BaseModel):
     """Request for exporting a filled submodel."""
 
     template_name: str
     form_data: SubmodelFormData
-    format: Literal["aasx", "json", "pdf"] = "aasx"
+    format: ExportFormat = "aasx"
     filename: str | None = None
 
 

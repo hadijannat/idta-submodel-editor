@@ -6,24 +6,26 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 import tempfile
+import time
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
-from app.dependencies import get_current_user
-from app.dependencies import get_fetcher, get_hydrator, get_parser
+from app.dependencies import get_current_user, get_fetcher, get_hydrator, get_parser
 from app.errors import APIError, ErrorCode
+from app.schemas.conformance import ConformanceCheckResponse, ConformanceIssue
 from app.schemas.form_data import SubmodelFormData
-from app.schemas.conformance import ConformanceCheckResponse
+from app.services.classic_xml import ENGINE, XmlExportError
+from app.services.conformance import run_conformance_check
+from app.services.export_validation import validate_export
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService
 from app.services.parser import ParserService
-from app.services.conformance import run_conformance_check
-from app.services.export_validation import validate_export
 from app.utils.upload_security import FileType, UploadValidator, read_upload_file
 
 router = APIRouter(prefix="/api/conformance", tags=["conformance"])
@@ -35,7 +37,7 @@ class ConformanceTemplateRequest(BaseModel):
 
     template_name: str = Field(description="Template name")
     form_data: SubmodelFormData = Field(description="Filled form payload")
-    format_name: Literal["aasx", "json"] = Field(
+    format_name: Literal["aasx", "aasx-xml", "json"] = Field(
         default="aasx",
         description="Artifact format used for conformance",
     )
@@ -132,7 +134,39 @@ async def check_conformance(
                 detail={"filename": file.filename},
             ) from exc
 
-    return _to_response(resolved_format, content)
+    return await run_in_threadpool(_to_response, resolved_format, content)
+
+
+def _check_form(
+    request: ConformanceTemplateRequest,
+    template_bytes: bytes,
+    hydrator: HydratorService,
+    parser: ParserService,
+) -> ConformanceCheckResponse:
+    form_payload = request.form_data.model_dump()
+    schema = parser.parse_aasx_to_ui_schema(template_bytes)
+    validate_export(schema, form_payload)
+    if request.format_name == "aasx-xml":
+        # The installed aas-test-engines CLI checks 3.0. Use the XML writer’s
+        # independent 3.1 SDK and strict package read-back for this format.
+        started = time.perf_counter()
+        problems = []
+        try:
+            hydrator.hydrate_submodel(template_bytes, form_payload, write_json=False)
+        except XmlExportError as exc:
+            problems.append(ConformanceIssue(level="error", message=str(exc)))
+        return ConformanceCheckResponse(
+            passed=not problems,
+            errors=problems,
+            engine_version=ENGINE,
+            duration_ms=int(1000 * (time.perf_counter() - started)),
+            format=request.format_name,
+        )
+    if request.format_name == "aasx":
+        content = hydrator.hydrate_submodel(template_bytes, form_payload)
+    else:
+        content = hydrator.hydrate_to_json(template_bytes, form_payload).encode("utf-8")
+    return _to_response(request.format_name, content)
 
 
 @router.post("/check/form", response_model=ConformanceCheckResponse)
@@ -150,16 +184,7 @@ async def check_conformance_for_form(
             template_path = f"{template_path}/{request.template_version}"
         template_bytes = await fetcher.fetch_template_aasx(template_path)
 
-        form_payload = request.form_data.model_dump()
-        schema = parser.parse_aasx_to_ui_schema(template_bytes)
-        validate_export(schema, form_payload)
-
-        if request.format_name == "aasx":
-            content = hydrator.hydrate_submodel(template_bytes, form_payload)
-        else:
-            content = hydrator.hydrate_to_json(template_bytes, form_payload)
-
-        return _to_response(request.format_name, content)
+        return await run_in_threadpool(_check_form, request, template_bytes, hydrator, parser)
     except APIError:
         raise
     except ValueError as exc:

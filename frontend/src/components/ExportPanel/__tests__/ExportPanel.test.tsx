@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { ExportPanel } from '../index';
 
@@ -13,6 +13,32 @@ describe('ExportPanel', () => {
     onValidate: vi.fn(async () => true),
     onReset: vi.fn(),
   };
+
+  it('uses the selected AASX encoding for both actions and hides a report for the other encoding', async () => {
+    const download = vi.fn(async () => {});
+    const verify = vi.fn(async () => {});
+    render(
+      <ExportPanel
+        {...baseProps}
+        onExportAasx={download}
+        onVerify={verify}
+        conformanceResult={{
+          passed: true, errors: [], warnings: [], engine_version: 'default-engine',
+          duration_ms: 10, format: 'aasx',
+        }}
+      />
+    );
+    const format = screen.getByRole('combobox', { name: 'Model inside AASX' });
+    expect(format).toHaveValue('aasx');
+    expect(screen.getByText(/default-engine/)).toBeInTheDocument();
+    fireEvent.change(format, { target: { value: 'aasx-xml' } });
+    expect(screen.queryByText(/default-engine/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Custom filename/), { target: { value: 'part' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(verify).toHaveBeenCalledWith('aasx-xml'));
+    fireEvent.click(screen.getByRole('button', { name: 'Export AASX' }));
+    await waitFor(() => expect(download).toHaveBeenCalledWith('part', 'aasx-xml'));
+  });
 
   it('renders conformance summary when available', () => {
     render(
