@@ -126,6 +126,11 @@ report = inspect_files("original.request.json", "delivery.buyer.zip")
 
 ## Build from a reviewed checkout
 
+For private releases with a format 3 record, use the
+[buyer kit procedure](buyer-kit.md) to verify an exact, preselected set of
+dependency wheels and notices on the destination computer. The procedure
+below also supports development and earlier releases.
+
 ```sh
 python3 -m pip install build
 python3 -m build --outdir dist

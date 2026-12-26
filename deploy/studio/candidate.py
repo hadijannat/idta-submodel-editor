@@ -18,7 +18,14 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-from contents import distribution, notices, runtime_notices, sources, verifier
+from contents import (
+    buyer_materials,
+    distribution,
+    notices,
+    runtime_notices,
+    sources,
+    verifier,
+)
 from runtime_inventory import reconcile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -169,6 +176,12 @@ def _evidence(
         },
         "scope": "Private candidate. Verify approval and signing authority independently before use.",
     }
+    if "deploy/studio/buyer_kit.py" in source:
+        record["format"] = 3
+        record["buyerMaterials"] = {
+            name: hashlib.sha256(data).hexdigest()
+            for name, data in buyer_materials(source.__getitem__).items()
+        }
     return {
         **assets,
         "NOTICES.txt": notices(source)
@@ -274,6 +287,37 @@ def prepare(folder: Path, platform: str) -> dict:
     return json.loads((folder / "candidate.json").read_bytes())
 
 
+def verify_signature(folder: Path, signers: Path, identity: str) -> bytes:
+    """Verify the release manifest. Callers must also check their payloads."""
+    if not signers.is_file() or signers.resolve().is_relative_to(folder.resolve()):
+        raise ValueError("Use an independent allowed signers file.")
+    if not re.fullmatch(r"[A-Za-z0-9_.@+-]{1,160}", identity):
+        raise ValueError("Specify a single approved signing principal.")
+    if (folder / SUMS).stat().st_size > 64 * 1024:
+        raise ValueError("Unexpected release manifest size.")
+    manifest = (folder / SUMS).read_bytes()
+    subprocess.run(
+        [
+            "ssh-keygen",
+            "-Y",
+            "verify",
+            "-f",
+            signers,
+            "-I",
+            identity,
+            "-n",
+            NAMESPACE,
+            "-s",
+            folder / SIGNATURE,
+        ],
+        input=manifest,
+        check=True,
+        timeout=30,
+        stdout=subprocess.DEVNULL,
+    )
+    return manifest
+
+
 def verify(
     folder: Path, version: str, commit: str, platform: str, signers: Path, identity: str
 ) -> dict:
@@ -283,31 +327,8 @@ def verify(
         p.is_symlink() or not p.is_file() for p in paths
     ):
         raise ValueError("Provide the exact signed file set in a clean directory.")
-    if not signers.is_file() or signers.resolve().is_relative_to(folder.resolve()):
-        raise ValueError("Use an independent allowed signers file.")
-    if not re.fullmatch(r"[A-Za-z0-9_.@+-]{1,160}", identity):
-        raise ValueError("Specify a single approved signing principal.")
-    with (folder / SUMS).open("rb") as file:
-        subprocess.run(
-            [
-                "ssh-keygen",
-                "-Y",
-                "verify",
-                "-f",
-                signers,
-                "-I",
-                identity,
-                "-n",
-                NAMESPACE,
-                "-s",
-                folder / SIGNATURE,
-            ],
-            stdin=file,
-            check=True,
-            timeout=30,
-            stdout=subprocess.DEVNULL,
-        )
-    if (folder / SUMS).read_bytes() != checksums(folder, version):
+    manifest = verify_signature(folder, signers, identity)
+    if manifest != checksums(folder, version):
         raise ValueError("Candidate checksums differ.")
     for name, expected in _evidence(folder, version, commit, platform).items():
         if (folder / name).read_bytes() != expected:

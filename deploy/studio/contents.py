@@ -12,10 +12,11 @@ import subprocess
 import tarfile
 import tomllib
 import zipfile
+from collections.abc import Callable
 from email.parser import BytesParser
 from pathlib import Path
 
-from runtime_inventory import Inventory
+from runtime_inventory import SDK, SUPPLEMENTS, Inventory, lock_pins
 
 LIBRARY = "backend/app/services/studio/"
 SOURCE_FILES = {
@@ -82,6 +83,26 @@ def notices(files: dict[str, bytes]) -> bytes:
         )
         + b"\n"
     )
+
+
+def buyer_materials(read: Callable[[str], bytes]) -> dict[str, bytes]:
+    """Files covered by the signed release for a separate offline wheel set."""
+    lock = read("deploy/studio/buyer.lock")
+    sdk = lock_pins(lock)[SDK]
+    if not re.fullmatch(r"[0-9]+(?:[.][0-9]+)+", sdk):
+        raise ValueError("Check the BaSyx wheel and its supplemental notices.")
+    names = (
+        "LICENSE.txt",
+        "LICENSES/MIT.txt",
+        "LICENSES/Apache-2.0.txt",
+        LIBRARY + "resources/NOTICE.md",
+        f"{SUPPLEMENTS}{SDK}/{sdk}/LICENSE",
+        f"{SUPPLEMENTS}{SDK}/{sdk}/NOTICE",
+    )
+    text = b"\n\n".join(
+        b"--- " + name.encode() + b" ---\n" + read(name) for name in names
+    )
+    return {"buyer.lock": lock, "buyer-notices.txt": text + b"\n"}
 
 
 def _check_record(entries: dict[str, bytes], name: str):

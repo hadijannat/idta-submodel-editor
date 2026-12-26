@@ -25,12 +25,16 @@ _LEGAL = re.compile(
 )
 
 
+def is_notice(member: str) -> bool:
+    return _LEGAL.fullmatch(member) is not None
+
+
 def normalized(name: str) -> str:
     return re.sub("[-_.]+", "-", name).lower()
 
 
 def lock_pins(lock: bytes) -> dict[str, str]:
-    """The web lock targets CPython on Linux. Only two PyPy exclusions are used."""
+    """The Studio and buyer locks target CPython. Only two PyPy exclusions are used."""
     result = {}
     for raw in lock.decode().splitlines():
         if not raw or raw.startswith(("#", " ")):
@@ -100,7 +104,7 @@ class Inventory:
             or name.startswith(EXTRA)
             or (name.startswith(COMMON) and not member.issym())
             or (name.startswith(DOCS) and path.name == "copyright")
-            or (dist and (dist[2] == "METADATA" or _LEGAL.fullmatch(dist[2])))
+            or (dist and (dist[2] == "METADATA" or is_notice(dist[2])))
         ):
             return
         self.total += member.size

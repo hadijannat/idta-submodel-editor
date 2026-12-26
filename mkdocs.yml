@@ -65,6 +65,7 @@ nav:
       - Managed Supplier Studio: reference/managed-studio.md
       - Private Studio monitoring: reference/studio-monitoring.md
       - Private Studio candidate: reference/studio-candidate.md
+      - Offline buyer kit: reference/buyer-kit.md
       - Releasing: reference/releasing.md
       - Review Playbook: reference/review-playbook.md
   - Planning:

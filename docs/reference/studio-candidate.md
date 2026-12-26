@@ -57,15 +57,17 @@ payloads and a SHA256SUMS file to the new directory.
 | BuildKit provenance | Its platform, context, Dockerfile directory and revision match the approved build |
 | Verifier wheel and source distribution | Both match the selected source and resources. The wheel record, entry point and dependency declarations agree. |
 | NOTICES.txt | Includes project and reference credits, the font and browser dependencies, Python and Debian notices and their common licence files |
-| candidate.json | Records version, commit, image index, runtime manifest, package metadata and inventory exceptions |
+| candidate.json | Records version, commit, image index, runtime manifest, package metadata and inventory exceptions. Format 3 also binds the buyer dependency pins and supplemental notices. |
 
 The [BuildKit statements](https://docs.docker.com/build/metadata/attestations/attestation-storage/)
 bind the two evidence files to the image manifest. The inventory covers the image.
 The separately installed Python dependencies vary by recipient system. Record and
-review them as a separate wheel set for the target OS, CPU and interpreter.
+review them as a [separate buyer kit](buyer-kit.md) for the target OS, CPU
+and interpreter.
+
 ### Review the runtime inventory
 
-For a format 2 candidate, use the verification code in the approved source
+For format 2 and 3 candidates, use the verification code in the approved source
 revision. Retain the verifier belonging to each previous revision for rollback.
 The checker reads the OCI layers without starting the container. It compares
 the installed web distributions with the managed lock and compares their
