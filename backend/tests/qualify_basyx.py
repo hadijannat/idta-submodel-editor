@@ -176,6 +176,7 @@ def test_guide(java, code, fmt):
     data = _delivered(body)
     _check(java, data, json.dumps(body["buyer"]).encode(), raw_false=False)
 
+
 @pytest.mark.skipif(
     os.environ.get("STUDIO_TEST_PILOT") != "1",
     reason="set STUDIO_TEST_PILOT=1 for the Phase A matrix",
@@ -184,6 +185,37 @@ def test_guide(java, code, fmt):
 def test_pilot(java, case):
     body = studio_pilot.build(case)
     package = _delivered(body)
+    downloads = os.environ.get("STUDIO_TEST_PILOT_DOWNLOADS")
+    if downloads:
+        # Never pass an arbitrary file to the receiver. Its bytes and order
+        # must match the pinned synthetic case before any HTTP transfer.
+        folder = Path(downloads)
+        pins = json.loads(
+            (studio_pilot.FIXTURES / "phase-a/expected.json").read_bytes()
+        )
+        order = (folder / f"{case.name}.request.json").read_bytes()
+        uploaded = (folder / f"{case.name}.aasx").read_bytes()
+        if (
+            order != case.original()
+            or uploaded != package
+            or studio_pilot.digest(order) != pins[case.name]["order"]
+            or studio_pilot.digest(uploaded) != pins[case.name]["product"]
+        ):
+            raise ValueError("Only pinned synthetic downloads may be replayed.")
+        archive = (folder / f"{case.name}.buyer.zip").read_bytes()
+        if studio_pilot.handoff.unwrap_delivery(archive).product != uploaded:
+            raise ValueError("The browser delivery and its package differ.")
+        package = uploaded
     report = _check(java, package, case.original(), raw_false=False)
     assert report["verifiedFiles"] == len(body["files"])
-    print(json.dumps({"case": case.name, "image": IMAGE, **report}, sort_keys=True))
+    print(
+        json.dumps(
+            {
+                "case": case.name,
+                "image": IMAGE,
+                "browserDownload": bool(downloads),
+                **report,
+            },
+            sort_keys=True,
+        )
+    )

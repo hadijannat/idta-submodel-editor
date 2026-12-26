@@ -140,3 +140,42 @@ read-back procedure verified 16 files, recovered all 412 records and rebuilt
 all twelve packages with their original SHA-256 values. Their digests matched
 the separately installed verifier. Retain the raw counts and re-run this check
 on every receiver upgrade. The buyer must approve any permitted recovery.
+
+### Repeat the twelve deliveries through managed Studio
+
+Use an isolated engine with the pinned PostgreSQL, Keycloak and Java receiver
+images and a verified local Studio image in `$IMAGE`. Install the browser
+and gateway test dependencies in the
+[managed rehearsal](../reference/managed-studio.md#repeat-the-local-rehearsal).
+Use the battery and buyer environment from the commands above. Keep the
+outputs private, even for this synthetic matrix.
+
+```sh
+PYTHONPATH=backend python deploy/studio/qa/managed_pilot.py \
+  --image "$IMAGE" --buyer-python "$work/buyer/bin/python" \
+  --output "$work/browser.json" --save-synthetic "$work/downloads"
+PYTHONPATH=backend python backend/scripts/check_installed_verifier.py \
+  "$work/buyer" "$work/battery" --pilot "$work/downloads"
+STUDIO_TEST_LOCAL_BASYX=1 STUDIO_TEST_PILOT=1 \
+  STUDIO_TEST_PILOT_DOWNLOADS="$work/downloads" PYTHONPATH=backend \
+  python -m pytest -q -s backend/tests/qualify_basyx.py -k test_pilot
+```
+
+The issuer submits each of the six distinct requests through the issue API.
+The two fill levels share an order. In a clean browser profile, an author
+restores a deliberately unfinished synthetic draft and edits the postal code,
+order code or document version. The author reviews the default export, enables
+the explicit order profile and downloads a ZIP. A different user supplies
+the original separately and inspects the exact download. The buyer's isolated
+installation rechecks the ZIP and the bare AASX. It checks every shared
+inspection field except the time of each inspection. The browser must also
+report that the buyer selected a file. A changed order must fail for every
+case and changed units must fail for all four technical cases.
+
+The test pins the order and product SHA-256 values and file counts in
+`backend/tests/fixtures/phase-a/expected.json`. Changes to the fixtures,
+profile or writer need independent review and a new receiver replay before
+updating those values. Only the exact synthetic orders and products can enter
+this replay. For a real buyer, obtain permission, record the buyer's own
+acceptance criteria and use their controlled process. This automation measures
+neither first-use performance nor industrial acceptance.

@@ -60,6 +60,10 @@
         "checkedAt": {"type": "string", "format": "date-time"},
         "scope": {"type": "string", "minLength": 1},
         "original": {"$ref": "#/$defs/identity"},
+        "originalSource": {
+          "description": "Browser download only. Describes how the buyer selected the original.",
+          "enum": ["file", "saved"]
+        },
         "input": {
           "$ref": "#/$defs/identity",
           "required": ["kind"],

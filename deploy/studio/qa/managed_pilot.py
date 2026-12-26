@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Drive all twelve synthetic Phase A handoffs against a local managed image."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import re
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+
+from database_lab import POSTGRES, DatabaseLab
+from lab import KEYCLOAK
+from rehearse import FRONTEND, ROOT, audit, image_id, lab_config
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def cases():
+    from tests.studio_pilot import CASES, FIXTURES, agreement, unfinished
+
+    pins = json.loads((FIXTURES / "phase-a/expected.json").read_text())
+    if list(pins) != [case.name for case in CASES] or len(pins) != 12:
+        raise ValueError("Expected all twelve Phase A controls.")
+    inputs = []
+    contracts = []
+    for case in CASES:
+        draft, value = unfinished(case)
+        original = case.original()
+        expected = pins[case.name]
+        if digest(original) != expected["order"]:
+            raise ValueError("The original buyer order changed.")
+        parts = {
+            p["path"]: [p["media"], p["size"], p["sha256"]]
+            for p in json.loads(draft)["files"]
+        }
+        if len(parts) != expected["files"]:
+            raise ValueError("Unexpected draft attachments.")
+        record = {
+            "name": case.name,
+            "expected": expected,
+            "original": base64.b64encode(original).decode(),
+        }
+        inputs.append(
+            {
+                **record,
+                "draft": base64.b64encode(draft).decode(),
+                "code": case.code,
+                "value": value,
+            }
+        )
+        contracts.append(
+            {
+                **record,
+                "parts": parts,
+                "agreement": base64.b64encode(agreement(case)).decode()
+                if case.code == "02003"
+                else None,
+            }
+        )
+    return inputs, contracts
+
+
+def run_browser(lab, inputs):
+    p = subprocess.run(
+        ["node", str(FRONTEND / "scripts/managed-pilot.mjs")],
+        cwd=ROOT,
+        input=json.dumps(dict(lab_config(lab), cases=inputs)) + "\n",
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=360,
+    )
+    if p.returncode:
+        # Never pass OAuth callback URLs or browser diagnostics into CI logs.
+        safe = [
+            x
+            for x in p.stderr.splitlines()
+            if re.fullmatch(r"Checking P[0-9]{2} [A-Za-z ]+", x)
+        ]
+        raise RuntimeError((safe[-1] if safe else "Browser setup") + " failed.")
+    result = json.loads(p.stdout)
+    if result["orders"] != 6 or len(result["deliveries"]) != 12:
+        raise ValueError("The browser run omitted an order or delivery.")
+    return result
+
+
+def match_downloads(deliveries, contracts):
+    if not contracts:
+        raise ValueError("Missing pilot contracts.")
+    matched = []
+    for item, plan in zip(deliveries, contracts, strict=True):
+        check = item["inspection"]
+        if (
+            item["name"] != plan["name"]
+            or type(item["explicit"]) is not int
+            or item["explicit"] < 0
+            or not re.fullmatch(r"[a-f0-9]{64}", item["ordinary"])
+            or (item["ordinary"] == check["sha256"]) != (item["explicit"] == 0)
+            or check["originalSource"] != "file"
+            or check["passed"] is not True
+            or check["requestMatch"] != "matched"
+            or check["reader"]["status"] != "passed"
+            or check["original"]["sha256"] != plan["expected"]["order"]
+            or check["sha256"] != plan["expected"]["product"]
+            or digest(base64.b64decode(item["archive"], validate=True))
+            != check["input"]["sha256"]
+        ):
+            raise ValueError("Mismatched or incomplete browser inspection.")
+        matched.append(
+            dict(
+                plan,
+                archive=item["archive"],
+                deliverySha256=check["input"]["sha256"],
+                inspection=check,
+            )
+        )
+    return matched
+
+
+def compare(deliveries, contracts, buyer):
+    output = subprocess.run(
+        [str(buyer), "-I", str(Path(__file__).with_name("pilot_buyer.py"))],
+        input=json.dumps(contracts),
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=180,
+    )
+    return check_buyer(json.loads(output.stdout), deliveries, contracts)
+
+
+def check_buyer(checks, deliveries, contracts):
+    for result, item, plan in zip(checks, deliveries, contracts, strict=True):
+        if (
+            result["name"] != item["name"]
+            or result["productSha256"] != plan["expected"]["product"]
+            or result["zipSha256"] != plan["deliverySha256"]
+            or result["attachments"] != plan["expected"]["files"]
+            or result["buyerZip"] != "matched"
+            or result["sharedInspectionFields"] != "matched"
+            or result["barePackage"] != "passed"
+            or result["differentOrder"] != "refused"
+            or (
+                plan["agreement"]
+                and (
+                    result["measurement"] != "matched"
+                    or result["differentUnit"] != "refused"
+                    or result["agreementSha256"]
+                    != digest(base64.b64decode(plan["agreement"], validate=True))
+                )
+            )
+        ):
+            raise ValueError("An independent buyer check is missing or changed.")
+        result.update(
+            orderSha256=plan["expected"]["order"],
+            initialProductSha256=item["ordinary"],
+            explicitOrderDefaults=item["explicit"],
+            browserInspection="matched",
+        )
+    return checks
+
+
+def save_synthetic(folder, reports, plans):
+    from app.services.studio.received import unwrap_delivery
+
+    folder.mkdir(mode=0o700, parents=True, exist_ok=False)
+    for report, plan in zip(reports, plans, strict=True):
+        name = plan["name"]
+        order = base64.b64decode(plan["original"], validate=True)
+        raw = base64.b64decode(plan["archive"], validate=True)
+        (folder / f"{name}.request.json").write_bytes(order)
+        (folder / f"{name}.buyer.zip").write_bytes(raw)
+        (folder / f"{name}.aasx").write_bytes(unwrap_delivery(raw).product)
+        (folder / f"{name}.inspection.json").write_text(
+            json.dumps(report["inspection"]) + "\n"
+        )
+        if plan["agreement"]:
+            (folder / f"{name}.quantities.json").write_bytes(
+                base64.b64decode(plan["agreement"], validate=True)
+            )
+
+
+def measure(image: str, buyer: Path, save: Path | None = None):
+    inputs, contracts = cases()
+    current = image_id(image)
+    proof = {
+        "started": datetime.now(UTC).isoformat(),
+        "scope": "Synthetic v2 orders submitted through the issue API. Author edits, profile selection, download and buyer inspection use the managed UI. Separate installed wheel rechecks the exact bytes.",
+        "image": current,
+        "identityImage": KEYCLOAK,
+        "databaseImage": POSTGRES,
+    }
+    with DatabaseLab() as lab:
+        lab.start_web(current)
+        result = run_browser(lab, inputs)
+        proof.update(
+            browser=result["browser"],
+            orders=result["orders"],
+            audit=audit(lab, result["witness"]),
+        )
+    downloads = result["deliveries"]
+    contracts = match_downloads(downloads, contracts)
+    proof["cases"] = compare(downloads, contracts, buyer)
+    if save is not None:
+        save_synthetic(save, downloads, contracts)
+    proof["finished"] = datetime.now(UTC).isoformat()
+    return proof
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", required=True)
+    parser.add_argument("--buyer-python", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument(
+        "--save-synthetic",
+        type=Path,
+        help="New directory for these test deliveries, e.g. for local receiver checks.",
+    )
+    args = parser.parse_args()
+    if args.output.exists() or (args.save_synthetic and args.save_synthetic.exists()):
+        parser.error("Choose new output locations.")
+    result = measure(args.image, args.buyer_python.absolute(), args.save_synthetic)
+    with args.output.open("x", encoding="utf-8") as file:
+        json.dump(result, file, indent=2)
+        file.write("\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -16,14 +16,12 @@ from itertools import product
 from pathlib import Path
 from zipfile import ZipFile
 
-from app.main import app
 from app.services.studio import handoff, published, requirement_fields
 from app.services.studio.models import compact, nodes
 from app.services.studio.package import Part
 from app.services.studio.quantities import check_quantities
 from app.services.studio.safety import digest, verify_media
 from app.services.studio.writer_profiles import prepare_for_writer
-from fastapi.testclient import TestClient
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CODES = ("02006", "02003", "02004@2.0.4")
@@ -294,29 +292,28 @@ def inspect(client, original: bytes, archive: bytes) -> dict:
     )
 
 
-def exercise(client, case: Case) -> tuple[bytes, bytes, bytes, dict]:
-    original = case.original()
-    data = build(case)
-    assert post(client, "requirements/issue", json=data["buyer"]) == data["buyer"]
-    before = deepcopy(data)
-    # The author changes a business value after resuming in a clean session.
+def update(case: Case, payload: dict, new_value: str) -> str:
+    """Edit the first selected field, including in an expanded repeated group."""
     path = {
         "02006": "PostalCode",
         "02003": "ManufacturerOrderCode",
         "02004@2.0.4": "Version",
     }[case.code]
 
-    def edit(payload, new_value):
-        field = next(
-            e
-            for _, e in nodes(payload["environment"]["submodels"][0])
-            if e.get("idShort") == path
-        )
-        old = field["value"]
-        field["value"] = new_value
-        return old
+    field = next(
+        e
+        for _, e in nodes(payload["environment"]["submodels"][0])
+        if e.get("idShort") == path
+    )
+    old = field["value"]
+    field["value"] = new_value
+    return old
 
-    final_value = edit(before, "00000")
+
+def unfinished(case: Case) -> tuple[bytes, str]:
+    """Synthetic starting point shared by the API and actual browser checks."""
+    before = build(case)
+    final_value = update(case, before, "00000")
     backup = compact(
         before
         | {
@@ -327,13 +324,21 @@ def exercise(client, case: Case) -> tuple[bytes, bytes, bytes, dict]:
             "history": [],
         }
     )
+    return backup, final_value
+
+
+def exercise(client, case: Case) -> tuple[bytes, bytes, bytes, dict]:
+    original = case.original()
+    data = build(case)
+    assert post(client, "requirements/issue", json=data["buyer"]) == data["buyer"]
+    backup, final_value = unfinished(case)
     restored = post(
         client,
         "open?purpose=draft&buyerSchema=2",
         files={"file": ("draft.json", backup)},
     )
     assert restored["backupSha256"] == digest(backup)
-    assert edit(restored, final_value) == "00000"
+    assert update(case, restored, final_value) == "00000"
     resumed = {k: restored[k] for k in data}
     assert resumed == data
     package, archive = delivery(client, resumed)
@@ -369,6 +374,9 @@ def export_examples(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     if any(folder.iterdir()):
         raise SystemExit("Choose an empty directory for the Phase A fixtures.")
+    from app.main import app
+    from fastapi.testclient import TestClient
+
     with TestClient(app) as client:
         for case in CASES:
             original, package, archive, result = exercise(client, case)

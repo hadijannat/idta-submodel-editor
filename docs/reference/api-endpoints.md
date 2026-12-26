@@ -137,7 +137,7 @@ A successful HTTP request returns `studioInspection: 1` with a separate Boolean 
 
 | Evidence | Meaning |
 | --- | --- |
-| `original`, `input` | SHA-256 and size of each submitted file. The browser verifies both and adds `originalSource` to its downloaded report. |
+| `original`, `input` | SHA-256 and size of each submitted file. The browser verifies both and adds `originalSource` to its downloaded report. It uses `file` for a separate upload and `saved` for a saved request. The API and CLI omit this browser-only field. |
 | `buyer`, `buyerSha256` | Validated original terms and SHA-256 of their compact server representation. |
 | `requestMatch`, `enclosed` | `matched`, `different`, `missing` or `bare`. Missing or changed terms in a ZIP block the delivery. A bare product has no envelope. |
 | `format`, `target`, `targetBasis` | Actual encoding and AAS version. The version comes from `xml-namespace`, `delivery-report` or `buyer-request`. |

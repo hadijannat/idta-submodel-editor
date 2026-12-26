@@ -12,10 +12,9 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
+from app.main import app
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
-
-from app.main import app
 
 PROBE = """
 import importlib.util
@@ -62,7 +61,7 @@ def main() -> None:
     parser.add_argument(
         "--pilot",
         type=Path,
-        help="directory containing all twelve tests.studio_pilot outputs",
+        help="directory from tests.studio_pilot or managed_pilot.py --save-synthetic",
     )
     args = parser.parse_args()
     binaries = args.environment.resolve() / ("Scripts" if os.name == "nt" else "bin")
@@ -75,7 +74,7 @@ def main() -> None:
 
         def run(*cmd, expect: int = 0) -> dict:
             child = subprocess.run(
-                cmd, cwd=folder, env=env, capture_output=True, timeout=120
+                cmd, cwd=folder, env=env, capture_output=True, timeout=120, check=False
             )
             if child.returncode != expect:
                 raise RuntimeError(
@@ -98,7 +97,9 @@ def main() -> None:
                 original = folder / "original.json"
                 original.write_bytes(order)
 
-                def compare(path: Path, expected: int) -> dict:
+                def compare(
+                    path: Path, expected: int, *, group=group, original=original
+                ) -> dict:
                     response = client.post(
                         "/api/studio/inspect",
                         files={
@@ -135,9 +136,12 @@ def main() -> None:
 
                 wrapped = compare(archive, 0)
                 assert wrapped["requestMatch"] == "matched"
-                assert stable(wrapped) == stable(
-                    json.loads((group / f"{slug}.inspection.json").read_bytes())
-                )
+                saved = json.loads((group / f"{slug}.inspection.json").read_bytes())
+                validator.validate(saved)
+                if "originalSource" in saved:
+                    # managed_pilot uploads the buyer original in an empty profile.
+                    assert group == args.pilot and saved.pop("originalSource") == "file"
+                assert stable(wrapped) == stable(saved), (group, slug)
                 bare = compare(group / f"{slug}.aasx", 0)
                 assert (
                     bare["requestMatch"] == "bare"
@@ -151,7 +155,9 @@ def main() -> None:
                 if group == args.pilot and slug in {"P05", "P06", "P07", "P08"}:
                     terms = (group / f"{slug}.quantities.json").resolve()
 
-                    def quantities(path: Path, expected: int) -> dict:
+                    def quantities(
+                        path: Path, expected: int, *, original=original, archive=archive
+                    ) -> dict:
                         return run(
                             command,
                             "check-quantities",
@@ -213,18 +219,18 @@ def main() -> None:
                     for i in missing["issues"]
                 )
                 results.append(
-                    dict(
-                        fixture=group.name,
-                        case=slug,
-                        productSha256=wrapped["sha256"],
-                        reportsEqualExceptCheckedAt=[
+                    {
+                        "fixture": group.name,
+                        "case": slug,
+                        "productSha256": wrapped["sha256"],
+                        "reportsEqualExceptCheckedAt": [
                             "buyer.zip",
                             "aasx",
                             "different-order",
                         ],
-                        incompatibleOriginals="refused",
-                        missingReader="failed inspection",
-                    )
+                        "incompatibleOriginals": "refused",
+                        "missingReader": "failed inspection",
+                    }
                 )
     print(json.dumps(results, indent=2))
 

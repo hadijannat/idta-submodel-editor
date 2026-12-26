@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from tests.studio_pilot import (
     CASES,
     ENCODINGS,
+    FIXTURES,
     agreement,
     build,
     delivery,
@@ -32,7 +33,15 @@ def client():
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
 def test_complete_order(client, case):
-    exercise(client, case)
+    order, product, _, receipt = exercise(client, case)
+    # Pinned after independent reopen and receiver replay. A writer change
+    # requires a reviewed comparison, even if a new round trip agrees with itself.
+    pins = json.loads((FIXTURES / "phase-a/expected.json").read_bytes())
+    assert pins[case.name] == {
+        "order": digest(order),
+        "product": digest(product),
+        "files": receipt["reader"]["attachments"],
+    }
 
 
 @pytest.fixture(params=ENCODINGS)
