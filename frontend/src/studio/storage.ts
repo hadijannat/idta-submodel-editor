@@ -1,6 +1,7 @@
 import type { Draft, FilePart, Preferences } from './types';
 
-const name = 'idta-supplier-studio';
+import { firstLocale, storageName } from './webSession';
+
 const drafts = 'drafts';
 const settings = 'preferences';
 const attachments = 'attachments';
@@ -22,7 +23,7 @@ function open() {
     session = new Promise<IDBDatabase>((resolve, reject) => {
       // A client that only understands v1 must never reopen or edit a v2
       // request as if it contained only the shared package terms.
-      const req = indexedDB.open(name, 4);
+      const req = indexedDB.open(storageName(), 4);
       req.onupgradeneeded = (event) => {
         if (event.oldVersion === 0) {
           req.result.createObjectStore(drafts, { keyPath: 'id' });
@@ -80,7 +81,10 @@ export async function recover(): Promise<[Draft[], Preferences]> {
       return { ...file, data };
     }),
   }));
-  return [products.sort((a, b) => b.updated - a.updated), prefs ?? defaults];
+  return [
+    products.sort((a, b) => b.updated - a.updated),
+    prefs ?? { ...defaults, locale: firstLocale() },
+  ];
 }
 
 // A second tab may have reserved this revision while the designer was open.

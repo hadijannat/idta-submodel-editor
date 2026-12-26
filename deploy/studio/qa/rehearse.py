@@ -1,0 +1,212 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Exercise only synthetic data on new TLS containers, never a deployed site."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import selectors
+import subprocess
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from lab import KEYCLOAK, Lab, docker, require_local
+
+ROOT = Path(__file__).resolve().parents[3]
+FRONTEND = ROOT / "frontend"
+AXE = FRONTEND / "node_modules/axe-core/axe.min.js"
+
+
+def lab_config(lab: Lab) -> dict:
+    return {
+        "origin": lab.origin,
+        "issuer": lab.issuer,
+        "pins": lab.pins,
+        "users": lab.users,
+    }
+
+
+def image_id(image: str) -> str:
+    require_local()
+    if not image or image.startswith("-"):
+        raise ValueError("Provide a local image.")
+    identifier = docker("image", "inspect", "--format", "{{.Id}}", image)
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", identifier):
+        raise ValueError("Expected one installed image.")
+    return identifier
+
+
+def _rotate(lab: Lab, process: subprocess.Popen) -> None:
+    with selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        if not selector.select(timeout=60):
+            raise TimeoutError("The first sign-in did not finish.")
+    if json.loads(process.stdout.readline()) != {"event": "replace-identity"}:
+        raise RuntimeError("The browser is not ready for a signing key replacement.")
+    lab.stop("idp")
+    lab.start_identity()
+    process.stdin.write('{"event":"identity-ready"}\n')
+    process.stdin.flush()
+
+
+def browser(lab: Lab, *, replay=None, rotate=False, language="en") -> dict:
+    request = dict(
+        lab_config(lab),
+        axe=str(AXE),
+        capture=not replay,
+        replay=replay,
+        rotate=rotate,
+        language=language,
+    )
+    # Keep order bytes inside the lab. Browser failure messages can include
+    # callback addresses, so expose only the last named step on failure.
+    with subprocess.Popen(
+        ["node", str(FRONTEND / "scripts/qualify-studio-web.mjs")],
+        cwd=ROOT,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as process:
+        try:
+            process.stdin.write(json.dumps(request) + "\n")
+            process.stdin.flush()
+            if rotate:
+                _rotate(lab, process)
+            output, errors = process.communicate(timeout=180)
+        finally:
+            if process.poll() is None:
+                process.kill()
+        if process.returncode:
+            steps = [
+                line
+                for line in errors.splitlines()
+                if re.fullmatch(r"Checking [a-zA-Z ,]+", line)
+            ]
+            step = steps[-1] if steps else "Browser start"
+            raise RuntimeError(f"{step} failed. Inspect the local synthetic run.")
+    return json.loads(output)
+
+
+def audit(lab: Lab) -> dict:
+    process = subprocess.run(
+        ["docker", "logs", lab.web],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    log = process.stdout + "\n" + process.stderr
+    if any(
+        fragment in log
+        for fragment in (
+            "Bearer ",
+            "access_token",
+            "code=",
+            "P-402 buyer trial",
+            *lab.users.values(),
+        )
+    ):
+        raise RuntimeError("Review log redaction before continuing.")
+    records = []
+    for line in log.splitlines():
+        if '{"event":"studio.request"' in line:
+            event = json.loads(line[line.index('{"event"') :])
+            if set(event) != {
+                "event",
+                "request",
+                "time",
+                "actor",
+                "route",
+                "method",
+                "status",
+                "milliseconds",
+            }:
+                raise RuntimeError("Unexpected audit fields.")
+            records.append(event)
+    statuses = {
+        str(code): sum(e["status"] == code for e in records)
+        for code in (200, 401, 403, 500)
+    }
+    if not statuses["200"] or not statuses["403"] or statuses["500"]:
+        raise RuntimeError("Incomplete or failed audit trail.")
+    return {
+        "requests": len(records),
+        "selectedStatuses": statuses,
+        "checkedForTestData": True,
+    }
+
+
+def rehearse(image: str, previous: str | None) -> dict:
+    if not AXE.is_file():
+        raise FileNotFoundError("Run npm ci in frontend before the rehearsal.")
+    current = image_id(image)
+    prior = image_id(previous) if previous else current
+    result = {
+        "started": datetime.now(UTC).isoformat(),
+        "scope": "Synthetic Keycloak realm and disposable Docker containers on loopback. No customer site.",
+        "identityImage": KEYCLOAK,
+        "image": current,
+        "previousImage": prior,
+        "distinctUpgrade": prior != current,
+    }
+    with Lab() as lab:
+        lab.start_web(prior)
+        basis = browser(lab)
+        archive = basis.pop("archive")
+        result["baseline"] = basis
+        result["baselineAudit"] = audit(lab)
+        start = time.monotonic()
+        lab.stop("web")
+        lab.start_web(current)
+        result["readySeconds"] = round(time.monotonic() - start, 2)
+        checked = browser(lab, replay=archive, rotate=True)
+        if checked["recovered"]["originalDelivery"] != basis["deliverySha256"]:
+            raise RuntimeError("The wrong receipt was inspected.")
+        result["candidateRestore"] = checked
+        result["candidate"] = browser(lab)
+        fresh = result["candidate"].pop("archive")
+        german = browser(lab, language="de")
+        german.pop("archive")
+        if german["productSha256"] != result["candidate"]["productSha256"]:
+            raise RuntimeError("The two language journeys produced different products.")
+        result["candidateGerman"] = german
+        result["candidateAudit"] = audit(lab)
+        start = time.monotonic()
+        lab.stop("web")
+        lab.start_web(prior)
+        result["rollbackReadySeconds"] = round(time.monotonic() - start, 2)
+        restored = browser(lab, replay=fresh)
+        if (
+            restored["recovered"]["originalDelivery"]
+            != result["candidate"]["deliverySha256"]
+        ):
+            raise RuntimeError("The rollback did not inspect the candidate delivery.")
+        result["rollbackRestore"] = restored
+        result["rollbackVerifiedSeconds"] = round(time.monotonic() - start, 2)
+        result["rollbackAudit"] = audit(lab)
+    result["finished"] = datetime.now(UTC).isoformat()
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", required=True)
+    parser.add_argument(
+        "--previous",
+        help="Earlier local Studio web image. Omit for a same-image restart.",
+    )
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.output.exists():
+        parser.error("Choose a new report file.")
+    result = rehearse(args.image, args.previous)
+    with args.output.open("x", encoding="utf-8") as file:
+        json.dump(result, file, indent=2)
+        file.write("\n")
+
+
+if __name__ == "__main__":
+    main()

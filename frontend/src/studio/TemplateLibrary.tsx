@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { download } from './downloads';
 import { size } from './fileData';
-import { standalone } from './runtime';
+import { studioOnly } from './runtime';
 import { titles } from './language';
 import { useText } from './locale';
 import { CheckOriginal, FileMatches } from './OriginalFiles';
@@ -568,7 +568,7 @@ function Details({
               {t('View guided v', 'Geführte Version anzeigen · v') + pin.release.version}
             </button>
           )}
-          {!standalone && c.schema && (
+          {!studioOnly && c.schema && (
             <a
               className="button light"
               href={classicUrl(entry, release)}

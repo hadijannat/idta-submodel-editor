@@ -4,7 +4,21 @@ import react from '@vitejs/plugin-react';
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'studio-web-build',
+      apply: 'build',
+      generateBundle() {
+        // A managed server must fail startup when given a Classic or desktop build.
+        if (process.env.VITE_STUDIO_WEB === '1') {
+          if (process.env.VITE_STUDIO_STANDALONE === '1')
+            this.error('Choose one Studio deployment mode.');
+          this.emitFile({ type: 'asset', fileName: '.studio-web', source: '1' });
+        }
+      },
+    },
+  ],
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/setupTests.ts'],

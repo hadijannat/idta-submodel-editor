@@ -1,3 +1,4 @@
+import { can } from './webSession';
 import { useContext } from 'react';
 import { standalone } from './runtime';
 import { Language, useText } from './locale';
@@ -37,6 +38,43 @@ export default function Home({
 }: Props) {
   const t = useText();
   const locale = useContext(Language);
+  if (!can('author'))
+    return (
+      <main className="container buyerLanding">
+        <div className="overline">{t('Buyer workspace', 'Kundenbereich')}</div>
+        <h1 id="studio-heading" tabIndex={-1}>
+          {t('Orders and deliveries', 'Anfragen und Lieferungen')}
+        </h1>
+        {can('issue') && (
+          <section className="card">
+            <h2>{t('Prepare an order', 'Anfrage vorbereiten')}</h2>
+            <p>
+              {t(
+                'Choose the exact guide versions and the requirements for your supplier. Keep the original request for inspection.',
+                'Die genauen Vorlagenversionen und Anforderungen für den Lieferanten wählen. Die Originalanfrage für die Prüfung aufbewahren.'
+              )}
+            </p>
+            <button className="button primary" onClick={dialogTrigger(onDesign)}>
+              {t('Design requirements', 'Anforderungen gestalten')}
+            </button>
+          </section>
+        )}
+        {can('inspect') && (
+          <section className="card">
+            <h2>{t('Check a delivery', 'Lieferung kontrollieren')}</h2>
+            <p>
+              {t(
+                'Compare the supplied file with your original request. Keep the delivery and the inspection report together.',
+                'Die Lieferung mit der Originalanfrage vergleichen. Lieferung und Prüfbericht zusammen aufbewahren.'
+              )}
+            </p>
+            <button className="button primary" onClick={dialogTrigger(onInspect)}>
+              {t('Inspect delivery', 'Lieferung prüfen')}
+            </button>
+          </section>
+        )}
+      </main>
+    );
   const sample = drafts.find((d) => d.example);
   return (
     <main className="container home">
@@ -48,14 +86,18 @@ export default function Home({
           </h1>
         </div>
         <div className="row gap-sm wrap">
-          <button className="button light designLaunch" onClick={dialogTrigger(onDesign)}>
-            <Icon name="list" />
-            {t('Design requirements', 'Anforderungen gestalten')}
-          </button>
-          <button className="button light inspectLaunch" onClick={dialogTrigger(onInspect)}>
-            <Icon name="shield" />
-            {t('Inspect delivery', 'Lieferung prüfen')}
-          </button>
+          {can('issue') && (
+            <button className="button light designLaunch" onClick={dialogTrigger(onDesign)}>
+              <Icon name="list" />
+              {t('Design requirements', 'Anforderungen gestalten')}
+            </button>
+          )}
+          {can('inspect') && (
+            <button className="button light inspectLaunch" onClick={dialogTrigger(onInspect)}>
+              <Icon name="shield" />
+              {t('Inspect delivery', 'Lieferung prüfen')}
+            </button>
+          )}
           <button className="button light browseIdta" onClick={dialogTrigger(onBrowse)}>
             <Icon name="layers" />
             {t('IDTA catalogue', 'IDTA-Katalog')}

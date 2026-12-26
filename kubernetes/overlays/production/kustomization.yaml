@@ -1,3 +1,5 @@
+# General editor example. For the authenticated Studio-only pilot, follow
+# docs/reference/managed-studio.md and use deploy/studio/render.py instead.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 

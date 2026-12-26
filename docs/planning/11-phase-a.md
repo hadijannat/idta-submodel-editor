@@ -31,6 +31,8 @@ may offer additional choices. The support list is narrower than the catalogue.
 A successful synthetic ZIP probe for a template does not qualify a buyer, a
 specific product, a regulatory claim or any third-party implementation.
 
+Use the [managed web deployment and recovery guide](../reference/managed-studio.md) for gates A3, A5 and A6.
+
 ## Acceptance record
 
 Open a restricted record per candidate and site. Store only redacted results and

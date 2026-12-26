@@ -3120,3 +3120,16 @@ input.languageCode:not([type='checkbox'], [type='radio'], [type='file']) {
     display: flex;
   }
 }
+
+@media (max-width: 470px) {
+  .topInner .locale .icon {
+    display: block;
+  }
+  .topInner .locale {
+    min-width: 32px;
+    gap: 0;
+  }
+  .topInner .locale span {
+    display: none;
+  }
+}

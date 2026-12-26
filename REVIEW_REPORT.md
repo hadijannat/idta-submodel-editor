@@ -9,6 +9,14 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Phase A · Managed web installation and service checks · 2026-12-26
+
+The new web entry point serves only a marked Studio build and the authenticated Studio router. Production settings, an HTTPS Keycloak realm, exact client and audience, signature validation and client roles are mandatory. The default editor and desktop entry points retain their existing behaviour. Locking a workspace hides the editor and drops the token. Users still need a private device profile and off-device backups. A new session cannot take over an open draft under a different subject or role set. Unexpected exceptions use a correlation ID. Worker admission now budgets uploads separately from idle connections.
+
+Two restricted namespaces on one disposable Kubernetes 1.35 node each reached two ready pods. A rejected replacement stayed unavailable while the earlier pods served a handoff. After rollback, a scale-to-zero exercise and audit-secret change reached two available pods in 9.5 seconds and verified both retained and regenerated deliveries in 17.6 seconds. A separate two-image Docker exercise verified sign-in against a replacement Keycloak key, rejection of the old token after refresh, backup exchange in both directions and eleven screens in each language with no detected axe violations. The first 25-account preflight reached Uvicorn’s connection limit. The revised service processed 75 of 75 overlapping reviews with 25 distinct signed-in accounts and a p95 of 1.341 seconds. No digest differed.
+
+These are isolated laboratory results using a development realm, test certificates and fictional orders. The Kubernetes port-forward bypassed the public gateway. Actual network policy enforcement, identity backups, independent installation, human accessibility review, licensed content, site recovery and operating acceptance remain separate checks. Follow [the deployment guide](docs/reference/managed-studio.md).
+
 ### Phase A · Buyer quantities and receipt matrix · 2026-12-26
 
 **P1 · An agreed unit can change outside a generic request.** With an otherwise valid P-402 package, changing bar to pascal at the same decimal value passed generic inspection. A buyer can now require the additional `check-quantities` command with an independently held agreement. It checks the original request digest, identity, exact decimal string, semantic reference and sole unit reference after a successful inspection and independent read. Existing requests and the inspection report schema are unchanged. Where quantities matter, both checks remain necessary.

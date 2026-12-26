@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MPL-2.0
+/** The two HTTPS origins of the disposable test realm are the only allowed destinations. */
+import assert from 'node:assert/strict';
+import { createInterface } from 'node:readline';
+import { stdin } from 'node:process';
+import { chromium, expect } from '@playwright/test';
+
+// Never expose synthetic credentials or callback URLs in process arguments.
+const lines = createInterface({ input: stdin, crlfDelay: Infinity })[Symbol.asyncIterator]();
+export async function receive() {
+  const { done, value } = await lines.next();
+  if (done) throw new Error('Loopback lab disconnected.');
+  return JSON.parse(value);
+}
+export const cfg = await receive();
+assert.match(cfg.origin, /^https:\/\/localhost:\d+$/);
+assert.match(cfg.issuer, /^https:\/\/login\.studio\.localhost:\d+\/realms\/site$/);
+const allowed = new Set([cfg.origin, new URL(cfg.issuer).origin]);
+const pins = [cfg.pins.web, cfg.pins.login];
+for (const pin of pins) assert.match(pin, /^[a-zA-Z0-9+/]{43}=$/);
+export const browser = await chromium.launch({
+  headless: true,
+  args: ['--ignore-certificate-errors-spki-list=' + pins.join(',')],
+});
+
+export async function press(locator) {
+  await locator.waitFor();
+  await expect(locator).toBeEnabled();
+  await locator.focus();
+  assert.ok(await locator.evaluate((el) => el === document.activeElement));
+  await locator.press('Enter');
+}
+export async function labPage(onError, screenAudit = false) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: 'en-GB',
+    reducedMotion: 'reduce',
+  });
+  await context.route('**/*', (route) =>
+    allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort()
+  );
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  if (screenAudit && cfg.axe) await page.addInitScript({ path: cfg.axe });
+  page.on('pageerror', (e) => onError(e.name));
+  await page.goto(cfg.origin + '/studio');
+  return page;
+}
+
+export async function enterAs(page, account, mode = 'start') {
+  const enter = page.getByRole('button', { name: /^(Sign in|Anmelden)$/ });
+  await enter.waitFor();
+  const [popup] = await Promise.all([page.waitForEvent('popup'), press(enter)]);
+  popup.setDefaultTimeout(15000);
+  await popup.locator('input[name="password"]').waitFor();
+  assert.equal(new URL(popup.url()).origin, new URL(cfg.issuer).origin);
+  const username = popup.locator('input[name="username"]');
+  if (await username.isVisible()) await username.fill(account);
+  else assert.equal(mode, 'resume');
+  const password = popup.locator('input[name="password"]');
+  await password.fill(cfg.users[account]);
+  const [reply] = await Promise.all([
+    page.waitForResponse((r) => r.url() === cfg.origin + '/api/session'),
+    password.press('Enter'),
+  ]);
+  // Use only the temporary realm's own tokens and this lab's same-origin routes.
+  const credentials = await reply.request().headerValue('authorization');
+  assert.ok(credentials);
+  return { reply, credentials };
+}

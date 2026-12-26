@@ -1,0 +1,216 @@
+# Managed Supplier Studio
+
+Use this profile to evaluate a single organisation's [Phase A file handoff](../planning/11-phase-a.md).
+The site must approve its own network, identities, data handling, recovery and release.
+The profile provides one HTTPS application, English and German, the Studio API and
+private metrics. It serves neither the Classic API nor the dataspace connectors.
+The general Kubernetes overlay does not configure this profile.
+
+## Boundaries and recovery responsibilities
+
+| Owner | What to keep | What to test before admitting users |
+|---|---|---|
+| Platform | Approved OCI digest, rendered manifests, site CA, gateway routes and current and previous secret references | Two independent installations, denied traffic from outside the gateway, server certificate verification, upgrade, rollback and complete outage |
+| Identity | Realm backup, stable subject IDs, client settings, signing keys and role approvals | Revoke a role, replace a key, expire a token, lose and recover the key service |
+| User and buyer | Private draft export, original request, agreed quantities, attachment digests, delivery, inspection report | Restore into a new browser and compare the retained delivery with the buyer's own request |
+| Operations | Restricted logs, incident and support contacts, alerts, retention periods and deletion process | Find a failed request by ID, restore the log store and demonstrate the agreed recovery point |
+
+The web service is stateless for product data. Every review sends the relevant files
+to the service. Back up browser drafts before switching device, clearing storage
+or changing application version. A backup can contain confidential material.
+Do not put backups in tickets, Git, screenshots, telemetry or public test runs.
+
+Use an individual browser profile on a managed device. The app selects a separate
+IndexedDB name from the issuer and subject. That helps prevent an accidental
+account mix-up. Anyone with access to the browser profile or its underlying
+storage may still read local data. Locking the workspace clears the in-memory
+access token and hides the editor until the same user returns with the same roles.
+It leaves local files and the identity-provider session in place. Sign out of
+the identity service and close the browser profile when leaving the device.
+Prohibit shared terminals unless the site provides isolated, disposable profiles
+and an approved backup process.
+
+## Set up the identity service
+
+Use a maintained Keycloak deployment with HTTPS, protected administration,
+site-approved multifactor authentication, short access tokens and backed-up keys.
+The [Keycloak endpoints](https://www.keycloak.org/securing-apps/oidc-layers)
+must be reachable at the configured issuer. The operator owns the public
+DNS entry, clock synchronisation, TLS chain and trusted proxy configuration.
+
+1. Choose one dedicated editor origin such as `https://studio.example.org`.
+   Use a separate realm URL such as `https://login.example.org/realms/supplier`.
+   Keep the exact scheme, port and path stable. Omit a trailing slash.
+2. Create a public OpenID Connect client `studio-web`. Allow only the standard
+   authorization code flow. Require PKCE S256. Disable direct password grants
+   and the implicit flow. Allow only the editor origin and the exact callback
+   `https://studio.example.org/studio-assets/signed-in.html`. Keep the issuer
+   parameter in the authorization response. Never use a wildcard callback.
+3. Create a distinct API audience `studio-api`. Add it to the access token with
+   an audience mapper. Include only approved API client roles under
+   `resource_access.studio-api.roles`. Avoid default assignments. Restrict
+   client scopes to the approved role map and remove unrelated claims.
+4. Sign access tokens with RS256. Provide the public signing keys at the realm's
+   `/protocol/openid-connect/certs` endpoint. Set an access lifetime of ten
+   minutes or less. The service rejects lifetimes above fifteen minutes.
+   It checks the signature, exact issuer, API audience, authorised client,
+   subject, issued-at time, expiry and Bearer type. See the
+   [JWT deployment guidance](https://www.rfc-editor.org/rfc/rfc8725.html) and
+   [OAuth security guidance](https://www.rfc-editor.org/rfc/rfc9700.html).
+5. Issue distinct accounts. Separate the person approving an order from the
+   supplier author by site policy. A combination of assigned roles grants their
+   union. A successful inspection establishes a file comparison. It cannot
+   independently prove the sender, business approval or physical product.
+
+| Client role | Granted actions |
+|---|---|
+| `issue` | Design and issue a buyer request |
+| `author` | Open product data, map a part type, review a product or batch and create deliveries |
+| `inspect` | Compare an incoming delivery with the independently retained order |
+| `monitor` | Read `/ops/metrics` with a valid token. This role alone cannot open a workspace. |
+
+All three workspace roles can read the catalogue and guides, validate a request
+and open a request for that purpose. Other file uploads require an author.
+The unauthenticated surface includes the UI assets, the public issuer and client
+identifiers and minimal live and ready probes. Protect the editor origin as a
+whole at the gateway. Do not expose metrics at a public route.
+
+## Install on an approved cluster
+
+The renderer writes a Kubernetes List to standard output. It does not read
+secret values, create a namespace or contact a cluster. Use a dedicated namespace
+with [restricted pod admission](https://kubernetes.io/docs/concepts/security/pod-security-standards/),
+a working NetworkPolicy provider, a verified registry and two schedulable nodes.
+The spread rule prefers different nodes. Verify placement and disruption
+behaviour on the actual cluster. Two pods on one host do not provide host failover.
+
+Provision these objects through the site's secret manager.
+
+* `studio-auth` is a Secret with one `SECRET_KEY` entry. Use at least 32 bytes
+  of independent random material encoded as a printable secret. It pseudonymises
+  log actors. It does not sign access tokens or encrypt browser drafts.
+* `studio-tls` is a TLS Secret with the certificate chain and matching private
+  key for the host name the gateway verifies. The pod reads `tls.crt` and
+  `tls.key` from a read-only volume. The process runs as UID and GID 10001.
+* For a private identity CA, provision the ConfigMap `studio-identity-ca` with
+  `ca.pem` and add `--ca studio-identity-ca`. Otherwise the service uses its
+  system trust store. The browser also needs to trust both HTTPS origins.
+
+Obtain the exact verified image reference independently. The following addresses
+are documentation examples. Replace them with approved values. Check the context,
+namespace and manifest diff before a site operator applies anything.
+
+```sh
+python deploy/studio/render.py \
+  --namespace supplier-studio --image "$VERIFIED_STUDIO_IMAGE" \
+  --issuer https://login.example.org/realms/supplier \
+  --client-id studio-web --audience studio-api \
+  --secret studio-auth --tls studio-tls \
+  --ingress-namespace gateway-system \
+  --identity-ip 192.0.2.25 --identity-ip 192.0.2.26 > studio.json
+kubectl --context "$APPROVED_CONTEXT" apply --dry-run=server -f studio.json
+kubectl --context "$APPROVED_CONTEXT" diff -f studio.json
+```
+
+The service is ClusterIP port 443, forwarding HTTPS to 8443. Only pods labelled
+`studio-access=gateway` in the chosen gateway namespace should be able to reach it.
+The egress rule covers cluster DNS and the supplied identity addresses and port.
+Adjust the DNS rule for node-local DNS or another DNS implementation. Coordinate
+address changes with the operator before rotating the login endpoint. Test actual
+traffic from allowed and denied clients. Kubernetes accepting a policy object
+does not demonstrate enforcement.
+
+Configure the gateway separately. Serve the editor and API on one origin at the
+root. Preserve paths, credentials and response headers. For TLS termination at the
+gateway, verify the upstream chain, name and SNI. Reject other hosts. Suppress
+authorization headers, query strings, callback codes, uploaded content and
+response bodies in logs. Set rate, connection, timeout, body and concurrency
+limits appropriate to the approved files. Ensure the gateway permits the sign-in
+popup and cross-window callback on that origin. Keep third-party scripts,
+shared caches and unrelated applications off this origin.
+
+The image accepts up to 256 Uvicorn connections per process with a three-second
+idle timeout. Each worker separately budgets 32 units for active uploads.
+A normal small review takes one unit. Small file imports take four. Requests over
+1 MiB take eight. Batches, unknown lengths and requests over 4 MiB take sixteen.
+Existing file and total body limits still apply. A busy worker returns 429 with
+a retry interval. Saturation at the outer server can return 503. Rehearse the
+largest approved cases and the expected mix before setting quotas.
+
+## Observe, rotate and recover
+
+* Poll `/health/live` for liveness and `/health/ready` for access to usable
+  identity keys. A cached set remains usable for at most five minutes. A new
+  key ID can trigger an earlier refresh, limited to once every five seconds.
+  An expired cache with no reachable key source returns 503. A revoked user
+  may still hold a valid signed token until it expires. For emergency revocation
+  block the affected route, revoke sessions at the issuer and restart affected
+  workers after replacing the keys. Verify all replicas before reopening.
+* Keep the old public key available until its final approved token expires
+  during a routine rotation. Add the new key before switching the signer.
+  Roll pods on TLS key, CA or audit-secret changes. Retain the previous secret
+  reference for rollback. Rotating the audit secret changes actor pseudonyms.
+  Preserving the issuer and subject preserves the local draft partition.
+* Collect structured `studio.request` events and `X-Request-ID` in a restricted
+  sink. A request event contains a trace ID, time, actor pseudonym when known,
+  route template, method, status and duration. It does not identify a specific
+  purchase order. Check gateway and identity logs separately. Restrict access to
+  the event store. Protect it against edits and enforce the approved retention.
+* Collect `studio_http_request_seconds` per replica through the protected route
+  with a short-lived monitor credential. Never put tokens in URLs or deployment
+  files. Alert on missing scrapes, sustained 429 and 5xx responses, identity
+  failures, high latency, restarts and memory pressure. Check the client-side
+  latency and integrity reports separately. Use the site-approved threshold and
+  evaluation window for paging.
+* Before updating, export drafts and retain one known-good delivery plus its
+  original order outside the browser. Record the previous verified image, manifest
+  and compatible identity, CA and secret versions. Use a rolling update with
+  zero unavailable replicas. Stop after a data mismatch or incorrect permission.
+  Restore the entire previous manifest if configuration changed. A deployment
+  rollback alone cannot restore overwritten Secrets or identity objects.
+  Verify readiness, role refusals, draft recovery and reinspection from another
+  browser. Record both time to service and time to verified business recovery.
+  Do not claim a recovery point for the identity or backup systems without
+  testing them independently.
+
+## Repeat the local rehearsal
+
+Use an isolated local Docker engine with a Unix socket, Python 3.11 or later
+with the repository's backend dependencies, a compatible Node runtime and
+Chromium. Install the browser locally if necessary. Only the image pull, build
+and dependency installation require access to external repositories.
+The rehearsal creates a private test CA, loopback ports and a temporary
+Keycloak development realm with generated users. It pins the two public keys
+inside the Chromium test process. It leaves the workstation trust store alone.
+
+```sh
+npm ci --prefix frontend --ignore-scripts
+frontend/node_modules/.bin/playwright install chromium
+python -m unittest discover -s deploy/studio -p 'test_*.py'
+python -m unittest discover -s deploy/studio/qa -p 'test_*.py'
+docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from lab import KEYCLOAK; print(KEYCLOAK)')"
+docker build --build-arg REVISION="$(git rev-parse HEAD)" \
+  -f deploy/studio/Dockerfile -t supplier-studio:review .
+work=$(mktemp -d)
+python deploy/studio/qa/rehearse.py --image supplier-studio:review \
+  --output "$work/rehearsal.json"
+PYTHONPATH=backend python deploy/studio/qa/trial.py --image supplier-studio:review \
+  --plan preflight --output "$work/preflight"
+```
+
+Supply `--previous` with an earlier local managed image for a real upgrade and
+rollback. Without it the test measures a same-image restart. The browser script
+checks distinct accounts and denied actions, locks, focus, backup, a fresh
+profile, buyer inspection, signing key replacement and an automated accessibility
+scan. It saves only redacted results. Review the [user trial](../planning/11-phase-a.md#acceptance-record)
+with human participants before claiming usability.
+
+Use `--plan eight-hours` in place of `preflight` with a fresh directory for a
+sustained run. There are 25 isolated Chromium sessions and a wave of 25 reviews
+every 30 seconds, including the first and last waves. Each response must match
+one of four reviewed P-402 fixtures, including both JSON and XML packages.
+The two larger packages exercise five submodels as a service workload. They
+do not expand the three-guide support matrix. Report all launch delays, sample
+counts, refusals, errors and digest differences. An interrupted run remains
+incomplete. The lab measures one web container, one local network and synthetic
+data. Re-run the agreed workload at the buyer site on a verified release.

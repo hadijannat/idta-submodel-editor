@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { standalone } from './runtime';
+import { managed, standalone, studioOnly } from './runtime';
+import { can, lockWorkspace } from './webSession';
 import { useProductNavigation } from './useProductNavigation';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
@@ -49,7 +50,7 @@ type Dialog =
   | 'help'
   | null;
 
-export default function Studio() {
+export default function Studio({ locked = false }: { locked?: boolean } = {}) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const access = useLogin();
   const [candidate, setCandidate] = useState<Candidate>();
@@ -79,7 +80,7 @@ export default function Studio() {
     setFocus({ key: '', sequence: 0 });
     setEdits(emptyHistory);
   });
-  const active = navigation.active;
+  const active = can('author') ? navigation.active : '';
   const {
     catalogue,
     setCatalogue,
@@ -106,8 +107,8 @@ export default function Studio() {
   const t = (en: string, de: string) => (prefs.locale === 'de' ? de : en);
   useEffect(() => {
     document.documentElement.lang = prefs.locale;
-    document.title = (draft?.label ? draft.label + ' · ' : '') + 'Supplier Studio';
-  }, [prefs.locale, draft?.label]);
+    document.title = (!locked && draft?.label ? draft.label + ' · ' : '') + 'Supplier Studio';
+  }, [prefs.locale, draft?.label, locked]);
   function close() {
     setDialog(null);
     setError('');
@@ -387,11 +388,23 @@ export default function Studio() {
               className="locale"
               title={t('Switch language', 'Sprache wechseln')}
               aria-label={t('Switch to German', 'Auf Englisch wechseln')}
-              onClick={() => settings({ ...prefs, locale: prefs.locale === 'en' ? 'de' : 'en' })}
+              onClick={() =>
+                settings({
+                  ...prefs,
+                  locale: prefs.locale === 'en' ? 'de' : 'en',
+                })
+              }
             >
               <Icon name="globe" size={16} />
-              {prefs.locale.toUpperCase()}
+              <span>{t('German', 'Englisch')}</span>
             </button>
+            {managed && (
+              <Control
+                icon="lock"
+                title={t('Lock workspace', 'Arbeitsbereich sperren')}
+                onClick={lockWorkspace}
+              />
+            )}
             {access.login && (
               <Control
                 icon="link"
@@ -426,7 +439,7 @@ export default function Studio() {
                   <Icon name="arrow" size={17} />
                 </button>
               </>
-            ) : standalone ? (
+            ) : managed ? null : standalone ? (
               <span className="badge neutral localMode">
                 <Icon name="lock" size={14} />
                 {t('On this Mac', 'Auf diesem Mac')}
@@ -757,7 +770,7 @@ export default function Studio() {
                   t('CC BY 4.0 licence', 'Lizenz CC BY 4.0'),
                   'https://creativecommons.org/licenses/by/4.0/',
                 ],
-                ...(standalone
+                ...(studioOnly
                   ? []
                   : [
                       [t('Full template editor', 'Vollständiger Vorlageneditor'), '/'],

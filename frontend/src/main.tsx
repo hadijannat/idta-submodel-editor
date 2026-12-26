@@ -6,10 +6,12 @@
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-const studio = /^\/studio\/?$/.test(window.location.pathname);
+const managed = import.meta.env.VITE_STUDIO_WEB === '1';
+const studio = managed || /^\/studio\/?$/.test(window.location.pathname);
 // Separate lazy boundaries keep each production entry paired with its own stylesheet.
-const App =
-  import.meta.env.VITE_STUDIO_STANDALONE === '1' || studio
+const App = managed
+  ? React.lazy(() => import('./studio/StudioWeb'))
+  : import.meta.env.VITE_STUDIO_STANDALONE === '1' || studio
     ? React.lazy(() => import('./studio/Studio'))
     : React.lazy(() => import('./App'));
 

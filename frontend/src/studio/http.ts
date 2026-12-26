@@ -1,8 +1,9 @@
 import { API_BASE_URL } from '../services/apiBase';
 import { hash } from './integrity';
-import { standalone } from './runtime';
+import { standalone, managed, studioOnly } from './runtime';
+import { authorizedHeaders, lockWorkspace } from './webSession';
 
-const api = (standalone ? '' : API_BASE_URL) + '/api/studio';
+const api = (studioOnly ? '' : API_BASE_URL) + '/api/studio';
 
 export class RejectedFile extends Error {}
 
@@ -18,10 +19,17 @@ export async function request<T>(path: string, init?: RequestInit, sha256?: stri
   try {
     const response = await fetch(api + path, {
       ...init,
+      ...(managed
+        ? {
+            headers: authorizedHeaders(init?.headers),
+            redirect: 'error' as const,
+          }
+        : {}),
       credentials: standalone ? 'same-origin' : 'omit',
       signal: controller.signal,
     });
     controller.signal.throwIfAborted();
+    if (managed && response.status === 401) lockWorkspace();
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
       controller.signal.throwIfAborted();
