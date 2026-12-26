@@ -2,7 +2,7 @@
 
 [Track implementation and qualification evidence](09-qualification-evidence.md) for the receivers, dataspace and dictionaries.
 
-These ten documents define what the editor is meant to be, what "done" means for
+These eleven documents define what the editor is meant to be, what "done" means for
 its core, which design decisions the refactoring depends on, how correctness is
 proven, in which order the work ships, and how the interface is built.
 
@@ -18,6 +18,7 @@ proven, in which order the work ships, and how the interface is built.
 | 8 | [Dataspace qualification](08-dataspace-qualification.md) | Integration boundaries, partner evidence, DS0–DS6, staffing and a bounded TRL 8 decision |
 | 9 | [Qualification evidence](09-qualification-evidence.md) | Verified changes and limitations by milestone |
 | 10 | [Dictionary qualification](10-dictionary-qualification.md) | ECLASS and IEC CDD integration, separate budgets and joint qualification gates |
+| 11 | [Phase A web handoff](11-phase-a.md) | Proposed support matrix, responsibilities, acceptance and stop conditions |
 
 ## Status
 

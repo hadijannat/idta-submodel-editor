@@ -1,0 +1,78 @@
+# Phase A · First supported web handoff
+
+**Decision pending.** This is a proposed pilot for one organisation that operates
+Supplier Studio over HTTPS. Its buyer creates a versioned request and retains the
+original. A supplier author produces the delivery. A buyer inspector verifies the
+ZIP against the original on a clean installation and imports it into an agreed
+receiver. The owner approves the exact products, roles and receiver before field use.
+Current evidence supports a laboratory evaluation (TRL 4) for the integrated system.
+
+## A1 · Release boundary
+
+| Product | Exact guide in the buyer's v2 request | Required evidence |
+|---|---|---|
+| Digital Nameplate | `02006`, version `4.0` | Unique asset, shell and submodel identifiers, serial number, address, marking and attachment |
+| Technical Data | `02003`, version `2.0.4` | Manufacturer product code, classification, properties, units and image |
+| Handover Documentation | `02004@2.0.4`, version `2.0.4` | Document reference, classification, language, revision and attached bytes |
+
+Use AAS 3.1, with JSON or XML inside AASX, delivered in a buyer ZIP.
+The two quick starts use short guide keys. Bare `02004` selects 2.0.3 and
+cannot substitute for the 2.0.4 patch. Record the guide release hash in the
+order. Keep the buyer's bytes independently and compare both the product
+and the attachment digests. A checksum identifies bytes. Establish the
+sender and the authority to accept an order outside the ZIP.
+
+This scope excludes Classic authoring, cloud extraction, connected equipment,
+external dataspace transfer, commercial dictionaries, hosted multi-tenancy and
+other formats or templates from the first support commitment. They keep their
+own [dataspace](08-dataspace-qualification.md) and
+[dictionary](10-dictionary-qualification.md) qualification work. The product
+may offer additional choices. The support list is narrower than the catalogue.
+A successful synthetic ZIP probe for a template does not qualify a buyer, a
+specific product, a regulatory claim or any third-party implementation.
+
+## Acceptance record
+
+Open a restricted record per candidate and site. Store only redacted results and
+references in the review. Put private order bytes, credentials, personal data and
+licensed dictionaries in the operator's approved storage. Give the primary and
+second maintainer independent access to the release procedure.
+
+| Gate | Owner | Evidence required to close |
+|---|---|---|
+| A1 · Scope | Product owner and buyer | Named site and owner, rights to samples, approved version matrix, receiver vendor/build and settings, expected business values, support terms and exclusions |
+| A2 · Handoff | Buyer and integration lead | Three pins × two fill profiles × two encodings, six negative controls in both encodings, clean independent verifier and receiver comparison including every file. Resolve every difference. |
+| A3 · Deployment | Platform and identity owners | Two clean installations using immutable images, private administration, TLS, managed secrets, role refusals, key rotation, private monitoring and tested recovery |
+| A4 · Release | Release lead and second maintainer | Approved version and notices, protected immutable publication, verified provenance, signatures, SBOM, source, image and verifier. An independent installer upgrades and rolls back. |
+| A5 · Usability | Design lead and users | Issue, author and inspect in English and German. At least eight of ten first-time users complete an unaided valid nameplate. Test keyboard, screen reader, zoom, local storage loss and recovery. |
+| A6 · Service | Service owner and buyer | Accept load and recovery results on the named installation. Review security and distribution, close high and critical issues, appoint on-call cover and obtain written acceptance. |
+
+### Operating targets for agreement
+
+Use 25 concurrent users for eight hours on the same candidate, with agreed
+P-402 payloads. Record the client location, resources, arrival pattern, request
+count and failures. The proposed p95 for review is at most 2 s and the service
+error rate is below 0.5%. There must be no silent data loss. Confirm a recovery
+time of at most 4 hours and a recovery point of at most 15 minutes for server
+state. Browser drafts are local to the device. Back up work before clearing
+storage, moving device or changing versions. Keep approved copies of original
+requests and accepted deliveries outside the browser.
+
+### Stop and recover
+
+Suspend the affected route after an incorrect approval, unapproved access,
+missing bytes, an unexplained receiver difference or a failed recovery.
+Preserve the exact inputs, candidate digest and redacted events under the site's
+retention rules. Restore the last accepted image and compatible configuration.
+Reopen an exported draft on a clean profile, re-inspect a retained delivery
+against the buyer's original and run the refusal cases. The owner must approve
+resumption. Record the elapsed outage, the newest recoverable record and any loss.
+
+## Path to operational evidence
+
+Lab exercises can establish repeatability. A partner-controlled demonstration in
+a relevant environment, followed by operational trials, qualification and
+sustained use, supplies the evidence for higher readiness levels. Assess each
+deployment and integration separately. Follow the [operating trial plan](08-dataspace-qualification.md)
+for the integrated dataspace workflow. Do not extrapolate its results from a
+self-hosted file handoff or add up test counts to assign a TRL.
