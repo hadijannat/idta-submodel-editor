@@ -10,6 +10,7 @@ import { useDraftRevisions } from './hooks/useDraftRevisions';
 import type { SpecificationNote, TemplateInfo, SubmodelUISchema } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
 import { PackageFilesContext } from './hooks/usePackageFiles';
+import { ClassicRecovery } from './components/ClassicRecovery';
 import { PackageFilesPanel } from './components/PackageFiles';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
 import { useTemplateSelection } from './hooks/useTemplateSelection';
@@ -92,6 +93,7 @@ function App() {
     validate,
     exportAasx,
     packageFiles,
+    draftInfo, saveDraft, recoverDraft, dismissDraft, downloadDraft,
     exportJson,
     exportPdf,
     verifyExport,
@@ -1130,6 +1132,10 @@ function App() {
         </aside>
 
         <main className="app-main wizard-main">
+          {canEdit && draftInfo && (
+            <ClassicRecovery info={draftInfo} save={saveDraft} restore={recoverDraft}
+              discard={dismissDraft} download={downloadDraft} />
+          )}
           {history.error && <p role="alert">{history.error}</p>}
           {canEdit && history.revisions.length > 0 && (
             <details className="migration-history">
@@ -1169,7 +1175,7 @@ function App() {
           )}
         </main>
 
-        {selectedTemplate && schema && (
+        {selectedTemplate && canEdit && schema && (
           <aside className="app-export-sidebar">
             {packageFiles && <PackageFilesPanel schema={schema} store={packageFiles} />}
             <ExportPanel

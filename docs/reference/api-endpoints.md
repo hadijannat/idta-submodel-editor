@@ -290,6 +290,29 @@ to preserve unfilled entity placeholders and checks the same file bytes.
 The server rejects explicit attachments on model-only downloads. A standalone
 JSON file may still reference another file that must be supplied separately.
 
+### Recover a Classic draft
+
+On a trusted browser, Classic saves edited form values every 30 seconds or
+when you choose **Save draft now**. After reopening the same template, choose
+**Restore saved draft** and reselect any files before verifying. The saved
+record remains available after restoration. **Delete saved copy** removes the
+stored copy and leaves the current form alone. Existing work awaiting a
+decision pauses automatic saves for that release.
+
+The recovery check compares template name, version and source SHA-256. A changed
+or unknown source blocks automatic restoration. **Download saved values** saves
+the recorded fields for local review. This is a draft record, separate from a
+deliverable AASX. A conflicting save in a second tab remains in that tab and
+shows a warning. Browsers supporting Web Locks serialize draft changes across
+tabs. Other browsers compare revisions before writing and can still race. Use
+one editing tab when Web Locks are unavailable.
+
+Browser storage is local to the origin and browser profile. Other people with
+access to the same profile can read drafts. Use an approved profile for private
+data. Drafts expire after seven days and are removed when next opened. Storage
+errors are visible. Keep a separate approved backup before clearing site data
+or switching devices. Studio has its own draft and backup format.
+
 ### Classic batch export
 
 Send a JSON array of 1–100 entries to `POST /api/export/batch`. Each entry

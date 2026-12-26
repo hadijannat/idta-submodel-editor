@@ -21,7 +21,7 @@ import {
 import { getListItemBounds, isRequired } from '../types/aas-elements';
 import { newInstanceId } from '../utils/instance-id';
 import { usePackageFiles, type PackageFiles } from './usePackageFiles';
-import { useDraftAutoSave } from './useDraftAutoSave';
+import { useDraftAutoSave, type DraftInfo } from './useDraftAutoSave';
 import { limitError, requirementError } from '../utils/fieldRequirements';
 import { exactNumber, isWideInteger } from '../utils/exactNumbers';
 
@@ -38,15 +38,6 @@ interface UseSubmodelFormOptions {
   initialSchema?: SubmodelUISchema;
   /** Called when form is submitted successfully */
   onSubmit?: (data: SubmodelFormData) => void;
-}
-
-interface DraftInfo {
-  /** Whether a draft exists */
-  hasDraft: boolean;
-  /** Draft timestamp */
-  timestamp?: number;
-  /** Human-readable age */
-  age?: string;
 }
 
 interface UseSubmodelFormReturn {
@@ -92,7 +83,9 @@ interface UseSubmodelFormReturn {
   /** Recover draft data */
   recoverDraft: () => Promise<boolean>;
   /** Dismiss/clear saved draft */
-  dismissDraft: () => Promise<void>;
+  dismissDraft: () => Promise<boolean>;
+  saveDraft: () => Promise<boolean>;
+  downloadDraft: () => void;
 }
 
 const INTEGER_TYPE = /(int|integer|long|short|byte)(['>]*)$/;
@@ -339,10 +332,13 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
 
 /** Upgrade a legacy draft once. Never replace an identifier entered by the author. */
 function withInstanceIdentity(schema: SubmodelUISchema | null, data: SubmodelFormData): SubmodelFormData {
-  if (!schema?.instanceIdentity) return data;
+  // Imported drafts only carry model fields. File selection requires a new
+  // explicit browser action for this session.
+  const fields = { elements: data.elements, ...(data.metadata ? { metadata: data.metadata } : {}) };
+  if (!schema?.instanceIdentity) return fields;
   const metadata = data.metadata ?? {};
   return {
-    ...data,
+    ...fields,
     metadata: {
       ...metadata,
       aasId: metadata.aasId ?? newInstanceId(),
@@ -547,55 +543,20 @@ export function useSubmodelForm(
   const { clear: clearFiles, prepare: preparePackage, files } = packageFiles;
   const revision = useRef(0);
 
-  // Draft auto-save
-  const [draftInfo, setDraftInfo] = useState<DraftInfo | null>(null);
-  const draftAutoSave = useDraftAutoSave(form, {
+  const restoreDraft = useCallback((data: SubmodelFormData) => {
+    clearFiles();
+    form.reset(withInstanceIdentity(schema, data), { keepDirty: false });
+    setValidationResult(null);
+    setConformanceResult(null);
+  }, [form, schema, clearFiles]);
+
+  const { draftInfo, saveDraft, recoverDraft, dismissDraft, downloadDraft } = useDraftAutoSave(form, {
     templateName: templateName ?? '',
     templateVersion,
     templateSha256: schema?.templateSha256,
-    enabled: !!templateName,
+    enabled: !!templateName && !!schema && !loading && !error,
+    onRecover: restoreDraft,
   });
-
-  // A new return object from the auto-save hook is not a release change.
-  const { loadDraft, getDraftAge } = draftAutoSave;
-  useEffect(() => {
-    if (!templateName) return;
-    let active = true;
-    const checkDraft = async () => {
-      const draft = await loadDraft();
-      if (!active) return;
-      if (draft) {
-        setDraftInfo({
-          hasDraft: true,
-          timestamp: draft.timestamp,
-          age: getDraftAge(draft.timestamp),
-        });
-      } else {
-        setDraftInfo({ hasDraft: false });
-      }
-    };
-    void checkDraft();
-    return () => { active = false; };
-  }, [templateName, loadDraft, getDraftAge]);
-
-  // Recover draft data
-  const recoverDraft = useCallback(async (): Promise<boolean> => {
-    const draft = await draftAutoSave.loadDraft();
-    if (draft) {
-      clearFiles();
-      form.reset(withInstanceIdentity(schema, draft.data), { keepDirty: false });
-      await draftAutoSave.clearDraft();
-      setDraftInfo({ hasDraft: false });
-      return true;
-    }
-    return false;
-  }, [draftAutoSave, form, schema, clearFiles]);
-
-  // Dismiss/clear saved draft
-  const dismissDraft = useCallback(async (): Promise<void> => {
-    await draftAutoSave.clearDraft();
-    setDraftInfo({ hasDraft: false });
-  }, [draftAutoSave]);
 
   // A slow response for an earlier release must not replace the selected schema.
   const schemaRequest = useRef(0);
@@ -606,6 +567,7 @@ export function useSubmodelForm(
       version?: string | null
     ) => {
       const request = ++schemaRequest.current;
+      clearFiles();
       setLoading(true);
       setError(null);
       try {
@@ -628,7 +590,7 @@ export function useSubmodelForm(
         if (request === schemaRequest.current) setLoading(false);
       }
     },
-    [allowUnindexedVersion]
+    [allowUnindexedVersion, clearFiles]
   );
 
   const prepared = useRef<{ target: SubmodelUISchema; data: SubmodelFormData } | null>(null);
@@ -809,8 +771,10 @@ export function useSubmodelForm(
     conformanceChecking,
     conformanceResult,
     resetForm,
+    saveDraft,
     recoverDraft,
     dismissDraft,
+    downloadDraft,
   };
 }
 

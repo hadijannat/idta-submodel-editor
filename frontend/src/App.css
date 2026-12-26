@@ -2690,3 +2690,29 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.classic-recovery {
+  margin-bottom: var(--spacing-md);
+  padding: var(--spacing-md);
+  background: var(--color-bg-alt);
+  color: var(--color-text);
+  border-left: 3px solid var(--color-primary);
+  border-radius: 4px;
+  font-size: .875rem;
+  line-height: 1.4;
+}
+
+.classic-recovery p {
+  margin: 0 0 var(--spacing-xs);
+}
+
+.classic-recovery p[role="status"] {
+  font-weight: 600;
+}
+
+.classic-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-sm);
+}
