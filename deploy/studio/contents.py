@@ -59,6 +59,7 @@ def sources(archive: Path, root: Path, commit: str, version: str) -> dict[str, b
     raw = subprocess.check_output(
         ["git", "archive", "--format=tar", f"--prefix={prefix}/", commit],
         cwd=root,
+        stderr=subprocess.PIPE,
         timeout=90,
     )
     with (

@@ -5,6 +5,7 @@ import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -227,6 +228,42 @@ class InstallationTest(unittest.TestCase):
             self.assertEqual(install.main(), 2)
         self.assertNotIn("private", out.getvalue())
         self.assertNotIn(IDS[0], out.getvalue())
+
+
+class SourceFailureTest(unittest.TestCase):
+    def test_missing_trusted_revision_does_not_forward_git_diagnostics(self):
+        # A child process captures diagnostics written directly by git, including
+        # messages that bypass Python's redirect_stderr.
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(
+                ["git", "init", "-q", repo], capture_output=True, check=True, timeout=15
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    "-c",
+                    """
+from pathlib import Path
+import subprocess
+import sys
+import contents
+try:
+    contents.sources(Path('absent.tar.gz'), Path(sys.argv[1]), sys.argv[2], sys.argv[3])
+except subprocess.CalledProcessError:
+    sys.exit(2)
+""",
+                    repo,
+                    COMMIT,
+                    VERSION,
+                ],
+                cwd=Path(__file__).parent,
+                check=False,
+                capture_output=True,
+                timeout=20,
+            )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual((result.stdout, result.stderr), (b"", b""))
 
 
 class LocalReferenceTest(unittest.TestCase):
