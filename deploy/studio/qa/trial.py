@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import platform
 import selectors
 import subprocess
@@ -94,10 +95,22 @@ def summarize(events):
     elapsed = waves[-1]["elapsedMs"] if waves else 0
     complete = (
         bool(end)
+        and bool(start)
+        and header["plan"] in {"eight-hours", "preflight"}
+        and len(sessions) >= 2
+        and all(session["users"] == USERS for session in sessions)
+        and all(session["renew"] == (i > 0) for i, session in enumerate(sessions))
         and len(waves) == all_waves
         and all(
             w["wave"] == i
+            and w["elapsedMs"] - i * WAVE_MS == w["driftMs"]
             and len(w["rows"]) == USERS
+            and all(
+                math.isfinite(r["ms"])
+                and r["ms"] >= 0
+                and (r["status"] == 200 or not r["verified"])
+                for r in w["rows"]
+            )
             and [r["case"] for r in w["rows"]]
             == [list(HASHES)[(i + j) % 4] for j in range(USERS)]
             for i, w in enumerate(waves)
@@ -145,6 +158,49 @@ def summarize(events):
     return result
 
 
+def records(stream, timeout=150):
+    """Read coalesced events without leaving one in a text wrapper's buffer."""
+    pending = b""
+    with selectors.DefaultSelector() as selector:
+        selector.register(stream, selectors.EVENT_READ)
+        while True:
+            if not selector.select(timeout=timeout):
+                raise TimeoutError("The browser stopped reporting progress.")
+            chunk = os.read(stream.fileno(), 65536)
+            if not chunk:
+                if pending:
+                    raise RuntimeError("The browser left an incomplete trial record.")
+                break
+            pending += chunk
+            while b"\n" in pending:
+                raw, pending = pending.split(b"\n", 1)
+                event = json.loads(raw)
+                if event["type"] not in {
+                    "sessions",
+                    "start",
+                    "wave",
+                    "finish",
+                    "interrupted",
+                }:
+                    raise ValueError("Unexpected trial record.")
+                if event["type"] == "interrupted" and (
+                    set(event) != {"type", "stage", "wave", "reason"}
+                    or event["stage"]
+                    not in {
+                        "setup",
+                        "login",
+                        "renew",
+                        "schedule",
+                        "review",
+                        "validate",
+                    }
+                    or event["reason"] not in {"timeout", "failed"}
+                    or not isinstance(event["wave"], int)
+                ):
+                    raise ValueError("Unexpected trial diagnostic.")
+                yield event
+
+
 def measure(lab, image, plan, samples):
     if not lab.web:
         raise RuntimeError("The isolated service is not running.")
@@ -183,7 +239,7 @@ def measure(lab, image, plan, samples):
             cwd=ROOT,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
         ) as process,
     ):
@@ -192,28 +248,22 @@ def measure(lab, image, plan, samples):
         try:
             process.stdin.write(json.dumps(request) + "\n")
             process.stdin.close()
-            with selectors.DefaultSelector() as selector:
-                selector.register(process.stdout, selectors.EVENT_READ)
-                while True:
-                    if not selector.select(timeout=150):
-                        raise TimeoutError("The browser stopped reporting progress.")
-                    line = process.stdout.readline()
-                    if not line:
-                        break
-                    event = json.loads(line)
-                    if event["type"] not in {"sessions", "start", "wave", "finish"}:
-                        raise ValueError("Unexpected trial record.")
-                    events.append(event)
+            for event in records(process.stdout):
+                events.append(event)
+                print(json.dumps(event, separators=(",", ":")), file=log, flush=True)
+                if event["type"] == "interrupted":
                     print(
-                        json.dumps(event, separators=(",", ":")), file=log, flush=True
+                        "Stopped during",
+                        event["stage"],
+                        "at wave",
+                        event["wave"],
+                        event["reason"],
+                        flush=True,
                     )
-                    if event["type"] == "wave" and event["wave"] % 10 == 0:
-                        print(
-                            "Wave",
-                            event["wave"],
-                            distribution(event["rows"]),
-                            flush=True,
-                        )
+                if event["type"] == "wave" and event["wave"] % 10 == 0:
+                    print(
+                        "Wave", event["wave"], distribution(event["rows"]), flush=True
+                    )
             if process.wait(timeout=30):
                 # Browser errors can contain OAuth URLs. Keep diagnostics local.
                 raise RuntimeError(

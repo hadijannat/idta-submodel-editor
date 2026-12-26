@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: MPL-2.0
 """A good latency percentile cannot excuse missing traffic or changed bytes."""
 
+import os
 import unittest
 from unittest.mock import patch
 
 from lab import Lab, _realm, require_local
-from trial import HASHES, USERS, WAVE_MS, summarize
+from trial import HASHES, USERS, WAVE_MS, records, summarize
 
 
 def run_events():
     records = [
         {"type": "trial", "plan": "preflight"},
-        {"type": "sessions", "users": USERS},
+        {"type": "sessions", "users": USERS, "renew": False},
         {"type": "start"},
     ]
     for i in range(3):
@@ -34,6 +35,7 @@ def run_events():
                 ],
             }
         )
+    records.insert(4, {"type": "sessions", "users": USERS, "renew": True})
     records.append({"type": "finish"})
     return records
 
@@ -49,9 +51,37 @@ class QualificationTest(unittest.TestCase):
         events[0]["plan"] = "eight-hours"
         self.assertFalse(summarize(events)["thresholdsMet"])
 
+    def test_stream_accounts_for_coalesced_events_and_rejects_bad_diagnostics(self):
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as stream, os.fdopen(writer, "wb") as source:
+            source.write(b'{"type":"start"}\n{"type":"finish"}\n')
+            source.flush()
+            events = records(stream, timeout=1)
+            self.assertEqual(next(events)["type"], "start")
+            self.assertEqual(next(events)["type"], "finish")
+            source.write(
+                b'{"type":"interrupted","stage":"unsafe","reason":"diagnostic","wave":0}\n'
+            )
+            source.flush()
+            with self.assertRaisesRegex(ValueError, "Unexpected trial diagnostic"):
+                next(events)
+
+    def test_truncated_record_is_never_complete(self):
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb") as stream:
+            with os.fdopen(writer, "wb") as source:
+                source.write(b'{"type":"finish"}')
+            with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                list(records(stream, timeout=1))
+
     def test_bad_samples_and_incomplete_runs_never_pass(self):
         for mutation in (
             lambda es: es.pop(),
+            lambda es: es.pop(4),
+            lambda es: es[1].update(users=USERS - 1),
+            lambda es: es[4].update(renew=False),
+            lambda es: es[3].update(elapsedMs=6000),
+            lambda es: es[3]["rows"][1].update(ms=-1),
             lambda es: es.pop(3),
             lambda es: es[3]["rows"].pop(),
             lambda es: es[3].update(driftMs=6000),

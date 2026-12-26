@@ -9,6 +9,8 @@ const faults = [];
 const emit = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 const workers = 25;
 const cycle = 30_000;
+let stage = 'setup';
+let currentWave = 0;
 
 async function session(index, renew) {
   const name = 'trial-' + String(index).padStart(2, '0');
@@ -28,6 +30,7 @@ async function session(index, renew) {
 }
 
 async function signIn(renew) {
+  stage = renew ? 'renew' : 'login';
   // Bound simultaneous login popups. All reviews below start as one wave.
   const started = performance.now();
   for (let offset = 0; offset < workers; offset += 5)
@@ -97,6 +100,7 @@ try {
   const start = performance.now();
   emit({ type: 'start', utc: new Date(epoch).toISOString(), browser: browser.version() });
   for (let wave = 0; wave <= last; wave++) {
+    currentWave = wave;
     const due = start + wave * cycle;
     if (
       wave &&
@@ -104,8 +108,10 @@ try {
         Math.min(...clients.map((c) => c.until)) < Date.now() + 120_000)
     )
       await signIn(true);
+    stage = 'schedule';
     await pause(Math.max(0, due - performance.now()));
     const elapsedMs = Math.round(performance.now() - start);
+    stage = 'review';
     const rows = await Promise.all(
       clients.map((client, i) => review(client, cfg.cases[(i + wave) % 4]))
     );
@@ -120,6 +126,7 @@ try {
       overlapMs,
       rows,
     });
+    stage = 'validate';
     assert.deepEqual(faults, []);
     if (rows.some((r) => r.status === 200 && !r.verified)) throw new Error('Review bytes differ.');
     if (rows.some((r) => [401, 403].includes(r.status))) throw new Error('Access refused.');
@@ -130,6 +137,11 @@ try {
     elapsedMs: Math.round(performance.now() - start),
     utc: new Date().toISOString(),
   });
+} catch (error) {
+  // Avoid Playwright diagnostics containing callback URLs, credentials or form contents.
+  const reason = error?.name === 'TimeoutError' ? 'timeout' : 'failed';
+  emit({ type: 'interrupted', stage, wave: currentWave, reason });
+  process.exitCode = 1;
 } finally {
   await browser.close();
 }
