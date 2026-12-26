@@ -33,6 +33,7 @@ interface TemplateOpsProps {
   availableVersions?: Array<{ version: string; status: string }>;
   recipes?: Array<{ name: string; template: { name: string; version?: string | null } }>;
   currentFormData?: Record<string, unknown>;
+  readCurrentFormData?: () => Record<string, unknown>;
   sourceSha256?: string | null;
   onRecipeMigrated?: (result: RecipeMigrationResult) => void;
   onFormMigrated?: ApplyMigration;
@@ -47,6 +48,7 @@ export default function TemplateOpsPanel({
   availableVersions = [],
   recipes = [],
   currentFormData,
+  readCurrentFormData,
   sourceSha256,
   onRecipeMigrated,
   onFormMigrated,
@@ -219,6 +221,7 @@ export default function TemplateOpsPanel({
               availableVersions={availableVersions}
               recipes={recipes}
               currentFormData={currentFormData}
+              readCurrentFormData={readCurrentFormData}
               sourceSha256={sourceSha256}
               onMigrationComplete={(result, snapshot, signal) => {
                 if ('migrated_recipe' in result) return onRecipeMigrated?.(result);

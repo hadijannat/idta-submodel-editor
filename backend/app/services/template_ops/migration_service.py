@@ -29,6 +29,7 @@ from app.schemas.template_ops import (
     VersionMismatchCheck,
     VersionMismatchRequest,
 )
+from app.services.template_ops.draft_review import ReviewFindings, crosses_major
 from app.services.template_ops.form_projection import project
 from app.services.template_ops.migration_check import check_export
 
@@ -267,8 +268,10 @@ class MigrationService:
         # Session files are never part of a migration preview, saved revision or move.
         if "attachments" in request.form_data:
             raise ValueError("Supply selected files separately from draft fields.")
+        findings = ReviewFindings()
         candidate = project(
             request.form_data, source_schema, target_schema, moves, warnings,
+            findings=findings,
             staged=frozenset(item.path for item in request.attachments),
         )
         count = sum(move.migrated_path is not None for move in moves)
@@ -290,6 +293,9 @@ class MigrationService:
             or request.target_version == request.source_version
         ):
             warnings.append("Select two explicit releases of the same catalogue template.")
+
+        if crosses_major(request.source_version, request.target_version):
+            warnings.append("Review a change of major version in a separate draft.")
 
         # Keep the instance ID. Only a template ID inherited from the source
         # can be advanced automatically, and the wizard discloses this edit.
@@ -317,7 +323,7 @@ class MigrationService:
         )
         warnings.extend(verification)
         can_apply = bool(count) and count == len(moves) and not warnings
-        return FormDataMigrationResult(
+        result = FormDataMigrationResult(
             # Older clients reset their form on any non-null migrated_form_data.
             migrated_form_data=candidate if can_apply else None,
             preview_form_data=candidate if count and not can_apply else None,
@@ -335,6 +341,9 @@ class MigrationService:
             updated_template_id=updated_template_id,
             warnings=warnings,
         )
+
+        result.review = findings.bind(request, result)
+        return result
 
     async def check_version_mismatch(
         self, request: VersionMismatchRequest

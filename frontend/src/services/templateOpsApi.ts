@@ -77,7 +77,14 @@ export interface FormDataMigrationRequest {
   min_confidence?: number;
 }
 
+export interface MigrationReview {
+  sha256: string;
+  selected_file_sha256s: string[];
+  groups: { reason: string; paths: string[]; warning_indexes: number[] }[];
+}
+
 export interface FormDataMigrationResult {
+  review?: MigrationReview | null;
   verified_attachments?: CheckedAttachment[];
   preview_form_data?: Record<string, unknown> | null;
   can_apply?: boolean;
@@ -217,9 +224,11 @@ export async function migrateRecipe(
  * Migrate form data to a new template version.
  */
 export async function migrateFormData(
-  request: FormDataMigrationRequest
+  request: FormDataMigrationRequest,
+  signal?: AbortSignal
 ): Promise<FormDataMigrationResult> {
   return apiFetch<FormDataMigrationResult>('/api/template-ops/migrate-form', {
+    signal,
     method: 'POST',
     body: JSON.stringify(request),
   });

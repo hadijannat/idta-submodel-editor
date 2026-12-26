@@ -215,12 +215,26 @@ def exercise(client, kind, before, after, profile):
             or body["verified_attachments"]
         ):
             raise AssertionError("A held migration exposed an applicable draft.")
+        review = body["review"]
+        groups = review["groups"]
+        covered = {path for group in groups for path in group["paths"]}
+        indexed = sorted(i for group in groups for i in group["warning_indexes"])
+        if (
+            not set(row["unmapped"]).issubset(covered)
+            or not covered.issubset(submitted)
+            or indexed != list(range(len(row["warnings"])))
+            or review["selected_file_sha256s"] != [part["sha256"] for part in parts]
+            or len(bytes.fromhex(review["sha256"])) != 32
+        ):
+            raise AssertionError("Incomplete review coverage for a held draft.")
+        row["review"] = review
         return row
     if kind == "major":
         raise AssertionError("A change of meaning requires independent review.")
     actual = body["migrated_form_data"]
     if (
         not body["target_verified"]
+        or body.get("review") is not None
         or body["migration_coverage"] != 1
         or row["warnings"]
         or row["unmapped"]

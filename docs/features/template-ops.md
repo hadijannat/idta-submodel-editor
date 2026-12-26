@@ -203,6 +203,37 @@ Keep the original files separately and reattach them after reopening the browser
 The local review history records an editor action. It cannot establish the
 identity or authority of the reviewer.
 
+### Record a held migration
+
+A change of numeric major version requires a separate draft, even when the
+submitted paths all match. For a deprecated catalogue entry, the form wizard
+can offer a published line with the same exact name, IDTA number and part
+when the entries are unambiguous. That comparison is for review only.
+
+1. Choose **Compute Migration**. If the source fingerprint has changed, reload
+   the intended source and check the draft before starting another review.
+2. On a held preview, read every group and expand its additional findings.
+   Choose whether to keep the affected paths on the current release, re-enter
+   them in a separate draft or ask the template owner. Refer the group to its
+   owner if individual paths need different decisions.
+3. Enter a decision reference such as a ticket ID. Keep the reviewer, reasoning
+   and approval in the site's restricted change register. Leave names and
+   product data out of the reference. Choose **Download decision** and keep
+   the unedited file with **Download migration report**.
+4. To check a saved record, open the same draft with the same attachments,
+   compute the same comparison and choose **Check a saved decision**. Compare
+   the reference and the listed actions with the change register.
+
+Both actions repeat the preview on the editor service with the draft and
+selected files. The browser checks that the current selection and both
+releases still match. The reference and decisions stay on the device.
+The record is limited to 2 MiB. It includes field paths, release and file
+fingerprints and a checksum. The checksum detects accidental edits. Someone
+can produce a different record with a new checksum. Confirm authority and
+authenticity separately. The decision never enables **Apply Migration** or
+alters the draft. Re-enter approved changes in a new draft and validate the
+new product against the buyer's order before release.
+
 ### API contract
 
 Send the source schema's `templateSha256` as `source_sha256` to
@@ -221,6 +252,14 @@ entry includes `path`, `contentType`, `sha256` and `dataBase64`. A successful
 preview echoes only `path`, `contentType` and `sha256` in
 `verified_attachments`. The client checks this list against the selected
 files again before it activates the target.
+
+For a held preview with explicit versions and a matching source fingerprint,
+`review.sha256` binds both packages, the request, actual selected file data,
+paths and findings. Each entry in `review.groups` associates its reason and
+affected paths with zero-based indexes in `warnings`. The groups cover all
+warnings and all unmapped paths. `review.selected_file_sha256s` lists the
+submitted hashes. Only `verified_attachments` on an applicable preview can
+authorize carrying files across a switch.
 
 ### Reproduce the migration audit
 

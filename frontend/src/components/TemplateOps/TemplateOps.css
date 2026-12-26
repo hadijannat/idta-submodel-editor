@@ -1218,3 +1218,76 @@
 
 .migration-check input { margin-inline-end: 0.5rem; }
 .migration-warnings { overflow-wrap: anywhere; }
+
+.migration-decision {
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border, #cbd5e1);
+  border-radius: 0.6rem;
+  color: var(--color-text-primary, #1f2937);
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.migration-decision h5 { margin: 0; font-size: 1rem; }
+.migration-decision p { margin-block: 0.4rem; }
+.migration-decision__count, .migration-decision legend { font-weight: 600; }
+.migration-decision fieldset { display: grid; gap: 0.75rem; min-width: 0; padding: 0; border: 0; }
+.migration-decision legend { padding-block: 0.5rem; }
+.migration-decision__row { border-top: 1px solid var(--color-border, #cbd5e1); padding-block: 0.8rem; }
+.migration-decision summary { cursor: pointer; text-decoration: underline; }
+.migration-decision li { margin-block: 0.35rem; }
+.migration-decision label { display: grid; gap: 0.3rem; margin-top: 0.6rem; }
+.migration-decision input, .migration-decision select {
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background-color: var(--color-surface, white);
+  padding: 0.5rem;
+  border: 1px solid var(--color-border-strong, #64748b);
+  border-radius: 0.35rem;
+}
+.migration-decision :is(label, fieldset, .migration-decision__row) { min-width: 0; }
+.migration-decision button { justify-self: start; white-space: normal; }
+.migration-decision :is(button, input, select, summary):focus-visible {
+  outline: 3px solid var(--color-primary, #1d4ed8);
+  outline-offset: 3px;
+}
+
+/* The utility dialog has its own padding and scroll area. Let the wizard
+   wrap within it when the user narrows the browser or increases zoom. */
+@media (max-width: 760px) {
+  .utility-tool-modal-content:has(> .template-ops-panel) { padding: 0.6rem; }
+  .template-ops-panel { height: auto; overflow-wrap: anywhere; }
+  .template-ops-panel__header, .template-ops-panel__content,
+  .migration-wizard__header, .migration-wizard__content,
+  .migration-wizard__footer, .migration-wizard .wizard-steps,
+  .migration-wizard .migration-decision, .migration-wizard .preview-actions {
+    padding: 0.6rem;
+  }
+  .template-ops-panel__tabs, .migration-wizard .wizard-steps,
+  .migration-wizard__footer, .migration-wizard .migration-summary {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .template-ops-panel__tabs { padding: 0.35rem; }
+  .template-ops-panel__tabs .tab-btn {
+    flex: 1 1 7rem;
+    padding: 0.55rem 0.3rem;
+    white-space: normal;
+    min-width: 0;
+  }
+  .migration-wizard { height: auto; }
+  .migration-wizard .wizard-step { flex: 1 1 4.5rem; padding: 0.4rem 0.25rem; }
+  .migration-wizard .wizard-step__label, .migration-wizard button {
+    white-space: normal;
+    max-width: 100%;
+  }
+  .migration-wizard .version-options {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  }
+  .migration-wizard .migration-decision input, .migration-wizard .migration-decision select {
+    width: 100%;
+  }
+}

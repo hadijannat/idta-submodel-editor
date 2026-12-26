@@ -523,3 +523,69 @@ def test_project_uses_the_selected_list_definition_and_rejects_repeated_origins(
     items[-1]["sourceItem"] = 1
     with pytest.raises(ValueError, match="source position"):
         project(form, source, target, [], [])
+
+
+def test_major_version_requires_review_even_if_export_is_unchanged(migration_http):
+    client, releases, request = migration_http
+    releases["published/Guide/2.0"] = releases["published/Guide/1.0.1"]
+    result = client.post(URL, json={**request, "target_version": "2.0"}).json()
+    assert result["target_verified"] and result["migration_coverage"] == 1
+    assert not result["can_apply"] and result["migrated_form_data"] is None
+    assert "major version" in result["warnings"][0]
+    assert result["review"]["groups"] == [{
+        "reason": "Release and package checks", "paths": [], "warning_indexes": [0]
+    }]
+    assert "review" not in client.post(URL, json=request).json()
+    assert "review" not in client.post(URL, json={**request, "source_sha256": None}).json()
+
+
+def test_held_draft_covers_every_unmapped_path_and_warning(migration_http):
+    client, _, request = migration_http
+    elements = request["form_data"]["elements"]
+    elements["Legacy"] = {"elements": {"OldValue": {"value": "confidential"}}}
+    elements["Other"] = {"value": "sensitive"}
+    result = client.post(URL, json=request).json()
+    assert not result["can_apply"]
+    groups = result["review"]["groups"]
+    assert sorted(i for group in groups for i in group["warning_indexes"]) == list(
+        range(len(result["warnings"]))
+    )
+    assert groups[0]["paths"] == ["Legacy", "Legacy.OldValue", "Other"]
+    assert groups[0]["reason"] == "missing or ambiguous path"
+    assert all(value not in str(groups) for value in ("confidential", "sensitive"))
+
+
+def test_hold_binds_values_releases_and_actual_attachment_bytes(migration_with_note):
+    client, releases, request = migration_with_note
+    part = selected_note()
+    request["attachments"] = [part]
+    form = request["form_data"]
+    form["elements"]["OperatorNote"] = {"value": part["path"], "contentType": "text/plain"}
+    form["elements"]["Retired"] = {"value": "private value"}
+
+    def preview():
+        response = client.post(URL, json=request)
+        assert response.status_code == 200
+        result = response.json()
+        assert not result["can_apply"] and result["verified_attachments"] == []
+        review = result["review"]
+        assert review["selected_file_sha256s"] == [part["sha256"]]
+        for private in (part["path"], part["dataBase64"], "private value"):
+            assert private not in str(review)
+        return review["sha256"]
+
+    digests = {preview()}
+    assert preview() in digests
+    form["elements"]["Retired"]["value"] = "value changed"
+    digests.add(preview())
+    form["metadata"]["submodelId"] = "urn:example:draft-two"
+    digests.add(preview())
+    releases["published/Guide/1.0.1"] = package(identifier="different", note=True)
+    digests.add(preview())
+    # Hold the declared hash fixed while changing the supplied file twice.
+    for value in (b"other-file", b"other-size"):
+        part["dataBase64"] = base64.b64encode(value).decode()
+        digests.add(preview())
+    part["path"] = "/aasx/files/operation-2.txt"
+    digests.add(preview())
+    assert len(digests) == 7

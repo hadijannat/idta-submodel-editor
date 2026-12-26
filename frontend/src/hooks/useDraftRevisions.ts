@@ -131,7 +131,7 @@ export function useDraftRevisions(
   }, [activate, files, form, prefix, schema, source]);
 
   const apply: ApplyMigration = useCallback(async (result, snapshot, signal) => {
-    if (result.can_apply !== true || result.target_verified !== true ||
+    if (result.review || result.can_apply !== true || result.target_verified !== true ||
         result.migration_coverage !== 1 || result.warnings.length ||
         !result.migrated_form_data?.elements || !result.target_version ||
         !result.source_sha256 || !result.target_sha256 ||

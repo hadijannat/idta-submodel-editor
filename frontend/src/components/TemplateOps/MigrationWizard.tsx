@@ -19,6 +19,8 @@ import type {
 } from '../../services/templateOpsApi';
 import { migrateRecipe, migrateFormData } from '../../services/templateOpsApi';
 import MappingTable from './MappingTable';
+import MigrationDecisionPanel from './MigrationDecisionPanel';
+import { heldPreview } from './migrationDecision';
 import { PackageFilesContext } from '../../hooks/usePackageFiles';
 import './TemplateOps.css';
 
@@ -31,6 +33,7 @@ interface MigrationWizardProps {
   availableVersions?: Array<{ version: string; status: string }>;
   recipes?: Array<{ name: string; template: { name: string; version?: string | null } }>;
   currentFormData?: Record<string, unknown>;
+  readCurrentFormData?: () => Record<string, unknown>;
   sourceSha256?: string | null;
   onMigrationComplete?: (
     result: RecipeMigrationResult | FormDataMigrationResult, snapshot?: string, signal?: AbortSignal
@@ -45,6 +48,7 @@ export default function MigrationWizard({
   availableVersions = [],
   recipes = [],
   currentFormData,
+  readCurrentFormData,
   sourceSha256,
   onMigrationComplete,
   onClose,
@@ -112,7 +116,7 @@ export default function MigrationWizard({
         };
         result = await migrateRecipe(request);
       } else if (artifactType === 'form_data' && currentFormData) {
-        preview.current = JSON.stringify(currentFormData);
+        preview.current = JSON.stringify(readCurrentFormData?.() ?? currentFormData);
         const attachments = await files?.selectedParts();
         const request: FormDataMigrationRequest = {
           form_data: JSON.parse(preview.current),
@@ -146,6 +150,7 @@ export default function MigrationWizard({
     artifactType,
     selectedRecipe,
     currentFormData,
+    readCurrentFormData,
     files,
     sourceSha256,
     templateName,
@@ -156,15 +161,54 @@ export default function MigrationWizard({
   ]);
 
   const draft = migrationResult && 'migrated_form_data' in migrationResult ? migrationResult : null;
-  const verified = !!draft && draft.can_apply === true && draft.target_verified === true &&
+  const verified = !!draft && !draft.review && templateStatus === targetStatus &&
+    draft.can_apply === true && draft.target_verified === true &&
     draft.migration_coverage === 1 && draft.warnings.length === 0 &&
     !!draft.migrated_form_data?.elements && !!draft.source_sha256 && !!draft.target_sha256 &&
     draft.target_version === targetVersion && !!onMigrationComplete;
   const blocked = artifactType === 'form_data' && (!verified || !acknowledged);
 
+  const scope = {
+    template: templateName, sourceVersion: templateVersion ?? '', sourceStatus: templateStatus,
+    targetVersion: targetVersion ?? '', targetStatus,
+  };
+  const hold = draft && sourceSha256 && sourceSha256 === draft.source_sha256
+    ? heldPreview(scope, draft) : null;
+
+  async function recheckHeldPreview(signal: AbortSignal) {
+    const guard = () => {
+      signal.throwIfAborted();
+      if (JSON.stringify(readCurrentFormData?.() ?? currentFormData) !== preview.current) {
+        throw new Error('The draft changed. Compute a new preview.');
+      }
+    };
+    guard();
+    const attachments = await files?.selectedParts();
+    const checkFiles = files ? await files.verifyTransfer(attachments ?? []) : undefined;
+    guard();
+    checkFiles?.();
+    const result = await migrateFormData({
+      form_data: JSON.parse(preview.current),
+      ...(attachments?.length ? { attachments } : {}),
+      source_template: templateName,
+      source_sha256: sourceSha256,
+      source_version: templateVersion,
+      source_status: templateStatus,
+      target_template: templateName,
+      target_version: targetVersion,
+      target_status: targetStatus,
+      min_confidence: 0.5,
+    }, signal);
+    guard();
+    checkFiles?.();
+    if (!hold || JSON.stringify(heldPreview(scope, result)) !== JSON.stringify(hold)) {
+      throw new Error('The releases, attachments or findings changed. Compute a new preview.');
+    }
+  }
+
   const handleApplyMigration = async () => {
     if (!migrationResult || blocked || loading || pending.current) return;
-    if (artifactType === 'form_data' && JSON.stringify(currentFormData) !== preview.current) {
+    if (artifactType === 'form_data' && JSON.stringify(readCurrentFormData?.() ?? currentFormData) !== preview.current) {
       setError('The draft changed. Compute a new preview.');
       setAcknowledged(false);
       return;
@@ -191,6 +235,8 @@ export default function MigrationWizard({
       template: templateName, source_version: templateVersion, target_version: targetVersion,
       source_sha256: draft.source_sha256, target_sha256: draft.target_sha256,
       coverage: draft.migration_coverage, target_verified: draft.target_verified === true,
+      source_status: templateStatus, target_status: targetStatus,
+      ...(hold ? { review_sha256: hold.previewSha256, selected_file_sha256s: hold.selectedFileSha256s } : {}),
       updates_template_id: !!draft.updated_template_id,
       attachment_hashes: (draft.verified_attachments ?? []).map(({ sha256 }) => sha256),
       can_apply: draft.can_apply === true, warnings: draft.warnings,
@@ -222,6 +268,10 @@ export default function MigrationWizard({
         break;
     }
   }, [step]);
+
+  const versions = availableVersions.filter(v =>
+    v.status === templateStatus || artifactType === 'form_data'
+  );
 
   const renderStepIndicator = () => {
     const steps = [
@@ -333,22 +383,24 @@ export default function MigrationWizard({
               Current: {templateName} {templateVersion ? `v${templateVersion}` : '(latest)'}
             </p>
             <div className="version-options">
-              {availableVersions.map((v) => (
+              {versions.map((v) => (
                 <button
                   type="button"
-                  key={v.version}
-                  className={`version-option ${v.version === templateVersion ? 'version-option--current' : ''}`}
+                  key={v.status + v.version}
+                  className={`version-option ${v.version === templateVersion && v.status === templateStatus ? 'version-option--current' : ''}`}
                   onClick={() => handleSelectTarget(v.version, v.status)}
-                  disabled={v.version === templateVersion}
+                  disabled={v.version === templateVersion && v.status === templateStatus}
                 >
                   <span className="version-option__version">v{v.version}</span>
-                  <span className="version-option__status">{v.status}</span>
-                  {v.version === templateVersion && (
+                  <span className="version-option__status">
+                    {v.status}{v.status !== templateStatus && ' · review only'}
+                  </span>
+                  {v.version === templateVersion && v.status === templateStatus && (
                     <span className="version-option__current-tag">Current</span>
                   )}
                 </button>
               ))}
-              {availableVersions.length === 0 && (
+              {versions.length === 0 && (
                 <p className="no-versions">No other versions available for this template.</p>
               )}
             </div>
@@ -445,7 +497,12 @@ export default function MigrationWizard({
               />
             )}
 
-            {migrationResult.warnings.length > 0 && (
+            {hold && (
+              <MigrationDecisionPanel key={hold.previewSha256} preview={hold}
+                warnings={migrationResult.warnings} recheck={recheckHeldPreview} />
+            )}
+
+            {!hold && migrationResult.warnings.length > 0 && (
               <div className="migration-warnings">
                 <h5>Warnings</h5>
                 <ul>

@@ -103,10 +103,27 @@ class FormDataMigrationRequest(BaseModel):
     min_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
+class MigrationReviewGroup(BaseModel):
+    """Related findings. Every index points to a warning in the same response."""
+
+    reason: str
+    paths: list[str] = Field(default_factory=list)
+    warning_indexes: list[int] = Field(default_factory=list)
+
+
+class MigrationReview(BaseModel):
+    """A held draft requires a disposition. A record can never authorize application."""
+
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    selected_file_sha256s: list[str]
+    groups: list[MigrationReviewGroup]
+
+
 class FormDataMigrationResult(BaseModel):
     """Result of form data migration operation."""
 
     migrated_form_data: dict | None
+    review: MigrationReview | None = Field(default=None, exclude_if=lambda review: review is None)
     preview_form_data: dict | None = None
     verified_attachments: list[CheckedAttachment] = Field(default_factory=list)
     # Coverage measures structural matches. Only an independently checked

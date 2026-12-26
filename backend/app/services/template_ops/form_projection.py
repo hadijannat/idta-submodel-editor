@@ -8,6 +8,7 @@ from copy import deepcopy
 
 from app.schemas.template_ops import ValueMigrationItem
 from app.services.list_items import list_sources
+from app.services.template_ops.draft_review import ReviewFindings
 
 _IDENTITY = (
     "modelType",
@@ -56,10 +57,16 @@ def project(
     warnings: list[str],
     *,
     staged: frozenset[str] = frozenset(),
+    findings: ReviewFindings | None = None,
 ) -> dict:
     """Copy by parent and index, recording every submitted node, even on refusal."""
     if not isinstance(form.get("elements"), dict):
         raise ValueError("Expected form elements")
+
+    def warn(reason: str, path: str, message: str):
+        if findings is not None:
+            findings.add(reason, path, len(warnings))
+        warnings.append(message)
 
     def visit(
         node: dict,
@@ -109,19 +116,25 @@ def project(
                     and value not in (source.get("supplementaryFiles") or [])
                     and not value.lower().startswith(("https://", "http://", "urn:"))
                 ):
-                    warnings.append(f"{path} requires a separate attachment check.")
+                    warn(
+                        "Attachment check",
+                        path,
+                        f"{path} requires a separate attachment check.",
+                    )
             if (
                 data.get("occurrences")
                 or data.get("statements")
                 or data.get("annotations")
             ):
-                warnings.append(
-                    f"{path} contains nested values that need manual review."
+                warn(
+                    "Nested values",
+                    path,
+                    f"{path} contains nested values that need manual review.",
                 )
 
         if path:
             if reason:
-                warnings.append(f"{path} could not be migrated ({reason}).")
+                warn(reason, path, f"{path} could not be migrated ({reason}).")
             moves.append(
                 ValueMigrationItem(
                     original_path=path,
