@@ -529,12 +529,14 @@ jobs:
         with:
           python-version: '3.11'
           cache: 'pip'
-          cache-dependency-path: 'backend/requirements.txt'
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/constraints-classic.txt
 
       - name: Install aas-test-engines
         run: |
           python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt
+          python -m pip install -c backend/constraints-classic.txt -r backend/requirements.txt
           python - <<'PY'
           from importlib.metadata import version
 
@@ -617,6 +619,22 @@ jobs:
           set -euo pipefail
           python -m scripts.build_studio_catalogue ../.idta-template-source --check
           python -m scripts.build_studio_reference --check
+
+      - name: Replay three Classic form profiles against every pinned release line
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          python -m scripts.audit_classic ../.idta-template-source --output "$RUNNER_TEMP/conformance.json"
+          python -m scripts.classic_table "$RUNNER_TEMP/conformance.json" --check
+
+      - name: Retain the detailed Classic comparison for review
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: classic-conformance
+          path: ${{ runner.temp }}/conformance.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Reopen the eight-guide battery handoff and check the AAS 3.0 JSON package
         run: |

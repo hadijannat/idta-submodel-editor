@@ -73,6 +73,8 @@ Studio offers **77 guided choices across all 75 published release lines** in the
 
 [The table of all 75 published lines](docs/reference/studio-guides.md) links each guide to its specification and source. It separates guided authoring from three checks on the latest published patches. **74** opened an original file, **46** passed the classic editor checks and **21** passed a separate buyer ZIP test using a synthetic classic export. These counts describe the fixtures. Review your own package and test it with the receiving system.
 
+In the separate [Classic export matrix](docs/reference/conformance.md), **54 of 75** passed all six combinations of required or expanded synthetic values with standalone JSON, AASX with JSON and AASX with XML. Some cases include explicit choices about the source data. The unattended check above also tests rewriting a template.
+
 ## How a package is checked
 
 Use **Needs input** to find incomplete drafts. **Review pending** means a guide still has to load. **Ready to check** is the cue to run **Review package**. Inspect the results before sharing a file.

@@ -6,9 +6,10 @@ import json
 from zipfile import ZipFile
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app.dependencies import get_fetcher
 from app.main import create_application
-from fastapi.testclient import TestClient
 from scripts.audit_classic import (
     Source,
     classify_cli,
@@ -25,7 +26,6 @@ from scripts.classic_readback import (
     identity_issues,
     sha,
 )
-
 from tests.test_aasx_reader_templates import CARDINALITY_ONE, _environment_xml, _package
 
 
@@ -216,3 +216,59 @@ def test_cli_comparison_never_calls_an_unknown_failure_an_upstream_defect():
         classify_cli({**failed, "errors": [namespace, message]}, failed)
         == "new-message"
     )
+
+
+def test_published_table_requires_all_profiles_and_hashes_the_substantive_results(
+    monkeypatch,
+):
+    from copy import deepcopy
+
+    from scripts import audit_classic
+    from scripts.classic_table import gate, render, validate
+
+    data, entry = synthetic()
+    fetcher = Source()
+    app = create_application()
+    app.dependency_overrides[get_fetcher] = lambda: fetcher
+    monkeypatch.setattr(
+        audit_classic,
+        "engine",
+        lambda *args: {"http": 200, "passed": True, "errors": [], "warnings": []},
+    )
+    client = TestClient(app)
+    try:
+        row = line_report(client, fetcher, data, entry, PROFILES, cli=True)
+    finally:
+        client.close()
+    corpus = {"entries": [entry], "commit": audit_classic.UPSTREAM}
+    report = {
+        "profiles": list(PROFILES),
+        "legacyCLI": True,
+        "tools": audit_classic.PINS,
+        "uncommittedApplicationOrScripts": False,
+        "upstream": audit_classic.UPSTREAM,
+        "rows": [row],
+        "summary": summary([row]),
+    }
+    validate(report, corpus)
+    assert "90000@1.0" in render(report)
+    frozen = gate([row])
+    rerun = deepcopy(row)
+    result = rerun["profiles"][1]["exports"]["aasx"]
+    result["durationMs"] += 12
+    result["artifactSha256"] = "0" * 64
+    assert gate([rerun]) == frozen
+    result["modelSha256"] = "f" * 64
+    assert gate([rerun]) != frozen
+    for changes in (
+        {"legacyCLI": False},
+        {"uncommittedApplicationOrScripts": True},
+        {"summary": []},
+        {"rows": []},
+        {"profiles": ["full"]},
+    ):
+        with pytest.raises(ValueError):
+            validate(report | changes, corpus)
+    row["profiles"][0]["exports"]["json"]["engine30"]["http"] = 503
+    with pytest.raises(ValueError, match="CLI"):
+        validate(report, corpus)

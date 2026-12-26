@@ -50,6 +50,7 @@ nav:
       - Exchange with a Buyer: features/supplier-exchange.md
   - Reference:
       - Guided IDTA templates: reference/studio-guides.md
+      - Classic export checks: reference/conformance.md
       - Configuration: reference/configuration.md
       - Operate the Exchange: reference/exchange-operations.md
       - Run the Exchange Worker: reference/exchange-worker.md
