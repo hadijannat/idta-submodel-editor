@@ -7,11 +7,23 @@ import { Findings } from './Problems';
 import BuyerSummary from './BuyerSummary';
 import TermChanges from './TermChanges';
 import { Icon } from './ui';
-import type { Catalogue, Inspection } from './types';
+import type { Catalogue, Inspection, QuantityCheck, QuantityFailure } from './types';
 
-type Props = { receipt: Inspection; fromLibrary: boolean; catalogue: Catalogue; save: () => void };
+type Props = {
+  receipt: Inspection;
+  quantity?: QuantityCheck;
+  fromLibrary: boolean;
+  catalogue: Catalogue;
+  save: () => void;
+};
 
-export default function InspectionResult({ receipt: r, fromLibrary, catalogue, save }: Props) {
+export default function InspectionResult({
+  receipt: r,
+  quantity,
+  fromLibrary,
+  catalogue,
+  save,
+}: Props) {
   const t = useText();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -19,7 +31,8 @@ export default function InspectionResult({ receipt: r, fromLibrary, catalogue, s
     heading.current?.closest('section')?.scrollIntoView({ block: 'start' });
   }, []);
   const { buyer, reader } = r;
-  const result = r.passed
+  const passed = r.passed && (!quantity || quantity.passed);
+  const result = passed
     ? r.issues.length
       ? t('Passed with advice', 'Bestanden mit Hinweisen')
       : t('Requirements met', 'Anforderungen erfüllt')
@@ -57,8 +70,8 @@ export default function InspectionResult({ receipt: r, fromLibrary, catalogue, s
   const warnings = r.issues.filter((i) => i.severity === 'warning');
   return (
     <section className="inspectionResult" aria-label={t('Inspection result', 'Prüfergebnis')}>
-      <div className={'receiptHeader ' + (r.passed ? 'accepted' : 'blocked')}>
-        <Icon name={r.passed ? 'check' : 'alert'} size={23} />
+      <div className={'receiptHeader ' + (passed ? 'accepted' : 'blocked')}>
+        <Icon name={passed ? 'check' : 'alert'} size={23} />
         <div className="flex">
           <h3 ref={heading} tabIndex={-1}>
             {result}
@@ -70,6 +83,16 @@ export default function InspectionResult({ receipt: r, fromLibrary, catalogue, s
           {t('Save inspection', 'Prüfbericht speichern')}
         </button>
       </div>
+      {quantity ? (
+        <QuantityResult check={quantity} />
+      ) : (
+        <p className="quantityScope">
+          {t(
+            'No separate agreement for values and units was checked.',
+            'Es wurde keine separate Vereinbarung zu Werten und Einheiten geprüft.'
+          )}
+        </p>
+      )}
       <dl className="receiptFacts">
         <div>
           <dt>{t('Received', 'Empfangen')}</dt>
@@ -179,6 +202,12 @@ export default function InspectionResult({ receipt: r, fromLibrary, catalogue, s
             </dt>
             <dd>{r.original.sha256}</dd>
           </div>
+          {quantity && (
+            <div>
+              <dt>{t('Quantity agreement', 'Messwertvereinbarung')}</dt>
+              <dd>{quantity.agreementSha256}</dd>
+            </div>
+          )}
           {r.input.kind === 'zip' && (
             <div>
               <dt>{t('Buyer ZIP', 'Kunden-ZIP')}</dt>
@@ -215,6 +244,59 @@ export default function InspectionResult({ receipt: r, fromLibrary, catalogue, s
           'Unsigned inspection. Verify the sender separately. The saved report includes the order terms and identifiers. It contains no product or attachment bytes.',
           'Unsignierte Prüfung. Den Absender separat prüfen. Der Bericht enthält Vorgaben und Kennungen. Produkt- und Anhangsdateien sind nicht enthalten.'
         )}
+      </p>
+    </section>
+  );
+}
+
+function QuantityResult({ check }: { check: QuantityCheck }) {
+  const t = useText();
+  const reasons: Record<QuantityFailure['reason'], string> = {
+    'asset-mismatch': t(
+      'The asset differs from the agreement.',
+      'Das Asset weicht von der Vereinbarung ab.'
+    ),
+    'inspection-or-reader-failed': t(
+      'Quantities could not be checked. Resolve the inspection or reader failure first.',
+      'Messwerte konnten nicht geprüft werden. Zuerst den Prüf- oder Lesefehler beheben.'
+    ),
+    missing: t('Property missing.', 'Merkmal fehlt.'),
+    ambiguous: t('More than one property matches.', 'Mehrere Merkmale stimmen überein.'),
+    'property-type': t(
+      'Property type or reference differs.',
+      'Merkmaltyp oder Referenz weicht ab.'
+    ),
+    'value-mismatch': t('Decimal value differs.', 'Dezimalwert weicht ab.'),
+    'unit-mismatch': t('Unit identifier differs.', 'Einheitenkennung weicht ab.'),
+  };
+  return (
+    <section className="quantityAgreement">
+      <h4>{t('Agreed values and units', 'Vereinbarte Werte und Einheiten')}</h4>
+      {check.passed ? (
+        <p>
+          {t(
+            'All agreed values and units match.',
+            'Alle vereinbarten Werte und Einheiten stimmen überein.'
+          )}
+        </p>
+      ) : (
+        <ul>
+          {check.failures.map((failure, i) => (
+            <li key={i}>
+              {'index' in failure && (
+                <strong>
+                  {t('Item ', 'Position ')}
+                  {failure.index + 1} ·{' '}
+                </strong>
+              )}
+              {reasons[failure.reason]}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>
+        {t('Items in the buyer agreement', 'Positionen in der Kundenvereinbarung')} ·{' '}
+        {check.expected}
       </p>
     </section>
   );

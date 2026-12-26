@@ -99,6 +99,11 @@ def _compare(environment: dict, agreement: QuantityAgreement) -> list[dict]:
 
 def check_quantities(original: bytes, archive: bytes, agreement: bytes) -> dict:
     """Compare exact decimal strings and unit references. Never perform conversions."""
+    return inspect_quantities(original, archive, agreement)["quantity"]
+
+
+def inspect_quantities(original: bytes, archive: bytes, agreement: bytes) -> dict:
+    """Inspect once. Keep both outcomes and make the combined verdict explicit."""
     try:
         terms = QuantityAgreement.model_validate(read_json(agreement))
     except ValidationError as exc:
@@ -126,13 +131,17 @@ def check_quantities(original: bytes, archive: bytes, agreement: bytes) -> dict:
         or (report.get("reader") or {}).get("status") != "passed"
     ):
         result["failures"] = [{"reason": "inspection-or-reader-failed"}]
-        return result
-
-    # Use the same bounded input bytes, even if a file changes after inspection.
-    delivery = unwrap_delivery(archive)
-    if not delivery.format.startswith("aasx-"):
-        raise StudioError("Quantity checks require an AASX buyer delivery.")
-    product = read_product(delivery.product, "aasx", delivery.target)
-    result["failures"] = _compare(product.environment, terms)
-    result["passed"] = not result["failures"]
-    return result
+    else:
+        # Use the same bounded bytes even if a file changes after inspection.
+        delivery = unwrap_delivery(archive)
+        if not delivery.format.startswith("aasx-"):
+            raise StudioError("Quantity checks require an AASX buyer delivery.")
+        product = read_product(delivery.product, "aasx", delivery.target)
+        result["failures"] = _compare(product.environment, terms)
+        result["passed"] = not result["failures"]
+    return {
+        "studioQuantityInspection": 1,
+        "passed": report["passed"] and result["passed"],
+        "inspection": report,
+        "quantity": result,
+    }

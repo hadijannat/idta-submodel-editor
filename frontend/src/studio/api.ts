@@ -20,6 +20,7 @@ import {
   type Draft,
   type FilePart,
   type Inspection,
+  type QuantityInspection,
   type Plan,
   type PublishedGuide,
   type Report,
@@ -28,6 +29,7 @@ import {
 import { identities } from './model';
 import { hash } from './integrity';
 import { verifyInspection } from './receipt';
+import { verifyQuantityInspection } from './quantityReceipt';
 import {
   assertSupported,
   assertEvaluation,
@@ -235,7 +237,8 @@ export async function inspectDelivery(
   original: File,
   file: File,
   signal: AbortSignal,
-  catalogue: Catalogue
+  catalogue: Catalogue,
+  agreement?: File
 ) {
   const zip = /\.zip$/i.test(file.name);
   if (
@@ -259,6 +262,28 @@ export async function inspectDelivery(
   const body = new FormData();
   body.set('file', file);
   body.set('original', original);
+  if (agreement) {
+    if (
+      !zip ||
+      !agreement.size ||
+      agreement.size > buyerContract.requestBytes ||
+      !/\.json$/i.test(agreement.name)
+    ) {
+      throw new BuyerProblem(
+        `Choose an AASX buyer ZIP and a quantity agreement JSON up to ${requestSize}.`,
+        `Ein Kunden-ZIP mit AASX und eine Messwertvereinbarung als JSON bis ${requestSize} wählen.`
+      );
+    }
+    body.set('agreement', agreement);
+    const combined = await request<QuantityInspection>('/inspect-quantities', {
+      method: 'POST',
+      body,
+      signal,
+    });
+    signal.throwIfAborted();
+    await verifyQuantityInspection(combined, original, file, agreement, signal, catalogue);
+    return combined;
+  }
   const report = await request<Inspection>('/inspect', { method: 'POST', body, signal });
   signal.throwIfAborted();
   await verifyInspection(report, original, file, signal, catalogue);

@@ -33,6 +33,7 @@ ROUTES = frozenset(
         "/api/studio/requirements/validate",
         "/api/studio/requirements/issue",
         "/api/studio/inspect",
+        "/api/studio/inspect-quantities",
         "/api/studio/review",
         "/api/studio/open",
         "/api/studio/part-type",

@@ -6,7 +6,7 @@ import unittest
 from copy import deepcopy
 
 import managed_pilot as pilot
-from pilot_buyer import compare_inspection
+from pilot_buyer import combined_verdict, compare_inspection
 
 
 class ManagedPilotTest(unittest.TestCase):
@@ -42,6 +42,8 @@ class ManagedPilotTest(unittest.TestCase):
             "differentOrder": "refused",
             "agreementSha256": pilot.digest(b"terms"),
             "measurement": "matched",
+            "combinedReports": "matched",
+            "changedDeliveryUnit": "refused",
             "differentUnit": "refused",
         }
 
@@ -88,7 +90,13 @@ class ManagedPilotTest(unittest.TestCase):
     def test_unchanged_product_when_defaults_were_explicit(self):
         same = dict(self.download, ordinary="a" * 64, explicit=0)
         controls = pilot.match_downloads([same], [dict(self.contract, agreement=None)])
-        for field in ("measurement", "agreementSha256", "differentUnit"):
+        for field in (
+            "measurement",
+            "agreementSha256",
+            "differentUnit",
+            "combinedReports",
+            "changedDeliveryUnit",
+        ):
             self.buyer.pop(field)
         [row] = pilot.check_buyer([self.buyer], [same], controls)
         self.assertEqual(row["initialProductSha256"], row["productSha256"])
@@ -109,3 +117,69 @@ class ManagedPilotTest(unittest.TestCase):
                 compare_inspection({**saved, **change}, installed)
         with self.assertRaises(ValueError):
             compare_inspection(installed, installed)
+
+    def test_require_the_whole_dialog_matrix(self):
+        rows = [
+            {
+                "label": f"P0{i}-{language}-{variant}-{state}",
+                "width": w,
+                "height": h,
+                "overflow": 0,
+                "violations": [],
+            }
+            for i, language in enumerate(["en", "de", "en", "de"], 5)
+            for variant in ["original", "changed"]
+            for state in ["select", "selected", "result"]
+            for w, h in [(320, 225), (1440, 900)]
+        ]
+        pilot.check_screens(rows)
+        for incomplete in [rows[:-1], [rows[1], *rows[1:]], rows + rows[:1]]:
+            with self.assertRaises(ValueError):
+                pilot.check_screens(incomplete)
+        for change in (
+            {"height": 240},
+            {"overflow": 2},
+            {"overflow": -1},
+            {"violations": None},
+            {"violations": ["contrast"]},
+        ):
+            with self.assertRaises(ValueError):
+                pilot.check_screens([dict(rows[0], **change), *rows[1:]])
+
+    def test_quantity_access_must_match_each_role(self):
+        roles = {"issue": 403, "author": 403, "inspect": 415}
+        pilot.check_roles(roles)
+        for name in roles:
+            with self.assertRaises(ValueError):
+                pilot.check_roles({**roles, name: 200})
+            with self.assertRaises(ValueError):
+                pilot.check_roles({k: v for k, v in roles.items() if k != name})
+
+    def test_combined_record_binds_both_results(self):
+        base = {"passed": True, "checkedAt": "2026-01-01T10:00:00Z"}
+        check = {
+            "passed": False,
+            "failures": [{"reason": "unit-mismatch", "index": 0}],
+            "checkedAt": base["checkedAt"],
+        }
+        record = {
+            "studioQuantityInspection": 1,
+            "originalSource": "file",
+            "passed": False,
+            "inspection": base,
+            "quantity": check,
+        }
+        combined_verdict(record, base, check)
+        for changes in (
+            {"passed": True},
+            {"passed": 0},
+            {"originalSource": "saved"},
+            {"studioQuantityInspection": True},
+            {"extra": 1},
+            {"inspection": dict(base, originalSource="file")},
+            {"inspection": dict(base, passed=False)},
+            {"quantity": dict(check, failures=[])},
+            {"quantity": dict(check, checkedAt="2026-01-01T11:00:00Z")},
+        ):
+            with self.assertRaises(ValueError):
+                combined_verdict(dict(record, **changes), base, check)

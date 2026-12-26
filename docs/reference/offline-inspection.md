@@ -70,6 +70,27 @@ with a zero-based index where applicable. Exit 1 means a failed check. Exit 2
 means refusal, including a different original request. A successful generic
 `inspect` alone cannot establish that the separately agreed quantities match.
 
+### Use the same agreement in the browser
+
+Choose **Inspect delivery** and upload the original request file. Use the
+exact file kept when the agreement was prepared. Recreating it from a saved
+revision can change its hash. Choose the supplier's AASX buyer ZIP, enable
+**Check agreed values and units** and upload the agreement separately. Use
+only a service approved for the three files.
+
+**Save inspection** downloads a combined report. Accept it only if its
+top-level `passed` is true and the site accepts the checks performed.
+Individual failures refer to the buyer's list, numbered from one in the
+interface and from zero in JSON. Replacing a file or changing the option
+clears the previous result. The ordinary two-file workflow remains available
+and states that it did not check a separate agreement. It cannot replace this
+check if the buyer requires agreed quantities.
+
+Repeat the two command-line checks on the identical inputs for an independent
+comparison. Compare both outcomes and all hashes. The time of a fresh check
+can differ. The browser also records how it selected the original. Store all
+records privately and verify sender identity separately.
+
 ## Python API
 
 ```python

@@ -146,6 +146,36 @@ A successful HTTP request returns `studioInspection: 1` with a separate Boolean 
 
 The service checks the product against the buyer's original terms. It uses no sender verdict as proof and never re-exports the product. A successful response is unsigned. See [the inspection workflow](../features/supplier-studio.md#inspect-a-delivery-against-your-order) for scope and retention.
 
+### Inspect a delivery against separately agreed quantities
+
+`POST /api/studio/inspect-quantities` accepts exactly three multipart files.
+Use the retained request JSON in `original` (64 KiB), the single-product
+buyer ZIP containing AASX in `file` (22 MiB), and an independent
+[quantity agreement](offline-inspection.md#additional-check-for-agreed-quantities)
+in `agreement` (64 KiB). In managed Studio the `inspect` role is required.
+Keep the request bytes unchanged. The agreement identifies the file by hash.
+
+```bash
+curl -F original=@order.request.json -F file=@order.buyer.zip \
+  -F agreement=@order.quantities.json \
+  http://localhost:8000/api/studio/inspect-quantities
+```
+
+A completed HTTP 200 response has `studioQuantityInspection: 1`. Require the
+**top-level** `passed` to be true. Its `inspection` is the ordinary report.
+Its `quantity` is the offline verifier's `quantityCheck: 1` result. The ordinary
+report can pass while a unit is wrong. The combined decision must then fail.
+The two reports share a timestamp and the exact request, input and product
+hashes. The quantity result also includes the agreement hash.
+
+A missing or incompatible reader, a failed ordinary inspection or a
+different enclosed request prevents the quantity comparison. The quantity
+result then records `inspection-or-reader-failed`. Item failures use zero-based
+indexes in the agreement. An asset mismatch applies to the whole agreement.
+Treat refusals, unavailable services, missing fields and unknown versions
+as unresolved. Never fall back to the ordinary check for an order that
+requires the agreement.
+
 ### Review and deliver
 
 Send `application/json` to `POST /api/studio/review`. Use the `kind` query parameter to select the operation. Supply up to 5,000 other catalogue identifiers in `otherIds` to check for collisions.

@@ -131,7 +131,10 @@ the ZIP and inspects it against the separately retained request. Run all six
 negative cases in both encodings. A supplier-specified unit needs the
 [separate buyer quantity comparison](../reference/offline-inspection.md#additional-check-for-agreed-quantities).
 The controls include a generic inspection that passes a wrong unit before the
-quantity agreement rejects it.
+quantity agreement rejects it. For technical orders with agreed measurements,
+require the [combined browser inspection](../reference/offline-inspection.md#use-the-same-agreement-in-the-browser)
+or both independent command-line comparisons. A general inspection alone
+cannot qualify these orders.
 
 On 26 December 2026 the stock BaSyx Java 26.04 image returned 400 of 412
 records exactly as supplied. No package was raw-exact. Its file paths changed
@@ -170,7 +173,11 @@ the original separately and inspects the exact download. The buyer's isolated
 installation rechecks the ZIP and the bare AASX. It checks every shared
 inspection field except the time of each inspection. The browser must also
 report that the buyer selected a file. A changed order must fail for every
-case and changed units must fail for all four technical cases.
+case and changed units must fail for all four technical cases. In each
+technical case, also download a product with a deliberately changed unit.
+Compare the browser's combined records with the installed wheel for both
+products. The wrong unit must block the delivery even if ordinary inspection
+passes.
 
 The test pins the order and product SHA-256 values and file counts in
 `backend/tests/fixtures/phase-a/expected.json`. Changes to the fixtures,

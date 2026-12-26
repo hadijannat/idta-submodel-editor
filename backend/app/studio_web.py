@@ -41,6 +41,7 @@ POLICY = {
     ("POST", "/api/studio/requirements/validate"): WORKSPACE_ROLES,
     ("POST", "/api/studio/requirements/issue"): {"issue"},
     ("POST", "/api/studio/inspect"): {"inspect"},
+    ("POST", "/api/studio/inspect-quantities"): {"inspect"},
     ("POST", "/api/studio/review"): {"author"},
     ("POST", "/api/studio/open"): {"author"},
     ("POST", "/api/studio/part-type"): {"author"},
@@ -72,7 +73,9 @@ class Admission:
                 cost = 16
             elif size > 1024 * 1024:
                 cost = 8
-            elif request.url.path.endswith(("/inspect", "/open", "/part-type")):
+            elif request.url.path.endswith(
+                ("/inspect", "/inspect-quantities", "/open", "/part-type")
+            ):
                 cost = 4
             else:
                 cost = 1

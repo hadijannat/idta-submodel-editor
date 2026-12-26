@@ -28,6 +28,31 @@ def compare_inspection(saved, verdict):
         raise ValueError("Browser and buyer inspection reports disagree.")
 
 
+def combined_verdict(record, inspection, check):
+    if (
+        set(record)
+        != {
+            "studioQuantityInspection",
+            "originalSource",
+            "passed",
+            "inspection",
+            "quantity",
+        }
+        or type(record["studioQuantityInspection"]) is not int
+        or record["studioQuantityInspection"] != 1
+        or record["originalSource"] != "file"
+        or type(inspection["passed"]) is not bool
+        or type(check["passed"]) is not bool
+        or record["passed"] is not (inspection["passed"] and check["passed"])
+        or "originalSource" in record["inspection"]
+        or "originalSource" in record["quantity"]
+        or record["quantity"]["checkedAt"] != record["inspection"]["checkedAt"]
+    ):
+        raise ValueError("Invalid combined inspection record.")
+    for key, source in [("quantity", check), ("inspection", inspection)]:
+        compare_inspection({**record[key], "originalSource": "file"}, source)
+
+
 def verify(item):
     from idta_smt.product_checks import read_product
     from idta_smt.quantities import check_quantities
@@ -91,6 +116,23 @@ def verify(item):
             or result["agreementSha256"] != digest(terms)
         ):
             raise ValueError("The agreed measurement was not preserved.")
+        combined_verdict(
+            item["combined"], inspect_receipt(archive, "zip", order), result
+        )
+        altered = item["changedUnit"]
+        other_zip = base64.b64decode(altered["archive"], validate=True)
+        other_report = inspect_receipt(other_zip, "zip", order)
+        different = check_quantities(order, other_zip, terms)
+        if (
+            other_report["passed"] is not True
+            or other_report["sha256"] == digest(product)
+            or different["passed"] is not False
+            or different["failures"] != [{"index": 0, "reason": "unit-mismatch"}]
+        ):
+            raise ValueError(
+                "The changed technical product must fail the separate check."
+            )
+        combined_verdict(altered["combined"], other_report, different)
         other_unit = json.loads(terms)
         other_unit["quantities"][0]["unitId"] = "http://qudt.org/vocab/unit/PA"
         if (
@@ -101,6 +143,9 @@ def verify(item):
         proof.update(
             agreementSha256=digest(terms),
             measurement="matched",
+            combinedReports="matched",
+            changedDeliveryUnit="refused",
+            changedProductSha256=other_report["sha256"],
             differentUnit="refused",
         )
     return proof

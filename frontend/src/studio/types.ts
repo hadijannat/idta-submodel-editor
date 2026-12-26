@@ -37,7 +37,13 @@ export interface BasicBuyer extends PackageTerms {
   schemaVersion: 1;
 }
 export type Operator =
-  'present' | 'https' | 'equals' | 'oneOf' | 'between' | 'mediaTypes' | 'languages';
+  | 'present'
+  | 'https'
+  | 'equals'
+  | 'oneOf'
+  | 'between'
+  | 'mediaTypes'
+  | 'languages';
 // A compact read-only projection of an exact installed guide. Field paths
 // are opaque identifiers. Only the server interprets bindings in an AAS.
 export interface BuyerField {
@@ -390,8 +396,7 @@ interface FileDigest {
   size: number;
 }
 export interface Inspection
-  extends
-    FileDigest,
+  extends FileDigest,
     Required<
       Pick<
         Report,
@@ -417,6 +422,32 @@ export interface Inspection
   enclosed: Buyer | null;
   omittedIssues: number;
 }
+export type QuantityFailure =
+  | { reason: 'asset-mismatch' | 'inspection-or-reader-failed' }
+  | {
+      index: number;
+      reason: 'missing' | 'ambiguous' | 'property-type' | 'value-mismatch' | 'unit-mismatch';
+    };
+
+export interface QuantityCheck {
+  quantityCheck: 1;
+  passed: boolean;
+  requestSha256: string;
+  inputSha256: string;
+  agreementSha256: string;
+  productSha256: string;
+  checkedAt: string;
+  expected: number;
+  failures: QuantityFailure[];
+}
+
+export interface QuantityInspection {
+  studioQuantityInspection: 1;
+  passed: boolean;
+  inspection: Inspection;
+  quantity: QuantityCheck;
+}
+
 export type VerifyCatalogue = (products: Draft[]) => Promise<void>;
 export interface BatchReport {
   products: {

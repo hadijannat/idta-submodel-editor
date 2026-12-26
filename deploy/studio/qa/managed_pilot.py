@@ -14,11 +14,28 @@ from pathlib import Path
 
 from database_lab import POSTGRES, DatabaseLab
 from lab import KEYCLOAK
-from rehearse import FRONTEND, ROOT, audit, image_id, lab_config
+from rehearse import AXE, FRONTEND, ROOT, audit, image_id, lab_config
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def substitute_unit(draft):
+    from app.services.studio.models import compact, nodes
+
+    payload = json.loads(draft)
+    (pressure,) = (
+        e
+        for _, e in nodes(payload["environment"])
+        if e.get("idShort") == "NominalPressure"
+    )
+    (unit,) = pressure["supplementalSemanticIds"]
+    (key,) = unit["keys"]
+    if key["value"] != "http://qudt.org/vocab/unit/BAR" or pressure["value"] != "6":
+        raise ValueError("The pressure control has changed.")
+    key["value"] = "http://qudt.org/vocab/unit/PA"
+    return compact(payload)
 
 
 def cases():
@@ -44,12 +61,18 @@ def cases():
         record = {
             "name": case.name,
             "expected": expected,
+            "agreement": base64.b64encode(agreement(case)).decode()
+            if case.code == "02003"
+            else None,
             "original": base64.b64encode(original).decode(),
         }
         inputs.append(
             {
                 **record,
                 "draft": base64.b64encode(draft).decode(),
+                "changedUnitDraft": base64.b64encode(substitute_unit(draft)).decode()
+                if record["agreement"]
+                else None,
                 "code": case.code,
                 "value": value,
             }
@@ -58,9 +81,6 @@ def cases():
             {
                 **record,
                 "parts": parts,
-                "agreement": base64.b64encode(agreement(case)).decode()
-                if case.code == "02003"
-                else None,
             }
         )
     return inputs, contracts
@@ -70,7 +90,7 @@ def run_browser(lab, inputs):
     p = subprocess.run(
         ["node", str(FRONTEND / "scripts/managed-pilot.mjs")],
         cwd=ROOT,
-        input=json.dumps(dict(lab_config(lab), cases=inputs)) + "\n",
+        input=json.dumps(dict(lab_config(lab), cases=inputs, axe=str(AXE))) + "\n",
         text=True,
         capture_output=True,
         check=False,
@@ -81,13 +101,49 @@ def run_browser(lab, inputs):
         safe = [
             x
             for x in p.stderr.splitlines()
-            if re.fullmatch(r"Checking P[0-9]{2} [A-Za-z ]+", x)
+            if re.fullmatch(
+                r"Checking P[0-9]{2} [A-Za-z ]+|Dialog check [0-9A-Za-z-]+", x
+            )
         ]
         raise RuntimeError((safe[-1] if safe else "Browser setup") + " failed.")
     result = json.loads(p.stdout)
     if result["orders"] != 6 or len(result["deliveries"]) != 12:
         raise ValueError("The browser run omitted an order or delivery.")
+    check_screens(result["screens"])
+    check_roles(result["quantityRoles"])
     return result
+
+
+def check_roles(roles):
+    if roles != {"issue": 403, "author": 403, "inspect": 415}:
+        raise ValueError("Missing or incorrect quantity role checks.")
+
+
+def check_screens(screens):
+    expected = {
+        (f"{case}-{language}-{variant}-{state}", width, height)
+        for case, language in (
+            ("P05", "en"),
+            ("P06", "de"),
+            ("P07", "en"),
+            ("P08", "de"),
+        )
+        for variant in ("original", "changed")
+        for state in ("select", "selected", "result")
+        for width, height in ((1440, 900), (320, 225))
+    }
+    observed = {(row["label"], row["width"], row["height"]) for row in screens}
+    if (
+        len(screens) != len(expected)
+        or observed != expected
+        or any(
+            type(row["overflow"]) is not int
+            or row["overflow"] not in (0, 1)
+            or row["violations"] != []
+            for row in screens
+        )
+    ):
+        raise ValueError("Incomplete quantity inspection accessibility checks.")
 
 
 def match_downloads(deliveries, contracts):
@@ -118,6 +174,8 @@ def match_downloads(deliveries, contracts):
                 archive=item["archive"],
                 deliverySha256=check["input"]["sha256"],
                 inspection=check,
+                combined=item.get("combined"),
+                changedUnit=item.get("changedUnit"),
             )
         )
     return matched
@@ -150,6 +208,8 @@ def check_buyer(checks, deliveries, contracts):
                 plan["agreement"]
                 and (
                     result["measurement"] != "matched"
+                    or result["combinedReports"] != "matched"
+                    or result["changedDeliveryUnit"] != "refused"
                     or result["differentUnit"] != "refused"
                     or result["agreementSha256"]
                     != digest(base64.b64decode(plan["agreement"], validate=True))
@@ -181,6 +241,9 @@ def save_synthetic(folder, reports, plans):
             json.dumps(report["inspection"]) + "\n"
         )
         if plan["agreement"]:
+            (folder / f"{name}.quantities.inspection.json").write_text(
+                json.dumps(report["combined"]) + "\n"
+            )
             (folder / f"{name}.quantities.json").write_bytes(
                 base64.b64decode(plan["agreement"], validate=True)
             )
@@ -202,6 +265,8 @@ def measure(image: str, buyer: Path, save: Path | None = None):
         proof.update(
             browser=result["browser"],
             orders=result["orders"],
+            quantityRoles=result["quantityRoles"],
+            screens=result["screens"],
             audit=audit(lab, result["witness"]),
         )
     downloads = result["deliveries"]

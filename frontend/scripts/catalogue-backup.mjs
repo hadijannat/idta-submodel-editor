@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
+import { checkDialog } from './studio-dialog-check.mjs';
 import { readProfile } from './catalogue-undo.mjs';
 import { cfg, enterAs, labPage, press } from './studio-web-lab.mjs';
 
@@ -11,36 +12,6 @@ const button = (root, name) => root.getByRole('button', { name, exact: true });
 const dialog = (page) => page.getByRole('dialog');
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const rows = (state) => state.drafts.slice().sort((a, b) => a.sourceRow.row - b.sourceRow.row);
-
-async function checkDialog(page, label, screens) {
-  const prior = page.viewportSize();
-  for (const [width, height] of [
-    [1440, 900],
-    [320, 225],
-  ]) {
-    await page.setViewportSize({ width, height });
-    await page.evaluate(() => document.fonts.ready);
-    const result = await page.evaluate(async () => {
-      const current = document.querySelector('dialog[open]');
-      const layout = Math.max(
-        document.documentElement.scrollWidth - innerWidth,
-        current.scrollWidth - current.clientWidth
-      );
-      const audit = await window.axe.run(document, {
-        runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
-        resultTypes: ['violations'],
-      });
-      return { overflow: layout, violations: audit.violations.map((v) => v.id) };
-    });
-    if (result.overflow > 1 || result.violations.length)
-      return {
-        error:
-          label + '-' + width + '-overflow-' + result.overflow + '-' + result.violations.join('-'),
-      };
-    screens.push({ label, width, height, ...result });
-  }
-  await page.setViewportSize(prior);
-}
 
 async function download(page, label) {
   const [file] = await Promise.all([

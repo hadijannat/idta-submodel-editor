@@ -109,7 +109,7 @@ DNS entry, clock synchronisation, TLS chain and trusted proxy configuration.
 |---|---|
 | `issue` | Design and issue a buyer request |
 | `author` | Open product data, map a part type, review a product or batch and create deliveries |
-| `inspect` | Compare an incoming delivery with the independently retained order |
+| `inspect` | Compare an incoming delivery with the independently retained order and, when selected, the [separate quantity agreement](offline-inspection.md#use-the-same-agreement-in-the-browser) |
 | `monitor` | Read `/ops/metrics` with a valid token. This role alone cannot open a workspace. |
 
 All three workspace roles can read the catalogue and guides, validate a request

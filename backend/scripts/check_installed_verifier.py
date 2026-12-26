@@ -138,7 +138,8 @@ def main() -> None:
                 assert wrapped["requestMatch"] == "matched"
                 saved = json.loads((group / f"{slug}.inspection.json").read_bytes())
                 validator.validate(saved)
-                if "originalSource" in saved:
+                from_browser = "originalSource" in saved
+                if from_browser:
                     # managed_pilot uploads the buyer original in an empty profile.
                     assert group == args.pilot and saved.pop("originalSource") == "file"
                 assert stable(wrapped) == stable(saved), (group, slug)
@@ -176,6 +177,20 @@ def main() -> None:
                         verified["agreementSha256"]
                         == hashlib.sha256(terms.read_bytes()).hexdigest()
                     )
+                    if from_browser:
+                        combined = json.loads(
+                            (group / f"{slug}.quantities.inspection.json").read_bytes()
+                        )
+                        assert combined["originalSource"] == "file"
+                        assert combined["studioQuantityInspection"] == 1
+                        assert combined["passed"] is True
+                        assert (
+                            combined["inspection"]["checkedAt"]
+                            == combined["quantity"]["checkedAt"]
+                        )
+                        validator.validate(combined["inspection"])
+                        assert stable(combined["inspection"]) == stable(wrapped)
+                        assert stable(combined["quantity"]) == stable(verified)
                     different = json.loads(terms.read_bytes())
                     different["quantities"][0]["unitId"] = (
                         "http://qudt.org/vocab/unit/PA"

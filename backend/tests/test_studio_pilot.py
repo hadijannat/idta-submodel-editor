@@ -31,6 +31,17 @@ def client():
         yield service
 
 
+QUANTITY_URL = "/api/studio/inspect-quantities"
+
+
+def incoming(case, archive, terms):
+    return {
+        "original": ("order.json", case.original()),
+        "file": ("delivery.zip", archive),
+        "agreement": ("terms.json", terms),
+    }
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
 def test_complete_order(client, case):
     order, product, _, receipt = exercise(client, case)
@@ -122,6 +133,10 @@ def test_n05_valid_delivery_with_different_unit_fails_buyer_comparison(client, s
     result = check_quantities(case.original(), archive, terms)
     assert not result["passed"]
     assert result["failures"] == [{"index": 0, "reason": "unit-mismatch"}]
+    combined = client.post(QUANTITY_URL, files=incoming(case, archive, terms)).json()
+    assert combined["inspection"]["passed"] is True
+    assert combined["passed"] is combined["quantity"]["passed"] is False
+    assert combined["quantity"]["failures"] == result["failures"]
 
 
 def test_n06_required_reader_unavailable_and_recovery(client, sample, monkeypatch):
@@ -134,6 +149,13 @@ def test_n06_required_reader_unavailable_and_recovery(client, sample, monkeypatc
             not result["passed"] and result["reader"]["reason"] == "ReaderUnavailable"
         )
         assert not check_quantities(case.original(), archive, agreement(case))["passed"]
+        combined = client.post(
+            QUANTITY_URL, files=incoming(case, archive, agreement(case))
+        ).json()
+        assert combined["passed"] is False
+        assert combined["quantity"]["failures"] == [
+            {"reason": "inspection-or-reader-failed"}
+        ]
     assert inspect(client, case.original(), archive)["passed"]
 
 
@@ -183,3 +205,74 @@ def test_a_second_occurrence_cannot_mask_an_ambiguous_measurement(client):
     _, archive = delivery(client, data)
     result = check_quantities(case.original(), archive, agreement(case))
     assert not result["passed"] and result["failures"][0]["reason"] == "ambiguous"
+
+
+@pytest.mark.parametrize(
+    "case", [case for case in CASES if case.code == "02003"], ids=lambda c: c.name
+)
+def test_managed_quantity_inspection_matches_offline_buyer(client, case):
+    original, product, archive, _ = exercise(client, case)
+    terms = agreement(case)
+    files = incoming(case, archive, terms)
+    response = client.post(QUANTITY_URL, files=files)
+    assert (
+        response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    )
+    wrapper = response.json()
+    assert set(wrapper) == {
+        "studioQuantityInspection",
+        "passed",
+        "inspection",
+        "quantity",
+    }
+    assert wrapper["studioQuantityInspection"] == 1 and wrapper["passed"] is True
+    report, quantity = wrapper["inspection"], wrapper["quantity"]
+    assert report["passed"] is quantity["passed"] is True
+    assert quantity["checkedAt"] == report["checkedAt"]
+    assert quantity["requestSha256"] == digest(original) == report["original"]["sha256"]
+    assert quantity["inputSha256"] == digest(archive) == report["input"]["sha256"]
+    assert quantity["productSha256"] == digest(product) == report["sha256"]
+    assert quantity["agreementSha256"] == digest(terms)
+    assert quantity["expected"] == 1 and not quantity["failures"]
+    assert "unitId" not in quantity and "quantities" not in quantity
+    offline = check_quantities(original, archive, terms)
+    assert {**quantity, "checkedAt": offline["checkedAt"]} == offline
+
+    changed = json.loads(terms)
+    changed["quantities"][0]["value"] = "6.0"
+    failure = client.post(
+        QUANTITY_URL, files=incoming(case, archive, compact(changed))
+    ).json()
+    assert failure["passed"] is False
+    assert failure["inspection"]["passed"] is True
+    assert failure["quantity"]["failures"] == [{"index": 0, "reason": "value-mismatch"}]
+
+
+def test_quantity_transport_requires_three_separate_bounded_files(client):
+    case = next(c for c in CASES if c.code == "02003")
+    _, archive = delivery(client, build(case))
+    rows = incoming(case, archive, agreement(case))
+    assert client.post(QUANTITY_URL, json={}).status_code == 415
+    for name in rows:
+        without = {k: v for k, v in rows.items() if k != name}
+        assert client.post(QUANTITY_URL, files=without).status_code == 422
+        wrong = dict(rows)
+        wrong[name] = ("wrong.aasx", rows[name][1])
+        assert client.post(QUANTITY_URL, files=wrong).status_code == 422
+    same = [
+        ("original", rows["original"]),
+        ("file", rows["file"]),
+        ("file", rows["file"]),
+    ]
+    assert client.post(QUANTITY_URL, files=same).status_code == 422
+    assert client.post("/api/studio/inspect", files=rows).status_code in (400, 422)
+    for data, code in ((b"{}", 422), (b"x" * (64 * 1024 + 1), 413)):
+        assert (
+            client.post(QUANTITY_URL, files=incoming(case, archive, data)).status_code
+            == code
+        )
+    swapped = incoming(case, archive, agreement(case))
+    swapped["original"] = ("order.json", case.original() + b" ")
+    refusal = client.post(QUANTITY_URL, files=swapped)
+    assert refusal.status_code == 422 and "different request" in refusal.text
+    assert "quantities" not in refusal.text
