@@ -250,7 +250,9 @@ def _build(root: Path, folder: Path, version: str, commit: str, platform: str) -
             "--output",
             f"type=oci,dest={archive}",
             "-t",
-            f"studio-private:{version}-{commit[:12]}",
+            # A local import restores the archive name as well as its contents.
+            # Keep two architectures of the same candidate in separate repositories.
+            f"studio-private-{platform.split('/')[1]}:{version}-{commit[:12]}",
             ".",
         ],
         cwd=root,

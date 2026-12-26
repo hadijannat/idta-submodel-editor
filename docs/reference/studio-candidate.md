@@ -237,6 +237,65 @@ Install the verified wheel and the reviewed dependency set in a clean environmen
 and run the [handoff matrix](../planning/11-phase-a.md#a2-reproduce-the-laboratory-matrix).
 Use the wheel from the signed bundle in place of the locally built file.
 
+### Check a local Docker installation against the signed inputs
+
+Use the trusted local Docker context and a store that retains the OCI index and
+its attestations. This additional check needs a Docker client and daemon that
+expose the index and manifest descriptors and support
+[platform-specific inspection](https://docs.docker.com/reference/cli/docker/image/inspect/)
+(API 1.49 or later). Review the
+[image store requirements](https://docs.docker.com/engine/storage/containerd/)
+with the operator. A missing descriptor stops the review.
+
+[Docker load](https://docs.docker.com/reference/cli/docker/image/load/) restores
+image names along with their contents. Current private builds use separate
+`studio-private-arm64` and `studio-private-amd64` repositories. Older archives
+can give both platforms the same name. Import those in separate clean stores.
+A new build of the same version and revision can also reuse a name. Start the
+local test workers with the full verified index digest, never a tag. Preserve
+the prior image and deployment record until rollback has been tested.
+
+From the trusted checkout, run the following command after the independent
+signature and installation steps. Use a new directory outside the signed bundle.
+Treat the diagnostic as private operational evidence.
+
+~~~sh
+WORK=$(mktemp -d)
+python3 deploy/studio/review_install.py "$BUNDLE" \
+  --version "$VERSION" --commit "$COMMIT" --platform "$PLATFORM" \
+  --signers "$APPROVED_SIGNERS" --identity "$APPROVED_PRINCIPAL" \
+  > "$WORK/image-review.json"
+~~~
+
+The image-only result has `scope=image` and `checkedWorkers=0`. It confirms
+the installed index and its selected manifest against the two separate signed
+digests. For an existing pair of local workers, obtain their two full container
+IDs independently from the deployment record. Repeat the check with both IDs.
+
+~~~sh
+python3 deploy/studio/review_install.py "$BUNDLE" \
+  --version "$VERSION" --commit "$COMMIT" --platform "$PLATFORM" \
+  --signers "$APPROVED_SIGNERS" --identity "$APPROVED_PRINCIPAL" \
+  --worker "$WORKER_ONE" --worker "$WORKER_TWO" \
+  > "$WORK/workers-review.json"
+~~~
+
+The paired result must say `scope=image-and-workers` and `checkedWorkers=2`.
+The command reads each supplied worker by full ID. It checks the running state,
+image reference, platform manifest, configured user, launch command, entrypoint,
+working directory, read-only root, privilege flag, dropped capabilities and
+`no-new-privileges`. It verifies the signed candidate before and after the
+inspection. It does not start, load, pull, change or remove an image or worker.
+
+An exit code of 0 records a match at the time of inspection. An exit code of
+2 means the check could not establish a match. Keep the installation on hold
+and investigate. Compare the count and selected IDs with the operator's expected
+roster and retain that roster separately. The JSON omits worker IDs and command
+arguments. This check relies on the selected daemon and cannot establish the
+integrity of a host or detect an unlisted deployment. Review mounts, environment,
+network policy, identity, live routing, health and recovery independently.
+Use the cluster-specific checks for Kubernetes deployments.
+
 ## 5. Exercise upgrade and rollback
 
 Use the [local rehearsal](managed-studio.md#repeat-the-local-rehearsal) with the
