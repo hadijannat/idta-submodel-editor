@@ -180,6 +180,53 @@ layers, the browser, buyer packages and the source distribution separately.
    supporting text, obligations, remaining actions, decision, name and date.
    Verify the final distribution against that record before authorising it.
 
+### Compare installed Debian packages with current archive versions
+
+This optional check requires a **connected verification host**. Use trusted
+operator tools on that host. Preload the exact Python runtime base named by
+`CHECKER` in `deploy/studio/check_os_updates.py` for `$PLATFORM`. It must be
+available to the local Docker engine. Review changes to its digest alongside
+the runtime pin. The check refuses to pull another image.
+
+```sh
+WORK=$(mktemp -d)
+python3 deploy/studio/check_os_updates.py "$BUNDLE" \
+  --version "$VERSION" --commit "$COMMIT" --platform "$PLATFORM" \
+  --signers "$APPROVED_SIGNERS" --identity "$APPROVED_PRINCIPAL" \
+  > "$WORK/debian-versions.json"
+```
+
+The check verifies the signed candidate and reads the distribution and dpkg
+status directly from its OCI archive. It requires Debian 13, a matching
+architecture and an exact match to the signed runtime package inventory.
+It never starts the candidate. A separate unprivileged, read-only container
+with temporary storage receives package names, architectures and versions
+on standard input. It has no host mounts. It downloads the public Debian
+`main` indexes for `trixie`, `trixie-updates` and `trixie-security` over HTTPS.
+The package comparison runs locally. No buyer files or signing policy enter
+the container. An offline recipient can ask the release operator to perform
+this step on the same approved files.
+
+[APT authenticates the indexes](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html)
+before [apt-cache madison](https://manpages.debian.org/trixie/apt/apt-cache.8.en.html)
+lists available binary versions. The checker uses
+[Debian version ordering](https://manpages.debian.org/trixie/dpkg/dpkg.1.en.html).
+It records the three InRelease digests, publication and expiry times when
+provided, exact image digests, package versions and the suites offering the
+highest listed version. Keep this dated report outside the signed folder.
+
+| Exit | Meaning | Next action |
+| --- | --- | --- |
+| 0 | All installed Debian versions match the newest versions listed | Continue the separate review of advisories and applications |
+| 1 | At least one upgrade, unlisted package or version ahead of the archive | Reconcile every differing version and rebuild from an approved base when necessary |
+| 2 | Unverified package set, failed fetch, expired metadata or invalid evidence | Stop and restore trusted inputs, connectivity and the correct clock before retrying |
+
+The check never installs packages. It excludes Python wheels, software built
+outside dpkg, the Node builder and application dependencies. A current package
+may still have open advisories. Repeat the check before distribution and
+whenever the package sources or image change. No outcome grants release
+approval.
+
 ### Install the verified image
 
 After successful verification, load the OCI tar in a clean local container store
