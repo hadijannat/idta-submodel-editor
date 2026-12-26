@@ -19,7 +19,7 @@ from aas_core3_1 import jsonization, xmlization
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 
-from app.services.submodel_elements import iterate_all_elements
+from app.services.classic_files import PackageFileError, check_package_files
 from app.utils.aas_verification import v31
 
 ENGINE = f"aas-core3.1 {aas_core3_1.__version__} + BaSyx AASX read-back"
@@ -35,27 +35,6 @@ def _instance_defaults(document: dict) -> dict:
     for submodel in document.get("submodels", []):
         submodel.setdefault("kind", "Instance")
     return document
-
-
-def local_parts(objects: model.DictObjectStore) -> set[str]:
-    """Collect only package-local references. External resources are never fetched."""
-    names = set()
-    for obj in objects:
-        if isinstance(obj, model.AssetAdministrationShell):
-            image = obj.asset_information.default_thumbnail
-            paths = [image.path] if image else []
-        elif isinstance(obj, model.Submodel):
-            paths = [
-                elem.value
-                for elem in iterate_all_elements(obj.submodel_element)
-                if isinstance(elem, model.File)
-            ]
-        else:
-            continue
-        for path in paths:
-            if path and not path.startswith("//") and ":" not in path.split("/")[0]:
-                names.add(path)
-    return names
 
 
 def check_xml_output(
@@ -82,26 +61,9 @@ def check_xml_output(
         if errors:
             raise XmlExportError("AAS 3.1 verification failed. " + " | ".join(errors))
 
-        restored = model.DictIdentifiableStore()
-        attachments = aasx.DictSupplementaryFileContainer()
-        with aasx.AASXReader(BytesIO(package), failsafe=False) as reader:
-            reader.read_into(restored, attachments)
-        if {obj.id for obj in objects} != {obj.id for obj in restored}:
-            raise XmlExportError(
-                "The AASX reader could not recover all model identifiers."
-            )
-        required = local_parts(objects)
-        if required != local_parts(restored) or required != set(attachments):
-            raise XmlExportError(
-                "The AASX reader could not recover every file reference."
-            )
-        for path in required:
-            if files.get_sha256(path) != attachments.get_sha256(path) or (
-                files.get_content_type(path) != attachments.get_content_type(path)
-            ):
-                raise XmlExportError(
-                    "The XML export changed an attachment or its media type."
-                )
+        check_package_files(package, objects, files)
+    except PackageFileError as exc:
+        raise XmlExportError(str(exc)) from exc
     except XmlExportError:
         raise
     except xmlization.DeserializationException as exc:

@@ -20,6 +20,7 @@ import {
 } from '../services/api';
 import { getListItemBounds, isRequired } from '../types/aas-elements';
 import { newInstanceId } from '../utils/instance-id';
+import { usePackageFiles, type PackageFiles } from './usePackageFiles';
 import { useDraftAutoSave } from './useDraftAutoSave';
 import { limitError, requirementError } from '../utils/fieldRequirements';
 import { exactNumber, isWideInteger } from '../utils/exactNumbers';
@@ -49,6 +50,7 @@ interface DraftInfo {
 }
 
 interface UseSubmodelFormReturn {
+  packageFiles: PackageFiles;
   /** The UI schema */
   schema: SubmodelUISchema | null;
   /** React Hook Form instance */
@@ -541,6 +543,10 @@ export function useSubmodelForm(
     mode: 'onBlur',
   });
 
+  const packageFiles = usePackageFiles(form, schema);
+  const { clear: clearFiles, prepare: preparePackage, files } = packageFiles;
+  const revision = useRef(0);
+
   // Draft auto-save
   const [draftInfo, setDraftInfo] = useState<DraftInfo | null>(null);
   const draftAutoSave = useDraftAutoSave(form, {
@@ -576,13 +582,14 @@ export function useSubmodelForm(
   const recoverDraft = useCallback(async (): Promise<boolean> => {
     const draft = await draftAutoSave.loadDraft();
     if (draft) {
+      clearFiles();
       form.reset(withInstanceIdentity(schema, draft.data), { keepDirty: false });
       await draftAutoSave.clearDraft();
       setDraftInfo({ hasDraft: false });
       return true;
     }
     return false;
-  }, [draftAutoSave, form, schema]);
+  }, [draftAutoSave, form, schema, clearFiles]);
 
   // Dismiss/clear saved draft
   const dismissDraft = useCallback(async (): Promise<void> => {
@@ -690,7 +697,11 @@ export function useSubmodelForm(
   const handleExportAasx = useCallback(
     async (filename?: string, format: AasxExportFormat = 'aasx') => {
       if (!templateName) throw new Error('No template loaded');
-      const formData = form.getValues();
+      const requestedRevision = revision.current;
+      const formData = await preparePackage(form.getValues());
+      if (requestedRevision !== revision.current) {
+        throw new Error('The form changed. Review it before downloading.');
+      }
       await exportAsAasx(
         templateName,
         formData,
@@ -700,7 +711,7 @@ export function useSubmodelForm(
         format
       );
     },
-    [templateName, form, templateStatus, templateVersion]
+    [templateName, form, templateStatus, templateVersion, preparePackage]
   );
 
   const handleExportJson = useCallback(
@@ -735,23 +746,24 @@ export function useSubmodelForm(
 
   // A result belongs to one exact revision, even if a response arrives
   // after another edit, a reset or a new template selection.
-  const revision = useRef(0);
   useEffect(() => {
     revision.current++;
+    setConformanceResult(null);
     const subscription = form.watch(() => {
       revision.current++;
       setConformanceResult(null);
     });
     return () => subscription.unsubscribe();
-  }, [form, schema]);
+  }, [form, schema, files]);
 
   const handleVerifyExport = useCallback(async (format: AasxExportFormat = 'aasx') => {
     const checkedRevision = revision.current;
     if (!templateName) throw new Error('No template loaded');
-    const formData = form.getValues();
     setConformanceChecking(true);
     setConformanceResult(null);
     try {
+      const formData = await preparePackage(form.getValues());
+      if (checkedRevision !== revision.current) return;
       const result = await checkConformanceForTemplate(
         templateName,
         formData,
@@ -766,18 +778,20 @@ export function useSubmodelForm(
     } finally {
       setConformanceChecking(false);
     }
-  }, [templateName, form, templateStatus, templateVersion]);
+  }, [templateName, form, templateStatus, templateVersion, preparePackage]);
 
   // Reset form
   const resetForm = useCallback(() => {
     if (schema) {
       const newDefaults = generateDefaultValues(schema);
+      clearFiles();
       form.reset(newDefaults);
       setValidationResult(null);
     }
-  }, [schema, form]);
+  }, [schema, form, clearFiles]);
 
   return {
+    packageFiles,
     schema,
     form,
     loading,

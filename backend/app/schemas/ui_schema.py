@@ -315,6 +315,14 @@ class TemplateValidationProfile(BaseModel):
     sha256: str
 
 
+class PackageFileIssue(BaseModel):
+    """A missing or inconsistent file in the source package."""
+
+    path: str
+    expectedTypes: list[str]
+    storedType: str | None
+
+
 class SubmodelUISchema(BaseModel):
     """
     Complete UI schema for a Submodel.
@@ -341,6 +349,7 @@ class SubmodelUISchema(BaseModel):
     administration: AdministrationSchema | None = None
     elements: list[ElementSchema]
     supplementaryFiles: list[str] = Field(default_factory=list)
+    fileIssues: list[PackageFileIssue] = Field(default_factory=list)
     pcfActivityListInjected: bool | None = None
     readWarnings: list[str] = Field(
         default_factory=list,

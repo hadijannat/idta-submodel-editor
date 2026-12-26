@@ -18,8 +18,10 @@ from pydantic import BaseModel, Field
 from app.config import get_settings
 from app.dependencies import get_current_user, get_fetcher, get_hydrator, get_parser
 from app.errors import APIError, ErrorCode
+from app.routers.classic_forms import ClassicFormRoute
 from app.schemas.conformance import ConformanceCheckResponse, ConformanceIssue
 from app.schemas.form_data import SubmodelFormData
+from app.services.classic_files import PackageFileError
 from app.services.classic_xml import ENGINE, XmlExportError
 from app.services.conformance import run_conformance_check
 from app.services.export_validation import validate_export
@@ -28,7 +30,7 @@ from app.services.hydrator import HydratorService
 from app.services.parser import ParserService
 from app.utils.upload_security import FileType, UploadValidator, read_upload_file
 
-router = APIRouter(prefix="/api/conformance", tags=["conformance"])
+router = APIRouter(route_class=ClassicFormRoute, prefix="/api/conformance", tags=["conformance"])
 logger = logging.getLogger(__name__)
 
 
@@ -143,29 +145,34 @@ def _check_form(
     hydrator: HydratorService,
     parser: ParserService,
 ) -> ConformanceCheckResponse:
-    form_payload = request.form_data.model_dump()
+    if request.form_data.attachments and request.format_name == "json":
+        raise APIError(ErrorCode.VALIDATION_FAILED, "Use AASX to include attachments.")
+    form_payload = request.form_data.for_hydration()
     schema = parser.parse_aasx_to_ui_schema(template_bytes)
     validate_export(schema, form_payload)
-    if request.format_name == "aasx-xml":
+    if request.format_name == "json":
+        content = hydrator.hydrate_to_json(template_bytes, form_payload).encode("utf-8")
+    else:
         # The installed aas-test-engines CLI checks 3.0. Use the XML writer’s
         # independent 3.1 SDK and strict package read-back for this format.
         started = time.perf_counter()
         problems = []
+        use_xml = request.format_name == "aasx-xml"
         try:
-            hydrator.hydrate_submodel(template_bytes, form_payload, write_json=False)
-        except XmlExportError as exc:
+            if use_xml:
+                hydrator.hydrate_submodel(template_bytes, form_payload, write_json=False)
+            else:
+                content = hydrator.hydrate_submodel(template_bytes, form_payload)
+        except (XmlExportError, PackageFileError) as exc:
             problems.append(ConformanceIssue(level="error", message=str(exc)))
-        return ConformanceCheckResponse(
-            passed=not problems,
-            errors=problems,
-            engine_version=ENGINE,
-            duration_ms=int(1000 * (time.perf_counter() - started)),
-            format=request.format_name,
-        )
-    if request.format_name == "aasx":
-        content = hydrator.hydrate_submodel(template_bytes, form_payload)
-    else:
-        content = hydrator.hydrate_to_json(template_bytes, form_payload).encode("utf-8")
+        if problems or use_xml:
+            return ConformanceCheckResponse(
+                passed=not problems,
+                errors=problems,
+                engine_version=ENGINE if use_xml else "BaSyx AASX file check",
+                duration_ms=int(1000 * (time.perf_counter() - started)),
+                format=request.format_name,
+            )
     return _to_response(request.format_name, content)
 
 

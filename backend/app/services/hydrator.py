@@ -25,6 +25,13 @@ from basyx.aas.adapter import aasx
 from basyx.aas.adapter import json as aas_json
 
 from app.config import get_settings
+from app.services.classic_files import (
+    PackageFileError,
+    check_package_files,
+    local_parts,
+    require_local_files,
+)
+from app.services.classic_uploads import add_attachments
 from app.services.classic_xml import XmlExportError, check_xml_output
 from app.services.instance_identity import apply_instance_identity
 from app.services.instance_identity import requested as identity_requested
@@ -152,7 +159,13 @@ class HydratorService:
         object_store, file_store = self.hydrate_to_stores(
             template_aasx_bytes, form_data, output_kind
         )
-        return self.serialize_stores_to_aasx(object_store, file_store, write_json=write_json)
+        return self.serialize_stores_to_aasx(
+            object_store,
+            file_store,
+            write_json=write_json,
+            template=(output_kind or getattr(get_settings(), "export_submodel_kind", "instance"))
+            == "template",
+        )
 
     def hydrate_to_stores(
         self,
@@ -225,6 +238,9 @@ class HydratorService:
         if settings.semantic_embed_concept_descriptions:
             self._embed_concept_descriptions(object_store, submodel)
 
+        if form_data.get("attachments"):
+            add_attachments(object_store, file_store, form_data["attachments"])
+
         return object_store, file_store, submodel
 
     def _finalize_instance(
@@ -276,8 +292,10 @@ class HydratorService:
         file_store: aasx.DictSupplementaryFileContainer,
         *,
         write_json: bool = True,
+        template: bool = False,
     ) -> bytes:
         """Serialize hydrated stores to AASX bytes."""
+        require_local_files(object_store, file_store)
         # write_aas follows shell links and can drop other submodels and
         # concept descriptions. Serialize the same complete store as JSON.
         output = BytesIO()
@@ -300,6 +318,8 @@ class HydratorService:
             check_xml_output(
                 result, self.serialize_stores_to_json(object_store), object_store, file_store
             )
+        elif local_parts(object_store):
+            check_package_files(result, object_store, file_store, template=template)
         return result
 
     def serialize_stores_to_json(
@@ -329,6 +349,8 @@ class HydratorService:
         Returns:
             Hydrated submodel as JSON string
         """
+        if form_data.get("attachments"):
+            raise PackageFileError("Use AASX to include attachments.")
         object_store, _ = self.hydrate_to_stores(
             template_aasx_bytes, form_data, output_kind
         )

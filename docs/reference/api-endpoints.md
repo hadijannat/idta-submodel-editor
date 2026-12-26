@@ -247,6 +247,49 @@ The separate upload endpoint `/check` uses that engine and has no XML
 an independent buyer comparison. Neither check establishes that business
 values match an order or that a third-party receiver preserves them.
 
+### Attach files in Classic
+
+For a File element choose **Attach a file**. Classic keeps the selected file in
+memory and writes the package path and content type into the form. A file under
+an existing source name stays in the source. Selecting a replacement creates a
+fresh path. Removing the selection keeps the path for correction or reselection.
+The sidebar reports missing files and content type mismatches found in the
+original package, including related submodels and thumbnails. Only supply files
+you are authorised to send. Correct a conflicting type or unsupported path in
+the form or the source. Use **Verify** after edits.
+
+Drafts and revisions retain paths only. Reselect files after a reload, reset,
+revision switch or recovery. Classic reads the selected bytes for AASX verification
+and download. It never includes these bytes in form autosave, standalone JSON or
+PDF. Use HTTPS or localhost for the browser digest. Keep original files separately.
+
+For API use, submit an optional `attachments` array alongside `elements` and
+`metadata`, inside each `form_data` for batches or conformance. Supply these
+four fields for each selected part.
+
+| Field | Contract |
+|---|---|
+| `path` | Exact package reference, for example `/aasx/files/spec.pdf`. Use a unique absolute path with simple ASCII components. |
+| `contentType` | A media type matching the file suffix, bytes and AAS reference. |
+| `sha256` | Lowercase hexadecimal SHA-256 of the original bytes. |
+| `dataBase64` | Standard padded base64 without a data URL prefix or whitespace. |
+
+Classic accepts new PNG, JPEG, PDF, UTF-8 TXT, CSV, JSON, XML and AutomationML
+files. The XML checks reject document type declarations. Format checks do not
+establish the safety or business meaning of a document. Apply the site's file
+review and scanning policy before sharing or opening it. Each selected file is
+non-empty and at most 8 MiB. The total is at most 20 MiB and 256 files per
+package. The complete JSON request, including all batch rows and base64 expansion,
+is limited to the lower of `MAX_UPLOAD_SIZE_MB` and 50 MiB.
+
+Both package encodings reject missing local parts, mismatched media types and
+unreferenced uploads. For packages with local files the reader checks identifiers,
+file paths, declared types and SHA-256 after writing. The default instance export
+uses the strict reader. The JSON template round trip uses the template reader
+to preserve unfilled entity placeholders and checks the same file bytes.
+The server rejects explicit attachments on model-only downloads. A standalone
+JSON file may still reference another file that must be supplied separately.
+
 ### Classic batch export
 
 Send a JSON array of 1–100 entries to `POST /api/export/batch`. Each entry

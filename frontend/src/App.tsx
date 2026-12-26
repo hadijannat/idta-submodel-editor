@@ -9,6 +9,8 @@ import { FormProvider, useWatch } from 'react-hook-form';
 import { useDraftRevisions } from './hooks/useDraftRevisions';
 import type { SpecificationNote, TemplateInfo, SubmodelUISchema } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
+import { PackageFilesContext } from './hooks/usePackageFiles';
+import { PackageFilesPanel } from './components/PackageFiles';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
 import { useTemplateSelection } from './hooks/useTemplateSelection';
 import { useDataspaceSwitch } from './hooks/useDataspaceSwitch';
@@ -89,6 +91,7 @@ function App() {
     loadSchema,
     validate,
     exportAasx,
+    packageFiles,
     exportJson,
     exportPdf,
     verifyExport,
@@ -1154,9 +1157,11 @@ function App() {
           {schema ? (
             <FormProvider {...form}>
               <FormOptionsContext.Provider value={formOptions}>
-                <form className="submodel-form" onSubmit={form.handleSubmit(() => {})}>
-                  {renderStepContent()}
-                </form>
+                <PackageFilesContext.Provider value={packageFiles}>
+                  <form className="submodel-form" onSubmit={form.handleSubmit(() => {})}>
+                    {renderStepContent()}
+                  </form>
+                </PackageFilesContext.Provider>
               </FormOptionsContext.Provider>
             </FormProvider>
           ) : (
@@ -1166,6 +1171,7 @@ function App() {
 
         {selectedTemplate && schema && (
           <aside className="app-export-sidebar">
+            {packageFiles && <PackageFilesPanel schema={schema} store={packageFiles} />}
             <ExportPanel
               templateName={selectedTemplate.name}
               onExportAasx={exportAasx}

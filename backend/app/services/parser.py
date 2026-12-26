@@ -17,6 +17,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx
 
 from app.config import get_settings
+from app.services.classic_files import file_issues
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
@@ -246,6 +247,7 @@ class ParserService:
                 for e in submodel.submodel_element
             ],
             "supplementaryFiles": list(file_store),
+            "fileIssues": file_issues(object_store, file_store),
             **self._submodel_form_metadata(submodel),
         }
 

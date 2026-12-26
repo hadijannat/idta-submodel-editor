@@ -61,16 +61,27 @@ class _NormalizingJsonPart(io.BytesIO):
 
 
 class NormalizingAASXWriter(aasx.AASXWriter):
-    """AASXWriter whose JSON parts contain no empty arrays."""
+    """Normalize the model only. A JSON attachment is opaque user data."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        self._model_part: str | None = None
         open_part = self.writer.open_part
 
         def open_normalized_part(name: str, content_type: str) -> BinaryIO:
             part = open_part(name, content_type)
-            if content_type.split(";")[0].strip() != _JSON_CONTENT_TYPE:
+            if (
+                name != self._model_part
+                or content_type.split(";")[0].strip() != _JSON_CONTENT_TYPE
+            ):
                 return part
             return _NormalizingJsonPart(part)
 
         self.writer.open_part = open_normalized_part
+
+    def write_all_aas_objects(self, part_name: str, *args: Any, **kwargs: Any) -> None:
+        previous, self._model_part = self._model_part, part_name
+        try:
+            super().write_all_aas_objects(part_name, *args, **kwargs)
+        finally:
+            self._model_part = previous

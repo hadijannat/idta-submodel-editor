@@ -7,7 +7,7 @@ when saving or exporting a submodel.
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ElementFormData(BaseModel):
@@ -58,6 +58,23 @@ class ElementFormData(BaseModel):
 ElementFormData.model_rebuild()
 
 
+MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+MAX_ATTACHMENT_TOTAL = 20 * 1024 * 1024
+MAX_ATTACHMENTS = 256
+
+
+class PackageAttachment(BaseModel):
+    """Bytes for one referenced part of a Classic AASX. Never persisted as a draft."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    path: str = Field(min_length=2, max_length=512)
+    contentType: str = Field(min_length=3, max_length=100)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    dataBase64: str = Field(
+        min_length=4, max_length=(MAX_ATTACHMENT_BYTES + 2) // 3 * 4, repr=False
+    )
+
+
 class SubmodelFormData(BaseModel):
     """
     Complete form submission data for a Submodel.
@@ -67,6 +84,17 @@ class SubmodelFormData(BaseModel):
 
     elements: dict[str, ElementFormData] = Field(default_factory=dict)
     metadata: dict[str, Any] | None = None
+    attachments: list[PackageAttachment] = Field(
+        default_factory=list,
+        max_length=MAX_ATTACHMENTS,
+        exclude_if=lambda files: not files,
+        repr=False,
+    )
+
+    def for_hydration(self) -> dict[str, Any]:
+        """Keep omitted properties distinct from a deliberate null (clear)."""
+        return self.model_dump(exclude_unset=True)
+
 
     @field_validator("elements", mode="before")
     @classmethod

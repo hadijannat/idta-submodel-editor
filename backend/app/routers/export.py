@@ -20,7 +20,9 @@ from fastapi.responses import Response
 from app.config import get_settings
 from app.dependencies import get_fetcher, get_hydrator, get_parser, get_pdf_service
 from app.errors import APIError, ErrorCode
+from app.routers.classic_forms import ClassicFormRoute
 from app.schemas.form_data import ExportFormat, ExportRequest, SubmodelFormData
+from app.services.classic_files import PackageFileError
 from app.services.classic_xml import XmlExportError
 from app.services.export_validation import validate_export
 from app.services.fetcher import TemplateFetcherService
@@ -29,7 +31,7 @@ from app.services.parser import ParserService
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/export", tags=["export"])
+router = APIRouter(route_class=ClassicFormRoute, prefix="/api/export", tags=["export"])
 
 
 MAX_BATCH_BYTES = 50 * 1024 * 1024
@@ -103,15 +105,17 @@ def _render(
     include_conformance: bool,
 ) -> bytes:
     """Single and batch exports pass through the same validation, including PCF."""
-    data = form.model_dump()
+    if form.attachments and fmt not in ("aasx", "aasx-xml"):
+        raise APIError(ErrorCode.VALIDATION_FAILED, "Use AASX to include attachments.")
+    data = form.for_hydration()
     schema = parser.parse_aasx_to_ui_schema(template)
     errors, warnings = validate_export(schema, data)
-    if fmt == "aasx":
-        return hydrator.hydrate_submodel(template, data)
-    if fmt == "aasx-xml":
+    if fmt in ("aasx", "aasx-xml"):
         try:
+            if fmt == "aasx":
+                return hydrator.hydrate_submodel(template, data)
             return hydrator.hydrate_submodel(template, data, write_json=False)
-        except XmlExportError as exc:
+        except (PackageFileError, XmlExportError) as exc:
             raise APIError(
                 ErrorCode.VALIDATION_FAILED,
                 str(exc),

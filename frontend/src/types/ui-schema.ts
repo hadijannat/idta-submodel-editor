@@ -300,6 +300,8 @@ export interface SubmodelUISchema {
   administration: AdministrationSchema | null;
   elements: UIElementSchema[];
   supplementaryFiles: string[];
+  /** Source references with no local bytes or a conflicting content type. */
+  fileIssues?: Array<{ path: string; expectedTypes: string[]; storedType: string | null }>;
   pcfActivityListInjected?: boolean | null;
   /** Read issues and notices about other submodels included in the export. */
   readWarnings?: string[];

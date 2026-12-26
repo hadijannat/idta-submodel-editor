@@ -32,11 +32,11 @@ def test_published_reference_is_current_and_links_each_release():
         )
     assert Counter(row[3] for row in rows) == {"Opens": 74, "Blocked": 1}
     assert [row[0] for row in rows if row[3] == "Blocked"] == ["| 02035-6"]
-    assert Counter(row[4] for row in rows) == {"Passed": 63, "Check": 12}
+    assert Counter(row[4] for row in rows) == {"Passed": 60, "Check": 15}
     assert Counter(row[5].removesuffix(" |") for row in rows) == {
         "Passed": 22,
-        "Blocked": 52,
-        "N/A": 1,
+        "Blocked": 45,
+        "N/A": 8,
     }
     readme = (reference.TARGET.parents[2] / "README.md").read_text(encoding="utf-8")
     classic = sum(row[4] == "Passed" for row in rows)
