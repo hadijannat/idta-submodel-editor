@@ -32,6 +32,9 @@ def render(
     tls: str,
     ca: str | None = None,
     reject_tokens_through: int = 0,
+    monitor_client_id: str | None = None,
+    monitor_subject: str | None = None,
+    monitor_namespace: str | None = None,
 ) -> dict:
     """One same-origin installation. The deployment has no cluster credentials."""
     names = [namespace, ingress_namespace, secret, tls] + (
@@ -49,6 +52,17 @@ def render(
         or audience == client_id
     ):
         raise ValueError("Choose distinct public client and API identifiers.")
+    monitoring = any(
+        value is not None
+        for value in (monitor_client_id, monitor_subject, monitor_namespace)
+    )
+    if monitoring and (
+        not CLIENT.fullmatch(monitor_client_id or "")
+        or monitor_client_id in (client_id, audience)
+        or not CLIENT.fullmatch(monitor_subject or "")
+        or not DNS.fullmatch(monitor_namespace or "")
+    ):
+        raise ValueError("Provide the monitor client, subject and collector namespace.")
     try:
         url = urlsplit(issuer)
         port = url.port
@@ -108,6 +122,13 @@ def render(
             "OIDC_AUDIENCE": audience,
         }.items()
     ]
+    if monitoring:
+        env.extend(
+            [
+                {"name": "STUDIO_MONITOR_CLIENT_ID", "value": monitor_client_id},
+                {"name": "STUDIO_MONITOR_SUBJECT", "value": monitor_subject},
+            ]
+        )
     if type(reject_tokens_through) is not int or (
         reject_tokens_through != 0
         and not 1_000_000_000 <= reject_tokens_through <= int(time.time())
@@ -266,10 +287,33 @@ def render(
             ],
         },
     )
+    items = [deployment, service, budget, policy]
+    if monitoring:
+        # DNS discovery must return the individual ready pods. Scraping the
+        # load-balanced Service would mix counters from different processes.
+        discovery = resource(
+            "v1",
+            "Service",
+            {
+                "selector": SELECTOR,
+                "clusterIP": "None",
+                "ports": [{"name": "https", "port": 8443, "targetPort": "https"}],
+            },
+        )
+        discovery["metadata"]["name"] = "studio-monitor"
+        items.append(discovery)
+        policy["spec"]["ingress"][0]["from"].append(
+            {
+                "namespaceSelector": {
+                    "matchLabels": {"kubernetes.io/metadata.name": monitor_namespace}
+                },
+                "podSelector": {"matchLabels": {"studio-access": "monitor"}},
+            }
+        )
     return {
         "apiVersion": "v1",
         "kind": "List",
-        "items": [deployment, service, budget, policy],
+        "items": items,
     }
 
 
@@ -296,6 +340,9 @@ def main():
     parser.add_argument(
         "--ca", help="Optional trusted identity CA ConfigMap with ca.pem."
     )
+    parser.add_argument("--monitor-client-id", help="Separate collector client ID.")
+    parser.add_argument("--monitor-subject", help="Pinned Keycloak service account ID.")
+    parser.add_argument("--monitor-namespace", help="Restricted collector namespace.")
     parser.add_argument(
         "--reject-tokens-through",
         type=int,

@@ -150,6 +150,10 @@ jobs:
         run: |
           docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from database_lab import POSTGRES; print(POSTGRES)')"
           python deploy/studio/qa/identity_recovery.py --image studio-web:ci --output "$RUNNER_TEMP/studio-identity.json"
+      - name: Check protected monitoring, alert activation and replica recovery
+        run: |
+          docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from monitoring import PROMETHEUS; print(PROMETHEUS)')"
+          python deploy/studio/qa/monitoring.py --image studio-web:ci --output "$RUNNER_TEMP/studio-monitoring.json"
       - name: Exercise English and German keyboard navigation and reflow
         run: |
           python deploy/studio/qa/keyboard.py --image studio-web:ci --output "$RUNNER_TEMP/studio-keyboard.json"
@@ -180,6 +184,7 @@ jobs:
             ${{ runner.temp }}/studio-keyboard.json
             ${{ runner.temp }}/studio-engines.json
             ${{ runner.temp }}/studio-identity.json
+            ${{ runner.temp }}/studio-monitoring.json
             ${{ runner.temp }}/studio-pilot.json
           if-no-files-found: error
           retention-days: 7

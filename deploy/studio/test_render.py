@@ -22,6 +22,50 @@ PARAMS = {
 
 
 class DeploymentTest(unittest.TestCase):
+    def test_only_the_selected_monitor_can_discover_and_reach_replicas(self):
+        opts = {
+            "monitor_client_id": "studio-prometheus",
+            "monitor_subject": "source-id",
+            "monitor_namespace": "observability",
+        }
+        base = render(**PARAMS)["items"]
+        active = render(**PARAMS, **opts)["items"]
+        self.assertEqual(len(base), 4)
+        self.assertNotIn("STUDIO_MONITOR", json.dumps(base))
+        self.assertEqual(len(active), 5)
+        self.assertEqual(active[1:3], base[1:3])
+        service = active[-1]
+        self.assertEqual(service["metadata"]["name"], "studio-monitor")
+        self.assertEqual(service["spec"]["clusterIP"], "None")
+        self.assertEqual(service["spec"]["selector"], base[1]["spec"]["selector"])
+        self.assertEqual(service["spec"]["ports"][0]["port"], 8443)
+        sources = active[3]["spec"]["ingress"][0]["from"]
+        self.assertEqual(sources[:-1], base[3]["spec"]["ingress"][0]["from"])
+        self.assertEqual(
+            sources[-1],
+            {
+                "namespaceSelector": {
+                    "matchLabels": {"kubernetes.io/metadata.name": "observability"}
+                },
+                "podSelector": {"matchLabels": {"studio-access": "monitor"}},
+            },
+        )
+        env = active[0]["spec"]["template"]["spec"]["containers"][0]["env"]
+        self.assertIn(
+            {"name": "STUDIO_MONITOR_CLIENT_ID", "value": "studio-prometheus"}, env
+        )
+        self.assertIn({"name": "STUDIO_MONITOR_SUBJECT", "value": "source-id"}, env)
+        for update in (
+            {"monitor_client_id": "studio-web"},
+            {"monitor_client_id": "studio-api"},
+            {"monitor_namespace": "bad value"},
+            {"monitor_subject": "white space"},
+            *({key: None} for key in opts),
+            *({key: ""} for key in opts),
+        ):
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                render(**PARAMS, **{**opts, **update})
+
     def test_incident_checkpoint_is_carried_by_all_replicas(self):
         key = "STUDIO_REJECT_TOKENS_THROUGH"
         self.assertNotIn(key, json.dumps(render(**PARAMS)))

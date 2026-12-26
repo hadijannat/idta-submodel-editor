@@ -51,6 +51,9 @@ def _settings():
 
 @pytest.fixture
 def client(tmp_path, monkeypatch, signing, request):
+    if getattr(request, "param", None) == "collector":
+        monkeypatch.setenv("STUDIO_MONITOR_CLIENT_ID", "studio-prometheus")
+        monkeypatch.setenv("STUDIO_MONITOR_SUBJECT", "collector-account")
     if getattr(request, "param", None) == "recovery":
         monkeypatch.setenv("STUDIO_REJECT_TOKENS_THROUGH", str(int(time.time()) - 45))
     (tmp_path / ".studio-web").write_text("1")
@@ -108,6 +111,12 @@ def auth(signing, roles=("author",), *, omit=(), kid="primary", **changes):
         {"oidc_issuer_url": ISSUER + "#fragment"},
         {"oidc_issuer_url": ISSUER + "/../other"},
         {"oidc_issuer_url": ISSUER + "\n"},
+        {"studio_monitor_client_id": "collector"},
+        {"studio_monitor_subject": "service"},
+        {"studio_monitor_client_id": CLIENT, "studio_monitor_subject": "service"},
+        {"studio_monitor_client_id": AUDIENCE, "studio_monitor_subject": "service"},
+        {"studio_monitor_client_id": "bad id", "studio_monitor_subject": "service"},
+        {"studio_monitor_client_id": "collector", "studio_monitor_subject": " "},
     ],
 )
 def test_web_never_accepts_development_defaults(changes):
@@ -236,6 +245,86 @@ def test_only_exact_workspace_roles_for_this_audience_grant_a_session(
 ):
     headers = auth(signing, resource_access=access, realm_access={"roles": ["author"]})
     assert client.get("/api/session", headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize("client", ["collector"], indirect=True)
+def test_collector_has_one_subject_role_and_endpoint(client, signing):
+    machine = {"azp": "studio-prometheus", "sub": "collector-account"}
+    headers = auth(signing, ["monitor"], **machine)
+    scrape = "/ops/metrics"
+    assert client.get(scrape, headers=headers).status_code == 200
+    for wrong in (
+        {},
+        {"azp": "studio-prometheus"},
+        {"sub": "collector-account"},
+        {**machine, "sub": "different"},
+        {**machine, "azp": "different"},
+        {**machine, "aud": "different"},
+        {**machine, "exp": int(time.time()) - 1},
+    ):
+        token = auth(signing, ["monitor"], **wrong)
+        assert client.get(scrape, headers=token).status_code == 401
+    for roles in [[], ["author"], ["monitor", "author"], ["monitor", "extra"]]:
+        token = auth(signing, roles, **machine)
+        assert client.get(scrape, headers=token).status_code == 403
+    for entry in [machine, {"sub": "collector-account"}]:
+        token = auth(signing, ["author", "monitor"], **entry)
+        assert client.get("/api/session", headers=token).status_code == 401
+        for method, route in studio_web.POLICY:
+            response = client.request(
+                method, route.replace("{code}", "02006"), headers=token
+            )
+            assert response.status_code == 401, (method, route)
+    assert client.get("/api/session", headers=auth(signing)).status_code == 200
+    config = client.get("/api/session/config")
+    assert not any(value in config.text for value in machine.values())
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (200, "success"),
+        (201, "success"),
+        (401, "identity"),
+        (403, "denied"),
+        (415, "other"),
+        (429, "capacity"),
+        (499, "other"),
+        (500, "failure"),
+        (503, "failure"),
+    ],
+)
+def test_operation_buckets(status, expected):
+    assert studio_web.operation_outcome(status) == expected
+
+
+def test_operation_counters_are_distinct_from_scrapes_and_unrouted_traffic(
+    client, signing
+):
+    monitor = auth(signing, ["monitor"])
+
+    def samples():
+        from prometheus_client.parser import text_string_to_metric_families
+
+        metrics = client.get("/ops/metrics", headers=monitor).text
+        return {
+            sample.labels["outcome"]: sample.value
+            for family in text_string_to_metric_families(metrics)
+            for sample in family.samples
+            if sample.name == "studio_operations_total"
+        }
+
+    start = samples()
+    assert len(start) == 6 and not any(start.values())
+    client.get("/api/session")
+    client.get("/api/studio/does-not-exist")
+    client.get("/health/live")
+    assert samples() == start
+    route = "/api/studio/templates"
+    assert client.get(route).status_code == 401
+    assert client.get(route, headers=auth(signing)).status_code == 200
+    assert client.get(route, headers=monitor).status_code == 403
+    assert samples() == dict(start, success=1, identity=1, denied=1)
 
 
 def test_private_metrics_and_subject_scoped_workspaces(client, signing, caplog):

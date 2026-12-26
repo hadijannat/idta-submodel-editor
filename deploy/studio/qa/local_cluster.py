@@ -169,7 +169,7 @@ class Cluster:
     def install_image(self, image_id: str) -> str:
         if not self.active or not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
             raise ValueError("Use the local image digest in a verified lab.")
-        name = f"{self.lab.id}:test"
+        name = f"{self.lab.id}:test-{image_id[7:19]}"
         if docker("image", "ls", "--quiet", name):
             raise RuntimeError("The temporary image alias is already in use.")
         docker("image", "tag", image_id, name)

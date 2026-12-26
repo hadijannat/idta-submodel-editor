@@ -45,8 +45,16 @@ def namespace(c: Cluster, name: str) -> None:
     )
 
 
-def manifest(c: Cluster, namespace: str, image: str, *, secret="studio-auth") -> dict:
+def manifest(
+    c: Cluster,
+    namespace: str,
+    image: str,
+    *,
+    secret="studio-auth",
+    monitor: tuple[str, str, str] | None = None,
+) -> dict:
     address = c.identity_address()
+    monitor_client, monitor_subject, monitor_namespace = monitor or (None, None, None)
     result = render(
         namespace=namespace,
         image=image,
@@ -58,6 +66,9 @@ def manifest(c: Cluster, namespace: str, image: str, *, secret="studio-auth") ->
         secret=secret,
         tls="studio-tls",
         ca="studio-ca",
+        monitor_client_id=monitor_client,
+        monitor_subject=monitor_subject,
+        monitor_namespace=monitor_namespace,
     )
     # A test-only hosts entry gives the in-cluster resolver the synthetic IdP's address.
     result["items"][0]["spec"]["template"]["spec"]["hostAliases"] = [
@@ -112,7 +123,9 @@ def wait_rollout(c: Cluster, ns: str, image: str) -> dict:
     return check_replicas(pods(c, ns), image)
 
 
-def install(c: Cluster, ns: str, image: str) -> dict:
+def install(
+    c: Cluster, ns: str, image: str, *, monitor: tuple[str, str, str] | None = None
+) -> dict:
     lab = c.lab
     namespace(c, ns)
     c.kubectl(
@@ -137,7 +150,7 @@ def install(c: Cluster, ns: str, image: str) -> dict:
     c.kubectl(
         "-n", ns, "create", "configmap", "studio-ca", f"--from-file=ca.pem={lab.ca}"
     )
-    spec = manifest(c, ns, image)
+    spec = manifest(c, ns, image, monitor=monitor)
     c.kubectl("-n", ns, "apply", "--dry-run=server", "-f", "-", data=spec)
     # Start with ingress and egress restricted, before any application pods exist.
     spec["items"].reverse()

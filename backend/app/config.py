@@ -115,6 +115,11 @@ class Settings(BaseSettings):
     oidc_client_id: str = ""
     oidc_client_secret: str = ""
 
+    # Optional dedicated machine identity for the private metrics endpoint.
+    # Its credentials belong to the collector and never enter Studio.
+    studio_monitor_client_id: str = ""
+    studio_monitor_subject: str = ""
+
     # Managed Studio can invalidate every access token issued up to an
     # incident checkpoint, even when the restored issuer keeps its signing key.
     studio_reject_tokens_through: int = 0

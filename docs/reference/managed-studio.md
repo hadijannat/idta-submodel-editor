@@ -110,7 +110,7 @@ DNS entry, clock synchronisation, TLS chain and trusted proxy configuration.
 | `issue` | Design and issue a buyer request |
 | `author` | Open product data, map a part type, review a product or batch and create deliveries |
 | `inspect` | Compare an incoming delivery with the independently retained order and, when selected, the [separate quantity agreement](offline-inspection.md#use-the-same-agreement-in-the-browser) |
-| `monitor` | Read `/ops/metrics` with a valid token. This role alone cannot open a workspace. |
+| `monitor` | Read `/ops/metrics` with a valid token. With a [dedicated collector](studio-monitoring.md), only its exact client, subject and single role can read metrics. |
 
 All three workspace roles can read the catalogue and guides, validate a request
 and open a request for that purpose. Other file uploads require an author.
@@ -155,8 +155,10 @@ kubectl --context "$APPROVED_CONTEXT" apply --dry-run=server -f studio.json
 kubectl --context "$APPROVED_CONTEXT" diff -f studio.json
 ```
 
-The service is ClusterIP port 443, forwarding HTTPS to 8443. Only pods labelled
-`studio-access=gateway` in the chosen gateway namespace should be able to reach it.
+The service is ClusterIP port 443, forwarding HTTPS to 8443. By default, only
+pods labelled `studio-access=gateway` in the chosen gateway namespace should
+be able to reach it. Enabling the [collector](studio-monitoring.md) adds one
+peer matching its own namespace and pod label, plus per-worker DNS discovery.
 The egress rule covers cluster DNS and the supplied identity addresses and port.
 Adjust the DNS rule for node-local DNS or another DNS implementation. Coordinate
 address changes with the operator before rotating the login endpoint. Test actual
@@ -199,7 +201,8 @@ largest approved cases and the expected mix before setting quotas.
   route template, method, status and duration. It does not identify a specific
   purchase order. Check gateway and identity logs separately. Restrict access to
   the event store. Protect it against edits and enforce the approved retention.
-* Collect `studio_http_request_seconds` per replica through the protected route
+* Follow the [private monitoring procedure](studio-monitoring.md). Collect
+  `studio_http_request_seconds` and `studio_operations_total` per replica through the protected route
   with a short-lived monitor credential. Never put tokens in URLs or deployment
   files. Alert on missing scrapes, sustained 429 and 5xx responses, identity
   failures, high latency, restarts and memory pressure. Check the client-side

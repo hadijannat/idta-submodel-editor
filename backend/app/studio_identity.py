@@ -27,7 +27,17 @@ _REFRESH_COOLDOWN = 5
 
 
 def validate_configuration(settings: Settings) -> None:
-    """No development defaults, confidential clients or HTTP issuers in this entry point."""
+    """Keep the editor public client and any monitoring identity separate."""
+    monitor = settings.studio_monitor_client_id
+    subject = settings.studio_monitor_subject
+    if (monitor or subject) and (
+        not _CLIENT.fullmatch(monitor)
+        or monitor in (settings.oidc_client_id, settings.oidc_audience)
+        or not _CLIENT.fullmatch(subject)
+    ):
+        raise ValueError(
+            "Provide a distinct Studio monitor client and service subject."
+        )
     if (
         settings.studio_reject_tokens_through
         and settings.studio_reject_tokens_through > int(time.time())
@@ -160,7 +170,9 @@ class Keycloak:
             self._expires = time.monotonic() + _KEY_TTL
             return self._keys
 
-    async def authenticate(self, request: Request) -> Principal:
+    async def authenticate(
+        self, request: Request, *, metrics: bool = False
+    ) -> Principal:
         headers = request.headers.getlist("authorization")
         if len(headers) != 1 or len(headers[0]) > 16384:
             raise _refuse()
@@ -191,9 +203,17 @@ class Keycloak:
             raise _refuse() from exc
 
         subject = claims["sub"]
+        machine = metrics and bool(self.settings.studio_monitor_client_id)
+        client = (
+            self.settings.studio_monitor_client_id
+            if machine
+            else self.settings.oidc_client_id
+        )
         if (
             claims["typ"] != "Bearer"
-            or claims["azp"] != self.settings.oidc_client_id
+            or claims["azp"] != client
+            or (machine and subject != self.settings.studio_monitor_subject)
+            or (not machine and subject == self.settings.studio_monitor_subject)
             or not isinstance(subject, str)
             or not subject.strip()
             or type(claims["iat"]) is not int
@@ -219,6 +239,9 @@ class Keycloak:
         if not isinstance(roles, list) or not all(
             isinstance(role, str) for role in roles
         ):
+            roles = []
+        if machine and roles != ["monitor"]:
+            # A broader assignment is an operator error. Refuse the scrape.
             roles = []
         return Principal(
             ROLES.intersection(roles), hashlib.sha256(owner).hexdigest(), claims["exp"]

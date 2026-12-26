@@ -19,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
+    Counter,
     Histogram,
     generate_latest,
 )
@@ -92,6 +93,14 @@ class Admission:
             self.available += cost
 
 
+def operation_outcome(status: int) -> str:
+    if 200 <= status < 300:
+        return "success"
+    if status >= 500:
+        return "failure"
+    return {401: "identity", 403: "denied", 429: "capacity"}.get(status, "other")
+
+
 class WebHeaders:
     """Apply one policy to the UI, API and errors. No request URLs or bodies in logs."""
 
@@ -104,6 +113,24 @@ class WebHeaders:
             buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60),
             registry=registry,
         )
+        # Initialise bounded series before the first request. A newly appearing
+        # error label otherwise loses its first increment in rate calculations.
+        self.duration.labels("/api/studio/review", "200")
+        self.operations = Counter(
+            "studio_operations",
+            "Outcomes for routed Studio operations, excluding session and metrics traffic.",
+            ("outcome",),
+            registry=registry,
+        )
+        for outcome in (
+            "success",
+            "failure",
+            "capacity",
+            "identity",
+            "denied",
+            "other",
+        ):
+            self.operations.labels(outcome)
         self.csp = (
             "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             "font-src 'self'; img-src 'self' blob: data:; worker-src 'self' blob:; "
@@ -172,6 +199,8 @@ class WebHeaders:
             # Only router templates are eligible for telemetry labels.
             route = getattr(scope.get("route"), "path", "other")
             self.duration.labels(route, str(status)).observe(elapsed)
+            if (scope["method"], route) in POLICY:
+                self.operations.labels(operation_outcome(status)).inc()
             if scope["path"].startswith(("/api/", "/ops/")):
                 AUDIT.info(
                     "%s",
@@ -266,7 +295,7 @@ def create_application() -> FastAPI:
 
     @app.get("/ops/metrics")
     async def metrics(request: Request):
-        _allow(await identity.authenticate(request), {"monitor"})
+        _allow(await identity.authenticate(request, metrics=True), {"monitor"})
         return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
     admission = Admission()
