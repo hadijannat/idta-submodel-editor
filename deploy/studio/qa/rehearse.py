@@ -167,7 +167,7 @@ def check_audit(lab: Lab, log: str, witness=None) -> dict:
             raise RuntimeError("Unexpected audit fields.") from exc
     statuses = {
         str(code): sum(e["status"] == code for e in records)
-        for code in (200, 401, 403, 500)
+        for code in (200, 401, 403, 500, 503)
     }
     if not statuses["200"] or not statuses["403"] or statuses["500"]:
         raise RuntimeError("Incomplete or failed audit trail.")

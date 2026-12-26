@@ -28,6 +28,10 @@ class DatabaseLab(Lab):
         self._new_store()
         self.before_tls = self._start_server(provision=True)
 
+    def restart_identity(self):
+        """Start the stopped IdP against its existing store, without a realm import."""
+        return self._start_server(provision=False)
+
     def replace_identity(self):
         raise RuntimeError("Use the database recovery procedure for this profile.")
 

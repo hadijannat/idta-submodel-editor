@@ -229,7 +229,7 @@ class IdentityLab(DatabaseLab):
             check=True,
             timeout=60,
         )
-        after_tls = self._start_server(provision=False)
+        after_tls = self.restart_identity()
         recovered = self.accounts()
         if (
             recovered != self.before

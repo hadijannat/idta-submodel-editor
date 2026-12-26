@@ -385,6 +385,35 @@ federation and offline credentials, all replicas, a real loss window and a
 separate recovery host. Test any identity extensions and external stores
 explicitly. Never use the fixture operator or these credentials on a live site.
 
+### Interrupt identity verification without closing the draft
+
+Run the following separately in the disposable lab. Allow at least six minutes.
+It never connects to a site identity service. The test stops only its temporary
+Keycloak container and keeps the database, Studio, signed-in browser and
+product draft running.
+
+```bash
+python deploy/studio/qa/identity_outage.py --image supplier-studio:review \
+  --output "$work/identity-outage.json"
+```
+
+A successful review can still use a valid access token and a cached signing
+key immediately after disconnection. The test waits for real cache expiry
+without changing the clock or token. It checks liveness and readiness every
+five seconds until the latter returns 503. It rejects early expiry and a late
+transition, allowing for the measured startup interval, polling and response
+time. Liveness must stay 200 at every sample.
+
+Two attempts after expiry must withhold the package, report and ready
+indicator. A locally saved draft backup must retain the exact bytes and
+both attachments. After restarting the identity service from its existing
+database, retry in the same tab and compare the actual AASX download to the
+first review digest. Both refusals and all three successful review responses
+must match the server audit trail. The observed sequence applies to one
+container behind a direct TLS connection. Check actual probe routing, user
+messaging, sign-in, session expiry and recovery with the site's own gateway
+and identity service before setting an outage target.
+
 ## Recover restricted request records
 
 The web process emits one `studio.request` event per API or operations
