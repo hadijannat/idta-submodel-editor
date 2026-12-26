@@ -337,6 +337,54 @@ and real identity provider before making a support commitment. Playwright
 WebKit is an engine check. Safari and managed mobile devices still require
 separate testing.
 
+### Recover the identity database and check revoked access
+
+The [Keycloak import and export guide](https://www.keycloak.org/server/importExport)
+describes which state a realm export omits. This drill restores an actual
+PostgreSQL database, including the identity records, signing keys and active
+ordinary sessions. Keycloak runs in `start` mode with a local cache. Its
+database connections use TLS, the private lab CA and hostname verification.
+The lab creates a fresh network and a new memory-backed database with no
+published database port. Use the same image and output folder as above.
+
+```bash
+docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from database_lab import POSTGRES; print(POSTGRES)')"
+python deploy/studio/qa/identity_recovery.py --image supplier-studio:review \
+  --output "$work/identity.json"
+PYTHONPATH=backend python deploy/studio/qa/trial.py --postgres \
+  --image supplier-studio:review --plan preflight --output "$work/postgres-preflight"
+```
+
+The first command after the pull exercises a cold restore.
+
+1. A fixture operator disables an account. A consistent
+   [database dump](https://www.postgresql.org/docs/18/backup-dump.html)
+   is encrypted, written to private storage, read back and checked against its
+   receipt. The recovery point is measured from the beginning of the dump.
+2. The operator disables another account after the checkpoint. The drill stops
+   Studio, removes the identity service and destroys its database. It restores
+   into an empty database with fresh database credentials. The new server has
+   no realm import file.
+3. Before starting Studio, compare all eight subjects, the public signing keys,
+   ordinary session identifiers and access approvals. The older backup must
+   expose exactly one stale authorisation. Disable that account, end every
+   recovered session, verify closure and set the Studio token checkpoint.
+4. Sign in again. With the signing keys unchanged, the old token must receive
+   HTTP 401. Check both disabled accounts at the issuer. Verify the original
+   author's workspace, restore the saved draft, inspect both deliveries, repeat
+   the role checks and match all API responses to the combined audit trail.
+
+The second command after the pull selects the same database configuration for
+a load preflight. It has no recovery administrator. Retain `--postgres` when
+using the eight-hour plan to measure that profile.
+
+This test keeps its backup key and simulated access register in the test
+process. All containers run on the same host. A site still needs independent
+encrypted backups and key custody, an approved change register, checks for
+federation and offline credentials, all replicas, a real loss window and a
+separate recovery host. Test any identity extensions and external stores
+explicitly. Never use the fixture operator or these credentials on a live site.
+
 ## Recover restricted request records
 
 The web process emits one `studio.request` event per API or operations

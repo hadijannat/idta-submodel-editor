@@ -146,6 +146,10 @@ jobs:
       - name: Exercise Keycloak, TLS, roles, key rotation and restored browser drafts
         run: |
           python deploy/studio/qa/rehearse.py --image studio-web:ci --output "$RUNNER_TEMP/studio-web.json"
+      - name: Restore an isolated identity database and reconcile revoked access
+        run: |
+          docker pull "$(PYTHONPATH=deploy/studio/qa python -c 'from database_lab import POSTGRES; print(POSTGRES)')"
+          python deploy/studio/qa/identity_recovery.py --image studio-web:ci --output "$RUNNER_TEMP/studio-identity.json"
       - name: Exercise English and German keyboard navigation and reflow
         run: |
           python deploy/studio/qa/keyboard.py --image studio-web:ci --output "$RUNNER_TEMP/studio-keyboard.json"
@@ -174,6 +178,7 @@ jobs:
             ${{ runner.temp }}/studio-catalogue.json
             ${{ runner.temp }}/studio-keyboard.json
             ${{ runner.temp }}/studio-engines.json
+            ${{ runner.temp }}/studio-identity.json
           if-no-files-found: error
           retention-days: 7
 

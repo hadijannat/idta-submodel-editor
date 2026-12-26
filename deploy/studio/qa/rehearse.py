@@ -48,8 +48,7 @@ def _rotate(lab: Lab, process: subprocess.Popen) -> None:
             raise TimeoutError("The first sign-in did not finish.")
     if json.loads(process.stdout.readline()) != {"event": "replace-identity"}:
         raise RuntimeError("The browser is not ready for a signing key replacement.")
-    lab.stop("idp")
-    lab.start_identity()
+    lab.replace_identity()
     process.stdin.write('{"event":"identity-ready"}\n')
     process.stdin.flush()
 
@@ -59,6 +58,7 @@ def browser(
     *,
     replay=None,
     rotate=False,
+    recovery=False,
     language="en",
     keyboard_viewport: dict | None = None,
     appearance="normal",
@@ -92,6 +92,7 @@ def browser(
         appearance=appearance,
         replay=replay,
         rotate=rotate,
+        recovery=recovery,
         language=language,
     )
     # Keep order bytes inside the lab. Browser failure messages can include
@@ -127,7 +128,7 @@ def browser(
     return proof
 
 
-def audit(lab: Lab, witness=None) -> dict:
+def web_log(lab: Lab) -> str:
     process = subprocess.run(
         ["docker", "logs", lab.web],
         check=True,
@@ -135,7 +136,11 @@ def audit(lab: Lab, witness=None) -> dict:
         text=True,
         timeout=30,
     )
-    return check_audit(lab, process.stdout + "\n" + process.stderr, witness)
+    return process.stdout + "\n" + process.stderr
+
+
+def audit(lab: Lab, witness=None) -> dict:
+    return check_audit(lab, web_log(lab), witness)
 
 
 def check_audit(lab: Lab, log: str, witness=None) -> dict:

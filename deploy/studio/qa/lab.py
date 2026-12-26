@@ -57,7 +57,9 @@ def _port() -> int:
         return sock.getsockname()[1]
 
 
-def _certificates(folder: Path) -> dict[str, str]:
+def _certificates(
+    folder: Path, extra: tuple[tuple[str, str], ...] = ()
+) -> dict[str, str]:
     """One temporary trust root, separate keys for login and application."""
     now = datetime.now(UTC)
     ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -103,7 +105,7 @@ def _certificates(folder: Path) -> dict[str, str]:
     pem = serialization.Encoding.PEM
     (folder / "ca.pem").write_bytes(ca.public_bytes(pem))
     hashes_by_name = {}
-    for service, host in [("web", "localhost"), ("login", LOGIN)]:
+    for service, host in [("web", "localhost"), ("login", LOGIN), *extra]:
         path = folder / service
         path.mkdir()
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -207,6 +209,8 @@ def _realm(origin: str, users: dict[str, str]) -> dict:
 class Lab:
     """A unique project with explicit ownership of each disposable resource."""
 
+    extra_hosts: tuple[tuple[str, str], ...] = ()
+
     def __init__(self, *, workers: int = 0):
         self.stack = ExitStack()
         self.id = "studio-qa-" + uuid4().hex[:12]
@@ -232,7 +236,7 @@ class Lab:
             self.root = Path(
                 self.stack.enter_context(tempfile.TemporaryDirectory(prefix=self.id))
             )
-            self.pins = _certificates(self.root)
+            self.pins = _certificates(self.root, self.extra_hosts)
             self.ca = self.root / "ca.pem"
             self.trust = ssl.create_default_context(cafile=str(self.ca))
             self.realm = self.root / "site-realm.json"
@@ -304,6 +308,10 @@ class Lab:
                     raise RuntimeError("The isolated service stopped before readiness.")
                 time.sleep(0.5)
         raise TimeoutError("The isolated service did not become ready.")
+
+    def replace_identity(self) -> None:
+        self.stop("idp")
+        self.start_identity()
 
     def start_identity(self):
         if self.idp:

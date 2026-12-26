@@ -5,7 +5,15 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
-import { cfg, browser, enterAs, labPage, press, receive } from './studio-web-lab.mjs';
+import {
+  cfg,
+  browser,
+  checkRecoveredDenials,
+  enterAs,
+  labPage,
+  press,
+  receive,
+} from './studio-web-lab.mjs';
 import { keys, reach, chooseFile, typeValue } from './studio-keyboard.mjs';
 
 const german = cfg.language === 'de';
@@ -436,6 +444,16 @@ async function rotate() {
 
 try {
   if (cfg.rotate) await rotate();
+  if (cfg.recovery) {
+    progress('disabled accounts after identity restore');
+    proof.disabledAccountsRefused = 0;
+    for (const fixture of ['trial-00', 'trial-01']) {
+      const page = await newPage();
+      await checkRecoveredDenials(page, fixture);
+      await page.context().close();
+      proof.disabledAccountsRefused++;
+    }
+  }
   for (const role of ['denied', 'monitor']) {
     const denied = await newPage();
     await login(denied, role);

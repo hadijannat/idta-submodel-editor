@@ -90,7 +90,7 @@ export async function labPage(onError, screenAudit = false, witness) {
   return page;
 }
 
-export async function enterAs(page, account, mode = 'start') {
+async function loginForm(page, account, mode) {
   const enter = page.getByRole('button', { name: /^(Sign in|Anmelden)$/ });
   await enter.waitFor();
   const [popup] = await Promise.all([page.waitForEvent('popup'), press(enter)]);
@@ -102,6 +102,41 @@ export async function enterAs(page, account, mode = 'start') {
   else assert.equal(mode, 'resume');
   const password = popup.locator('input[name="password"]');
   await password.fill(cfg.users[account]);
+  return { popup, password };
+}
+
+// Only for the two generated accounts in the recovery drill. Prove a local
+// issuer refusal as well as the absence of a session in the application.
+export async function checkRecoveredDenials(page, fixture) {
+  assert.ok(['trial-00', 'trial-01'].includes(fixture));
+  const { popup, password } = await loginForm(page, fixture, 'start');
+  let session = false;
+  page.on('request', (request) => {
+    if (request.url() === cfg.origin + '/api/session') session = true;
+  });
+  const [response] = await Promise.all([
+    popup.waitForResponse(
+      (response) =>
+        response.url().startsWith(cfg.issuer + '/login-actions/authenticate') &&
+        response.request().method() === 'POST'
+    ),
+    password.press('Enter'),
+  ]);
+  assert.equal(response.status(), 200);
+  assert.equal(new URL(popup.url()).origin, new URL(cfg.issuer).origin);
+  await popup
+    .getByText(/account is disabled/i)
+    .first()
+    .waitFor();
+  // The issuer keeps its form open after a refusal. End the pending
+  // sign-in through Studio's own Cancel action before trying again.
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(session, false);
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+}
+
+export async function enterAs(page, account, mode = 'start') {
+  const { password } = await loginForm(page, account, mode);
   const [reply] = await Promise.all([
     page.waitForResponse((r) => r.url() === cfg.origin + '/api/session'),
     password.press('Enter'),

@@ -18,6 +18,7 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 
+from database_lab import POSTGRES, DatabaseLab
 from lab import KEYCLOAK, Lab, docker
 from rehearse import FRONTEND, ROOT, image_id, lab_config
 from trial_audit import audited_trial
@@ -222,6 +223,15 @@ def measure(lab, image, plan, samples, journal):
         "plan": plan,
         "image": image,
         "identity": KEYCLOAK,
+        "identityProfile": (
+            {
+                "mode": "start",
+                "database": POSTGRES,
+                "tlsConnectionsAtStart": lab.before_tls,
+            }
+            if isinstance(lab, DatabaseLab)
+            else {"mode": "start-dev"}
+        ),
         "platform": platform.system() + " " + platform.machine(),
         "replicas": 1,
         "cpuLimit": constraints["cpu"] / 1e9,
@@ -293,14 +303,22 @@ def main():
     parser.add_argument(
         "--output", required=True, type=Path, help="Fresh report directory."
     )
+    parser.add_argument(
+        "--postgres",
+        action="store_true",
+        help="Run the real local identity server in start mode with disposable PostgreSQL over TLS.",
+    )
     args = parser.parse_args()
     image = image_id(args.image)
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
-    with Lab(workers=USERS) as lab:
+    profile = DatabaseLab if args.postgres else Lab
+    with profile(workers=USERS) as lab:
         lab.start_web(image)
         report = audited_trial(
             measure, lab, image, args.plan, args.output / "samples.jsonl", USERS
         )
+        if isinstance(lab, DatabaseLab):
+            report["identityTLSConnectionsAtEnd"] = lab.database_tls_connections()
     (args.output / "trial.json").write_text(json.dumps(report, indent=2) + "\n")
     print(report["summary"])
     if not report["thresholdsMet"]:
