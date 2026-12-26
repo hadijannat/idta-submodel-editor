@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 import { useEffect, useRef, useState } from 'react';
+import { readSnapshot } from './backup';
 import { download } from './downloads';
 import { size } from './fileData';
 import { useText } from './locale';
 import {
   checkAuthor,
   makeSnapshot,
-  readSnapshot,
   ProductBackupError,
   type ProductSnapshot,
 } from './productBackup';

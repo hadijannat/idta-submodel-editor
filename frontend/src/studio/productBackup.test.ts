@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { draft } from '../../tests/studioFixtures';
 import { upload } from './api';
 import { hash } from './integrity';
-import { makeSnapshot, readSnapshot } from './productBackup';
+import { readSnapshot } from './backup';
+import { makeSnapshot } from './productBackup';
 import { can, storageName } from './webSession';
 import type { Draft, RestoredDraft } from './types';
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 /** An account-bound set of ordinary Studio v1 drafts. No saved credentials or permissions. */
-import { draftData, restoreDraft } from './backup';
+import { fitsModel } from './modelSize';
 import { bytes } from './fileData';
 import { hash } from './integrity';
 import { authorizedHeaders, can, storageName } from './webSession';
@@ -14,6 +14,43 @@ const utf8 = new TextEncoder();
 const digest = (text: string) => hash(utf8.encode(text));
 const fingerprint = (nonce: string) =>
   digest(JSON.stringify(['studioProducts', 1, nonce, storageName()]));
+
+export function draftData(d: Draft) {
+  if (!fitsModel(d.environment))
+    throw new Error(
+      'The model exceeds 6 MiB. Reduce inline data before saving a restorable backup.'
+    );
+  const {
+    label,
+    environment,
+    files,
+    buyer,
+    format,
+    target,
+    example,
+    sourceRow,
+    citations,
+    importIssues,
+    history,
+  } = d;
+  const data = JSON.stringify({
+    studioDraft: 1,
+    label,
+    environment,
+    files,
+    buyer,
+    format,
+    target,
+    example,
+    sourceRow,
+    citations,
+    importIssues,
+    history,
+  });
+  if (new Blob([data]).size > limit)
+    throw new Error('This draft exceeds 35 MiB. Reduce the attachments before saving a backup.');
+  return data;
+}
 
 export type BackupIssue = 'size' | 'shape' | 'changed' | 'owner' | 'files' | 'validation' | 'saved';
 export class ProductBackupError extends Error {
@@ -155,11 +192,12 @@ function verifiedDraft(source: string, restored: Draft) {
   return same(submitted, returned);
 }
 
-export async function readSnapshot(
+export async function checkSnapshot(
   selected: File,
   expected: string,
   signal: AbortSignal,
-  progress: (done: number, total: number) => void
+  progress: (done: number, total: number) => void,
+  restoreDraft: (file: File, signal: AbortSignal) => Promise<Draft>
 ): Promise<Draft[]> {
   active(signal);
   requireCheck(selected.size > 0 && selected.size <= limit, 'size');
