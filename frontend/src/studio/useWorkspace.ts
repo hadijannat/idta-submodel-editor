@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  affectsImport,
+  planUndo,
+  recordImport,
+  restoreImports,
+  type ImportChange,
+  type ImportSnapshot,
+} from './importUndo';
 import { getCatalogue } from './api';
 import { persistenceStatus } from './desktop';
 import { assertSupported, BuyerProblem } from './buyerRequest';
 import {
   assertCurrent,
+  compareSavedDrafts,
   createWriteQueue,
   defaults,
   mergePreferences,
@@ -24,20 +33,21 @@ function failureMessage(error: unknown, fallback: string) {
 // as data so a superseded request cannot disable writes for the active attempt.
 async function restoreWorkspace() {
   try {
-    const [drafts, prefs] = await recover();
-    return { drafts, prefs, warning: '' };
+    const [drafts, prefs, imported] = await recover();
+    return { drafts, prefs, imported, warning: '' };
   } catch (error) {
     const warning =
       error instanceof UpgradeBlocked
         ? error.message + ' This workspace is temporary. Back up any changes before leaving.'
         : 'Browser storage is unavailable. Work is temporary. Download before leaving.';
-    return { drafts: [], prefs: defaults, warning };
+    return { drafts: [], prefs: defaults, imported: undefined, warning };
   }
 }
 
 export function useWorkspace(active: string, setError: (message: string) => void) {
   const [catalogue, setCatalogue] = useState<Catalogue>();
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [lastImport, setLastImport] = useState<ImportSnapshot>();
   const [prefs, setPrefs] = useState<Preferences>(defaults);
   const [startup, setStartup] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -90,6 +100,7 @@ export function useWorkspace(active: string, setError: (message: string) => void
         setCatalogue(templates);
         replaceDrafts(restored.drafts);
         setPrefs(restored.prefs);
+        setLastImport(restored.imported);
       })
       .catch((error: unknown) => {
         if (!signal.aborted) {
@@ -119,14 +130,27 @@ export function useWorkspace(active: string, setError: (message: string) => void
     async (
       products: Draft[],
       remove?: Draft[],
-      preferences?: Preferences
+      preferences?: Preferences,
+      sheet?: ImportChange
     ): Promise<'saved' | 'conflict' | 'settings' | 'unavailable'> => {
       if (storageFailed.current) return 'unavailable';
       if (!queued.current) persistenceStatus('saving');
       setStatus('saving');
       queued.current++;
       try {
-        await writes.enqueue({ save: products, remove, prefs: preferences, previous: prefs });
+        await writes.enqueue({
+          save: products,
+          remove,
+          prefs: preferences,
+          previous: prefs,
+          sheet,
+        });
+        setLastImport((prior) => {
+          if (sheet) return 'record' in sheet ? sheet.record : undefined;
+          return prior && affectsImport(prior, [...products, ...(remove ?? [])])
+            ? undefined
+            : prior;
+        });
         return 'saved';
       } catch (e) {
         if (e instanceof PreferenceConflict) return 'settings';
@@ -187,11 +211,38 @@ export function useWorkspace(active: string, setError: (message: string) => void
 
   // Imports, saved buyer profiles and deletions become visible only after a
   // successful transaction. A rejected mapping leaves the preview retryable.
-  async function commit(products: Draft[], preferences?: Preferences) {
-    const result = await save(products, undefined, preferences);
+  async function commit(products: Draft[], preferences?: Preferences, sheet?: ImportChange) {
+    const result = await save(products, undefined, preferences, sheet);
     if (result === 'saved') {
       if (products.length) publish(products);
       if (preferences) setPrefs((latest) => mergePreferences(latest, prefs, preferences));
+    }
+    return result;
+  }
+
+  async function importDrafts(products: Draft[], preferences?: Preferences) {
+    const record = recordImport(products, current.current);
+    if (!record) return 'conflict' as const;
+    return commit(products, preferences, { record });
+  }
+
+  async function finishImport(snapshot: ImportSnapshot, action?: string) {
+    if (snapshot.token !== lastImport?.token || queued.current || writes.hasConflict())
+      return 'conflict' as const;
+    const plan = planUndo(snapshot, current.current);
+    if (!plan) return 'conflict' as const;
+    const sheet = { consume: snapshot.token };
+    // Omitting the action releases the recovery data and keeps the imported rows.
+    if (!action) return save([], undefined, undefined, sheet);
+    const restored = restoreImports(plan, action, Date.now());
+    const result = await save(restored, plan.remove, undefined, sheet);
+    if (result === 'saved') {
+      const ids = new Set(snapshot.rows.map((row) => row.id));
+      replaceDrafts(
+        [...restored, ...current.current.filter((item) => !ids.has(item.id))].sort(
+          compareSavedDrafts
+        )
+      );
     }
     return result;
   }
@@ -217,6 +268,9 @@ export function useWorkspace(active: string, setError: (message: string) => void
     addDrafts,
     removeDraft,
     commit,
+    importDrafts,
+    lastImport,
+    finishImport,
     status,
     failed,
     verifyCatalogue,

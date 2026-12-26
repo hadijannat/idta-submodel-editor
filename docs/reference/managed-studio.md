@@ -318,5 +318,28 @@ an unknown asset kind and a missing logo. Every row must appear once in the
 manifest. A blocked row must have an explanation and no associated file.
 This uses the synthetic Buyer A version 1 profile for Digital Nameplate.
 V2 orders, migrations, different templates and other spreadsheet sizes need
-their own results. Cancelling a preview leaves persisted data unchanged.
-It does not undo a completed import.
+their own results.
+
+### Undo a spreadsheet import
+
+Cancelling a preview leaves storage unchanged. After a successful import,
+open **Products → Undo last import…**. Check the source file and the counts
+of products to remove and restore. Cancel to leave the workspace untouched,
+or confirm to remove all new rows and restore each updated draft with its
+previous files. Restoring advances its revision and records the action in
+the product history. Saved column mappings, unrelated products and
+already downloaded packages are unaffected.
+
+Only the latest import in this browser workspace has an undo record. The
+record survives reload. It keeps earlier versions and their file references
+locally until another spreadsheet import, an edit or deletion of any affected
+product, undo, or **Keep products and discard undo data…**. This last option
+has a separate confirmation and leaves the imported products in place.
+Export backups before closing a temporary profile or transferring work.
+
+The storage transaction checks the import token and every affected revision
+together. If another tab changed the import, no part of the undo is applied.
+Reload and compare the latest versions. The browser test checks this with
+two tabs, a replaced pair of attachments and fresh sign-ins. It also undoes
+all 100 CSV rows and all eight workbook rows, then reopens the workspace to
+check for orphaned files.

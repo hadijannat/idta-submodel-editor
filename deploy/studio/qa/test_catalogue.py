@@ -8,7 +8,7 @@ import json
 import unittest
 import zipfile
 
-from catalogue import spreadsheet
+from catalogue import spreadsheet, update_sheets
 from catalogue_buyer import BUYER, contents, digest
 from openpyxl import load_workbook
 
@@ -24,6 +24,18 @@ class CatalogueTest(unittest.TestCase):
         self.assertEqual(csv_rows[0]["manufacturer_en"], "Example Pumps, Plant 1")
         self.assertEqual(csv_rows[-1]["postal_code"], "01100")
         self.assertEqual(csv_rows[-1]["city_en"], "Köln")
+
+    def test_undo_exercises_one_update_one_create_and_one_distinct_import(self):
+        def read(sheet):
+            raw = base64.b64decode(sheet["contents"]).decode("utf-8-sig")
+            return list(csv.DictReader(io.StringIO(raw)))
+
+        (old,), (changed, added), (third,) = map(read, update_sheets())
+        difference = {key for key, value in old.items() if changed[key] != value}
+        self.assertEqual(difference, {"postal_code", "manufacturer_en"})
+        self.assertEqual(changed["postal_code"], "00999")
+        for field in ("global_asset_id", "shell_id", "submodel_id"):
+            self.assertEqual(len({row[field] for row in [old, added, third]}), 3)
 
     def test_workbook_has_eight_rows_and_exactly_five_expected_refusals(self):
         mixed, rows = spreadsheet(True)

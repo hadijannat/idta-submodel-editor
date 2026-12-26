@@ -197,3 +197,84 @@ describe('workspace storage lifecycle', () => {
     expect(result.current.failed).toBe('Pump changed');
   });
 });
+
+describe('restoring an imported spreadsheet', () => {
+  const update = { ...product, rev: 2, label: 'New label' };
+  const added = draft('new');
+  const unrelated = draft('unrelated');
+  async function setup() {
+    vi.mocked(recover).mockResolvedValue([[product, unrelated], defaults]);
+    const { result } = renderHook(() => useWorkspace('pump', report));
+    await waitFor(() => expect(result.current.draft).toEqual(product));
+    await act(async () => {
+      expect(await result.current.importDrafts([update, added])).toBe('saved');
+    });
+    return result;
+  }
+
+  it('keeps new revisions visible until the rollback is durable', async () => {
+    const result = await setup();
+    const snapshot = result.current.lastImport!;
+    expect(snapshot.before).toEqual([product]);
+    let release!: () => void;
+    write.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
+    let completed!: ReturnType<typeof result.current.finishImport>;
+    act(() => {
+      completed = result.current.finishImport(snapshot, 'Undone');
+    });
+    await waitFor(() => expect(release).toBeDefined());
+    expect(result.current.draft).toBe(update);
+    expect(result.current.drafts).toContain(added);
+    expect(result.current.lastImport).toBe(snapshot);
+    await act(async () => {
+      release();
+      expect(await completed).toBe('saved');
+    });
+    expect(result.current.draft).toMatchObject({ label: product.label, rev: 3 });
+    expect(result.current.drafts).toContain(unrelated);
+    expect(result.current.drafts).not.toContain(added);
+    expect(result.current.lastImport).toBeUndefined();
+    expect(write).toHaveBeenLastCalledWith(
+      expect.objectContaining({ remove: [added], sheet: { consume: snapshot.token } })
+    );
+  });
+
+  it('retains the snapshot after unrelated edits and releases it after a member changes', async () => {
+    const result = await setup();
+    const snapshot = result.current.lastImport!;
+    await act(async () => result.current.updateDraft({ ...unrelated, rev: 2 }));
+    expect(result.current.lastImport).toBe(snapshot);
+    await act(async () => result.current.updateDraft({ ...added, rev: 2 }));
+    expect(result.current.lastImport).toBeUndefined();
+    expect(await result.current.finishImport(snapshot, 'Undone')).toBe('conflict');
+    expect(result.current.draft).toBe(update);
+  });
+
+  it('keeps every product when a queued rollback fails', async () => {
+    const result = await setup();
+    const snapshot = result.current.lastImport!;
+    write.mockRejectedValueOnce(new Error('Out of storage'));
+    await act(async () => {
+      expect(await result.current.finishImport(snapshot, 'Undone')).toBe('unavailable');
+    });
+    expect(result.current.draft).toBe(update);
+    expect(result.current.drafts).toContain(added);
+    expect(result.current.lastImport).toBe(snapshot);
+    expect(result.current.status).toBe('error');
+  });
+
+  it('discards the undo data without removing the imported drafts', async () => {
+    const result = await setup();
+    await act(async () => {
+      expect(await result.current.finishImport(result.current.lastImport!)).toBe('saved');
+    });
+    expect(result.current.lastImport).toBeUndefined();
+    expect(result.current.draft).toBe(update);
+    expect(result.current.drafts).toContain(added);
+  });
+});

@@ -4,12 +4,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect } from '@playwright/test';
+import { undoNewProducts, undoUpdates } from './catalogue-undo.mjs';
 import { browser, cfg, enterAs, labPage, press } from './studio-web-lab.mjs';
 
 const assets = resolve('frontend/public/studio-assets');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const faults = [];
 let step = 'startup';
+const stage = (value) => {
+  step = value;
+};
 async function run(sheet) {
   step = 'sign-in';
   const page = await labPage((name) => faults.push(name));
@@ -78,6 +82,8 @@ async function run(sheet) {
   const [file] = await Promise.all([page.waitForEvent('download'), press(download)]);
   assert.equal(file.suggestedFilename(), 'supplier-catalogue.zip');
   const archive = await readFile(await file.path());
+  const undo = await undoNewProducts(page, sheet.rows, stage);
+  const updates = sheet.rows === 100 ? await undoUpdates(page, stage, faults) : undefined;
   assert.deepEqual(faults, []);
   await page.context().close();
   return {
@@ -86,6 +92,8 @@ async function run(sheet) {
     savedMs,
     reviewMs,
     cancelledPreviewDiscarded: true,
+    undo,
+    updates,
     archive: archive.toString('base64'),
   };
 }

@@ -15,6 +15,7 @@ import Editor from './Editor';
 import Home from './Home';
 import CreateDialog from './CreateDialog';
 import ImportData from './ImportData';
+import UndoImportDialog from './UndoImportDialog';
 import { Datasheet } from './Datasheet';
 import { BackupButton, History, Inspector } from './Inspect';
 import { OpenDialog } from './OpenDialog';
@@ -35,6 +36,7 @@ type Dialog =
   | 'catalogue'
   | 'open'
   | 'sheet'
+  | 'undoImport'
   | 'buyer'
   | 'designer'
   | 'incoming'
@@ -98,6 +100,9 @@ function Workspace({ locked }: { locked: boolean }) {
     addDrafts,
     removeDraft,
     commit,
+    importDrafts,
+    lastImport,
+    finishImport,
     status,
     failed,
     verifyCatalogue,
@@ -235,7 +240,7 @@ function Workspace({ locked }: { locked: boolean }) {
         ? { ...prefs, mappings: [...prefs.mappings, mapping] }
         : undefined;
       // The preview owns these edits until the products and optional mapping commit together.
-      const result = await commit(saved, preferences);
+      const result = await importDrafts(saved, preferences);
       if (result === 'settings')
         throw new Error(
           t(
@@ -257,6 +262,37 @@ function Workspace({ locked }: { locked: boolean }) {
             'Keine Zeilen importiert. Browserspeicher prüfen und die Arbeit vor dem Neuladen sichern.'
           )
         );
+      close();
+    } finally {
+      reserved.current.clear();
+    }
+  }
+  async function completeImport(undo: boolean) {
+    if (!lastImport || reserved.current.size || !navigation.settled()) {
+      throw new Error(
+        t('Wait for the current operation to finish.', 'Bitte den laufenden Vorgang abwarten.')
+      );
+    }
+    reserved.current = new Set(lastImport.rows.map(({ id }) => id));
+    try {
+      const result = await finishImport(
+        lastImport,
+        undo ? t('Spreadsheet import undone', 'Tabellenimport rückgängig gemacht') : undefined
+      );
+      if (result !== 'saved') {
+        throw new Error(
+          result === 'unavailable'
+            ? t(
+                'Storage error. No changes were made. Back up your work before reloading.',
+                'Speicherfehler. Keine Änderungen. Arbeit vor dem Neuladen sichern.'
+              )
+            : t(
+                'The import or a product changed. No changes were made. Reload to see the latest state.',
+                'Der Import oder ein Produkt wurde geändert. Keine Änderungen vorgenommen. Zum Aktualisieren neu laden.'
+              )
+        );
+      }
+      if (undo) for (const row of lastImport.rows) if (row.rev === 1) navigation.leave(row.id);
       close();
     } finally {
       reserved.current.clear();
@@ -570,6 +606,8 @@ function Workspace({ locked }: { locked: boolean }) {
             onExample={() => void examples()}
             onOpen={() => open('open')}
             onImport={() => open('sheet')}
+            lastImport={lastImport}
+            onUndoImport={() => open('undoImport')}
             onBuyer={() => open('buyer')}
             onDesign={() => open('designer')}
             onInspect={() => open('incoming')}
@@ -683,6 +721,9 @@ function Workspace({ locked }: { locked: boolean }) {
             close={close}
             open={(d) => visit(d)}
           />
+        )}
+        {dialog === 'undoImport' && lastImport && (
+          <UndoImportDialog snapshot={lastImport} close={close} finish={completeImport} />
         )}
         {dialog === 'delete' && removing && (
           <Modal

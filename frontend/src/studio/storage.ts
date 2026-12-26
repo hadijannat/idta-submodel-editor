@@ -1,11 +1,22 @@
 import type { Draft, FilePart, Preferences } from './types';
 
+import {
+  affectsImport,
+  planUndo,
+  type ImportChange,
+  type ImportHead,
+  type ImportSnapshot,
+} from './importUndo';
 import { firstLocale, storageName } from './webSession';
 
 const drafts = 'drafts';
 const settings = 'preferences';
 const attachments = 'attachments';
 const byProduct = 'attachment-links';
+const importHead = 'last-import';
+const importOriginals = 'pre-import-drafts';
+// Product IDs are UUIDs. One reserved link owns the previous attachment versions.
+const importLinks = '@pre-import-files';
 type SavedDraft = Omit<Draft, 'files'> & {
   files: (Omit<FilePart, 'data'> & { data?: string })[];
 };
@@ -73,16 +84,18 @@ export function compareSavedDrafts(a: Draft, b: Draft) {
   return (a.sourceRow?.row ?? 0) - (b.sourceRow?.row ?? 0);
 }
 
-export async function recover(): Promise<[Draft[], Preferences]> {
+export async function recover(): Promise<[Draft[], Preferences, ImportSnapshot?]> {
   const db = await open();
   const tx = db.transaction([drafts, settings, attachments], 'readonly');
-  const [list, parts, prefs] = await Promise.all([
+  const [list, parts, prefs, head, originals] = await Promise.all([
     read<SavedDraft[]>(tx.objectStore(drafts).getAll()),
     read<Pick<FilePart, 'sha256' | 'data'>[]>(tx.objectStore(attachments).getAll()),
     read<Preferences>(tx.objectStore(settings).get('current')),
+    read<ImportHead | undefined>(tx.objectStore(settings).get(importHead)),
+    read<SavedDraft[] | undefined>(tx.objectStore(settings).get(importOriginals)),
   ]);
   const bytes = new Map(parts.map((part) => [part.sha256, part.data]));
-  const products = list.map((draft) => ({
+  const unpack = (draft: SavedDraft): Draft => ({
     ...draft,
     files: draft.files.map((file) => {
       // v1 and v2 keep bytes inline until the draft is next saved.
@@ -90,8 +103,19 @@ export async function recover(): Promise<[Draft[], Preferences]> {
       if (data === undefined) throw new Error('Missing a saved attachment. Restore a backup.');
       return { ...file, data };
     }),
-  }));
-  return [products.sort(compareSavedDrafts), prefs ?? { ...defaults, locale: firstLocale() }];
+  });
+  const products = list.map(unpack).sort(compareSavedDrafts);
+  const preferences = prefs ?? { ...defaults, locale: firstLocale() };
+  if (
+    head &&
+    originals &&
+    originals.every((item) => item.files.every((part) => bytes.has(part.sha256)))
+  ) {
+    const snapshot = { ...head, before: originals.map(unpack) };
+    // A previous client may already have changed one of the imported revisions.
+    if (planUndo(snapshot, products)) return [products, preferences, snapshot];
+  }
+  return [products, preferences];
 }
 
 // A second tab may have reserved this revision while the designer was open.
@@ -139,6 +163,7 @@ type Write = {
   prefs?: Preferences;
   previous?: Preferences;
   expectedRev?: number;
+  sheet?: ImportChange;
 };
 
 export function mergePreferences(
@@ -180,7 +205,7 @@ export function createWriteQueue(write = persist) {
     settled: () => tail,
     hasConflict: (id?: string) => (id ? conflicts.has(id) : conflicts.size > 0),
     enqueue(change: Write) {
-      const single = change.save.length === 1 && !change.remove && !change.prefs;
+      const single = change.save.length === 1 && !change.remove && !change.prefs && !change.sheet;
       if (
         single &&
         pending &&
@@ -216,7 +241,7 @@ export function createWriteQueue(write = persist) {
 
 // Store a shared file once, including across imports. Update references and
 // collect unused files in the same transaction as the revision checks.
-function syncAttachments(tx: IDBTransaction, save: Draft[], remove: Draft[]) {
+function syncAttachments(tx: IDBTransaction, save: Draft[], remove: Draft[], originals?: Draft[]) {
   const preferences = tx.objectStore(settings);
   const store = tx.objectStore(attachments);
   const request = preferences.get(byProduct);
@@ -228,7 +253,9 @@ function syncAttachments(tx: IDBTransaction, save: Draft[], remove: Draft[]) {
       if (links.delete(draft.id)) changed = true;
     }
     const added = new Set<string>();
-    for (const draft of save) {
+    const owners: Pick<Draft, 'id' | 'files'>[] = [...save];
+    if (originals) owners.push({ id: importLinks, files: originals.flatMap((d) => d.files) });
+    for (const draft of owners) {
       const current = links.get(draft.id) ?? [];
       const next = Array.from(new Set(draft.files.map((part) => part.sha256)));
       if (current.length === next.length && next.every((id, i) => current[i] === id)) continue;
@@ -248,7 +275,52 @@ function syncAttachments(tx: IDBTransaction, save: Draft[], remove: Draft[]) {
   };
 }
 
-async function persist({ save, remove = [], prefs, previous, expectedRev }: Write) {
+function compact(draft: Draft): SavedDraft {
+  return {
+    ...draft,
+    files: draft.files.map(({ path, media, role, size, sha256 }) => ({
+      path,
+      media,
+      role,
+      size,
+      sha256,
+    })),
+  };
+}
+
+// A second import supersedes the first, even when it touches unrelated products.
+// Undo must consume its own token in the same transaction as the revision checks.
+function updateImport(
+  tx: IDBTransaction,
+  save: Draft[],
+  remove: Draft[],
+  sheet: ImportChange | undefined,
+  expired: () => void
+) {
+  const store = tx.objectStore(settings);
+  const request = store.get(importHead);
+  request.onsuccess = () => {
+    const previous: ImportHead | undefined = request.result;
+    if (sheet && 'consume' in sheet && previous?.token !== sheet.consume) {
+      expired();
+      return;
+    }
+    let originals: Draft[] | undefined;
+    if (sheet && 'record' in sheet) {
+      const { before, ...head } = sheet.record;
+      store.put(head, importHead);
+      store.put(before.map(compact), importOriginals);
+      originals = before;
+    } else if (sheet || (previous && affectsImport(previous, [...save, ...remove]))) {
+      store.delete(importHead);
+      store.delete(importOriginals);
+      originals = [];
+    }
+    syncAttachments(tx, save, remove, originals);
+  };
+}
+
+async function persist({ save, remove = [], prefs, previous, expectedRev, sheet }: Write) {
   const db = await open();
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction([drafts, settings, attachments], 'readwrite');
@@ -290,20 +362,17 @@ async function persist({ save, remove = [], prefs, previous, expectedRev }: Writ
           return;
         }
         if (drop) storage.delete(d.id);
-        else
-          storage.put({
-            ...d,
-            files: d.files.map(({ path, media, role, size, sha256 }) => ({
-              path,
-              media,
-              role,
-              size,
-              sha256,
-            })),
-          } satisfies SavedDraft);
+        else storage.put(compact(d));
       };
     }
-    if (save.length || remove.length) syncAttachments(tx, save, remove);
+    if (sheet || save.length || remove.length) {
+      updateImport(tx, save, remove, sheet, () => {
+        conflict = new PreferenceConflict(
+          'The last spreadsheet import changed. Reload the workspace.'
+        );
+        tx.abort();
+      });
+    }
     save.forEach((d) => edit(d, false));
     remove.forEach((d) => edit(d, true));
   });

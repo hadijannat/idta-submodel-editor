@@ -75,6 +75,34 @@ def spreadsheet(mixed=False):
     return sheet, expected
 
 
+def update_sheets() -> list[dict]:
+    first, second, third = products()[:3]
+    changed = {
+        **first,
+        "postal_code": "00999",
+        "manufacturer_en": "Alternate pump works",
+    }
+    result = []
+    for name, rows in (
+        ("original.csv", [first]),
+        ("changed.csv", [changed, second]),
+        ("another.csv", [third]),
+    ):
+        text = io.StringIO()
+        writer = csv.DictWriter(text, fieldnames=list(first))
+        writer.writeheader()
+        writer.writerows(rows)
+        result.append(
+            {
+                "name": name,
+                "contents": base64.b64encode(
+                    text.getvalue().encode("utf-8-sig")
+                ).decode(),
+            }
+        )
+    return result
+
+
 def exercise(image: str, verifier: Path):
     current = image_id(image)
     cases = [spreadsheet(), spreadsheet(mixed=True)]
@@ -86,7 +114,11 @@ def exercise(image: str, verifier: Path):
     }
     with Lab() as lab:
         lab.start_web(current)
-        request = dict(lab_config(lab), sheets=[sheet for sheet, _ in cases])
+        request = dict(
+            lab_config(lab),
+            sheets=[sheet for sheet, _ in cases],
+            updateSheets=update_sheets(),
+        )
         result = subprocess.run(
             ["node", str(FRONTEND / "scripts/catalogue-studio-web.mjs")],
             cwd=ROOT,

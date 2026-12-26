@@ -1,3 +1,4 @@
+import type { ImportHead } from './importUndo';
 import { can } from './webSession';
 import { useContext } from 'react';
 import { standalone } from './runtime';
@@ -19,6 +20,8 @@ interface Props extends ProductListProps {
   onBuyer: () => void;
   onDesign: () => void;
   onInspect: () => void;
+  lastImport?: ImportHead;
+  onUndoImport: () => void;
 }
 
 export default function Home({
@@ -35,6 +38,8 @@ export default function Home({
   onInspect,
   onBatch,
   onDelete,
+  lastImport,
+  onUndoImport,
 }: Props) {
   const t = useText();
   const locale = useContext(Language);
@@ -112,6 +117,19 @@ export default function Home({
           </button>
         </div>
       </div>
+      {lastImport && (
+        <div className="lastImport row gap-sm wrap spread">
+          <div className="importSource">
+            <strong>
+              {t('Imported rows', 'Importierte Zeilen')} · {lastImport.rows.length}
+            </strong>
+            <span> {lastImport.source}</span>
+          </div>
+          <button className="button light" onClick={dialogTrigger(onUndoImport)}>
+            {t('Undo last import…', 'Letzten Import rückgängig machen…')}
+          </button>
+        </div>
+      )}
       {!drafts.length ? (
         <>
           <div className="startGrid">
