@@ -76,3 +76,57 @@ sustained use, supplies the evidence for higher readiness levels. Assess each
 deployment and integration separately. Follow the [operating trial plan](08-dataspace-qualification.md)
 for the integrated dataspace workflow. Do not extrapolate its results from a
 self-hosted file handoff or add up test counts to assign a TRL.
+
+## A2 · Reproduce the laboratory matrix
+
+From the repository root with backend and build dependencies installed, choose
+fresh output directories outside the source tree. Use the reviewed
+`basyx-java-explicit-order` writer profile consistently. These examples use
+three synthetic v2 orders, with separate expected values for technical data.
+
+```sh
+work=$(mktemp -d)
+export PYTHONPATH=backend
+python -m pytest -q backend/tests/test_studio_pilot.py
+python -m tests.studio_pilot "$work/pilot"
+python -m tests.studio_battery "$work/battery"
+python -m build --outdir "$work/dist"
+python -m venv "$work/buyer"
+"$work/buyer/bin/python" -m pip install "$work"/dist/idta_smt-*.whl
+"$work/buyer/bin/python" -m pip check
+python backend/scripts/check_installed_verifier.py "$work/buyer" "$work/battery" --pilot "$work/pilot"
+```
+
+Install the [pinned Java receiver](../reference/benchmarks-interoperability.md#repeat-the-local-basyx-check)
+on an isolated local Docker engine first. Each test opens its own temporary
+receiver on loopback and removes that container afterwards.
+
+```sh
+STUDIO_TEST_LOCAL_BASYX=1 STUDIO_TEST_PILOT=1 PYTHONPATH=backend python -m pytest -q -s backend/tests/qualify_basyx.py -k test_pilot
+```
+
+| Cases | What they exercise |
+|---|---|
+| P01–P04 | Digital Nameplate with address, serial, marking and embedded SVG |
+| P05–P08 | Technical Data with product identifier, classification, test image and separately agreed 6 bar |
+| P09–P12 | Handover Documentation with document identifier, language, revision and attached PDF |
+| N01–N03 | A different valid enclosed order, a reserved product identifier, a missing attachment |
+| N04–N06 | Wrong guide patch, substituted unit and required reader unavailable, then restored |
+
+Each group of four covers required and expanded fields in JSON, then XML.
+Expanded cases include optional fields and repeated entries. Both profiles use
+buyer-required fields even where the template makes them optional. Each case
+restores a draft, edits a business value, delivers the reviewed bytes, reopens
+the ZIP and inspects it against the separately retained request. Run all six
+negative cases in both encodings. A supplier-specified unit needs the
+[separate buyer quantity comparison](../reference/offline-inspection.md#additional-check-for-agreed-quantities).
+The controls include a generic inspection that passes a wrong unit before the
+quantity agreement rejects it.
+
+On 26 December 2026 the stock BaSyx Java 26.04 image returned 400 of 412
+records exactly as supplied. No package was raw-exact. Its file paths changed
+and some named XML children returned in a different order. The existing
+read-back procedure verified 16 files, recovered all 412 records and rebuilt
+all twelve packages with their original SHA-256 values. Their digests matched
+the separately installed verifier. Retain the raw counts and re-run this check
+on every receiver upgrade. The buyer must approve any permitted recovery.

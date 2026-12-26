@@ -20,6 +20,56 @@ On Windows the executables are under `verifier\Scripts`. The equivalent module c
 
 The JSON follows `inspection.schema.json` in the installed package. The report can contain private terms, product identifiers and file paths. Store it privately. It is unsigned. It cannot authenticate the supplier, establish regulatory compliance or demonstrate that another system accepted the product.
 
+## Additional check for agreed quantities
+
+A v2 field rule can check an article number while leaving supplier-defined
+engineering units open. For a quantity agreed separately, have the buyer keep
+an extra JSON file with the exact request digest, asset, submodel, property
+semantic identifier, decimal string and unit reference. Create this record from
+approved terms before seeing the delivery. Keep it with the original request.
+
+```json
+{
+  "quantityAgreement": 1,
+  "requestSha256": "e949946b1487ce6cc41ce0d913284e7659da65029cb7ca5e8e2ba1343b74792a",
+  "globalAssetId": "urn:example:asset:p402:p08",
+  "quantities": [
+    {
+      "submodelId": "urn:example:submodel:p402:p08",
+      "semanticId": "urn:example:p402:nominal-pressure",
+      "value": "6",
+      "unitId": "http://qudt.org/vocab/unit/BAR"
+    }
+  ]
+}
+```
+
+This example matches the synthetic P08 request. For other orders use the
+SHA-256 of the buyer's original bytes, including any final newline. Run both
+checks and require both exit codes to be zero.
+
+```sh
+idta-smt inspect original.json delivery.zip
+idta-smt check-quantities original.json delivery.zip agreement.json
+```
+
+The second command requires an inspected single-product AASX delivery, a
+matching request and a passing independent reader. Each listed property must
+occur exactly once in the specified submodel, with one external semantic
+reference and the agreed unit as its only supplemental reference. Only
+`xs:decimal` properties without a value identifier are supported. The comparison
+is deliberately literal. For example, `6.0` differs from `6`. There is no
+conversion, tolerance or dictionary lookup. This is a limited bilateral
+convention for selected quantities. It does not interpret other unit conventions
+or check unlisted measurements. Review other requirements separately.
+
+The agreement has a 64 KiB limit and allows up to 128 distinct pairs of
+submodel and semantic IDs. The separate `quantityCheck` result returns
+`passed`, input and product digests, the number expected and a list of failures
+with a zero-based index where applicable. Exit 1 means a failed check. Exit 2
+means refusal, including a different original request. A successful generic
+`inspect` alone cannot establish that the separately agreed quantities match.
+
 ## Python API
 
 ```python

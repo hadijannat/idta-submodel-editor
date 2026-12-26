@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Compare a clean verifier installation to the HTTP API on the battery fixtures."""
+"""Compare a clean verifier installation to the HTTP API on the battery and pilot fixtures."""
 
 from __future__ import annotations
 
@@ -59,6 +59,11 @@ def main() -> None:
     parser.add_argument(
         "examples", nargs="+", type=Path, help="directories from tests.studio_battery"
     )
+    parser.add_argument(
+        "--pilot",
+        type=Path,
+        help="directory containing all twelve tests.studio_pilot outputs",
+    )
     args = parser.parse_args()
     binaries = args.environment.resolve() / ("Scripts" if os.name == "nt" else "bin")
     python = binaries / ("python.exe" if os.name == "nt" else "python")
@@ -82,8 +87,12 @@ def main() -> None:
         schema = run(python, "-I", "-c", PROBE)
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
-        for group in args.examples:
-            for slug in ("aas-3.1-json", "aas-3.1-xml", "aas-3.0-json"):
+        battery = ("aas-3.1-json", "aas-3.1-xml", "aas-3.0-json")
+        groups = [(directory, battery) for directory in args.examples]
+        if args.pilot:
+            groups.append((args.pilot, tuple(f"P{i:02}" for i in range(1, 13))))
+        for group, slugs in groups:
+            for slug in slugs:
                 order = (group / f"{slug}.request.json").read_bytes()
                 archive = group / f"{slug}.buyer.zip"
                 original = folder / "original.json"
@@ -139,12 +148,48 @@ def main() -> None:
                     == hashlib.sha256((group / f"{slug}.aasx").read_bytes()).hexdigest()
                 )
 
+                if group == args.pilot and slug in {"P05", "P06", "P07", "P08"}:
+                    terms = (group / f"{slug}.quantities.json").resolve()
+
+                    def quantities(path: Path, expected: int) -> dict:
+                        return run(
+                            command,
+                            "check-quantities",
+                            original,
+                            archive.resolve(),
+                            path,
+                            expect=expected,
+                        )
+
+                    verified = quantities(terms, 0)
+                    assert (
+                        verified["passed"]
+                        and verified["productSha256"] == wrapped["sha256"]
+                    )
+                    assert (
+                        verified["agreementSha256"]
+                        == hashlib.sha256(terms.read_bytes()).hexdigest()
+                    )
+                    different = json.loads(terms.read_bytes())
+                    different["quantities"][0]["unitId"] = (
+                        "http://qudt.org/vocab/unit/PA"
+                    )
+                    wrong = folder / "wrong-unit.json"
+                    wrong.write_text(json.dumps(different))
+                    refused = quantities(wrong, 1)
+                    assert not refused["passed"]
+                    assert refused["failures"] == [
+                        {"index": 0, "reason": "unit-mismatch"}
+                    ]
+
                 changed = json.loads(order)
                 changed["guides"][-1]["rules"][0]["values"] = ["urn:example:dpp:other"]
                 original.write_text(json.dumps(changed))
                 assert compare(archive, 1)["requestMatch"] == "different"
                 incompatible = json.loads(order)
-                incompatible["require"].append("definitions")
+                incompatible["require"].append(
+                    "unknown-term" if group == args.pilot else "definitions"
+                )
                 original.write_text(json.dumps(incompatible))
                 assert compare(archive, 2)["code"] == "invalid-input"
                 original.write_bytes(order)

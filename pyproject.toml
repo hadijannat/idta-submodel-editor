@@ -50,6 +50,7 @@ only-include = [
   "backend/app/services/studio/plant.py",
   "backend/app/services/studio/product_checks.py",
   "backend/app/services/studio/published.py",
+  "backend/app/services/studio/quantities.py",
   "backend/app/services/studio/reader.py",
   "backend/app/services/studio/received.py",
   "backend/app/services/studio/releases.py",

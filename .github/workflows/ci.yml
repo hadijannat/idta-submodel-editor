@@ -578,8 +578,10 @@ jobs:
           python -m venv "$RUNNER_TEMP/inspection-env"
           "$RUNNER_TEMP/inspection-env/bin/python" -m pip install "$RUNNER_TEMP"/inspection-dist/idta_smt-*.whl
           "$RUNNER_TEMP/inspection-env/bin/python" -m pip check
+          PYTHONPATH=backend python -m tests.studio_pilot "$RUNNER_TEMP/phase-a"
           PYTHONPATH=backend python backend/scripts/check_installed_verifier.py \
-            "$RUNNER_TEMP/inspection-env" "$RUNNER_TEMP/battery-example"
+            "$RUNNER_TEMP/inspection-env" "$RUNNER_TEMP/battery-example" \
+            --pilot "$RUNNER_TEMP/phase-a"
 
   e2e-smoke:
     needs: [frontend-build, backend]

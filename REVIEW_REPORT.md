@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Phase A · Buyer quantities and receipt matrix · 2026-12-26
+
+**P1 · An agreed unit can change outside a generic request.** With an otherwise valid P-402 package, changing bar to pascal at the same decimal value passed generic inspection. A buyer can now require the additional `check-quantities` command with an independently held agreement. It checks the original request digest, identity, exact decimal string, semantic reference and sole unit reference after a successful inspection and independent read. Existing requests and the inspection report schema are unchanged. Where quantities matter, both checks remain necessary.
+
+The 26 matrix and boundary tests passed, including wrong original, reserved ID, missing file, old patch, changed unit and unavailable reader in both encodings. The 322 verifier and dependency-boundary tests passed. A clean wheel verified 12 pilot and three battery cases. Twelve isolated BaSyx Java 26.04 imports returned 400 of 412 records unchanged. Verified recovery rebuilt every input byte for byte, including 16 attachments in total. These synthetic checks do not qualify an external buyer.
+
 ### Phase A · Catalogue reproducibility · 2026-12-26
 
 **P2 · Stale handoff evidence.** Regenerating `backend/app/services/studio/resources/idta-catalogue.json` against IDTA commit `e629f8ecfa05253b0e3b3e9aa1e2307404855bdd` changed checks on 35 of 235 records. On the newest 75 published patches the synthetic buyer ZIP count moved from 19 to 22. The regenerated reference and README report the new results. No check was relaxed. The CI conformance job replays the pinned Git objects and compares the complete output and guide reference.

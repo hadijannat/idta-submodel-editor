@@ -16,6 +16,7 @@ from app.services.studio.delivery import review
 from scripts import studio_interop as interop
 from scripts import studio_readback as rb
 
+from . import studio_pilot
 from .studio_battery import build, order_bytes
 from .test_studio_published import GUIDES, product
 
@@ -174,3 +175,15 @@ def test_guide(java, code, fmt):
         body["buyer"]["require"] = ["reader"]
     data = _delivered(body)
     _check(java, data, json.dumps(body["buyer"]).encode(), raw_false=False)
+
+@pytest.mark.skipif(
+    os.environ.get("STUDIO_TEST_PILOT") != "1",
+    reason="set STUDIO_TEST_PILOT=1 for the Phase A matrix",
+)
+@pytest.mark.parametrize("case", studio_pilot.CASES, ids=lambda c: c.name)
+def test_pilot(java, case):
+    body = studio_pilot.build(case)
+    package = _delivered(body)
+    report = _check(java, package, case.original(), raw_false=False)
+    assert report["verifiedFiles"] == len(body["files"])
+    print(json.dumps({"case": case.name, "image": IMAGE, **report}, sort_keys=True))
