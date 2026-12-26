@@ -233,6 +233,75 @@ counts, refusals, errors and digest differences. An interrupted run remains
 incomplete. The lab measures one web container, one local network and synthetic
 data. Re-run the agreed workload at the buyer site on a verified release.
 
+## Recover restricted request records
+
+The web process emits one `studio.request` event per API or operations
+request. The site owns the collector, transport, storage and retention.
+Use the following drill on a private host separate from the primary collector.
+Agree on the interval, routes, clock source and incident time with the operator.
+Retain two independent streams for the same traffic, including refusals.
+
+1. Export newline-delimited UTF-8 JSON from the **backup** of the application
+   event store. Each line contains exactly `event`, `request`, `time`, `method`,
+   `route`, `status`, `actor` and `milliseconds`. Strip the collector envelope.
+   Keep the route template, including placeholders. Never include a URL,
+   query string, token, body or username.
+2. Independently export the **gateway or client** observations. Each line
+   contains only `request` (the `X-Request-ID` response header), `time` (response
+   Unix seconds), `method`, `route` and `status`. Use the same route templates and
+   the same handling of unknown methods and routes. A response without a
+   request ID is a discrepancy. Keep it in the incident record and investigate.
+   Do not generate this second export from the first.
+3. At capture time, retain SHA-256 digests of both exact exports and the
+   interval boundaries in a separately protected record. Verify its issuer
+   and access controls before using it. Recover both exports using the site's
+   backup process. Keep the primary store offline for the drill.
+4. Fill the variables below from the protected record. Use a fresh output
+   name inside an access-controlled directory on an encrypted filesystem
+   with hard links. The program uses only the Python standard library.
+
+```sh
+umask 077
+python deploy/studio/qa/recover_audit.py \
+  --events "$private/events.jsonl" --events-sha256 "$events_digest" \
+  --witness "$private/gateway.jsonl" --witness-sha256 "$gateway_digest" \
+  --incident "$cutoff_epoch_seconds" --max-age 900 \
+  --output "$private/recovered.sqlite"
+```
+
+The program requires a unique, matching request ID on both sides. It compares
+the method, route and status and permits at most 30 seconds between completion
+observations. It rejects records after the cutoff, changed bytes, unknown
+fields, incomplete lines and a stale last observation. Before exposing the
+index it reopens it and runs SQLite's integrity check. A successful report
+contains aggregate counts and timestamps. Keep the index private. To find an
+incident, look up the request ID in the `requests` table with a parameterised
+query. Apply the approved deletion schedule to every copy.
+
+A quiet service may fail the freshness check. Include an agreed, authenticated
+monitor probe in the interval so the last observation is meaningful. Confirm
+coverage at both ends of the interval independently. A matching pair of
+incomplete exports cannot reveal an omission shared by both sources. Measure
+the full outage from loss of service through retrieval and verification.
+Record missing events, the newest recoverable point and any recovery gaps for
+the identity service, configuration, customer backups and log store separately.
+The script times only the local rebuild. Its freshness check alone cannot
+establish an operational recovery point.
+
+### How the disposable trial checks recovery
+
+The upgrade rehearsal compares Chromium response IDs with the Studio event
+stream before the update, on the candidate and after rollback. The service
+trial separately saves only review events and browser observations in private
+temporary files. It copies new records to a second directory every ten waves
+and at shutdown, flushes both files and closes the primary journal. It removes
+that primary directory before rebuilding into an empty directory. The report
+checks every response and the per-account counts. An incomplete collector,
+a checkpoint gap above 15 minutes or a verification time above four hours
+cannot pass. Raw request IDs and pseudonyms are excluded from the retained
+samples and reports. The process uses one host and controlled shutdown.
+Test abrupt host loss and independent backups separately at the site.
+
 ## Test a local cluster and recover the service
 
 Use the preceding browser setup with an isolated local Docker engine,

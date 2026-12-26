@@ -51,6 +51,7 @@ async function review({ page, credentials }, sample) {
       const at = performance.timeOrigin + start;
       const millis = () => Math.round((performance.now() - start) * 10) / 10;
       let status = 0;
+      let request;
       let ms;
       let verified = false;
       try {
@@ -66,6 +67,7 @@ async function review({ page, credentials }, sample) {
         const bytes = await result.arrayBuffer();
         ms = millis();
         status = result.status;
+        request = result.headers.get('x-request-id');
         if (status === 200) {
           const report = JSON.parse(new TextDecoder().decode(bytes));
           const data = Uint8Array.from(atob(report.data), (c) => c.charCodeAt(0));
@@ -85,7 +87,7 @@ async function review({ page, credentials }, sample) {
       } catch {
         // An unreadable HTTP 200 counts as a failed integrity check.
       }
-      return { case: sample.id, at: Math.round(at), ms: ms ?? millis(), status, verified };
+      return { case: sample.id, at: Math.round(at), ms: ms ?? millis(), status, verified, request };
     },
     { credentials, sample }
   );

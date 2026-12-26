@@ -4,15 +4,18 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import selectors
 import subprocess
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 from lab import KEYCLOAK, Lab, docker, require_local
+from recover_audit import decode, restore
 
 ROOT = Path(__file__).resolve().parents[3]
 FRONTEND = ROOT / "frontend"
@@ -59,9 +62,11 @@ def browser(
     language="en",
     keyboard_viewport: dict | None = None,
     appearance="normal",
+    witness=None,
 ) -> dict:
     request = dict(
         lab_config(lab),
+        auditWitness=witness is not None,
         axe=str(AXE),
         capture=not replay and keyboard_viewport is None,
         keys=keyboard_viewport is not None,
@@ -98,10 +103,13 @@ def browser(
             ]
             step = steps[-1] if steps else "Browser start"
             raise RuntimeError(f"{step} failed. Inspect the local synthetic run.")
-    return json.loads(output)
+    proof = json.loads(output)
+    if witness is not None:
+        witness.extend(proof.pop("witness"))
+    return proof
 
 
-def audit(lab: Lab) -> dict:
+def audit(lab: Lab, witness=None) -> dict:
     process = subprocess.run(
         ["docker", "logs", lab.web],
         check=True,
@@ -109,10 +117,10 @@ def audit(lab: Lab) -> dict:
         text=True,
         timeout=30,
     )
-    return check_audit(lab, process.stdout + "\n" + process.stderr)
+    return check_audit(lab, process.stdout + "\n" + process.stderr, witness)
 
 
-def check_audit(lab: Lab, log: str) -> dict:
+def check_audit(lab: Lab, log: str, witness=None) -> dict:
     """Apply the same redaction and event checks across Docker and Kubernetes."""
     if any(
         fragment in log
@@ -127,31 +135,51 @@ def check_audit(lab: Lab, log: str) -> dict:
         raise RuntimeError("Review log redaction before continuing.")
     records = []
     for line in log.splitlines():
-        if '{"event":"studio.request"' in line:
-            event = json.loads(line[line.index('{"event"') :])
-            if set(event) != {
-                "event",
-                "request",
-                "time",
-                "actor",
-                "route",
-                "method",
-                "status",
-                "milliseconds",
-            }:
-                raise RuntimeError("Unexpected audit fields.")
-            records.append(event)
+        if "studio.request" not in line:
+            continue
+        try:
+            start = line.index('{"event":"studio.request"')
+            records.append(decode((line[start:] + "\n").encode()))
+        except ValueError as exc:
+            raise RuntimeError("Unexpected audit fields.") from exc
     statuses = {
         str(code): sum(e["status"] == code for e in records)
         for code in (200, 401, 403, 500)
     }
     if not statuses["200"] or not statuses["403"] or statuses["500"]:
         raise RuntimeError("Incomplete or failed audit trail.")
-    return {
+    result = {
         "requests": len(records),
         "selectedStatuses": statuses,
         "checkedForTestData": True,
     }
+    if witness is not None:
+        result["recovery"] = reconcile(records, witness)
+    return result
+
+
+def reconcile(events: list, witness: list) -> dict:
+    """Compare every API response, including permission refusals, after a fresh restore."""
+    if len(events) != len(witness):
+        raise RuntimeError(
+            f"Audit count mismatch. Received {len(events)} service records and "
+            f"{len(witness)} browser responses."
+        )
+    with tempfile.TemporaryDirectory() as root:
+        store = Path(root)
+        exports = {}
+        for label, rows in (("events", events), ("witness", witness)):
+            path = store / label
+            data = b"".join(
+                (json.dumps(item, separators=(",", ":")) + "\n").encode()
+                for item in rows
+            )
+            exports[label] = path
+            exports[label + "_sha256"] = hashlib.sha256(data).hexdigest()
+            path.write_bytes(data)
+        return restore(
+            **exports, output=store / "rebuilt.sqlite", incident=int(time.time())
+        )
 
 
 def rehearse(image: str, previous: str | None) -> dict:
@@ -169,31 +197,34 @@ def rehearse(image: str, previous: str | None) -> dict:
     }
     with Lab() as lab:
         lab.start_web(prior)
-        basis = browser(lab)
+        witness = []
+        basis = browser(lab, witness=witness)
         archive = basis.pop("archive")
         result["baseline"] = basis
-        result["baselineAudit"] = audit(lab)
+        result["baselineAudit"] = audit(lab, witness)
         start = time.monotonic()
         lab.stop("web")
         lab.start_web(current)
         result["readySeconds"] = round(time.monotonic() - start, 2)
-        checked = browser(lab, replay=archive, rotate=True)
+        witness = []
+        checked = browser(lab, replay=archive, rotate=True, witness=witness)
         if checked["recovered"]["originalDelivery"] != basis["deliverySha256"]:
             raise RuntimeError("The wrong receipt was inspected.")
         result["candidateRestore"] = checked
-        result["candidate"] = browser(lab)
+        result["candidate"] = browser(lab, witness=witness)
         fresh = result["candidate"].pop("archive")
-        german = browser(lab, language="de")
+        german = browser(lab, language="de", witness=witness)
         german.pop("archive")
         if german["productSha256"] != result["candidate"]["productSha256"]:
             raise RuntimeError("The two language journeys produced different products.")
         result["candidateGerman"] = german
-        result["candidateAudit"] = audit(lab)
+        result["candidateAudit"] = audit(lab, witness)
         start = time.monotonic()
         lab.stop("web")
         lab.start_web(prior)
         result["rollbackReadySeconds"] = round(time.monotonic() - start, 2)
-        restored = browser(lab, replay=fresh)
+        witness = []
+        restored = browser(lab, replay=fresh, witness=witness)
         if (
             restored["recovered"]["originalDelivery"]
             != result["candidate"]["deliverySha256"]
@@ -201,7 +232,7 @@ def rehearse(image: str, previous: str | None) -> dict:
             raise RuntimeError("The rollback did not inspect the candidate delivery.")
         result["rollbackRestore"] = restored
         result["rollbackVerifiedSeconds"] = round(time.monotonic() - start, 2)
-        result["rollbackAudit"] = audit(lab)
+        result["rollbackAudit"] = audit(lab, witness)
     result["finished"] = datetime.now(UTC).isoformat()
     return result
 

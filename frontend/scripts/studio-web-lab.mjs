@@ -36,7 +36,7 @@ export async function press(locator) {
   assert.ok(await locator.evaluate((el) => el === document.activeElement));
   await locator.press('Enter');
 }
-export async function labPage(onError, screenAudit = false) {
+export async function labPage(onError, screenAudit = false, witness) {
   const context = await browser.newContext({
     viewport: cfg.viewport ?? { width: 1440, height: 900 },
     locale: 'en-GB',
@@ -46,6 +46,29 @@ export async function labPage(onError, screenAudit = false) {
   await context.route('**/*', (route) =>
     allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort()
   );
+  if (witness) {
+    // Match only the disposable Studio origin. Do not retain URL parameters,
+    // paths with customer values, identity-provider traffic or request headers.
+    context.on('response', (response) => {
+      const url = new URL(response.url());
+      if (url.origin !== cfg.origin || !/^\/(api|ops)\//.test(url.pathname)) return;
+      const path = url.pathname
+        .replace(/^\/api\/studio\/guides\/[^/]+$/, '/api/studio/guides/{code}')
+        .replace(
+          /^\/api\/studio\/requirements\/fields\/[^/]+$/,
+          '/api/studio/requirements/fields/{code}'
+        );
+      const request = response.headers()['x-request-id'];
+      const method = response.request().method();
+      witness.push({
+        request,
+        time: Math.floor(Date.now() / 1000),
+        method: ['GET', 'POST'].includes(method) ? method : 'other',
+        route: path,
+        status: response.status(),
+      });
+    });
+  }
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   if (screenAudit && cfg.axe) await page.addInitScript({ path: cfg.axe });

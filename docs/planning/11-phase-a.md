@@ -74,6 +74,10 @@ Reopen an exported draft on a clean profile, re-inspect a retained delivery
 against the buyer's original and run the refusal cases. The owner must approve
 resumption. Record the elapsed outage, the newest recoverable record and any loss.
 
+Use the [request recovery drill](../reference/managed-studio.md#recover-restricted-request-records)
+to match the restored event log against independent gateway observations. The
+site must also measure backup retrieval and recovery of the identity service.
+
 ## Path to operational evidence
 
 Lab exercises can establish repeatability. A partner-controlled demonstration in

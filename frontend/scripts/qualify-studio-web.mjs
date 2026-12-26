@@ -17,6 +17,7 @@ const proof = {
   screens: [],
   errors: [],
 };
+if (cfg.auditWitness) proof.witness = [];
 if (cfg.keys) {
   proof.keys = keys;
   proof.appearance = cfg.appearance ?? 'normal';
@@ -110,7 +111,7 @@ async function screen(page, label) {
 }
 
 function newPage() {
-  return labPage((name) => proof.errors.push(name), true);
+  return labPage((name) => proof.errors.push(name), true, proof.witness);
 }
 
 async function login(page, account, mode = 'start') {
@@ -385,10 +386,25 @@ async function inspect(original, zip) {
   await page.context().close();
 }
 
+async function signedInAuthor(page) {
+  // A session response precedes the catalogue load. Closing this context
+  // immediately can discard a response that the server has already audited.
+  const [catalogue, signedIn] = await Promise.all([
+    page.waitForResponse((response) =>
+      response.url().startsWith(cfg.origin + '/api/studio/templates?')
+    ),
+    enterAs(page, 'author'),
+  ]);
+  assert.equal(catalogue.status(), 200);
+  assert.equal(await catalogue.finished(), null);
+  await page.getByRole('heading', { name: 'Products', exact: true }).waitFor();
+  return signedIn;
+}
+
 async function rotate() {
   progress('signing key replacement in the synthetic realm');
   const first = await newPage();
-  const original = await enterAs(first, 'author');
+  const original = await signedInAuthor(first);
   assert.equal(original.reply.status(), 200);
   const old = await original.reply.json();
   await first.context().close();
@@ -396,7 +412,7 @@ async function rotate() {
   const next = await receive();
   assert.equal(next.event, 'identity-ready');
   const second = await newPage();
-  const replacement = await enterAs(second, 'author');
+  const replacement = await signedInAuthor(second);
   assert.equal(replacement.reply.status(), 200);
   assert.equal((await replacement.reply.json()).workspace, old.workspace);
   const previous = await second.evaluate(

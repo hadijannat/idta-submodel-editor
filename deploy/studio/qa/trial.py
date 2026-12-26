@@ -20,6 +20,7 @@ from pathlib import Path
 
 from lab import KEYCLOAK, Lab, docker
 from rehearse import FRONTEND, ROOT, image_id, lab_config
+from trial_audit import audited_trial
 
 HASHES = {
     "one-json": "2ff987490f5787052135debddcaaeaf34c30e048fd4e6bfe882e9891039da0f4",
@@ -201,7 +202,7 @@ def records(stream, timeout=150):
                 yield event
 
 
-def measure(lab, image, plan, samples):
+def measure(lab, image, plan, samples, journal):
     if not lab.web:
         raise RuntimeError("The isolated service is not running.")
     items = cases()
@@ -249,8 +250,16 @@ def measure(lab, image, plan, samples):
             process.stdin.write(json.dumps(request) + "\n")
             process.stdin.close()
             for event in records(process.stdout):
+                private = None
+                if event["type"] == "wave":
+                    private = [row.copy() for row in event["rows"]]
+                    for row in event["rows"]:
+                        row.pop("request", None)
                 events.append(event)
                 print(json.dumps(event, separators=(",", ":")), file=log, flush=True)
+                if private is not None:
+                    # Even a failed collector must leave the redacted timings for diagnosis.
+                    journal.record(private)
                 if event["type"] == "interrupted":
                     print(
                         "Stopped during",
@@ -289,7 +298,9 @@ def main():
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     with Lab(workers=USERS) as lab:
         lab.start_web(image)
-        report = measure(lab, image, args.plan, args.output / "samples.jsonl")
+        report = audited_trial(
+            measure, lab, image, args.plan, args.output / "samples.jsonl", USERS
+        )
     (args.output / "trial.json").write_text(json.dumps(report, indent=2) + "\n")
     print(report["summary"])
     if not report["thresholdsMet"]:
