@@ -171,6 +171,12 @@ export interface UIElementSchema {
   specificAssetIds?: Array<{ name: string; value: string }>;
   statements?: UIElementSchema[];
 
+  /** Only the last key is editable. The template owns the prefix and kind. */
+  referenceTargets?: Partial<Record<'value' | 'first' | 'second', {
+    kind: 'list-index' | 'id-short' | 'fragment';
+    prefix: string[];
+  }>> | null;
+
   // Relationship-specific
   first?: string | null;
   second?: string | null;

@@ -22,6 +22,7 @@ from app.services.occurrences import (
     is_repeatable,
     max_occurrences,
 )
+from app.services.reference_fields import reference_issue
 from app.services.template_constraints import normalize_cardinality
 from app.utils.exact_numbers import MAX_DIGITS, exact_number, is_whole
 from app.utils.xsd_mapping import get_integer_bounds
@@ -483,7 +484,12 @@ def _validate_element(
             )
         elif _is_blank_value(value):
             return
-        elif not _is_valid_reference(value):
+        elif target := (schema_elem.get("referenceTargets") or {}).get("value"):
+            if message := reference_issue(target["kind"], value):
+                errors.append(
+                    ValidationError(field=elem_path, message=message, code="invalid_reference")
+                )
+        elif not isinstance(value, str) or not _is_valid_reference(value):
             errors.append(
                 ValidationError(
                     field=elem_path,
@@ -503,6 +509,15 @@ def _validate_element(
                     code="required_value",
                 )
             )
+
+        for name, value in (("first", first), ("second", second)):
+            target = (schema_elem.get("referenceTargets") or {}).get(name)
+            if target and value and (message := reference_issue(target["kind"], value)):
+                errors.append(
+                    ValidationError(
+                        field=f"{elem_path}.{name}", message=message, code="invalid_reference"
+                    )
+                )
 
         if model_type == "AnnotatedRelationshipElement":
             annotations_schema = schema_elem.get("annotations", []) or []

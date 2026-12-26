@@ -23,6 +23,7 @@ from app.services.format_rules import (
     find_referenced_standards,
 )
 from app.services.occurrences import is_repeatable
+from app.services.reference_fields import reference_targets
 from app.services.submodel_identity import (
     first_shell,
     inspect_shell_links,
@@ -712,9 +713,10 @@ class ParserService:
         }
 
     def _reference_schema(self, element: model.ReferenceElement) -> dict[str, Any]:
-        """Generate schema for ReferenceElement."""
+        """Keep the original path when editing a reference's final key."""
         return {
             "value": self._serialize_reference(element.value),
+            **reference_targets(value=element.value),
         }
 
     def _entity_schema(
@@ -748,6 +750,7 @@ class ParserService:
         return {
             "first": self._serialize_reference(element.first),
             "second": self._serialize_reference(element.second),
+            **reference_targets(first=element.first, second=element.second),
         }
 
     def _annotated_relationship_schema(

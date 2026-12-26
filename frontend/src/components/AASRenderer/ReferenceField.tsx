@@ -36,10 +36,7 @@ function isValidReference(value: string): boolean {
   // IRDI pattern (e.g., 0173-1#01-AFZ615#001)
   const irdiPattern = /^\d{4}-\d#\d{2}-[A-Z]{3}\d{3}#\d{3}$/;
 
-  // ECLASS IRDI pattern (e.g., 0173-1#02-AAO677#002)
-  const eclassPattern = /^\d{4}-\d#\d{2}-[A-Z]{3}\d{3}#\d{3}$/;
-
-  return uriPattern.test(value) || irdiPattern.test(value) || eclassPattern.test(value);
+  return uriPattern.test(value) || irdiPattern.test(value);
 }
 
 /**
@@ -55,6 +52,17 @@ export const ReferenceField: React.FC<ReferenceFieldProps> = ({
   const { control } = useFormContext();
   const { showSemantic: semanticEnabled } = useFormOptions();
   const basePath = path.replace(/\.value$/, '');
+
+  const key = path.endsWith('.first') ? 'first' : path.endsWith('.second') ? 'second' : 'value';
+  const target = schema.referenceTargets?.[key];
+  const kind = target?.kind;
+  const help = kind === 'list-index'
+    ? 'Enter a list position in digits. The first item is 0.'
+    : kind === 'id-short'
+      ? 'Enter the idShort of the target within this model path.'
+      : kind === 'fragment'
+        ? 'Enter the fragment within the referenced file.'
+        : 'Enter a URI/IRI or IRDI to reference another element.';
 
   return (
     <div className="aas-field aas-field-reference">
@@ -75,11 +83,17 @@ export const ReferenceField: React.FC<ReferenceFieldProps> = ({
       <Controller
         name={path}
         control={control}
-        defaultValue={schema.value ?? ''}
+        defaultValue={schema[key] ?? ''}
         rules={{
           required: required ? `${label} is required` : false,
           validate: (value) => {
-            if (value && !isValidReference(value)) {
+            if (!value) return true;
+            if (kind === 'list-index') return /^[0-9]+$/.test(value) || help;
+            if (kind === 'id-short') {
+              return (/^[a-zA-Z][a-zA-Z0-9_-]{0,127}$/.test(value) && !value.endsWith('-')) || help;
+            }
+            if (kind === 'fragment') return value.trim() === value || help;
+            if (!isValidReference(value)) {
               return 'Please enter a valid URI/IRI or IRDI';
             }
             return true;
@@ -91,7 +105,9 @@ export const ReferenceField: React.FC<ReferenceFieldProps> = ({
               {...field}
               id={path}
               type="text"
-              placeholder="e.g., https://example.com/asset or 0173-1#01-ABC123#001"
+              inputMode={kind === 'list-index' ? 'numeric' : 'text'}
+              aria-describedby={`${path}-reference-help`}
+              placeholder={kind === 'list-index' ? '0' : kind ? undefined : 'https://example.com/asset'}
               className={`aas-input ${fieldState.error ? 'aas-input-error' : ''}`}
             />
             {fieldState.error && (
@@ -103,8 +119,9 @@ export const ReferenceField: React.FC<ReferenceFieldProps> = ({
         )}
       />
 
-      <p className="aas-help-text">
-        Enter a URI/IRI or IRDI (e.g., ECLASS identifier) to reference another element.
+      <p className="aas-help-text" id={`${path}-reference-help`}>
+        {help}
+        {target && <><br /><span style={{ overflowWrap: 'anywhere' }}>{target.prefix.join(' → ')}</span></>}
       </p>
 
     </div>

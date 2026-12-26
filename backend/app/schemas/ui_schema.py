@@ -78,6 +78,13 @@ class FormatHintSchema(BaseModel):
     source: str = "description"
 
 
+class ReferenceTargetSchema(BaseModel):
+    """Fixed path preceding an editable reference key."""
+
+    kind: Literal["list-index", "id-short", "fragment"]
+    prefix: list[str]
+
+
 class ElementSchema(BaseModel):
     """
     Schema for a SubmodelElement.
@@ -148,6 +155,8 @@ class ElementSchema(BaseModel):
     constraints: ConstraintSchema | None = None
     unit: str | None = None
     valueId: str | None = None
+
+    referenceTargets: dict[str, ReferenceTargetSchema] | None = None
 
     # Collection-specific fields
     elements: list["ElementSchema"] | None = None

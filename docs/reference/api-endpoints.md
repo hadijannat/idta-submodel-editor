@@ -311,6 +311,19 @@ Review these legacy exports before use. Explicit instance assignment is
 unavailable in template export mode. The preceding rules apply to the
 Classic routes and do not change signed Supplier Studio requests.
 
+### Edit a model reference
+
+For a multi-key reference, `referenceTargets` in the element schema shows
+the prefix and the kind of its last key. The keys `value`, `first` and
+`second` identify the reference field. The form only edits the last key.
+A path into a list needs a zero-based position as text, such as `"0"`.
+This follows [AASd-128](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/referencing.html).
+A named element instead takes its idShort. A file fragment uses its own
+syntax. Validation reads the shape from the source template. A submitted
+hint cannot change the path or its type. Verify that the target still
+exists after reordering rows or removing elements. Syntactic validation
+cannot resolve a reference into an external environment.
+
 ### What an export contains
 
 Exports, hydration, dataspace publication and mapper output all produce a

@@ -465,7 +465,6 @@ class HydratorService:
             pristine = None
             if occurrences:
                 pristine = self._clone_element(element)
-                self._clear_values(pristine)
 
             self._hydrate_single_element(element, value_data)
 
@@ -476,7 +475,7 @@ class HydratorService:
                 occurrence = self._clone_element(pristine)
                 occurrence.id_short = name
                 taken.add(name)
-                self._hydrate_single_element(occurrence, occurrence_data)
+                self._fill_new_copy(occurrence, occurrence_data)
                 ordered.append(occurrence)
                 added = True
 
@@ -706,7 +705,6 @@ class HydratorService:
         if existing_items and len(items_data) > len(existing_items):
             template_item = self._clone_element(existing_items[0])
             self._ensure_list_item_id_short(template_item)
-            self._clear_values(template_item)
 
         for idx, item_data in enumerate(items_data):
             if idx < len(existing_items):
@@ -727,7 +725,10 @@ class HydratorService:
                 if new_item is None:
                     continue
 
-                self._hydrate_single_element(new_item, item_data)
+                if template_item is None:
+                    self._hydrate_single_element(new_item, item_data)
+                else:
+                    self._fill_new_copy(new_item, item_data)
                 self._ensure_list_item_id_short(new_item)
                 element.value.add(new_item)
 
@@ -1110,6 +1111,26 @@ class HydratorService:
             return copy.deepcopy(element)
         finally:
             element.parent = parent
+
+    def _fill_new_copy(self, element: model.SubmodelElement, data: dict[str, Any]) -> None:
+        """Reuse the template key paths on repeated items, never their unedited values.
+
+        The original reference object is only a shape for _build_reference.
+        That method always creates a new object for a submitted value, even
+        when the last key is unchanged. Omitted values remain empty.
+        """
+        reference_shapes = [
+            (child, child.value)
+            for child in iterate_all_elements([element])
+            if isinstance(child, model.ReferenceElement) and child.value is not None
+        ]
+        self._clear_values(element)
+        for child, shape in reference_shapes:
+            child.value = shape
+        self._hydrate_single_element(element, data)
+        for child, shape in reference_shapes:
+            if child.value is shape:
+                child.value = None
 
     def _clear_values(self, element: model.SubmodelElement) -> None:
         """Remove the values of an element and of everything nested in it."""
