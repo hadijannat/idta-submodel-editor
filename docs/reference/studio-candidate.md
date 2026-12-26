@@ -131,6 +131,57 @@ or a mismatch between the source, verifier, notices and image evidence.
 It reads a fixed file set. It neither installs the wheel nor extracts the archive
 into the working tree.
 
+### Trace unresolved scanner entries
+
+Run the following optional check from the same trusted checkout with the same
+inputs. Keep the candidate directory unchanged. Place the report outside the
+signed bundle.
+
+```sh
+WORK=$(mktemp -d)
+python3 deploy/studio/review_notices.py "$BUNDLE" \
+  --version "$VERSION" --commit "$COMMIT" --platform "$PLATFORM" \
+  --signers "$APPROVED_SIGNERS" --identity "$APPROVED_PRINCIPAL" \
+  > "$WORK/notice-evidence.json"
+```
+
+This command repeats the signature and source checks, then maps each scanner
+entry without a licence declaration to evidence from the runtime image. It
+compares the installed notice bytes and their digests with `NOTICES.txt`.
+The report includes line numbers in that file and the exact SPDX package IDs.
+It preserves the original inventory, including distinct records for the same
+component and version.
+
+| Exit | Meaning | Next action |
+| --- | --- | --- |
+| 0 | All selected entries have technical evidence | Submit the evidence for human review |
+| 1 | At least one entry remains unmapped | Locate its source, notice and distribution terms |
+| 2 | Evidence could not be verified | Stop and obtain a consistent signed bundle and review inputs |
+
+A completed technical check leaves `releaseApproved` false. Keep unresolved
+decisions open. The record covers the installed runtime. Inspect other image
+layers, the browser, buyer packages and the source distribution separately.
+
+1. Check the [SPDX declared and concluded fields](https://spdx.github.io/spdx-spec/v2.3/package-information/)
+   independently. A document root groups scanner objects. Check its
+   `DESCRIBES` relationship before treating it as a grouping record.
+2. Follow the [Debian copyright files](https://www.debian.org/doc/debian-policy/ch-docs.html#copyright-information).
+   Several installed packages can use one source package's notices. Keep
+   each binary package and its version in the decision record.
+3. For Python, compare the [installed RECORD hashes and sizes](https://packaging.python.org/en/latest/specifications/recording-installed-packages/#the-record-file)
+   and the [distribution metadata](https://packaging.python.org/en/latest/specifications/core-metadata/#license-expression).
+   Review supplemental SDK notices against their pinned source. A classifier
+   and a wheel licence expression are different forms of evidence.
+4. For libXau, follow the SPDX dependency to the Pillow wheel, confirm the
+   matching component and dependency in the wheel's CycloneDX file and
+   check the library bytes against the installed RECORD. Read the XAU section
+   at the reported line. Review the library separately from the wheel.
+5. The release reviewer records the exact package ID and image digest,
+   supporting text, obligations, remaining actions, decision, name and date.
+   Verify the final distribution against that record before authorising it.
+
+### Install the verified image
+
 After successful verification, load the OCI tar in a clean local container store
 or import it into the site's approved immutable registry. Compare the resulting
 index digest with the verified `indexDigest`. A platform manifest digest is a
