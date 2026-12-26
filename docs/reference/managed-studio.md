@@ -379,6 +379,44 @@ replica distribution, case latency, integrity and recovery. Preserve the
 redacted `samples.jsonl` if a check fails. Starting again creates a new run.
 Adding partial runs together cannot establish uninterrupted service.
 
+#### Recalculate a two-replica report offline
+
+Give the reviewer the original `samples.jsonl` and `trial.json` from a
+completed paired run. Record their SHA-256 digests separately when collecting
+the files. Use the reviewed `deploy/studio/qa/review_trial.py` from this
+revision on Linux or macOS with Python 3.11 or later. No containers, site
+credentials, network access or installed packages are needed for this check.
+
+```bash
+python3 -I -S deploy/studio/qa/review_trial.py \
+  --image "$VERIFIED_IMAGE_ID" --plan burst \
+  --samples "$work/burst/samples.jsonl" --samples-sha256 "$SAMPLES_SHA256" \
+  --report "$work/burst/trial.json" --report-sha256 "$REPORT_SHA256"
+```
+
+Choose the plan independently. Supply the verified local Docker image ID
+(`sha256:` followed by 64 lower-case hex digits). Image tags and index
+digests serve different purposes. Use digests obtained through a trusted
+channel. If both file
+digests are omitted, the command still prints the hashes and reports
+`fileDigestsChecked: false`. Comparing two files from the same untrusted
+source cannot establish authenticity.
+
+| Exit | Result | Meaning |
+|---|---|---|
+| 0 | `consistent` | Redacted observations reproduce the report and meet the lab thresholds. |
+| 1 | `hold` | Calculations agree and a threshold was missed. Preserve the original files. |
+| 2 | `invalid` | Missing evidence, a different workload, inconsistent figures or a file check failed. |
+
+The reviewer checks the four payload pins, profile, sample sequence, sign-in
+rounds, UTC and elapsed time, overlap, per-case percentiles and recovery
+totals. It reads completed paired runs only, with the reviewed Keycloak and
+PostgreSQL versions. Record trace IDs and account mappings only in the
+controlled original exercise. Redacted files cannot re-establish the private
+journal match, prove what ran, or establish site performance. A new workload
+or dependency pin needs its own review. Keep that decision separate from
+operational acceptance.
+
 Use the 50-account run to test twice this proposed peak. Agree the real peak,
 duration and mix with the operator before using either plan for qualification.
 Keep the load driver on an independent host for site measurements. These
