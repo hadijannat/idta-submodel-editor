@@ -9,6 +9,12 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Catalogue continuity under reload · 2026-12-26
+
+IndexedDB returns drafts by primary key. Many imports share a millisecond and therefore appeared in random order after a reload. Imports now use one transaction timestamp. Recovery breaks ties by source digest and numeric row. Later manual changes keep their position ahead of older batches.
+
+The authenticated lab rechecked 100 valid CSV products and a mixed Excel sheet through the browser. The previous image presented a different row order, though all 103 accepted product digests were correct. On the changed image the row order survived both reloads, a cancelled preview left no extra draft, all 206 files matched and each of the five blocked rows had the expected issue. The separate buyer uses the new hash-locked dependency list. This exercise covers the example Buyer A profile and synthetic nameplates. It does not qualify batch migration or undo after import.
+
 ### Phase A · Coordinated Kubernetes version changes · 2026-12-26
 
 The first staged candidate exposed two failures in the component tests. The base and development API moved to the candidate while the optional dataspace initializer, worker and scheduler kept the previous tag. The version command now checks and updates all three image references. The regression changes versions, deliberately leaves each manifest inconsistent and requires the check to fail. Rehearse on an isolated candidate checkout, since the four processes all use matching tags on the default branch.

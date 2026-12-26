@@ -146,10 +146,23 @@ jobs:
       - name: Exercise Keycloak, TLS, roles, key rotation and restored browser drafts
         run: |
           python deploy/studio/qa/rehearse.py --image studio-web:ci --output "$RUNNER_TEMP/studio-web.json"
+      - name: Reopen a 100-row catalogue with a separately installed buyer
+        run: |
+          python -m venv "$RUNNER_TEMP/wheel-builder"
+          "$RUNNER_TEMP/wheel-builder/bin/python" -m pip install --only-binary=:all: --require-hashes -r deploy/studio/build.lock
+          "$RUNNER_TEMP/wheel-builder/bin/python" -m build --no-isolation --wheel --outdir "$RUNNER_TEMP/buyer-dist"
+          python -m venv "$RUNNER_TEMP/buyer"
+          buyer="$RUNNER_TEMP/buyer/bin/python"
+          "$buyer" -m pip install --only-binary=:all: --require-hashes -r deploy/studio/buyer.lock
+          "$buyer" -m pip install --no-deps --no-index "$RUNNER_TEMP"/buyer-dist/idta_smt-*.whl
+          "$buyer" -m pip check
+          python deploy/studio/qa/catalogue.py --image studio-web:ci --buyer-python "$buyer" --output "$RUNNER_TEMP/studio-catalogue.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: managed-studio-rehearsal
-          path: ${{ runner.temp }}/studio-web.json
+          path: |
+            ${{ runner.temp }}/studio-web.json
+            ${{ runner.temp }}/studio-catalogue.json
           if-no-files-found: error
           retention-days: 7
 

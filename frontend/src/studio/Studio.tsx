@@ -216,8 +216,9 @@ function Workspace({ locked }: { locked: boolean }) {
       );
     reserved.current = new Set(items.map((item) => item.id));
     try {
+      const importedAt = Date.now();
       const saved = items.map((d) =>
-        stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'), Date.now())
+        stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'), importedAt)
       );
       const preferences = mapping
         ? { ...prefs, mappings: [...prefs.mappings, mapping] }

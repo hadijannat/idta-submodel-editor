@@ -214,3 +214,36 @@ do not expand the three-guide support matrix. Report all launch delays, sample
 counts, refusals, errors and digest differences. An interrupted run remains
 incomplete. The lab measures one web container, one local network and synthetic
 data. Re-run the agreed workload at the buyer site on a verified release.
+
+## Check large and mixed catalogues
+
+The catalogue check exercises the signed-in author and a separate installation
+of the [offline verifier](offline-inspection.md). Use a test image whose digest
+you have verified and the wheel from the same commit. A fresh buyer environment
+is important because the import check must run against the installed package.
+
+```sh
+python3 -m venv "$work/buyer"
+buyer="$work/buyer/bin/python"
+"$buyer" -m pip install --only-binary=:all: --require-hashes -r deploy/studio/buyer.lock
+"$buyer" -m pip install --no-index --no-deps "$BUNDLE"/idta_smt-*.whl
+"$buyer" -m pip check
+python deploy/studio/qa/catalogue.py --image "$IMAGE" --buyer-python "$buyer" \
+  --output "$work/catalogue.json"
+```
+
+This imports 100 synthetic CSV rows, with Unicode, quoted manufacturer names,
+leading zeroes and two real attachments per product. It cancels a second
+preview, reloads the browser, signs in again and downloads the ZIP. A separate
+buyer process matches every file, language, identifier, serial, link, postal
+code and attachment to the source spreadsheet. The summary records digests,
+row order and elapsed times, with sign-in outside the review time.
+
+An eight-row Excel sheet has three valid products. The check expects refusal
+of a missing serial number, both occurrences of a duplicate asset identifier,
+an unknown asset kind and a missing logo. Every row must appear once in the
+manifest. A blocked row must have an explanation and no associated file.
+This uses the synthetic Buyer A version 1 profile for Digital Nameplate.
+V2 orders, migrations, different templates and other spreadsheet sizes need
+their own results. Cancelling a preview leaves persisted data unchanged.
+It does not undo a completed import.

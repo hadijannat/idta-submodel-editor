@@ -63,6 +63,16 @@ function read<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+// IndexedDB returns records by their random primary key. Keep one spreadsheet
+// transaction together and in source order when its products share a timestamp.
+export function compareSavedDrafts(a: Draft, b: Draft) {
+  if (a.updated !== b.updated) return b.updated - a.updated;
+  const left = a.sourceRow?.sha256 ?? '';
+  const right = b.sourceRow?.sha256 ?? '';
+  if (left !== right) return left < right ? -1 : 1;
+  return (a.sourceRow?.row ?? 0) - (b.sourceRow?.row ?? 0);
+}
+
 export async function recover(): Promise<[Draft[], Preferences]> {
   const db = await open();
   const tx = db.transaction([drafts, settings, attachments], 'readonly');
@@ -81,10 +91,7 @@ export async function recover(): Promise<[Draft[], Preferences]> {
       return { ...file, data };
     }),
   }));
-  return [
-    products.sort((a, b) => b.updated - a.updated),
-    prefs ?? { ...defaults, locale: firstLocale() },
-  ];
+  return [products.sort(compareSavedDrafts), prefs ?? { ...defaults, locale: firstLocale() }];
 }
 
 // A second tab may have reserved this revision while the designer was open.

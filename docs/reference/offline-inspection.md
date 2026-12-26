@@ -90,4 +90,26 @@ python3 -m build --outdir dist
 python3 -m pip wheel --wheel-dir wheelhouse dist/idta_smt-*.whl
 ```
 
+For a private candidate use the dependency hashes from its approved source.
+Keep the verified Studio wheel separate from third-party dependencies. On a
+matching connected workstation, download only binary wheels. The checked-in
+lock was generated from the root project. Its first lines record the exact
+regeneration command. Review any changes before a new build.
+
+```sh
+python3 -m pip download --only-binary=:all: --require-hashes \
+  --dest wheelhouse -r deploy/studio/buyer.lock
+```
+
+On the offline machine, after [verifying the private bundle](studio-candidate.md#4-verify-before-loading),
+work in a new environment. The second command uses the single verified project
+wheel, whose hash is covered by the signed release manifest.
+
+```sh
+verifier/bin/python -m pip install --no-index --no-cache-dir --find-links wheelhouse \
+  --only-binary=:all: --require-hashes -r deploy/studio/buyer.lock
+verifier/bin/python -m pip install --no-index --no-deps "$BUNDLE"/idta_smt-*.whl
+verifier/bin/python -m pip check
+```
+
 Build a wheelhouse on a connected machine matching the intended target. Verify the release and the transferred files under the site's software distribution policy. This package has no public package-index release. Its source is the same inspection code used by the existing Studio imports. The wheel contains the pinned guide resources and their notice, with the six direct dependencies declared in the root `pyproject.toml`. Supplier delivery generation, draft backup, the spreadsheet importer and the HTTP application are outside the distribution.

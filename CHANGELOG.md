@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Spreadsheet imports retain source order after reloading the same catalogue. A browser check reopens a 100-row CSV and a mixed Excel sheet with an independently installed buyer package.
+
 - Pinned the template handoff replay and brought the published result counts back into agreement with the generated records.
 - Updated Pillow to the 13 series across supported builds and refreshed parse5 in the frontend test lock.
 - The carbon footprint panel reads and writes the chosen footprint in the list. Before, its values for CO2, unit, quantity and publication date were missing in the form and in the export. It no longer applies a result when the list has no footprint
