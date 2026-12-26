@@ -95,11 +95,18 @@ async function loginForm(page, account, mode) {
   await enter.waitFor();
   const [popup] = await Promise.all([page.waitForEvent('popup'), press(enter)]);
   popup.setDefaultTimeout(15000);
+  // Studio opens a blank window before discovery. Give the first response
+  // from a freshly started realm its own deadline, separate from form readiness.
+  const issuer = new URL(cfg.issuer);
+  await popup.waitForURL(
+    (url) => url.origin === issuer.origin && url.pathname.startsWith(issuer.pathname + '/'),
+    { waitUntil: 'commit', timeout: 45_000 }
+  );
   await popup.locator('input[name="password"]').waitFor();
   // The issuer can still move focus while loading its login form. Wait for
   // that document, after the initial blank popup has navigated, before typing.
   await popup.waitForLoadState('load');
-  assert.equal(new URL(popup.url()).origin, new URL(cfg.issuer).origin);
+  assert.equal(new URL(popup.url()).origin, issuer.origin);
   const username = popup.locator('input[name="username"]');
   if (await username.isVisible()) await username.fill(account);
   else assert.equal(mode, 'resume');
@@ -150,12 +157,23 @@ export async function enterAs(page, account, mode = 'start') {
     [cfg.origin + '/api/session', 'session'],
   ]);
   let last = 'start';
+  const stageOf = (event) => {
+    const url = new URL(event.url());
+    return stages.get(url.origin + url.pathname);
+  };
+  const started = (request) => {
+    if (stageOf(request) === 'authorization') last = 'authorization pending';
+  };
+  const failed = (request) => {
+    if (stageOf(request) === 'authorization') last = 'authorization failed';
+  };
   const track = (response) => {
-    const url = new URL(response.url());
-    const stage = stages.get(url.origin + url.pathname);
+    const stage = stageOf(response);
     if (stage) last = stage + ' ' + response.status();
   };
   const context = page.context();
+  context.on('request', started);
+  context.on('requestfailed', failed);
   context.on('response', track);
   try {
     const { password } = await loginForm(page, account, mode);
@@ -172,6 +190,8 @@ export async function enterAs(page, account, mode = 'start') {
     process.stderr.write('Sign-in step ' + last + '\n');
     throw error;
   } finally {
+    context.off('request', started);
+    context.off('requestfailed', failed);
     context.off('response', track);
   }
 }

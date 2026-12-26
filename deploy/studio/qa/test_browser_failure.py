@@ -43,6 +43,23 @@ class BrowserFailureTests(unittest.TestCase):
                     "Browser start failed. Inspect the local synthetic run.",
                 )
 
+    def test_issuer_navigation_has_only_fixed_diagnostics(self):
+        for state in ("pending", "failed", "503"):
+            with self.subTest(state=state):
+                result = rehearse.browser_failure(
+                    "Checking account without a role\n"
+                    "Sign-in step discovery 200\n"
+                    f"Sign-in step authorization {state}\n"
+                    "Sign-in step authorization failed https://issuer/?state=private\n"
+                    "Sign-in step authorization pending?code=private\n"
+                    "Sign-in step session pending\n"
+                )
+                self.assertEqual(
+                    result,
+                    "Checking account without a role failed."
+                    f" Sign-in step authorization {state}. Inspect the local synthetic run.",
+                )
+
     def test_stage_changes_reset_status(self):
         message = rehearse.browser_failure(
             "Checking account without a role\nSign-in step submit\n"
