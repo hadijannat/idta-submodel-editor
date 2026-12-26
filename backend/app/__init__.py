@@ -14,4 +14,4 @@ Architecture:
 
 # Written from the repository's VERSION file by .github/scripts/release_version.py;
 # CI fails when it differs. Change VERSION, not this line.
-__version__ = "1.0.0"
+__version__ = "1.1.0-rc.2"

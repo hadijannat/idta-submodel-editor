@@ -50,6 +50,6 @@ configMapGenerator:
 
 images:
   - name: registry.example.com/submodel-editor-backend
-    newTag: "1.0.0"
+    newTag: "1.1.0-rc.2"
   - name: registry.example.com/submodel-editor-frontend
-    newTag: "1.0.0"
+    newTag: "1.1.0-rc.2"
