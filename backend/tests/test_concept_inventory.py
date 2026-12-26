@@ -8,14 +8,14 @@ from zipfile import ZipFile
 
 import pytest
 from aas_core3_1 import jsonization, xmlization
-from fastapi.testclient import TestClient
-
 from app.dependencies import get_fetcher
 from app.main import app
 from app.services.hydrator import HydratorService
 from app.services.parser import ParserService
 from app.services.validation import validate_form_data
 from app.utils.concept_inventory import digest
+from fastapi.testclient import TestClient
+
 from tests.test_aasx_reader_templates import _package
 
 

@@ -2,7 +2,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SubmodelFormData } from '../types/aas-elements';
-import { ConceptReview, reviewedDefinitions } from './ConceptReview';
+import { reviewedDefinitions } from '../utils/reviewedDefinitions';
+import { ConceptReview } from './ConceptReview';
 
 const key = 'b'.repeat(64);
 const choices = [{
