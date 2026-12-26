@@ -1,5 +1,5 @@
 # Build with the repository root as the context.
-FROM node:26-alpine@sha256:e71ac5e964b9201072425d59d2e876359efa25dc96bb1768cb73295728d6e4ea AS web
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
 WORKDIR /work
 COPY frontend/package*.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
@@ -7,14 +7,14 @@ COPY frontend/ ./
 ENV VITE_STUDIO_WEB=1
 RUN npm run build && find dist -type f -name '*.map' -delete
 
-FROM python:3.14-slim@sha256:5b3879b6f3cb77e712644d50262d05a7c146b7312d784a18eff7ff5462e77033 AS dependencies
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS dependencies
 COPY deploy/studio/requirements.lock /tmp/requirements.lock
 RUN python -m venv --without-pip /opt/web \
     && python -m pip --python /opt/web install --no-cache-dir --disable-pip-version-check \
        --only-binary=:all: --require-hashes -r /tmp/requirements.lock \
     && python -m pip --python /opt/web check
 
-FROM python:3.14-slim@sha256:5b3879b6f3cb77e712644d50262d05a7c146b7312d784a18eff7ff5462e77033
+FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 ARG REVISION
 LABEL org.opencontainers.image.title="Supplier Studio Web" \
       org.opencontainers.image.source="https://github.com/hadijannat/idta-submodel-editor" \
