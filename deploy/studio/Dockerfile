@@ -20,12 +20,18 @@ LABEL org.opencontainers.image.title="Supplier Studio Web" \
       org.opencontainers.image.source="https://github.com/hadijannat/idta-submodel-editor" \
       org.opencontainers.image.revision=${REVISION} \
       org.opencontainers.image.licenses="MPL-2.0"
+# Packaging stays in the build stage. The service has a read-only filesystem
+# and no use for a global installer, its bootstrap wheel or bundled launchers.
+RUN python -m pip --disable-pip-version-check uninstall -y pip \
+    && python -c "import ensurepip, pathlib, shutil; shutil.rmtree(pathlib.Path(ensurepip.__file__).parent)" \
+    && python -c "import importlib.util as u; assert not u.find_spec('pip') and not u.find_spec('ensurepip')"
 WORKDIR /srv
 ENV PATH="/opt/web/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     ENV=production OIDC_ENABLED=true STUDIO_STATIC_DIR=/srv/studio
 COPY --from=dependencies /opt/web /opt/web
 COPY --from=web /work/dist /srv/studio
 COPY LICENSE.txt VERSION /srv/
+COPY deploy/studio/third-party/basyx-python-sdk/ /srv/third-party/basyx-python-sdk/
 COPY backend/app/config.py backend/app/studio_identity.py backend/app/studio_web.py /srv/app/
 COPY backend/app/routers/studio.py /srv/app/routers/
 COPY backend/app/services/studio /srv/app/services/studio/

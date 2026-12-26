@@ -8,6 +8,7 @@
 !frontend/e2e/helpers/**
 !frontend/public/studio-assets/**
 !deploy/studio/requirements.lock
+!deploy/studio/third-party/basyx-python-sdk/**
 !backend/app/config.py
 !backend/app/studio_*.py
 !backend/app/routers/studio.py

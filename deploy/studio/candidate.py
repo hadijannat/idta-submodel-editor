@@ -19,6 +19,7 @@ import tempfile
 from pathlib import Path
 
 from contents import distribution, notices, runtime_notices, sources, verifier
+from runtime_inventory import reconcile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / ".github/scripts"))
@@ -109,7 +110,7 @@ def inspect_image(
         manifest = blob(key, "manifest")
         evidence = index_evidence("studio", key, version, commit, platform, blob)
         image = None
-        browser_notices = b""
+        materials = None
         for item in manifest["manifests"]:
             link = resolve(item)
             obj = blob(link, "manifest")
@@ -122,9 +123,11 @@ def inspect_image(
                     raise ValueError("OCI config platform mismatch.")
                 if settings["config"]["User"] != "10001:10001":
                     raise ValueError("Unexpected Studio service account.")
-                browser_notices = runtime_notices(oci, obj["layers"], source)
+                materials = runtime_notices(oci, obj["layers"], source)
                 image = link
-        return key, image, evidence, browser_notices
+        if materials is None:
+            raise ValueError("Missing web application image.")
+        return key, image, evidence, materials
 
 
 def _evidence(
@@ -137,7 +140,7 @@ def _evidence(
         folder / f"idta-submodel-editor-{version}-source.tar.gz", ROOT, commit, version
     )
     package = verifier(folder, version, source)
-    index, manifest, assets, browser_notices = inspect_image(
+    index, manifest, assets, (runtime_text, notices_report) = inspect_image(
         folder / f"idta-submodel-editor-studio-{version}.oci.tar",
         version,
         commit,
@@ -147,8 +150,9 @@ def _evidence(
     inventory = json.loads(assets[f"idta-submodel-editor-studio-{version}.spdx.json"])[
         "packages"
     ]
+    review = reconcile(inventory, notices_report, runtime_text)
     record = {
-        "format": 1,
+        "format": 2,
         "product": "Supplier Studio web and offline verifier",
         "version": version,
         "commit": commit,
@@ -158,13 +162,9 @@ def _evidence(
         "verifier": package,
         "runtimeInventory": {
             "spdxPackages": len(inventory),
-            "withoutDeclaredLicence": sorted(
-                [
-                    item["name"]
-                    for item in inventory
-                    if item.get("licenseDeclared") in (None, "NOASSERTION", "NONE")
-                ]
-            ),
+            "installedNotices": notices_report,
+            "reviewPointers": review,
+            "withoutDeclaredLicence": sorted(row["name"] for row in review),
             "scope": "Image inventory. Browser notices are attached separately. Review dependency and distribution terms before shipping.",
         },
         "scope": "Private candidate. Verify approval and signing authority independently before use.",
@@ -173,7 +173,7 @@ def _evidence(
         **assets,
         "NOTICES.txt": notices(source)
         + b"\n--- Deployed browser dependencies ---\n"
-        + browser_notices,
+        + runtime_text,
         "candidate.json": (
             json.dumps(record, sort_keys=True, indent=2) + "\n"
         ).encode(),

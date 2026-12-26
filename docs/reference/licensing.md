@@ -35,6 +35,7 @@ Use the actual commit or release you built. A package version alone can span mul
 | --- | --- |
 | Browser editor and Studio | Open **Licence and source**. Keep the project notice, Inter licence and generated dependency list in `studio-assets/`. For a hosted build, put the source location in the notice before building. |
 | macOS app | Open **Supplier Studio → Acknowledgements**. Supply the matching archive with the app. |
+| Managed Studio candidate | Match the signed [runtime inventory and notices](studio-candidate.md#review-the-runtime-inventory) to the shipped image. Review the offline buyer wheels separately. |
 | Backend container | Check `/app/app/NOTICE.txt`, the source under `/app` and the reference credits under `app/services/studio/resources/`. |
 | PLC4X bridge | Check `META-INF/NOTICE.txt` in the packaged application resources. Supply the matching source with the JAR or image. |
 

@@ -56,16 +56,45 @@ payloads and a SHA256SUMS file to the new directory.
 | SPDX image inventory | It comes from the same image subject as the deployed manifest |
 | BuildKit provenance | Its platform, context, Dockerfile directory and revision match the approved build |
 | Verifier wheel and source distribution | Both match the selected source and resources. The wheel record, entry point and dependency declarations agree. |
-| NOTICES.txt | Includes the project, reference material, font and generated browser dependency notices |
+| NOTICES.txt | Includes project and reference credits, the font and browser dependencies, Python and Debian notices and their common licence files |
 | candidate.json | Records version, commit, image index, runtime manifest, package metadata and inventory exceptions |
 
 The [BuildKit statements](https://docs.docker.com/build/metadata/attestations/attestation-storage/)
 bind the two evidence files to the image manifest. The inventory covers the image.
 The separately installed Python dependencies vary by recipient system. Record and
 review them as a separate wheel set for the target OS, CPU and interpreter.
-Review `runtimeInventory.withoutDeclaredLicence` and the underlying package
-notices. An empty field in a scanner report does not determine licence status.
-The automated check does not decide distribution rights.
+### Review the runtime inventory
+
+For a format 2 candidate, use the verification code in the approved source
+revision. Retain the verifier belonging to each previous revision for rollback.
+The checker reads the OCI layers without starting the container. It compares
+the installed web distributions with the managed lock and compares their
+names and versions and those of the Debian packages with the image SPDX
+records. It checks the Python licence, resolves direct Debian documentation
+links, and looks for package notices. The managed runtime excludes pip and
+its bootstrap copy. A copy can still be present in the lower base layers.
+
+1. Open `runtimeInventory.installedNotices` in `candidate.json`. Look up the
+   distribution under `webDistributions` or `debianPackages`. Each entry gives
+   the installed version and the file headings in `NOTICES.txt`. The SHA-256
+   values identify the original files in the image.
+2. Review every row of `runtimeInventory.reviewPointers`, including entries
+   without links. The original scanner result is preserved. The scanner can
+   produce several records for one library as well as a document root. Check
+   embedded libraries, native components, matching source obligations and all
+   base layers separately. A notice file alone cannot establish release rights.
+3. For the SDK, compare the [upstream files](https://github.com/eclipse-basyx/basyx-python-sdk/tree/5754d62e09f7cfdc993205534d06240e5746a076)
+   with the versioned supplement under `deploy/studio/third-party/`. The
+   2.1.0 wheel omits the original LICENSE and NOTICE. The web image ships both.
+   Supply the same supplement for the offline buyer when using that wheel.
+4. Keep a dated decision per unresolved item. Record the component, version,
+   source, notice path, reviewer, result and follow-up. If a package lacks
+   evidence or required material, hold the delivery until the reviewer resolves it.
+   See the [packaging checklist](licensing.md).
+
+A change to the Python minor version, Debian layout, inventory scanner or
+a lock marker may require a corresponding checker change. Review those changes
+with the image upgrade. Tests use synthetic layers and the pinned SDK files.
 
 ## 3. Sign after review
 

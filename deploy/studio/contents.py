@@ -15,6 +15,8 @@ import zipfile
 from email.parser import BytesParser
 from pathlib import Path
 
+from runtime_inventory import Inventory
+
 LIBRARY = "backend/app/services/studio/"
 SOURCE_FILES = {
     ".gitignore",
@@ -178,10 +180,14 @@ def verifier(folder: Path, version: str, source: dict[str, bytes]) -> dict:
 
 def runtime_notices(
     oci: tarfile.TarFile, layers: list[dict], files: dict[str, bytes]
-) -> bytes:
-    """Compare the deployed Studio source, generated profile marker and frontend notices."""
+) -> tuple[bytes, dict]:
+    """Compare the application source and collect notices from the same layer reads."""
+    inventory = Inventory()
     expected = {
         "srv/VERSION": files["VERSION"],
+        "srv/app/__init__.py": b"",
+        "srv/app/routers/__init__.py": b"",
+        "srv/app/services/__init__.py": b"",
         "srv/LICENSE.txt": files["LICENSE.txt"],
         "srv/studio/.studio-web": b"1",
         **{
@@ -211,11 +217,14 @@ def runtime_notices(
             tarfile.open(fileobj=raw, mode="r|*") as archive,
         ):
             for member in archive:
+                inventory.observe(member, archive)
                 if not member.name.startswith("srv/"):
                     continue
                 if Path(member.name).name.startswith(".wh."):
                     raise ValueError("Unexpected removal from the application layer.")
                 if member.name not in expected and member.name != notice:
+                    if not member.isdir() and member.name.startswith("srv/app/"):
+                        raise ValueError("Untracked application file in the web image.")
                     continue
                 if (
                     member.name in received
@@ -229,4 +238,8 @@ def runtime_notices(
         raise ValueError(
             "Studio files, frontend notices or profile marker do not match."
         )
-    return dependencies
+    record, legal = inventory.report(files)
+    return (
+        dependencies + b"\n--- Installed runtime materials ---\n" + legal,
+        record,
+    )
