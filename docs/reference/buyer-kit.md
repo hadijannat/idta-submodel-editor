@@ -133,3 +133,16 @@ installer. Switch to the new environment only after the results match.
 For rollback, select the previously verified environment and repeat the same
 positive and negative controls. Follow the [hash-checking guidance](https://pip.pypa.io/en/stable/topics/secure-installs/)
 for any change to the build or installation process.
+
+## Investigate a read-back difference
+
+A required read-back that reports a difference blocks delivery. Compare the
+reported path with the original supplier environment. Indices start at zero.
+For example, `environment.conceptDescriptions[1].description[0].text` points
+to the first description of the second concept description in that file,
+even when the second reader returns the definitions in a different order.
+
+The check matches root objects by exact, case-sensitive identifier. A change
+that cannot be traced to one entry in an unordered collection points to the
+collection. Inspect the complete collection in that case. Retain the original
+file and its digest while resolving the difference with the intended receiver.

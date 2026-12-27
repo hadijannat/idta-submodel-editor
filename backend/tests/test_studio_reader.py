@@ -183,12 +183,17 @@ def test_read_back_diagnostic_aligns_descriptions_by_id(root, changed):
 
 
 @pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
-def test_reader_points_to_changed_definition_after_reordering(fmt, monkeypatch):
+@pytest.mark.parametrize("multilingual", [False, True])
+def test_reader_points_to_changed_definition_after_reordering(
+    fmt, multilingual, monkeypatch
+):
     payload = product("02004@2.0.4", fmt)
     payload["buyer"]["require"] = ["reader"]
     entries = payload["environment"]["conceptDescriptions"]
     for row, text in zip(entries[:2], ("Motor", "Rotor")):
         row["description"] = [{"language": "en", "text": text}]
+        if multilingual:
+            row["description"].insert(0, {"language": "fr", "text": "Pièce"})
     original = deepcopy(payload)
     report, artifact = delivery.review(payload, set())
     assert report["ready"] and artifact
@@ -199,16 +204,19 @@ def test_reader_points_to_changed_definition_after_reordering(fmt, monkeypatch):
         definitions = model["conceptDescriptions"]
         definitions.reverse()
         changed = next(item for item in definitions if item["id"] == entries[1]["id"])
-        changed["description"][0]["text"] = "Bearing"
+        changed["description"].reverse()
+        target = next(row for row in changed["description"] if row["language"] == "en")
+        target["text"] = "Bearing"
         return json.dumps(model)
 
     monkeypatch.setattr(reader.basyx_json, "object_store_to_json", change_one)
     refused, data = delivery.review(payload, set())
     assert data is None and not refused["ready"] and refused["roundtrip"]
     assert refused["reader"]["status"] == "different"
-    assert refused["reader"]["firstDifference"] == (
-        "environment.conceptDescriptions[1].description[0].text"
-    )
+    index = 1 if multilingual else 0
+    expected = f"environment.conceptDescriptions[1].description[{index}].text"
+    assert refused["reader"]["firstDifference"] == expected
+    assert any(issue["path"] == expected for issue in refused["issues"])
     assert payload == original
 
 
@@ -264,3 +272,58 @@ def test_nested_lists_and_references_remain_ordered_after_id_matching():
     assert reader.source_difference(original, actual) == (
         "environment.submodels[0].semanticId.keys[0].type"
     )
+
+
+def test_language_diagnostic_keeps_supplier_order_inside_a_moved_object():
+    source = {
+        "submodels": [
+            {"id": "urn:one"},
+            {
+                "id": "urn:two",
+                "description": [
+                    {"language": "fr", "text": "Arbre"},
+                    {"language": "en", "text": "Shaft"},
+                ],
+            },
+        ]
+    }
+    observed = deepcopy(source)
+    observed["submodels"].reverse()
+    rows = observed["submodels"][0]["description"]
+    rows.reverse()
+    assert reader.source_difference(source, observed) is None
+    rows[0]["text"] = "Changed"
+    assert reader.source_difference(source, observed) == (
+        "environment.submodels[1].description[1].text"
+    )
+    rows[1]["text"] = "Also changed"
+    assert reader.source_difference(source, observed) == (
+        "environment.submodels[1].description"
+    )
+
+
+@pytest.mark.parametrize(
+    "name", ["isCaseOf", "supplementalSemanticIds", "valueReferencePairs"]
+)
+def test_unordered_diagnostic_only_names_a_unique_supplier_row(name):
+    def entry(value):
+        ref = {
+            "type": "ExternalReference",
+            "keys": [{"type": "GlobalReference", "value": value}],
+        }
+        return (
+            {"value": value, "valueId": ref} if name == "valueReferencePairs" else ref
+        )
+
+    rows = [entry("urn:b"), entry("urn:c")]
+    before = {"conceptDescriptions": [{"id": "urn:one", name: rows}]}
+    after = deepcopy(before)
+    other = after["conceptDescriptions"][0][name]
+    other.reverse()
+    assert reader.source_difference(before, after) is None
+    other[0] = entry("urn:a")
+    path = f"environment.conceptDescriptions[0].{name}"
+    suffix = "value" if name == "valueReferencePairs" else "keys[0].value"
+    assert reader.source_difference(before, after) == f"{path}[1].{suffix}"
+    rows[1] = deepcopy(rows[0])
+    assert reader.source_difference(before, after) == path

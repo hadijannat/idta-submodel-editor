@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+from collections import Counter
 from contextvars import ContextVar
 from importlib.metadata import version
 from typing import Any
@@ -52,6 +53,16 @@ _ROOT_COLLECTIONS = frozenset(
 )
 
 
+def _unordered(items: list, field_name: str) -> bool:
+    # IDTA 01003-a v3.1.1, Value List Attributes. Compare complete pairs,
+    # preserving duplicates and value-to-ID bindings.
+    return (
+        field_name in _ROOT_COLLECTIONS
+        or field_name in {"isCaseOf", "supplementalSemanticIds", "valueReferencePairs"}
+        or all(isinstance(v, dict) and "language" in v and "text" in v for v in items)
+    )
+
+
 def comparison_view(value: Any, field_name: str = "") -> Any:
     """Compare two SDK views without rewriting either model or its exported bytes.
 
@@ -71,46 +82,79 @@ def comparison_view(value: Any, field_name: str = "") -> Any:
         return dict(sorted(item.items()))
     if isinstance(value, list):
         items = [comparison_view(v, field_name) for v in value]
-        if len(items) < 2:
-            return items
-        if (
-            field_name in _ROOT_COLLECTIONS
-            or field_name
-            in {
-                "isCaseOf",
-                "supplementalSemanticIds",
-                # IDTA 01003-a v3.1.1, Value List Attributes. Compare the set of
-                # complete pairs, preserving duplicates and value-to-ID bindings.
-                "valueReferencePairs",
-            }
-            or all(
-                isinstance(v, dict) and "language" in v and "text" in v for v in items
-            )
-        ):
+        if len(items) > 1 and _unordered(items, field_name):
             return sorted(items, key=compact)
         return items
     return value
 
 
-def first_change(left: Any, right: Any, path: str = "environment") -> str | None:
+def _set_difference(
+    source: list, left: list, right: list, path: str, field_name: str
+) -> str:
+    """Locate a single unambiguous change in an unordered collection."""
+    # Sorted positions belong to the comparison view, never to the supplier.
+    # Only the failure path needs to count the original entries.
+    before, after = [compact(v) for v in left], [compact(v) for v in right]
+    original, observed = Counter(before), Counter(after)
+    removed, added = original - observed, observed - original
+    if removed.total() != 1 or added.total() != 1:
+        return path
+    old, new = next(iter(removed)), next(iter(added))
+    if original[old] != 1:
+        return path
+    for index, value in enumerate(source):
+        if compact(comparison_view(value, field_name)) == old:
+            return (
+                first_change(
+                    left[before.index(old)],
+                    right[after.index(new)],
+                    f"{path}[{index}]",
+                    source=value,
+                    field_name=field_name,
+                )
+                or path
+            )
+    return path
+
+
+def first_change(
+    left: Any,
+    right: Any,
+    path: str = "environment",
+    *,
+    source: Any = None,
+    field_name: str = "",
+) -> str | None:
     """Locate a difference without copying any supplier values into diagnostics."""
+    if left == right:
+        return None
     if isinstance(left, dict) and isinstance(right, dict):
         for key in sorted(left.keys() | right.keys()):
             if key not in left or key not in right:
                 return f"{path}.{key}"
-            diff = first_change(left[key], right[key], f"{path}.{key}")
-            if diff:
-                return diff
+            if left[key] != right[key]:
+                return first_change(
+                    left[key],
+                    right[key],
+                    f"{path}.{key}",
+                    source=source.get(key) if isinstance(source, dict) else None,
+                    field_name=key,
+                )
     elif isinstance(left, list) and isinstance(right, list):
         if len(left) != len(right):
             return path
+        if isinstance(source, list) and len(left) > 1 and _unordered(left, field_name):
+            return _set_difference(source, left, right, path, field_name)
         for index, (a, b) in enumerate(zip(left, right)):
-            diff = first_change(a, b, f"{path}[{index}]")
-            if diff:
-                return diff
-    elif left != right:
-        return path
-    return None
+            if a != b:
+                return first_change(
+                    a,
+                    b,
+                    f"{path}[{index}]",
+                    source=source[index] if isinstance(source, list) else None,
+                    field_name=field_name,
+                )
+    return path
 
 
 def _by_identifier(items: Any) -> dict[str, dict] | None:
@@ -137,6 +181,8 @@ def source_difference(obj: dict, independent: dict) -> str | None:
                 comparison_view(obj[name], name),
                 comparison_view(independent[name], name),
                 path,
+                source=obj[name],
+                field_name=name,
             )
             if diff:
                 return diff
@@ -154,7 +200,7 @@ def source_difference(obj: dict, independent: dict) -> str | None:
             left = comparison_view(item)
             right = comparison_view(observed[identifier])
             if left != right:
-                return first_change(left, right, f"{path}[{index}]")
+                return first_change(left, right, f"{path}[{index}]", source=item)
     return None
 
 
