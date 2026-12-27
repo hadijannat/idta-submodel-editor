@@ -280,3 +280,80 @@ output path or a failed check. Retain the previous evidence and investigate
 before proceeding. Run the separate [joint site review](13-site-review.md)
 for independent sites and later routine periods. A complete register alone
 does not establish operational readiness.
+
+## Reconcile a partner pilot workbook
+
+Use this optional review for a pilot window with an approved case matrix.
+It requires both an operator workbook and a separate reviewer scope.
+Without these inputs, the window review above keeps its existing behavior.
+The scope owner must confirm the assigned cases, receiver, settings, rights
+and evidence references separately. Keep the references opaque and do not
+include personal data, customer files, keys or access credentials.
+
+Generate empty JSON templates in separate private directories. Use new paths.
+The workbook uses schema 1 and revision `e60c559d511b2007`. All 173 fields are
+strings, including numbers. An empty field records no observation.
+
+```sh
+umask 077
+set -C
+python3 deploy/studio/qa/pilot_matrix.py workbook > "$WORKBOOK"
+python3 deploy/studio/qa/pilot_matrix.py scope > "$SCOPE"
+```
+
+The operator fills in the workbook. The reviewer prepares the scope from
+independently approved records. Copying an operator's claims into the scope
+cannot establish that they are correct. Preserve both originals and obtain
+their SHA-256 digests through a trusted channel after completion.
+
+* Set `evidenceClass` to `synthetic` for a rehearsal or `field` for field
+  evidence. Set `sitePlanSha256` and `indexSha256` to the approved plan and
+  accepted-order index digests. Both must match the inputs to this review.
+* Fill in all eight `scope` labels and the corresponding workbook fields.
+  Use the site code from the signed plan and the image index in
+  `sha256:<64 lowercase hex characters>` form. The remaining labels identify
+  the receiver build, settings, order matrix, rights, support and owner records.
+* Reserve these folder names in the approved order index. For each group of
+  four use required JSON, full JSON, required XML, then full XML. The reviewer
+  must confirm the required and full profile assignments against the plans.
+
+| Cases | Guide | Quantity terms |
+| --- | --- | --- |
+| P01–P04 | Digital Nameplate 02006, 4.0 | None |
+| P05–P08 | Technical Data 02003, 2.0.4 | Separate signed-off agreement |
+| P09–P12 | Handover Documentation 02004, 2.0.4 | None |
+
+For every delivery enter the reviewer and evidence references. Use the
+original request digest, product digest and rebuilt AASX digest from the
+independently retained files. Each product must be unique. Two profiles of
+one guide and encoding may share a request. Use `pass` and an empty recovery
+field only for an unchanged transfer. If the receiver moved files, changed
+records, aligned named arrays or restored qualifier defaults, enter
+`recovered` and the buyer's recovery approval reference. Record a failure as
+`fail`, including when the order never reached acceptance.
+
+For N01 through N06, record separate JSON and XML results. These cover a
+different enclosed request, a reserved identifier, a missing document, a
+wrong guide patch, a changed unit and an unavailable required reader followed
+by recovery. The reviewer records the original request SHA-256, evidence and
+reviewer references in each `refusals` entry. A workbook decision of `pass`
+means that the expected refusal and any required recovery were observed.
+The command compares these twelve references. It cannot execute the negative
+tests or authenticate their reports. Review those records separately.
+
+```sh
+python3 deploy/studio/qa/file_review.py --synthetic \
+  --window pilot "$WINDOW" "$WINDOW_PIN" --index "$INDEX" "$INDEX_PIN" \
+  --cases "$CASES" --originals "$ORIGINALS" --ledger "$LEDGER" \
+  --python "$BUYER" --wheel "$WHEEL" --output "$NEW_REPORT" \
+  --pilot-workbook "$WORKBOOK" "$WORKBOOK_PIN" \
+  --pilot-scope "$SCOPE" "$SCOPE_PIN"
+```
+
+Omit `--synthetic` only for field evidence. A valid report includes a
+`pilotMatrix` result. Missing observations or signed acceptances cause a
+`hold`. Failures and contradictory evidence cause a `stop`. The command
+retains the stricter of this result and the full signed window decision.
+Additional orders, rejections and missed deadlines keep their original
+denominators. A `review` result gives no credit for installation, release,
+accessibility or operations. Those decisions still require separate evidence.

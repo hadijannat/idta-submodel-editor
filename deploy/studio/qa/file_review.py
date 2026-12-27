@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import file_receipt as receipt
+import pilot_matrix
 import site_records as records
 import site_review
 from site_records import MIB, EvidenceProblem, counter, digest, fields, require
@@ -126,12 +127,18 @@ def order_inputs(args, index, entry, folder):
     )
 
 
+def combine(site, matrix):
+    """Retain the more restrictive result from the two independent reviews."""
+    return max((site, matrix), key=("review", "hold", "stop").index)
+
+
 def review(args):
     """Check all four signatures once. The full operating denominators stay intact."""
     window = receipt.SignedWindow(args.window, args.synthetic)
     site = site_review.analyse(*window.loaded).summary
     source, pin = args.index
     index = load_index(records._read(Path(source), 32 * MIB), pin, window)
+    matrix = pilot_matrix.from_args(args, window, pin)
     cases, originals, ledger = map(directory, (args.cases, args.originals, args.ledger))
     require(
         len({cases, originals, ledger}) == 3
@@ -160,6 +167,8 @@ def review(args):
             and result["window"]["matched"],
             "A signed acceptance could not be verified.",
         )
+        if matrix is not None:
+            matrix.observe(entry["folder"], folder, result["record"])
         transfers.add(plan["transferKey"])
         on_time += int(result["window"]["timely"])
     check_ledger(ledger, index["orders"])
@@ -168,7 +177,7 @@ def review(args):
         on_time == counts["onTime"] and len(transfers) - on_time == counts["late"],
         "Individual checks and operating totals differ.",
     )
-    return {
+    report = {
         "evidenceClass": index["evidenceClass"],
         "status": site["status"],
         "indexSha256": pin,
@@ -177,6 +186,10 @@ def review(args):
         "acceptancesChecked": len(transfers),
         "siteReview": site,
     }
+    if matrix is not None:
+        report["pilotMatrix"] = matrix.summary()
+        report["status"] = combine(site["status"], report["pilotMatrix"]["status"])
+    return report
 
 
 def main(argv=None):
@@ -185,6 +198,8 @@ def main(argv=None):
         "--window", nargs=3, required=True, metavar=("PHASE", "DIRECTORY", "SHA256")
     )
     parser.add_argument("--index", nargs=2, required=True, metavar=("FILE", "SHA256"))
+    for name in ("pilot-workbook", "pilot-scope"):
+        parser.add_argument("--" + name, nargs=2, metavar=("FILE", "SHA256"))
     parser.add_argument("--synthetic", action="store_true")
     for option in ("cases", "originals", "ledger", "wheel", "python", "output"):
         parser.add_argument("--" + option, type=Path, required=True)
