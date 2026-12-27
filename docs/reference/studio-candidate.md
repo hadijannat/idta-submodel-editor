@@ -115,6 +115,21 @@ file, a test realm, customer orders or a credential in this directory.
 
 ## 4. Verify before loading
 
+A builder can use a restrictive umask such as `077`. Source files copied with
+their original modes can then be unreadable by the service account, even in a
+correctly signed archive. The managed build sets file modes on the copies and
+imports the application factory as UID and GID 10001 with networking disabled.
+The [BuildKit file mode syntax](https://docs.docker.com/reference/dockerfile/#copy---chmod)
+supports setting read access and directory traversal separately.
+
+The offline reviewer checks application entries under `/srv` in the archived
+layers for that account. It requires readable ordinary files and readable,
+searchable directories. If an earlier candidate fails, keep it out of service,
+rebuild from the approved source and verify the replacement independently.
+Do not start the service as root. The archive check cannot demonstrate startup,
+mounted certificate access, authentication or readiness on the target host.
+Repeat those checks after installation.
+
 On another workstation, use Python 3.11 or later, Git and OpenSSH with detached
 signature support. The approved commit must be available locally. No network
 access or package installation is needed for verification.

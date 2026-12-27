@@ -200,6 +200,18 @@ def verifier(folder: Path, version: str, source: dict[str, bytes]) -> dict:
     }
 
 
+def check_service_access(member: tarfile.TarInfo) -> None:
+    """Check the UID and GID required by the managed image without extracting it."""
+    if not (member.isfile() or member.isdir()):
+        raise ValueError("Unexpected application entry in the managed image.")
+    # POSIX uses exactly one class. An owner lacking read access cannot
+    # fall back to a more permissive group or other mode.
+    shift = 6 if member.uid == 10001 else 3 if member.gid == 10001 else 0
+    needed = 0o5 if member.isdir() else 0o4
+    if (member.mode >> shift) & needed != needed:
+        raise ValueError("Application content is inaccessible to the service account.")
+
+
 def runtime_notices(
     oci: tarfile.TarFile, layers: list[dict], files: dict[str, bytes]
 ) -> tuple[bytes, dict]:
@@ -240,8 +252,9 @@ def runtime_notices(
         ):
             for member in archive:
                 inventory.observe(member, archive)
-                if not member.name.startswith("srv/"):
+                if member.name != "srv" and not member.name.startswith("srv/"):
                     continue
+                check_service_access(member)
                 if Path(member.name).name.startswith(".wh."):
                     raise ValueError("Unexpected removal from the application layer.")
                 if member.name not in expected and member.name != notice:
