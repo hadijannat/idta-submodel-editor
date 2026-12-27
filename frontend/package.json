@@ -1,6 +1,6 @@
 {
   "name": "idta-submodel-editor-frontend",
-  "version": "1.0.0",
+  "version": "1.1.0-rc.8",
   "description": "Universal IDTA Submodel Template Editor Frontend",
   "author": {
     "name": "Hadi Jannatabadi",

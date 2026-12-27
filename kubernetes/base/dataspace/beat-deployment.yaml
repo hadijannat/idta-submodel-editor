@@ -28,7 +28,7 @@ spec:
       automountServiceAccountToken: false
       containers:
       - name: beat
-        image: registry.example.com/submodel-editor-backend:1.0.0
+        image: registry.example.com/submodel-editor-backend:1.1.0-rc.8
         imagePullPolicy: Always
         # The root file system is read-only, so beat keeps its schedule file
         # on the temporary volume.
