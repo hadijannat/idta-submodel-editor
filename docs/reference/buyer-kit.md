@@ -98,12 +98,31 @@ same protected directory in the same environment. For these shell commands,
 use absolute paths. The operating system's package index and pip cache are
 unnecessary.
 
+Choose a known delivery and the original request retained independently by
+the buyer. Set `ORIGINAL` to the absolute path of that request JSON. Set
+`DELIVERY` to the corresponding buyer ZIP or bare AASX. Use the same pair
+for the verified installation and rollback. Never substitute a request
+extracted from the received ZIP. This check compares the delivery to the
+retained request. Run the separate agreed-quantity check when required.
+
 ```sh
+(
+set -eu
+: "${ORIGINAL:?Set ORIGINAL to the retained request}"
+: "${DELIVERY:?Set DELIVERY to the corresponding ZIP or AASX}"
+for input in "$ORIGINAL" "$DELIVERY"
+do
+  if ! test -f "$input" || ! test -r "$input"; then
+    echo 'Choose readable request and delivery files before installation.' >&2
+    exit 1
+  fi
+done
 PIP_CONFIG_FILE=/dev/null "$buyer" -I -m pip --disable-pip-version-check \
   --no-input --no-cache-dir install --no-index --only-binary=:all: \
   --require-hashes --find-links "$KIT/wheels" -r "$KIT/install.lock"
 "$buyer" -I -m pip check
 "$buyer" -I -m idta_smt inspect "$ORIGINAL" "$DELIVERY"
+)
 ```
 
 Use a known approved delivery and compare the product, original and file
