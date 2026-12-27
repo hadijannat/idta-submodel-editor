@@ -202,9 +202,10 @@ def independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
             )
             for name in files
         }
-        rendered = io.StringIO()
-        basyx_json.write_aas_json_file(rendered, store, encoder=_ReaderEncoder)
-        independent = read_json(rendered.getvalue().encode())
+        # Ask BaSyx for the complete store in memory. Keep the same encoder
+        # and strict JSON read, without streaming tokens through StringIO.
+        rendered = basyx_json.object_store_to_json(store, encoder=_ReaderEncoder)
+        independent = read_json(rendered.encode())
         first_change = source_difference(obj, independent)
         model_match = first_change is None
         match = expected == observed and wanted == actual and model_match

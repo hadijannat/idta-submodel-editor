@@ -1,12 +1,13 @@
 """Strict BaSyx read-back must preserve populated IDs and unrelated collections."""
 
+import io
 from copy import deepcopy
 
 import pytest
 from basyx.aas import model
 from basyx.aas.adapter.json import AASToJsonEncoder
 
-from app.services.studio import delivery
+from app.services.studio import delivery, reader
 from app.services.studio.models import nodes
 
 from .test_studio_published import product
@@ -93,11 +94,42 @@ def test_reader_does_not_ignore_other_empty_collections(monkeypatch, target, fie
     assert blocked["reader"]["firstDifference"].endswith("." + field)
 
 
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_store_text_matches_the_streamed_model_and_is_checked_each_time(
+    fmt, monkeypatch
+):
+    """The same AASX must still be reopened and checked on a repeat request."""
+    payload = product("02004@2.0.4", fmt)
+    payload["buyer"]["require"] = ["reader"]
+    encode = reader.basyx_json.object_store_to_json
+    comparisons = []
+
+    def render(store, *, encoder):
+        text = encode(store, encoder=encoder)
+        previous = io.StringIO()
+        reader.basyx_json.write_aas_json_file(previous, store, encoder=encoder)
+        comparisons.append(text == previous.getvalue())
+        # A second read that includes a duplicate field must fail the strict
+        # JSON check even if a permissive decoder would keep the correct value.
+        if len(comparisons) == 2:
+            return '{"submodels":[],' + text[1:]
+        return text
+
+    monkeypatch.setattr(reader.basyx_json, "object_store_to_json", render)
+    accepted, data = delivery.review(payload, set())
+    assert accepted["ready"] and data
+    assert comparisons == [True]
+    blocked, data = delivery.review(payload, set())
+    assert comparisons == [True, True]
+    assert blocked["roundtrip"] and not blocked["ready"] and data is None
+    assert blocked["reader"]["status"] == "unreadable"
+    assert blocked["reader"]["reason"] == "StudioError"
+
+
 def test_basyx_diagnostics_are_private_only_while_checking_supplier_bytes(
     monkeypatch, caplog
 ):
     import logging
-    from app.services.studio import reader
 
     sources = (
         "basyx.aas.adapter.aasx",
