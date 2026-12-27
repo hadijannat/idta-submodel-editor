@@ -31,11 +31,12 @@ ENV PATH="/opt/web/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
 COPY --from=dependencies /opt/web /opt/web
 # The builder may check out source files with a private umask. Keep the
 # runtime assets root-owned and readable by the unprivileged service.
+# COPY can also create the destination directory. X keeps it traversable.
 COPY --from=web --chmod=u=rwX,go=rX /work/dist /srv/studio
-COPY --chmod=0644 LICENSE.txt VERSION /srv/
+COPY --chmod=u=rwX,go=rX LICENSE.txt VERSION /srv/
 COPY --chmod=u=rwX,go=rX deploy/studio/third-party/basyx-python-sdk/ /srv/third-party/basyx-python-sdk/
-COPY --chmod=0644 backend/app/config.py backend/app/studio_identity.py backend/app/studio_web.py /srv/app/
-COPY --chmod=0644 backend/app/routers/studio.py /srv/app/routers/
+COPY --chmod=u=rwX,go=rX backend/app/config.py backend/app/studio_identity.py backend/app/studio_web.py /srv/app/
+COPY --chmod=u=rwX,go=rX backend/app/routers/studio.py /srv/app/routers/
 COPY --chmod=u=rwX,go=rX backend/app/services/studio /srv/app/services/studio/
 RUN touch app/__init__.py app/routers/__init__.py app/services/__init__.py
 USER 10001:10001

@@ -38,6 +38,7 @@ class ServiceFileTests(unittest.TestCase):
             member(0o600),
             member(0o640),
             member(0o700, directory=True),
+            member(0o644, directory=True),
             member(0o744, directory=True),
             member(0o711, directory=True),
             member(0o044, uid=10001, gid=10001),
