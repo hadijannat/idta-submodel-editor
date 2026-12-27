@@ -442,9 +442,5 @@ class TestSnippetRetriever:
         # Should create 1 snippet covering the entire cluster
         assert len(snippets) >= 1, "Expected at least 1 snippet for contact block"
 
-        # The snippet should contain all contact info
-        snippet_text = snippets[0].text
-        assert "info@lenntech.com" in snippet_text
-        assert "Tel." in snippet_text
-        assert "www.lenntech.com" in snippet_text
-        assert "Fax." in snippet_text
+        # Preserve the complete contact block, including whole website and email tokens.
+        assert snippets[0].text.split() == contact_text

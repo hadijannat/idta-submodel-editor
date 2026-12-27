@@ -72,12 +72,20 @@ def _to_response(
     format_name: Literal["aasx", "json"],
     content: bytes,
 ) -> ConformanceCheckResponse:
-    suffix = f".{format_name}"
+    if format_name == "aasx":
+        suffix = ".aasx"
+    elif format_name == "json":
+        suffix = ".json"
+    else:
+        raise APIError(
+            code=ErrorCode.INVALID_FILE_TYPE,
+            message="Unsupported conformance file type",
+        )
     temp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(content)
             temp_path = Path(tmp.name)
+            tmp.write(content)
 
         try:
             result = run_conformance_check(temp_path, format_name)
@@ -98,7 +106,7 @@ def _to_response(
             format=result.format,
         )
     finally:
-        if temp_path is not None and temp_path.exists():
+        if temp_path is not None:
             temp_path.unlink(missing_ok=True)
 
 
