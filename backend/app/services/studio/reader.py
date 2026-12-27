@@ -4,18 +4,17 @@ from __future__ import annotations
 
 import io
 import logging
-import re
 from contextvars import ContextVar
 from importlib.metadata import version
 from typing import Any
 
 from basyx.aas import model
-from basyx.aas.adapter import aasx, json as basyx_json
+from basyx.aas.adapter import aasx
+from basyx.aas.adapter import json as basyx_json
 
 from .model_data import compact, nodes
 from .package import Part, can_read_package
 from .safety import digest, read_json, safe_path
-
 
 # The BaSyx adapters log paths, identifiers and content before returning.
 # Keep diagnostics out of service logs for this call only. Changing a logger's
@@ -48,6 +47,11 @@ class _ReaderEncoder(basyx_json.AASToJsonEncoder):
         return result
 
 
+_ROOT_COLLECTIONS = frozenset(
+    {"assetAdministrationShells", "submodels", "conceptDescriptions"}
+)
+
+
 def comparison_view(value: Any, field_name: str = "") -> Any:
     """Compare two SDK views without rewriting either model or its exported bytes.
 
@@ -67,18 +71,19 @@ def comparison_view(value: Any, field_name: str = "") -> Any:
         return dict(sorted(item.items()))
     if isinstance(value, list):
         items = [comparison_view(v, field_name) for v in value]
-        if field_name in {
-            "assetAdministrationShells",
-            "submodels",
-            "conceptDescriptions",
-            "isCaseOf",
-            "supplementalSemanticIds",
-            # IDTA 01003-a v3.1.1, Value List Attributes. Compare the set of
-            # complete pairs, preserving duplicates and value-to-ID bindings.
-            "valueReferencePairs",
-        } or (
-            items
-            and all(
+        if len(items) < 2:
+            return items
+        if (
+            field_name in _ROOT_COLLECTIONS
+            or field_name
+            in {
+                "isCaseOf",
+                "supplementalSemanticIds",
+                # IDTA 01003-a v3.1.1, Value List Attributes. Compare the set of
+                # complete pairs, preserving duplicates and value-to-ID bindings.
+                "valueReferencePairs",
+            }
+            or all(
                 isinstance(v, dict) and "language" in v and "text" in v for v in items
             )
         ):
@@ -108,21 +113,49 @@ def first_change(left: Any, right: Any, path: str = "environment") -> str | None
     return None
 
 
+def _by_identifier(items: Any) -> dict[str, dict] | None:
+    """Index a root collection without collapsing malformed or repeated IDs."""
+    if not isinstance(items, list):
+        return None
+    indexed: dict[str, dict] = {}
+    for item in items:
+        identifier = item.get("id") if isinstance(item, dict) else None
+        if not isinstance(identifier, str) or not identifier or identifier in indexed:
+            return None
+        indexed[identifier] = item
+    return indexed
+
+
 def source_difference(obj: dict, independent: dict) -> str | None:
-    """Compare as sets, then report root indices in the supplier's original order."""
-    source = comparison_view(obj)
-    diff = first_change(source, comparison_view(independent))
-    match = re.match(
-        r"environment\.(submodels|assetAdministrationShells|conceptDescriptions)\[(\d+)\]",
-        diff or "",
-    )
-    if diff and match:
-        name, index = match.groups()
-        identifier = source[name][int(index)]["id"]
-        for i, item in enumerate(obj[name]):
-            if item["id"] == identifier:
-                return f"environment.{name}[{i}]" + diff[match.end() :]
-    return diff
+    """Match root objects by stable ID and report only supplier positions."""
+    for name in sorted(obj.keys() | independent.keys()):
+        path = f"environment.{name}"
+        if name not in obj or name not in independent:
+            return path
+        if name not in _ROOT_COLLECTIONS:
+            diff = first_change(
+                comparison_view(obj[name], name),
+                comparison_view(independent[name], name),
+                path,
+            )
+            if diff:
+                return diff
+            continue
+
+        source = _by_identifier(obj[name])
+        observed = _by_identifier(independent[name])
+        if source is None or observed is None or len(source) != len(observed):
+            return path
+        # Do not sort by mutable fields such as the description. One edit
+        # can otherwise move an object ahead of an unchanged neighbour.
+        for index, (identifier, item) in enumerate(source.items()):
+            if identifier not in observed:
+                return f"{path}[{index}].id"
+            left = comparison_view(item)
+            right = comparison_view(observed[identifier])
+            if left != right:
+                return first_change(left, right, f"{path}[{index}]")
+    return None
 
 
 def reader_message(reader: dict, obj: dict, target: str, fmt: str) -> str:
@@ -182,15 +215,7 @@ def independent(data: bytes, obj: dict, parts: list[Part]) -> dict:
         files = aasx.DictSupplementaryFileContainer()
         with aasx.AASXReader(io.BytesIO(data), failsafe=False) as reader:
             reader.read_into(store, files)
-        expected = {
-            o["id"]
-            for kind in (
-                "assetAdministrationShells",
-                "submodels",
-                "conceptDescriptions",
-            )
-            for o in obj.get(kind, [])
-        }
+        expected = {o["id"] for kind in _ROOT_COLLECTIONS for o in obj.get(kind, [])}
         observed = {o.id for o in store}
         wanted = {
             p.path: (digest(p.content), p.media) for p in parts if p.role == "file"

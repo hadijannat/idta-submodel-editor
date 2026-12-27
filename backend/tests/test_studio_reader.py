@@ -1,6 +1,7 @@
 """Strict BaSyx read-back must preserve populated IDs and unrelated collections."""
 
 import io
+import json
 from copy import deepcopy
 
 import pytest
@@ -155,3 +156,111 @@ def test_basyx_diagnostics_are_private_only_while_checking_supplier_bytes(
         for name in sources:
             logging.getLogger(name).warning("Other request")
         assert caplog.messages.count("Other request") == len(sources)
+
+
+@pytest.mark.parametrize(
+    "root", ["assetAdministrationShells", "submodels", "conceptDescriptions"]
+)
+@pytest.mark.parametrize("changed", [0, 1])
+def test_read_back_diagnostic_aligns_descriptions_by_id(root, changed):
+    subject = {
+        "id": "urn:original",
+        "description": [{"language": "en", "text": "Rotor"}],
+    }
+    other = {"id": "urn:other", "description": [{"language": "en", "text": "Motor"}]}
+    rows = [other]
+    rows.insert(changed, subject)
+    before = {root: deepcopy(rows)}
+    actual = {root: list(reversed(deepcopy(rows)))}
+    assert reader.source_difference({root: rows}, actual) is None
+    actual[root][1 - changed]["description"][0]["text"] = "Bearing"
+    observed = deepcopy(actual)
+    assert (
+        reader.source_difference({root: rows}, actual)
+        == f"environment.{root}[{changed}].description[0].text"
+    )
+    assert {root: rows} == before and actual == observed
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+def test_reader_points_to_changed_definition_after_reordering(fmt, monkeypatch):
+    payload = product("02004@2.0.4", fmt)
+    payload["buyer"]["require"] = ["reader"]
+    entries = payload["environment"]["conceptDescriptions"]
+    for row, text in zip(entries[:2], ("Motor", "Rotor")):
+        row["description"] = [{"language": "en", "text": text}]
+    original = deepcopy(payload)
+    report, artifact = delivery.review(payload, set())
+    assert report["ready"] and artifact
+    render = reader.basyx_json.object_store_to_json
+
+    def change_one(store, *, encoder):
+        model = json.loads(render(store, encoder=encoder))
+        definitions = model["conceptDescriptions"]
+        definitions.reverse()
+        changed = next(item for item in definitions if item["id"] == entries[1]["id"])
+        changed["description"][0]["text"] = "Bearing"
+        return json.dumps(model)
+
+    monkeypatch.setattr(reader.basyx_json, "object_store_to_json", change_one)
+    refused, data = delivery.review(payload, set())
+    assert data is None and not refused["ready"] and refused["roundtrip"]
+    assert refused["reader"]["status"] == "different"
+    assert refused["reader"]["firstDifference"] == (
+        "environment.conceptDescriptions[1].description[0].text"
+    )
+    assert payload == original
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        None,
+        {},
+        [None],
+        [{}],
+        [{"id": ""}],
+        [{"id": 123}],
+        [{"id": ["urn:x"]}],
+        [{"id": "urn:x"}, {"id": "urn:x"}],
+    ],
+)
+def test_ambiguous_collection_cannot_supply_a_match_or_disclose_values(entries):
+    data = {"submodels": entries}
+    assert reader.source_difference(data, deepcopy(data)) == "environment.submodels"
+
+
+def test_replaced_identifier_locates_the_absent_supplier_row_without_its_value():
+    source = {"submodels": [{"id": "urn:b"}, {"id": "urn:a"}]}
+    observed = {"submodels": [{"id": "urn:z"}, {"id": "urn:b"}]}
+    assert reader.source_difference(source, observed) == "environment.submodels[1].id"
+    assert (
+        reader.source_difference(source, {"submodels": []}) == "environment.submodels"
+    )
+    assert reader.source_difference(source, {}) == "environment.submodels"
+
+
+def test_case_distinct_concept_identifiers_are_never_combined():
+    source = {
+        "conceptDescriptions": [
+            {"id": "urn:RecycledContent", "idShort": "First"},
+            {"id": "urn:recycledContent", "idShort": "Second"},
+        ]
+    }
+    observed = deepcopy(source)
+    observed["conceptDescriptions"].reverse()
+    assert reader.source_difference(source, observed) is None
+    observed["conceptDescriptions"][0]["idShort"] = "First"
+    assert reader.source_difference(source, observed) == (
+        "environment.conceptDescriptions[1].idShort"
+    )
+
+
+def test_nested_lists_and_references_remain_ordered_after_id_matching():
+    keys = [{"type": "Submodel", "value": "a"}, {"type": "Property", "value": "b"}]
+    original = {"submodels": [{"id": "urn:s", "semanticId": {"keys": keys}}]}
+    actual = deepcopy(original)
+    actual["submodels"][0]["semanticId"]["keys"].reverse()
+    assert reader.source_difference(original, actual) == (
+        "environment.submodels[0].semanticId.keys[0].type"
+    )
