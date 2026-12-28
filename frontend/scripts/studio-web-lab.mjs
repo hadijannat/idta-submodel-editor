@@ -150,6 +150,25 @@ export async function checkRecoveredDenials(page, fixture) {
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
 }
 
+// A rejected navigation can include the entire authorization URL. Report
+// only a fixed category, whether the request event or the exception arrives first.
+function navigationFailure(text) {
+  const reason = /\bnet::(ERR_[A-Z0-9_]+)\b/.exec(text)?.[1];
+  return (
+    {
+      ERR_ABORTED: 'aborted',
+      ERR_CONNECTION_CLOSED: 'closed',
+      ERR_CONNECTION_RESET: 'reset',
+      ERR_CONNECTION_REFUSED: 'refused',
+      ERR_NAME_NOT_RESOLVED: 'dns',
+      ERR_CERT_AUTHORITY_INVALID: 'tls',
+      ERR_SSL_PROTOCOL_ERROR: 'tls',
+      ERR_HTTP2_PROTOCOL_ERROR: 'protocol',
+      ERR_TIMED_OUT: 'timeout',
+    }[reason] ?? 'failed'
+  );
+}
+
 export async function enterAs(page, account, mode = 'start') {
   // Report only a fixed step and an HTTP status. Playwright errors can
   // contain the sign-in URL, form contents or bearer credentials.
@@ -172,7 +191,11 @@ export async function enterAs(page, account, mode = 'start') {
       last = stage + ' ' + state;
   };
   const started = (request) => issuerProgress(request, 'pending');
-  const failed = (request) => issuerProgress(request, 'failed');
+  const failed = (request) =>
+    issuerProgress(
+      request,
+      stageOf(request) === 'authorization' ? navigationFailure(request.failure()?.errorText) : 'failed'
+    );
   const track = (response) => {
     const stage = stageOf(response);
     if (stage) last = stage + ' ' + response.status();
@@ -197,7 +220,9 @@ export async function enterAs(page, account, mode = 'start') {
     return { reply, credentials };
   } catch (error) {
     // A navigation can reject before the context emits requestfailed.
-    if (last.endsWith(' pending') && error.name !== 'TimeoutError')
+    if (last === 'authorization pending' && error.name !== 'TimeoutError')
+      last = 'authorization ' + navigationFailure(error.message);
+    else if (last.endsWith(' pending') && error.name !== 'TimeoutError')
       last = last.replace(/ pending$/, ' failed');
     process.stderr.write('Sign-in step ' + last + '\n');
     throw error;

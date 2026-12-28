@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import re
+import secrets
 import selectors
 import subprocess
 import tempfile
@@ -14,7 +15,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lab import KEYCLOAK, Lab, docker, require_local
+import httpx
+from lab import CLIENT, KEYCLOAK, LOGIN, LOOPBACK, Lab, docker, require_local
 from recover_audit import decode, restore
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -41,6 +43,41 @@ def image_id(image: str) -> str:
     return identifier
 
 
+def require_login_form(lab: Lab) -> None:
+    """Require the new realm to render its form before starting a browser journey."""
+    # Discovery can answer before the login theme has ever been rendered. Use
+    # the fixture's TLS endpoint and a throwaway challenge, without a password,
+    # callback, token exchange or cookies shared with the browser.
+    try:
+        response = httpx.get(
+            f"https://{LOOPBACK}:{lab.login_port}/realms/site/protocol/openid-connect/auth",
+            headers={"Host": f"{LOGIN}:{lab.login_port}"},
+            params={
+                "client_id": CLIENT,
+                "response_type": "code",
+                "scope": "openid",
+                "prompt": "login",
+                "redirect_uri": lab.origin + "/studio-assets/signed-in.html",
+                "code_challenge_method": "S256",
+                "code_challenge": secrets.token_urlsafe(32),
+            },
+            verify=lab.trust,
+            trust_env=False,
+            follow_redirects=False,
+            timeout=30,
+        )
+    except httpx.HTTPError:
+        raise RuntimeError("The synthetic sign-in form was unreachable.") from None
+    media = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+    markers = (b'id="kc-form-login"', b'name="username"', b'name="password"')
+    if (
+        response.status_code != 200
+        or media != "text/html"
+        or not all(item in response.content for item in markers)
+    ):
+        raise RuntimeError("The synthetic sign-in form was not ready.")
+
+
 def _rotate(lab: Lab, process: subprocess.Popen) -> None:
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout, selectors.EVENT_READ)
@@ -49,6 +86,7 @@ def _rotate(lab: Lab, process: subprocess.Popen) -> None:
     if json.loads(process.stdout.readline()) != {"event": "replace-identity"}:
         raise RuntimeError("The browser is not ready for a signing key replacement.")
     lab.replace_identity()
+    require_login_form(lab)
     process.stdin.write('{"event":"identity-ready"}\n')
     process.stdin.flush()
 
@@ -74,6 +112,7 @@ def browser_failure(errors: str) -> str:
             step, sign_in = line, ""
         if re.fullmatch(
             r"Sign-in step (?:start|submit|(?:authorization|authentication) (?:pending|failed)|"
+            r"authorization (?:aborted|closed|reset|refused|dns|tls|protocol|timeout)|"
             r"(?:discovery|authorization|authentication|"
             r"callback|exchange|session) [1-5][0-9]{2})",
             line,
@@ -116,6 +155,7 @@ def browser(
             "node",
             "/qa/scripts/qualify-studio-web.mjs",
         ]
+    require_login_form(lab)
     request = dict(
         lab_config(lab),
         engine=engine,

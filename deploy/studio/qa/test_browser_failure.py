@@ -4,11 +4,109 @@
 import re
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
+import httpx
 import rehearse
 
 
+class IssuerFormTests(unittest.TestCase):
+    def setUp(self):
+        self.lab = SimpleNamespace(
+            origin="https://localhost:4321", login_port=8443, trust=object()
+        )
+
+    def test_form_probe_is_one_local_get_without_credentials_or_redirects(self):
+        response = httpx.Response(
+            200,
+            headers={"content-type": "text/html;charset=utf-8"},
+            content=b'<form id="kc-form-login"><input name="username">'
+            b'<input name="password" type="password"></form>',
+        )
+        with patch.object(httpx, "get", return_value=response) as get:
+            rehearse.require_login_form(self.lab)
+        get.assert_called_once()
+        args, kwargs = get.call_args
+        self.assertEqual(
+            args, ("https://127.0.0.1:8443/realms/site/protocol/openid-connect/auth",)
+        )
+        self.assertIs(kwargs["verify"], self.lab.trust)
+        self.assertFalse(kwargs["trust_env"])
+        self.assertFalse(kwargs["follow_redirects"])
+        self.assertEqual(kwargs["headers"], {"Host": "login.studio.localhost:8443"})
+        self.assertNotIn("auth", kwargs)
+        self.assertNotIn("cookies", kwargs)
+        params = dict(kwargs["params"])
+        self.assertRegex(params.pop("code_challenge"), r"^[A-Za-z0-9_-]{43}$")
+        self.assertEqual(
+            params,
+            {
+                "client_id": "studio-web",
+                "response_type": "code",
+                "scope": "openid",
+                "prompt": "login",
+                "redirect_uri": "https://localhost:4321/studio-assets/signed-in.html",
+                "code_challenge_method": "S256",
+            },
+        )
+
+    def test_discovery_or_error_pages_do_not_count_as_login_readiness(self):
+        for status, content_type, body in (
+            (302, "text/html", b"private redirect"),
+            (503, "text/html", b"private server error"),
+            (200, "application/json", b'{"issuer":"private"}'),
+            (200, "text/html", b"<html>not ready</html>"),
+            (200, "text/html", b'<form id="kc-form-login"><input name="username">'),
+        ):
+            response = httpx.Response(
+                status, headers={"content-type": content_type}, content=body
+            )
+            with (
+                self.subTest(status=status),
+                patch.object(httpx, "get", return_value=response) as get,
+            ):
+                with self.assertRaisesRegex(
+                    RuntimeError, "^The synthetic sign-in form was not ready\\.$"
+                ):
+                    rehearse.require_login_form(self.lab)
+                get.assert_called_once()
+
+    def test_private_request_details_stay_out_of_probe_failures(self):
+        with patch.object(
+            httpx, "get", side_effect=httpx.ConnectError("private")
+        ) as get:
+            with self.assertRaisesRegex(
+                RuntimeError, "^The synthetic sign-in form was unreachable\\.$"
+            ):
+                rehearse.require_login_form(self.lab)
+            get.assert_called_once()
+
+
 class BrowserFailureTests(unittest.TestCase):
+    def test_authorization_transport_has_only_fixed_diagnostics(self):
+        for state in (
+            "aborted",
+            "closed",
+            "reset",
+            "refused",
+            "dns",
+            "tls",
+            "protocol",
+            "timeout",
+        ):
+            result = rehearse.browser_failure(
+                f"Checking account without a role\nSign-in step authorization {state}\n"
+                "Sign-in step authorization reset https://issuer/?state=private\n"
+                "Sign-in step authorization reset?code=private\n"
+                "Sign-in step authentication aborted\n"
+            )
+            self.assertEqual(
+                result,
+                "Checking account without a role failed."
+                f" Sign-in step authorization {state}. Inspect the local synthetic run.",
+            )
+
     def test_denial_has_location_without_identity_or_callback(self):
         message = rehearse.browser_failure(
             "Checking account without a role\n"
