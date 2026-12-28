@@ -20,6 +20,25 @@ from site_records import EvidenceProblem
 
 
 class FileReviewTests(unittest.TestCase):
+    def test_strict_input_pairing_requires_the_signed_refusal_review(self):
+        args = argparse.Namespace(require_review_inputs=True)
+        with self.assertRaises(EvidenceProblem):
+            review.compare_refusals(args, None, None, self.originals)
+        self.selection[1].mkdir()
+        folder = self.root / "refusals"
+        folder.mkdir()
+        args.pilot_refusals = (str(folder), token("signed"))
+        args.window, args.cases, args.ledger = self.selection, self.cases, self.ledger
+        with patch.object(review.pilot_refusals, "verify") as verify:
+            review.compare_refusals(args, "window", "matrix", self.originals)
+            verify.assert_called_once_with(
+                args.pilot_refusals,
+                "window",
+                self.originals,
+                "matrix",
+                require_review_inputs=True,
+            )
+
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)

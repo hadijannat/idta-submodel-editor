@@ -74,14 +74,24 @@ def test_n01_different_but_independently_valid_enclosed_order(client, sample):
     assert result["original"]["sha256"] == digest(case.original())
 
 
+def refused_review(client, data):
+    # Keep the posted bytes. Even equivalent JSON is a different observation.
+    raw = json.dumps(data, ensure_ascii=False, indent=1).encode() + b"\n"
+    result = post(
+        client, "review", content=raw, headers={"content-type": "application/json"}
+    )
+    assert result["reviewInputSha256"] == digest(raw)
+    assert not result["ready"] and not result.get("data")
+    return result
+
+
 def test_n02_reserved_identifier(client, sample):
     data = build(sample["02006"])
     shell = data["environment"]["assetAdministrationShells"][0]
     shell["assetInformation"]["globalAssetId"] = catalogue()["02006"]["environment"][
         "submodels"
     ][0]["id"]
-    result = post(client, "review", json=data)
-    assert not result["ready"] and not result.get("data")
+    result = refused_review(client, data)
     assert any(
         i["path"] == "asset" and i["group"] == "identity" for i in result["issues"]
     )
@@ -90,8 +100,7 @@ def test_n02_reserved_identifier(client, sample):
 def test_n03_referenced_file_is_missing(client, sample):
     data = build(sample["02004@2.0.4"])
     data["files"].clear()
-    result = post(client, "review", json=data)
-    assert not result["ready"] and not result.get("data")
+    result = refused_review(client, data)
     assert any(
         i["group"] == "files" and "p402-quality.pdf" in i["message"]
         for i in result["issues"]
@@ -106,14 +115,23 @@ def test_n04_installed_older_patch_cannot_satisfy_the_newer_order(client, sample
     for _, item in nodes(old):
         item.pop("qualifiers", None)
     data["environment"]["submodels"] = [old]
-    result = post(client, "review", json=data)
-    assert not result["ready"] and not result.get("data")
+    result = refused_review(client, data)
     assert result["templates"] == ["02004"]
     assert result["requirements"][0]["guide"] == case.code
     assert result["requirements"][0]["matches"] == 0
     assert any(
         i["group"] == "buyer" and case.code in i["message"] for i in result["issues"]
     )
+
+
+def test_review_input_digest_is_limited_to_refused_products(client, sample):
+    payload = build(sample["02006"])
+    result = post(client, "review", json=payload)
+    assert result["ready"] and "reviewInputSha256" not in result
+    response = client.post(
+        "/api/studio/review", content=b"{", headers={"content-type": "application/json"}
+    )
+    assert response.status_code == 422 and "reviewInputSha256" not in response.json()
 
 
 def test_n05_valid_delivery_with_different_unit_fails_buyer_comparison(client, sample):

@@ -64,7 +64,19 @@ def _observe(code, times, row, originals, folder, expected_files):
     return files
 
 
-def _check(plan, pin, start, end, folder, originals, entries, signed, matrix=None):
+def _check(
+    plan,
+    pin,
+    start,
+    end,
+    folder,
+    originals,
+    entries,
+    signed,
+    matrix=None,
+    *,
+    require_review_inputs=False,
+):
     """Build every digest from the very bytes used for each semantic check."""
     fields(entries, " ".join(CODES))
     cases = {}
@@ -76,6 +88,7 @@ def _check(plan, pin, start, end, folder, originals, entries, signed, matrix=Non
     }
     expected_files = {MANIFEST, *SIGNATURES} if signed else set()
     missing, conflicts, recovered = set(), set(), set()
+    bound, unbound = set(), set()
     seen = {}
     now = datetime.now(UTC)
     for code, shape in timeline().items():
@@ -108,8 +121,17 @@ def _check(plan, pin, start, end, folder, originals, entries, signed, matrix=Non
             if row[key] in seen or row[key] == row["originalSha256"]:
                 conflicts.update((code, seen.get(row[key], code)))
             seen[row[key]] = code
-        if not refusal_results.expected(code, row, files, start):
+        result = records._load(files["result"])
+        if not refusal_results.expected(code, row, files, start, result=result):
             conflicts.add(code)
+        if code.partition("-")[0] in refusal_results.REVIEW_CASES:
+            if "reviewInputSha256" in result:
+                bound.add(code)
+            else:
+                # Older services did not identify the posted JSON in the response.
+                unbound.add(code)
+                if require_review_inputs:
+                    missing.add(code)
         if matrix is not None:
             reference = matrix.approved["refusals"][code]
             if (
@@ -132,19 +154,22 @@ def _check(plan, pin, start, end, folder, originals, entries, signed, matrix=Non
         "evidenceClass": plan["evidenceClass"],
         "matched": len(complete),
         "readerRecoveries": len(complete & recovered),
+        "reviewInputsRequired": require_review_inputs,
+        "reviewInputsMatched": len(complete & bound),
+        "unboundReviewInputs": sorted(unbound),
         "missing": sorted(missing),
         "conflicts": sorted(conflicts),
         "workbookCompared": matrix is not None,
         "ordersCounted": 0,
         "releaseApproved": False,
         "limits": (
-            "Checks signed files and service outcomes only. Verify execution, signer "
-            "independence, input selection and site conditions separately."
+            "Check unbound review inputs against witness records. Verify execution, "
+            "signer independence, input selection and site conditions separately."
         ),
     }
 
 
-def verify(selection, window, originals, matrix=None):
+def verify(selection, window, originals, matrix=None, *, require_review_inputs=False):
     """The independent plan pins both authorities. No new key can be supplied here."""
     path, expected = selection
     folder = Path(path)
@@ -175,6 +200,7 @@ def verify(selection, window, originals, matrix=None):
         data["cases"],
         True,
         matrix,
+        require_review_inputs=require_review_inputs,
     )
     return dict(report, recordSha256=expected, sitePlanSha256=window.pin)
 
@@ -201,6 +227,11 @@ def main(argv=None):
         )
         command.add_argument("--originals", type=Path, required=True)
         command.add_argument("--synthetic", action="store_true")
+        command.add_argument(
+            "--require-review-inputs",
+            action="store_true",
+            help="Hold N02 through N04 if the service omitted the review body digest.",
+        )
         if action == "prepare":
             command.add_argument("--timeline", type=Path, required=True)
             command.add_argument("--observations", type=Path, required=True)
@@ -229,13 +260,19 @@ def main(argv=None):
                 args.originals,
                 entries,
                 False,
+                require_review_inputs=args.require_review_inputs,
             )
             print(json.dumps(manifest, indent=2))
             print(
                 "Unsigned draft.", report["status"], "— no approval.", file=sys.stderr
             )
         else:
-            report = verify(args.pilot_refusals, pilot, args.originals)
+            report = verify(
+                args.pilot_refusals,
+                pilot,
+                args.originals,
+                require_review_inputs=args.require_review_inputs,
+            )
             print(json.dumps(report, indent=2))
         return 0 if report["status"] == "review" else 1
     except EvidenceProblem as error:

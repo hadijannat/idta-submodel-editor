@@ -138,7 +138,9 @@ def combine(site, matrix):
 
 def compare_refusals(args, window, matrix, originals):
     selection = getattr(args, "pilot_refusals", None)
+    strict = getattr(args, "require_review_inputs", False)
     if selection is None:
+        require(not strict, "Review input checks need signed refusal evidence.")
         return None
     require(
         matrix is not None,
@@ -151,7 +153,9 @@ def compare_refusals(args, window, matrix, originals):
             not folder.is_relative_to(other) and not other.is_relative_to(folder),
             "Separate refusal controls from site records and orders.",
         )
-    return pilot_refusals.verify(selection, window, originals, matrix)
+    return pilot_refusals.verify(
+        selection, window, originals, matrix, require_review_inputs=strict
+    )
 
 
 def review(args):
@@ -227,6 +231,11 @@ def main(argv=None):
     for name in ("pilot-workbook", "pilot-scope"):
         parser.add_argument("--" + name, nargs=2, metavar=("FILE", "SHA256"))
     parser.add_argument("--pilot-refusals", nargs=2, metavar=("DIRECTORY", "SHA256"))
+    parser.add_argument(
+        "--require-review-inputs",
+        action="store_true",
+        help="Require signed refusal records and service digests for N02 through N04.",
+    )
     parser.add_argument("--synthetic", action="store_true")
     for option in ("cases", "originals", "ledger", "wheel", "python", "output"):
         parser.add_argument("--" + option, type=Path, required=True)
