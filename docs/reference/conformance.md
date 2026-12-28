@@ -15,24 +15,24 @@ The [input snapshot](https://github.com/admin-shell-io/submodel-templates/tree/e
 
 | Profile | Format | Forms accepted | Downloads | Checks met | CLI 3.0 passes |
 |---|---|---:|---:|---:|---:|
-| Required | Standalone JSON | 75 / 75 | 75 | 67 | 68 |
-| Required | AASX with JSON | 75 / 75 | 67 | 60 | 60 |
-| Required | AASX with XML | 75 / 75 | 61 | 56 | 0 |
-| Expanded | Standalone JSON | 75 / 75 | 75 | 65 | 71 |
-| Expanded | AASX with JSON | 75 / 75 | 70 | 61 | 66 |
-| Expanded | AASX with XML | 75 / 75 | 68 | 61 | 0 |
-| Examples | Standalone JSON | 10 / 75 | 10 | 8 | 9 |
-| Examples | AASX with JSON | 10 / 75 | 5 | 3 | 4 |
-| Examples | AASX with XML | 10 / 75 | 4 | 3 | 0 |
+| Required | Standalone JSON | 73 / 75 | 73 | 67 | 67 |
+| Required | AASX with JSON | 73 / 75 | 65 | 60 | 59 |
+| Required | AASX with XML | 73 / 75 | 60 | 56 | 0 |
+| Expanded | Standalone JSON | 73 / 75 | 73 | 65 | 70 |
+| Expanded | AASX with JSON | 73 / 75 | 68 | 61 | 65 |
+| Expanded | AASX with XML | 73 / 75 | 67 | 61 | 0 |
+| Examples | Standalone JSON | 8 / 75 | 8 | 8 | 8 |
+| Examples | AASX with JSON | 8 / 75 | 3 | 3 | 3 |
+| Examples | AASX with XML | 8 / 75 | 3 | 3 | 0 |
 
-The separate aas-test-engines 1.0.3 check targets AAS 3.0. Among 435 downloads it returned 278 passes and 133 errors limited to the AAS 3.1 XML namespace. The number of files with substantive messages that also occurred on the original was 1. 20 had at least one new message and 3 lacked a source counterpart. Message matches alone cannot establish cause.
+The separate aas-test-engines 1.0.3 check targets AAS 3.0. Among 420 downloads it returned 272 passes and 130 errors limited to the AAS 3.1 XML namespace. The number of files with substantive messages that also occurred on the original was 1. 17 had at least one new message and 0 lacked a source counterpart. Message matches alone cannot establish cause.
 
 ### Release lines
 
 Each cell lists **standalone JSON / AASX with JSON / AASX with XML** in that order. The separate 3.0 result never substitutes for the AAS 3.1 checks.
 
 - **OK** means the AAS 3.1 SDK, requested fields, instance IDs, concept comparison and encoding checks succeeded. Packages also passed an independent BaSyx read and attachment checks. JSON has no embedded attachments. These results do not establish template certification or buyer acceptance.
-- **Form** means the form was rejected before download. **Hold** means the server refused that export. **Source** means a source element or name could not be preserved. **Part** marks limited input coverage.
+- **Form** means the form was rejected before download. **Hold** means the server refused that export. **Source** means a source element, name or concept definition could not be preserved. **Part** marks limited input coverage.
 - **CD** marks a difference in the original concept inventory. **AAS** marks a 3.1 model problem. **Read** means a strict reader problem. **Diff** marks a cross-format model difference.
 - **ID**, **Data** and **File** mark an identity, submitted value or attachment mismatch.
 
@@ -80,8 +80,8 @@ Each cell lists **standalone JSON / AASX with JSON / AASX with XML** in that ord
 | [02035-2@1.0.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/2_Handover%20Documentation/1/0/2) | Digital Battery Passport~2_Handover Documentation | OK / OK / OK | OK / OK / OK | Form | — |
 | [02035-3@1.0.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/3_Product%20Carbon%20Footprint/1/0/2) | Digital Battery Passport~3_Product Carbon Footprint | OK / OK / OK | OK / OK / OK | Form | — |
 | [02035-4@1.0.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/4_Technical%20Data/1/0/2) | Digital Battery Passport~4_Technical Data | OK / Hold / Hold | OK / Hold / Hold | Form | — |
-| [02035-5@1.0.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/5_Product%20Condition/1/0/2) | Digital Battery Passport~5_Product Condition | CD+AAS / CD+AAS / Hold | CD+AAS / CD+AAS / Hold | CD+AAS / CD+AAS / Hold | Assets |
-| [02035-6@1.0.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/6_Material%20Composition/1/0/2) | Digital Battery Passport~6_Material Composition | CD / CD / CD | CD / CD / CD | CD / CD / CD | — |
+| [02035-5@1.0.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/5_Product%20Condition/1/0/2) | Digital Battery Passport~5_Product Condition | Source | Source | Source | Assets |
+| [02035-6@1.0.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/6_Material%20Composition/1/0/2) | Digital Battery Passport~6_Material Composition | Source | Source | Source | — |
 | [02035-7@1.0.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Digital%20Battery%20Passport/7_Circularity/1/0/2) | Digital Battery Passport~7_Circularity | OK / OK / OK | OK / OK / OK | Form | — |
 | [02036@1.0.1](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Product%20Change%20Notifications/1/0/1) | Product Change Notifications | OK / OK / OK | Part / Part / Part | Form | — |
 | [02037-1@1.0](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Automation%20Engineering/Part%201%20Schematic/1/0) | Automation Engineering~Part 1 Schematic | OK / OK / OK | OK / OK / OK | Form | — |
@@ -124,7 +124,7 @@ Each cell lists **standalone JSON / AASX with JSON / AASX with XML** in that ord
 | [02003@1.2.1](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/deprecated/Technical_Data/1/2/1) | Technical_Data | OK / OK / OK | OK / OK / OK | Form | — |
 | [02004@1.2](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/deprecated/Handover%20Documentation/1/2) | Handover Documentation | OK / OK / OK | OK / OK / OK | Form | — |
 | [02006@2.0](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/deprecated/Digital%20nameplate/2/0) | Digital nameplate | AAS / AAS / Hold | OK / OK / OK | Form | — |
-| [02011@1.0](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/deprecated/Hierarchical%20Structures%20enabling%20Bills%20of%20Material/1/0) | Hierarchical Structures enabling Bills of Material | Form | Form | Form | — |
+| [02011@1.0](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/deprecated/Hierarchical%20Structures%20enabling%20Bills%20of%20Material/1/0) | Hierarchical Structures enabling Bills of Material | Source | Source | Source | — |
 | [02015@1.0](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/deprecated/Control%20Component%20Type/1/0) | Control Component Type | AAS / AAS / Hold | AAS / AAS / Hold | Form | — |
 | [02016@1.0](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/deprecated/Control%20Component%20Instance/1/0) | Control Component Instance | AAS / AAS / Hold | AAS / AAS / Hold | Form | — |
 | [02023@0.9](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/deprecated/Carbon%20Footprint/0/9) | Carbon Footprint | Hold / Hold / Hold | Hold / Hold / Hold | Form | — |

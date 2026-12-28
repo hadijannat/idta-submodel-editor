@@ -93,6 +93,8 @@ def validate(report: dict, catalogue: dict) -> None:
 
 def outcome(case: dict, fmt: str) -> str:
     if not case["validation"]["valid"]:
+        if any(e.get("code") == "source_incomplete" for e in case["validation"]["errors"]):
+            return "Source"
         return "Form"
     issues = case["exports"][fmt]["issues"]
     return "+".join(KEYS[item] for item in issues) if issues else "OK"
@@ -168,7 +170,7 @@ def gate(rows: list[dict]) -> str:
 
 def cell(case: dict) -> str:
     if not case["validation"]["valid"]:
-        return "Form"
+        return outcome(case, "json")
     return " / ".join(outcome(case, fmt) for fmt in FORMATS)
 
 
@@ -260,7 +262,7 @@ def render(report: dict) -> str:
             ),
             (
                 "- **Form** means the form was rejected before download. **Hold** means the server refused that export. "
-                "**Source** means a source element or name could not be preserved. **Part** marks limited input coverage."
+                "**Source** means a source element, name or concept definition could not be preserved. **Part** marks limited input coverage."
             ),
             (
                 "- **CD** marks a difference in the original concept inventory. **AAS** marks a 3.1 model problem. "
