@@ -81,35 +81,30 @@ class NotificationLab(MonitoringLab):
 
     def start_queue(self, image: str):
         config = self.root / "routing"
-        credentials = self.root / "destinations"
         config.mkdir()
-        credentials.mkdir()
         for filename in ("alertmanager.yml", "alertmanager-web.yml"):
             (config / filename).write_bytes((CONFIG / filename).read_bytes())
         for filename in ("notification-ca.pem", "collector-ca.pem"):
             (config / filename).write_bytes(self.ca.read_bytes())
-        for route in ("operations", "access"):
-            (credentials / (route + "-url")).write_text(
-                f"https://{DESTINATION}:9443/{route}"
-            )
-            (credentials / (route + "-token")).write_text(secrets.token_urlsafe(34))
-        for folder in (config, credentials):
-            folder.chmod(0o755)
-            for file in folder.iterdir():
-                file.chmod(0o644)
+        config.chmod(0o755)
+        for file in config.iterdir():
+            file.chmod(0o644)
+        tokens = (secrets.token_urlsafe(34), secrets.token_urlsafe(34))
+        prepare_tokens = (
+            "for route in operations access; do "
+            'IFS= read -r token; printf "%s" "$token" > "/run/studio/$route-token"; done'
+        )
         common = (
             "--read-only",
             "--cap-drop=ALL",
             "--memory=128m",
             "--cpus=0.5",
-            "-v",
-            f"{credentials}:/run/studio:ro",
         )
         trust = self.root / "queue" / "ca.pem"
         trust.write_bytes(self.ca.read_bytes())
         trust.chmod(0o644)
         sink = Path(__file__).with_name("notification_sink.py").resolve()
-        self.sink = self._run(
+        self.sink = self._start_private(
             *common,
             "--no-healthcheck",
             "--network-alias",
@@ -118,15 +113,15 @@ class NotificationLab(MonitoringLab):
             f"{sink}:/sink.py:ro",
             "-v",
             f"{self.root / 'queue'}:/tls:ro",
-            image,
-            "python",
-            "-I",
-            "-B",
-            "/sink.py",
+            image=image,
+            uid=10001,
+            prepare=prepare_tokens,
+            lines=tokens,
+            command=("python", "-I", "-B", "/sink.py"),
         )
         self.stack.callback(self.stop, "sink")
         port = _port()
-        self.manager = self._run(
+        self.manager = self._start_private(
             *common,
             "--network-alias",
             MANAGER,
@@ -138,11 +133,24 @@ class NotificationLab(MonitoringLab):
             f"{config}:/etc/studio:ro",
             "-p",
             f"{LOOPBACK}:{port}:9093",
-            ALERTMANAGER,
-            "--config.file=/etc/studio/alertmanager.yml",
-            "--web.config.file=/etc/studio/alertmanager-web.yml",
-            "--cluster.listen-address=",
-            "--storage.path=/alertmanager",
+            image=ALERTMANAGER,
+            uid=65534,
+            prepare=(
+                prepare_tokens + "; for route in operations access; do "
+                'IFS= read -r url; printf "%s" "$url" > "/run/studio/$route-url"; done'
+            ),
+            lines=(
+                *tokens,
+                f"https://{DESTINATION}:9443/operations",
+                f"https://{DESTINATION}:9443/access",
+            ),
+            command=(
+                "/bin/alertmanager",
+                "--config.file=/etc/studio/alertmanager.yml",
+                "--web.config.file=/etc/studio/alertmanager-web.yml",
+                "--cluster.listen-address=",
+                "--storage.path=/alertmanager",
+            ),
         )
         self.stack.callback(self.stop, "manager")
         self.check_transport(port)

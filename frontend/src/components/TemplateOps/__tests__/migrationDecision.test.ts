@@ -110,14 +110,17 @@ describe('held migration records', () => {
 
   it('rejects edited, duplicate or unrecognized fields, changed releases, files or warnings', async () => {
     const bytes = await makeDecision(preview, 'QA-003', choices, time);
+    // Keep repeated keys in the serialized text so JSON parsing cannot hide them.
+    expect(bytes[0]).toBe('{');
+    const fields = bytes.slice(1);
     for (const changed of [
       'invalid',
       '{}',
       bytes.replace('QA-003', 'QA-004'),
       bytes.replace('retain', 'reenter'),
       bytes.replace('false', 'true'),
-      bytes.replace('{', '{"applied":true,'),
-      bytes.replace('{', '{"unknown":7,'),
+      '{"applied":true,' + fields,
+      '{"unknown":7,' + fields,
       bytes.replace('changed unit', 'new unit'),
       bytes.replace('2026', '2025'),
       bytes.replace('Pressure', 'Force'),

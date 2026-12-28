@@ -68,7 +68,7 @@ class MonitoringLab(DatabaseLab):
     def start_identity(self):
         self.secret = secrets.token_urlsafe(34)
         self.subject = str(uuid4())
-        realm = json.loads(self.realm.read_text())
+        realm = self.realm
         realm["clients"].append(
             {
                 "clientId": COLLECTOR,
@@ -97,7 +97,6 @@ class MonitoringLab(DatabaseLab):
                 "clientRoles": {AUDIENCE: ["monitor"]},
             }
         )
-        self.realm.write_text(json.dumps(realm))
         with self.env.open("a") as out:
             out.write(
                 f"STUDIO_MONITOR_CLIENT_ID={COLLECTOR}\nSTUDIO_MONITOR_SUBJECT={self.subject}\n"
@@ -155,15 +154,11 @@ class MonitoringLab(DatabaseLab):
         (path / "rules.yml").write_bytes((CONFIG / "rules.yml").read_bytes())
         for ca in ("issuer-ca.pem", "web-ca.pem"):
             (path / ca).write_bytes(self.ca.read_bytes())
-        credential = self.root / "collector-secret"
-        credential.write_text(self.secret)
-        # Only the disposable collector can read this mount. The enclosing
-        # directory in the lab is private to the user running the rehearsal.
-        for file in (*path.iterdir(), credential):
+        for file in path.iterdir():
             file.chmod(0o644)
         path.chmod(0o755)
         port = _port()
-        self.client = self._run(
+        self.client = self._start_private(
             "--read-only",
             "--cap-drop=ALL",
             "--memory=512m",
@@ -172,14 +167,18 @@ class MonitoringLab(DatabaseLab):
             "/prometheus:rw,noexec,nosuid,nodev,size=128m,uid=65534,gid=65534",
             "-v",
             f"{path}:/etc/studio:ro",
-            "-v",
-            f"{credential}:/run/studio/collector-secret:ro",
             "-p",
             f"{LOOPBACK}:{port}:9090",
-            PROMETHEUS,
-            "--config.file=/etc/studio/prometheus.yml",
-            "--storage.tsdb.path=/prometheus",
-            "--storage.tsdb.retention.time=15m",
+            image=PROMETHEUS,
+            uid=65534,
+            prepare='IFS= read -r key; printf "%s" "$key" > /run/studio/collector-secret',
+            lines=(self.secret,),
+            command=(
+                "/bin/prometheus",
+                "--config.file=/etc/studio/prometheus.yml",
+                "--storage.tsdb.path=/prometheus",
+                "--storage.tsdb.retention.time=15m",
+            ),
         )
         return port
 

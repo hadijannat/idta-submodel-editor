@@ -98,12 +98,31 @@ same protected directory in the same environment. For these shell commands,
 use absolute paths. The operating system's package index and pip cache are
 unnecessary.
 
+Choose a known delivery and the original request retained independently by
+the buyer. Set `ORIGINAL` to the absolute path of that request JSON. Set
+`DELIVERY` to the corresponding buyer ZIP or bare AASX. Use the same pair
+for the verified installation and rollback. Never substitute a request
+extracted from the received ZIP. This check compares the delivery to the
+retained request. Run the separate agreed-quantity check when required.
+
 ```sh
+(
+set -eu
+: "${ORIGINAL:?Set ORIGINAL to the retained request}"
+: "${DELIVERY:?Set DELIVERY to the corresponding ZIP or AASX}"
+for input in "$ORIGINAL" "$DELIVERY"
+do
+  if ! test -f "$input" || ! test -r "$input"; then
+    echo 'Choose readable request and delivery files before installation.' >&2
+    exit 1
+  fi
+done
 PIP_CONFIG_FILE=/dev/null "$buyer" -I -m pip --disable-pip-version-check \
   --no-input --no-cache-dir install --no-index --only-binary=:all: \
   --require-hashes --find-links "$KIT/wheels" -r "$KIT/install.lock"
 "$buyer" -I -m pip check
 "$buyer" -I -m idta_smt inspect "$ORIGINAL" "$DELIVERY"
+)
 ```
 
 Use a known approved delivery and compare the product, original and file
@@ -114,3 +133,16 @@ installer. Switch to the new environment only after the results match.
 For rollback, select the previously verified environment and repeat the same
 positive and negative controls. Follow the [hash-checking guidance](https://pip.pypa.io/en/stable/topics/secure-installs/)
 for any change to the build or installation process.
+
+## Investigate a read-back difference
+
+A required read-back that reports a difference blocks delivery. Compare the
+reported path with the original supplier environment. Indices start at zero.
+For example, `environment.conceptDescriptions[1].description[0].text` points
+to the first description of the second concept description in that file,
+even when the second reader returns the definitions in a different order.
+
+The check matches root objects by exact, case-sensitive identifier. A change
+that cannot be traced to one entry in an unordered collection points to the
+collection. Inspect the complete collection in that case. Retain the original
+file and its digest while resolving the difference with the intended receiver.

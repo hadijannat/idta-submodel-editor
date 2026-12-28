@@ -16,6 +16,10 @@ ROUTES = {
     "/operations": ("StudioMonitoringDegraded", "page"),
     "/access": ("StudioAccessRefusals", "warn"),
 }
+TOKENS = {
+    "/operations": Path("/run/studio/operations-token"),
+    "/access": Path("/run/studio/access-token"),
+}
 
 
 def classify(path: str, message: dict) -> tuple[str, str]:
@@ -50,9 +54,10 @@ class Receiver(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        if self.path not in ROUTES:
+        token = TOKENS.get(self.path)
+        if token is None:
             return self.reply(404)
-        key = Path("/run/studio", self.path[1:] + "-token").read_text()
+        key = token.read_text()
         if not secrets.compare_digest(
             self.headers.get("Authorization", ""), "Bearer " + key
         ):
@@ -77,7 +82,7 @@ def check_queues():
     """Only discarded credentials from these temporary queues enter this test."""
     context = ssl.create_default_context(cafile="/tls/ca.pem")
     for route, other in (("operations", "access"), ("access", "operations")):
-        wrong = Path("/run/studio", other + "-token").read_text()
+        wrong = TOKENS["/" + other].read_text()
         for headers in ({}, {"Authorization": "Bearer " + wrong}):
             connection = HTTPSConnection("127.0.0.1", 9443, timeout=3, context=context)
             try:
