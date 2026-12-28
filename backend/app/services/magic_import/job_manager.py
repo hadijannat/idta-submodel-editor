@@ -19,10 +19,11 @@ import logging
 import re
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from app.cache_time import stored_utc_now
 from app.config import get_settings
 from app.schemas.magic_import import (
     DocumentClassification,
@@ -52,6 +53,12 @@ ArtifactType = Literal[
     "retrieval_diagnostics",
     "quality_metrics",
 ]
+
+
+def _creation_instant(job: MagicImportJob) -> datetime:
+    """Existing records without an offset already represent UTC."""
+    value = job.created_at
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 class JobManager:
@@ -137,7 +144,7 @@ class JobManager:
             Created job object
         """
         job_id = uuid.uuid4().hex
-        now = datetime.utcnow()
+        now = stored_utc_now()
 
         # Compute idempotency key for reproducibility
         idempotency_key = self.compute_idempotency_key(
@@ -196,7 +203,7 @@ class JobManager:
         if job is None:
             raise FileNotFoundError(f"Job {job_id} was deleted")
 
-        update_data = {"status": status, "updated_at": datetime.utcnow()}
+        update_data = {"status": status, "updated_at": stored_utc_now()}
         if progress is not None:
             update_data["progress"] = progress
         if progress_message is not None:
@@ -275,7 +282,7 @@ class JobManager:
     def cleanup_expired_jobs(self) -> int:
         """Remove jobs older than TTL, and old files without a job. Returns number of jobs deleted."""
         ttl_hours = self.settings.magic_import_job_ttl_hours
-        cutoff = datetime.utcnow() - timedelta(hours=ttl_hours)
+        cutoff = datetime.now(UTC) - timedelta(hours=ttl_hours)
         deleted_count = 0
 
         for job_path in self.jobs_dir.glob("*.json"):
@@ -283,7 +290,7 @@ class JobManager:
                 data = json.loads(job_path.read_text())
                 job = MagicImportJob(**data)
 
-                if job.created_at < cutoff:
+                if _creation_instant(job) < cutoff:
                     self.delete_job(job.job_id)
                     deleted_count += 1
 
@@ -328,7 +335,7 @@ class JobManager:
                 logger.warning("Failed to load job %s: %s", job_path.stem, e)
 
         # Sort by created_at descending
-        jobs.sort(key=lambda j: j.created_at, reverse=True)
+        jobs.sort(key=_creation_instant, reverse=True)
         return jobs[:limit]
 
     def _save_job(self, job: MagicImportJob) -> None:
@@ -494,7 +501,7 @@ class JobManager:
         audit_log = self.load_artifact(job_id, "audit_log") or []
 
         entry = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": stored_utc_now().isoformat(),
             "step": step,
         }
         if details:
