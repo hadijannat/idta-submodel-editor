@@ -83,7 +83,22 @@ def _rotate(lab: Lab, process: subprocess.Popen) -> None:
         selector.register(process.stdout, selectors.EVENT_READ)
         if not selector.select(timeout=60):
             raise TimeoutError("The first sign-in did not finish.")
-    if json.loads(process.stdout.readline()) != {"event": "replace-identity"}:
+    message = process.stdout.readline()
+    if not message:
+        # The child can exit before the handshake. Keep its allowlisted stage
+        # and line number without exposing the browser's callback URL.
+        try:
+            _, errors = process.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                "The browser closed its output before rotation."
+            ) from None
+        raise RuntimeError(browser_failure(errors))
+    try:
+        event = json.loads(message)
+    except json.JSONDecodeError:
+        event = None
+    if event != {"event": "replace-identity"}:
         raise RuntimeError("The browser is not ready for a signing key replacement.")
     lab.replace_identity()
     require_login_form(lab)
@@ -112,7 +127,11 @@ def browser_failure(errors: str) -> str:
             step, sign_in = line, ""
         if re.fullmatch(
             r"Sign-in step (?:start|submit|(?:authorization|authentication) (?:pending|failed)|"
-            r"authorization (?:aborted|closed|reset|refused|dns|tls|protocol|timeout)|"
+            r"authorization (?:aborted|closed|reset|refused|dns|tls|protocol|timeout|"
+            r"empty-response|network-changed|unreachable|blocked|request-failed|navigation-failed)|"
+            r"popup (?:opening|closed|timeout|navigation-failed)|discovery pending|"
+            r"(?:discovery GET|authentication POST) (?:aborted|closed|reset|refused|dns|tls|protocol|"
+            r"timeout|empty-response|network-changed|unreachable|blocked|request-failed)|"
             r"(?:discovery|authorization|authentication|"
             r"callback|exchange|session) [1-5][0-9]{2})",
             line,

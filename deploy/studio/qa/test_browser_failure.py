@@ -1,14 +1,79 @@
 # SPDX-License-Identifier: MPL-2.0
 """Only known rehearsal stages, numeric statuses and local line numbers may escape."""
 
+import io
 import re
+import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import httpx
 import rehearse
+
+
+class RotationHandshakeTests(unittest.TestCase):
+    def setUp(self):
+        self.lab = Mock()
+        self.process = Mock()
+        self.process.stdin = io.StringIO()
+        self.process.communicate.return_value = (
+            "",
+            "Checking signing key replacement in the synthetic realm\n"
+            "Sign-in step authorization timeout\n"
+            "https://login.invalid/callback?code=private\n"
+            "    at /qa/scripts/qualify-studio-web.mjs:402:4\n",
+        )
+
+    def rotate(self, line):
+        self.process.stdout = io.StringIO(line)
+        with patch("rehearse.selectors.DefaultSelector") as selector:
+            selector.return_value.__enter__.return_value.select.return_value = [1]
+            rehearse._rotate(self.lab, self.process)
+
+    def test_browser_exit_before_rotation_keeps_only_safe_diagnostics(self):
+        with self.assertRaises(RuntimeError) as failure:
+            self.rotate("")
+        self.assertEqual(
+            str(failure.exception),
+            "Checking signing key replacement in the synthetic realm failed."
+            " Sign-in step authorization timeout."
+            " See qualify-studio-web.mjs line 402. Inspect the local synthetic run.",
+        )
+        self.lab.replace_identity.assert_not_called()
+        self.assertEqual(self.process.stdin.getvalue(), "")
+
+    def test_exit_timeout_cannot_leak_browser_output_or_issue_a_command(self):
+        self.process.communicate.side_effect = subprocess.TimeoutExpired(
+            ["node"], 5, stderr="private"
+        )
+        with self.assertRaisesRegex(RuntimeError, "^The browser closed its output"):
+            self.rotate("")
+        self.lab.replace_identity.assert_not_called()
+        self.assertEqual(self.process.stdin.getvalue(), "")
+
+    def test_invalid_messages_never_trigger_rotation(self):
+        for line in (
+            "partial",
+            "null\n",
+            '{"event":"other"}\n',
+            '{"event":"replace-identity","extra":1}\n',
+        ):
+            with (
+                self.subTest(line=line),
+                self.assertRaisesRegex(RuntimeError, "^The browser is not ready"),
+            ):
+                self.rotate(line)
+        self.lab.replace_identity.assert_not_called()
+        self.assertEqual(self.process.stdin.getvalue(), "")
+
+    def test_browser_receives_acknowledgement_only_after_readiness(self):
+        with patch("rehearse.require_login_form") as ready:
+            self.rotate('{"event":"replace-identity"}\n')
+        self.lab.replace_identity.assert_called_once_with()
+        ready.assert_called_once_with(self.lab)
+        self.assertEqual(self.process.stdin.getvalue(), '{"event":"identity-ready"}\n')
 
 
 class IssuerFormTests(unittest.TestCase):
@@ -94,12 +159,21 @@ class BrowserFailureTests(unittest.TestCase):
             "tls",
             "protocol",
             "timeout",
+            "empty-response",
+            "network-changed",
+            "unreachable",
+            "blocked",
+            "request-failed",
+            "navigation-failed",
         ):
             result = rehearse.browser_failure(
                 f"Checking account without a role\nSign-in step authorization {state}\n"
                 "Sign-in step authorization reset https://issuer/?state=private\n"
                 "Sign-in step authorization reset?code=private\n"
                 "Sign-in step authentication aborted\n"
+                "Sign-in step authorization request-failed https://private.invalid\n"
+                "Sign-in step authorization network-changed?code=private\n"
+                "Sign-in step authentication navigation-failed\n"
             )
             self.assertEqual(
                 result,
@@ -156,6 +230,101 @@ class BrowserFailureTests(unittest.TestCase):
                     result,
                     "Checking account without a role failed."
                     f" Sign-in step authorization {state}. Inspect the local synthetic run.",
+                )
+
+    def test_pre_form_diagnostics_are_closed_to_unknown_values(self):
+        for stage in (
+            "popup opening",
+            "popup closed",
+            "popup timeout",
+            "popup navigation-failed",
+            "discovery pending",
+            "discovery GET refused",
+            "discovery GET empty-response",
+            "discovery GET request-failed",
+            "discovery GET dns",
+            "discovery GET reset",
+            "discovery 503",
+        ):
+            with self.subTest(stage=stage):
+                line = f"Sign-in step {stage}"
+                self.assertEqual(
+                    rehearse.browser_failure(
+                        f"{line}\n{line}?state=private\n{line} private\n"
+                    ),
+                    f"Browser start failed. {line}. Inspect the local synthetic run.",
+                )
+
+    def test_popup_and_discovery_details_never_pass_through(self):
+        for value in (
+            "popup private",
+            "popup navigation-failed?state=private",
+            "discovery POST reset",
+            "discovery GET 503",
+            "discovery GET failed https://issuer/",
+            "discovery GET net::ERR_ABORTED",
+            "discovery GET navigation-failed",
+            "discovery GET unknown",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    rehearse.browser_failure(f"Sign-in step {value}"),
+                    "Browser start failed. Inspect the local synthetic run.",
+                )
+
+    def test_authentication_post_has_a_closed_vocabulary(self):
+        for state in (
+            "aborted",
+            "closed",
+            "reset",
+            "refused",
+            "dns",
+            "tls",
+            "protocol",
+            "timeout",
+            "empty-response",
+            "network-changed",
+            "unreachable",
+            "blocked",
+            "request-failed",
+        ):
+            with self.subTest(state=state):
+                label = f"Sign-in step authentication POST {state}"
+                result = rehearse.browser_failure(
+                    "Checking account without a role\n"
+                    f"{label}\n"
+                    "Sign-in step authentication POST reset?state=private\n"
+                    "    at enterAs (/qa/scripts/studio-web-lab.mjs:211:7)\n"
+                )
+                self.assertEqual(
+                    result,
+                    "Checking account without a role failed."
+                    f" {label}. See studio-web-lab.mjs line 211."
+                    " Inspect the local synthetic run.",
+                )
+
+    def test_authentication_post_excludes_parameters_and_other_methods(self):
+        for state in (
+            "POST aborted private",
+            "POST dns?state=private",
+            "POST navigation-failed",
+            "POST net::ERR_ABORTED",
+            "POST unknown",
+            "GET reset",
+            "POST 200",
+            "POST tls https://issuer.invalid",
+        ):
+            with self.subTest(state=state):
+                result = rehearse.browser_failure(
+                    "Checking account without a role\n"
+                    "Sign-in step authentication pending\n"
+                    f"Sign-in step authentication {state}\n"
+                )
+                self.assertEqual(
+                    result,
+                    "Checking account without a role failed."
+                    " Sign-in step authentication pending."
+                    " Inspect the local synthetic run.",
                 )
 
     def test_submission_state_excludes_issuer_and_form_values(self):

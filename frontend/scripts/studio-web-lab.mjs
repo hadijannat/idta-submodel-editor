@@ -94,10 +94,12 @@ export async function labPage(onError, screenAudit = false, witness) {
 // submission. Bound each phase separately, without retrying any credentials.
 const issuerTimeout = 45_000;
 
-async function loginForm(page, account, mode) {
+async function loginForm(page, account, mode, observePopup = () => {}) {
   const enter = page.getByRole('button', { name: /^(Sign in|Anmelden)$/ });
   await enter.waitFor();
+  observePopup(null);
   const [popup] = await Promise.all([page.waitForEvent('popup'), press(enter)]);
+  observePopup(popup);
   popup.setDefaultTimeout(15000);
   // Studio opens a blank window before discovery. Give the first response
   // from a freshly started realm its own deadline, separate from form readiness.
@@ -152,8 +154,9 @@ export async function checkRecoveredDenials(page, fixture) {
 
 // A rejected navigation can include the entire authorization URL. Report
 // only a fixed category, whether the request event or the exception arrives first.
-function navigationFailure(text) {
-  const reason = /\bnet::(ERR_[A-Z0-9_]+)\b/.exec(text)?.[1];
+function transportFailure(text, fallback) {
+  // Only accept the leading transport error, never a URL parameter or call log.
+  const reason = /^(?:(?:page|frame)\.waitForURL: )?net::(ERR_[A-Z0-9_]+)(?:\s|$)/.exec(text)?.[1];
   return (
     {
       ERR_ABORTED: 'aborted',
@@ -165,7 +168,13 @@ function navigationFailure(text) {
       ERR_SSL_PROTOCOL_ERROR: 'tls',
       ERR_HTTP2_PROTOCOL_ERROR: 'protocol',
       ERR_TIMED_OUT: 'timeout',
-    }[reason] ?? 'failed'
+      ERR_CONNECTION_TIMED_OUT: 'timeout',
+      ERR_EMPTY_RESPONSE: 'empty-response',
+      ERR_ADDRESS_UNREACHABLE: 'unreachable',
+      ERR_NETWORK_CHANGED: 'network-changed',
+      ERR_BLOCKED_BY_CLIENT: 'blocked',
+      ERR_BLOCKED_BY_RESPONSE: 'blocked',
+    }[reason] ?? fallback
   );
 }
 
@@ -181,21 +190,42 @@ export async function enterAs(page, account, mode = 'start') {
     [cfg.origin + '/api/session', 'session'],
   ]);
   let last = 'start';
+  let signInWindow;
+  const observePopup = (popup) => {
+    signInWindow = popup;
+    // Discovery may begin before Playwright delivers the popup event.
+    if (last === 'start' || last === 'popup opening')
+      last = popup ? 'popup waiting' : 'popup opening';
+  };
   const stageOf = (event) => {
     const url = new URL(event.url());
     return stages.get(url.origin + url.pathname);
   };
-  const issuerProgress = (request, state) => {
+  const started = (request) => {
     const stage = stageOf(request);
-    if (stage === 'authorization' || (stage === 'authentication' && request.method() === 'POST'))
-      last = stage + ' ' + state;
+    if (
+      stage === 'authorization' ||
+      (stage === 'discovery' && request.method() === 'GET') ||
+      (stage === 'authentication' && request.method() === 'POST')
+    )
+      last = stage + ' pending';
   };
-  const started = (request) => issuerProgress(request, 'pending');
-  const failed = (request) =>
-    issuerProgress(
-      request,
-      stageOf(request) === 'authorization' ? navigationFailure(request.failure()?.errorText) : 'failed'
-    );
+  const failed = (request) => {
+    const stage = stageOf(request);
+    if (stage === 'authorization') {
+      last = 'authorization ' + transportFailure(request.failure()?.errorText, 'request-failed');
+    } else if (
+      (stage === 'discovery' && request.method() === 'GET') ||
+      (stage === 'authentication' && request.method() === 'POST')
+    ) {
+      // Only the matching issuer request can supply a transport category.
+      // A popup can close or a response wait can fail for other reasons.
+      const text = request.failure()?.errorText;
+      const reason = typeof text === 'string' && text.startsWith('net::') ? text : '';
+      const prefix = stage === 'discovery' ? 'discovery GET ' : 'authentication POST ';
+      last = prefix + transportFailure(reason, 'request-failed');
+    }
+  };
   const track = (response) => {
     const stage = stageOf(response);
     if (stage) last = stage + ' ' + response.status();
@@ -205,7 +235,7 @@ export async function enterAs(page, account, mode = 'start') {
   context.on('requestfailed', failed);
   context.on('response', track);
   try {
-    const { password } = await loginForm(page, account, mode);
+    const { password } = await loginForm(page, account, mode, observePopup);
     last = 'submit';
     const [reply] = await Promise.all([
       page.waitForResponse(
@@ -219,11 +249,19 @@ export async function enterAs(page, account, mode = 'start') {
     assert.ok(credentials);
     return { reply, credentials };
   } catch (error) {
-    // A navigation can reject before the context emits requestfailed.
-    if (last === 'authorization pending' && error.name !== 'TimeoutError')
-      last = 'authorization ' + navigationFailure(error.message);
-    else if (last.endsWith(' pending') && error.name !== 'TimeoutError')
-      last = last.replace(/ pending$/, ' failed');
+    // Either source can carry a more precise error. Keep timeouts of a
+    // pending wait distinct from explicit transport timeouts.
+    if (last === 'popup waiting') {
+      if (signInWindow.isClosed()) last = 'popup closed';
+      else last = error.name === 'TimeoutError' ? 'popup timeout' : 'popup navigation-failed';
+    } else if (error.name !== 'TimeoutError') {
+      if (last === 'authorization pending' || last === 'authorization request-failed') {
+        const fallback = last === 'authorization pending' ? 'navigation-failed' : 'request-failed';
+        last = 'authorization ' + transportFailure(error.message, fallback);
+      } else if (last === 'authentication pending') {
+        last = 'authentication failed';
+      }
+    }
     process.stderr.write('Sign-in step ' + last + '\n');
     throw error;
   } finally {
