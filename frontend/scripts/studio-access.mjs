@@ -2,6 +2,7 @@
 /** Submit identical valid operations from separate, short-lived browser profiles. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { expect } from '@playwright/test';
 import { browser, cfg, enterAs, labPage } from './studio-web-lab.mjs';
 
 const witness = [];
@@ -159,12 +160,34 @@ try {
     process.stderr.write('Check ' + account + ' login\n');
     const observed = [];
     const page = await labPage((name) => errors.push(name), false, observed);
+    // Even the anonymous page loads session configuration. Closing it while
+    // that response is in flight leaves a server event without a browser ID.
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled({
+      timeout: 15_000,
+    });
+    const startup = [['/api/session/config', 200]];
     let token;
     if (account !== 'anonymous') {
-      const { reply, credentials } = await enterAs(page, account);
-      assert.equal(reply.status(), roles(account).some((r) => workspace.includes(r)) ? 200 : 403);
+      const opensWorkspace = roles(account).some((r) => workspace.includes(r));
+      // The matrix includes its own catalogue request. Finish the editor's
+      // automatic one first so the two cannot be mistaken for each other.
+      const [catalogue, { reply, credentials }] = await Promise.all([
+        opensWorkspace
+          ? page.waitForResponse((response) =>
+              response.url().startsWith(cfg.origin + '/api/studio/templates?guides=')
+            )
+          : null,
+        enterAs(page, account),
+      ]);
+      assert.equal(reply.status(), opensWorkspace ? 200 : 403);
+      startup.push(['/api/session', reply.status()]);
+      if (catalogue) {
+        assert.equal(await catalogue.finished(), null);
+        startup.push(['/api/studio/templates', 200]);
+      }
       token = credentials;
     }
+    assert.deepEqual(observed.map(({ route, status }) => [route, status]), startup);
     const statuses = {};
     for (const action of cfg.actions) {
       const { id } = action;
