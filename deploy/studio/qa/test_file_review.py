@@ -203,6 +203,23 @@ class FileReviewTests(unittest.TestCase):
             self.assertEqual(result["acceptancesChecked"], 200)
             self.assertEqual(audited.call_count, 200)
             self.assertEqual(self.load.call_count, 1)
+            self.assertNotIn("pilotRefusals", result)
+            with (
+                patch.object(review.pilot_matrix, "from_args") as matrix,
+                patch.object(review, "compare_refusals") as controls,
+            ):
+                for earlier, refusal, expected in (
+                    ("review", "hold", "hold"),
+                    ("hold", "stop", "stop"),
+                    ("stop", "review", "stop"),
+                ):
+                    matrix.return_value.summary.return_value = {"status": earlier}
+                    controls.return_value = {"status": refusal, "ordersCounted": 0}
+                    checked = review.review(args())
+                    self.assertEqual(checked["status"], expected)
+                    self.assertEqual(checked["pilotRefusals"]["status"], refusal)
+                    self.assertEqual(checked["siteReview"], result["siteReview"])
+                    self.assertEqual(checked["acceptancesChecked"], 200)
             self.data["buyer"][-1]["decision"] = "rejected"
             denied = self.index["orders"].pop()
             (self.ledger / (denied["orderKey"] + ".json")).unlink()

@@ -45,6 +45,8 @@ for phase in ("pilot", "routine"):
         name = f"{phase}-{site}"
         cmd += ["--" + phase, str(folder / name), pins[name]]
 subprocess.run(cmd, check=True)
+cmd[cmd.index("--output") + 1] = str(folder / "plan-check.json")
+subprocess.run([*cmd, "--plans-only"], check=True)
 PY
 ```
 
@@ -93,6 +95,43 @@ day of month falls on the last day of the sixth month. Use at least 200 new
 orders per site. Keep the release and profile fixed for this comparison.
 A release board must decide how to requalify a changed version.
 
+## Check the plans before collecting orders
+
+Use `--plans-only` with the same site folders and independently retained plan
+hashes. The command reads each `plan.json` and asks the local OpenSSH tools
+to parse the enrolled public keys. It leaves the signed exports untouched.
+A site can run it before creating any exports.
+
+```sh
+python deploy/studio/qa/site_review.py --plans-only \
+  --pilot "$SITE_A_PILOT" "$PIN_A" \
+  --pilot "$SITE_B_PILOT" "$PIN_B" \
+  --output "$work/plan-comparison.json"
+```
+
+For a single pilot, omit the second `--pilot`. A `second-pilot` hold
+identifies the missing second site. It does not prevent preparation at the
+first site. After qualification, supply both pilot plans and both
+`--routine` plans to check their references, dates and common decision.
+Use `--synthetic` only with the example plans. The `--monthly` option needs
+observed exports and cannot be combined with `--plans-only`.
+
+Check `earliestEndUTC`, `cutoffUTC`, `scheduledMinutes` and the number of
+drills for each site. Only scheduled minutes covered by maintenance are
+excluded. The two budgets apply to the proposed 99.5% thresholds. For
+200 orders, at most one can miss the receipt deadline. For 129,600 service
+minutes, at most 648 can be unavailable or missing. The final review
+recalculates the rates from the actual order count and recorded minutes.
+A budget never permits a false acceptance or unapproved data loss.
+
+The report uses `sitePlanCheck` and sets `observationsChecked` to false.
+Exit 0 means the plans are consistent enough for review. Exit 1 reports a
+hold such as a short window, no scheduled service time or a reused signer.
+Exit 2 rejects invalid input or an existing output path. Keep the report
+private and verify the key owners and deployment independently. A plan
+check grants no site approval or readiness level. Run the signed review
+without `--plans-only` after the receipt cutoff.
+
 ## Prepare and sign four exports
 
 For a managed file exchange, [check the signed receipt for each accepted
@@ -118,6 +157,13 @@ payloads, personal data and commercial dictionary contents stay out.
 | `buyer.json` | Independent buyer links the order key, original and product hashes to a signed receipt or rejection, its decision and verification time. Each receipt hash must be unique. Check the original signature, authority, product bytes, attachments, semantic values and permitted differences separately. |
 | `operator.json` | Monitoring owner supplies healthy and outage intervals, all four incident counts, whether a material change occurred, exercise records and every scheduled restore. Use the exact field names shown in the example. An unperformed exercise is null. A restore lists a clean result, measured loss and recovery times in seconds, and a reference hash. |
 
+Use a distinct supplier audit record for each order across all sites and
+periods. If a batch shares one ledger file, retain the original file and
+identify the individual records separately. Reusing an audit reference in
+one window puts it on hold. Reusing one across windows puts the joint review
+on hold, even when both individual reports would otherwise pass. Investigate
+the underlying records and keep the original exports.
+
 Each party signs its own completed export. For example, the buyer signs the
 exact bytes in the following command and provides `buyer.json.sig` with
 `buyer.json`. Keep private keys outside all evidence folders.
@@ -130,6 +176,27 @@ Retain the plan and all eight export and signature files at each site. The
 parser accepts integer numbers and unique fields. It limits each plan to
 2 MiB, each export to 32 MiB, signatures to 8 KiB and one interval to three
 years. Agree any larger export process and test it before the period starts.
+
+## Look for gaps in actual use
+
+Add `--monthly` to a review command below to include counts for every UTC
+calendar month touched by each site window. The optional report can reveal
+quiet periods and small order volumes. Restrict its distribution. The
+default report leaves out the monthly breakdown.
+
+Compare `eligible`, `onTime` and `daysWithOrders` with the original register
+and the agreed operating schedule. The start of the order determines its
+month, even if its deadline passes in the next month. Partial months use
+only the minutes inside the observation window. For scheduled service,
+pre-agreed maintenance is excluded. Outage takes priority over a successful
+probe in the same minute.
+
+A month with no new orders still appears. The six-month synthetic example
+deliberately illustrates why this matters. It meets the aggregate volume
+target even though its orders fall in the first three months. Ask the site
+owner to explain quiet periods and confirm representative use against source
+records. The optional breakdown adds no monthly pass threshold and awards no
+readiness level.
 
 ## Reconcile separately, then jointly
 

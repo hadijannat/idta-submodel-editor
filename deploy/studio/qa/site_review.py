@@ -12,9 +12,21 @@ import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import timedelta
+from itertools import islice
 from pathlib import Path
 
-from site_records import EvidenceProblem, counter, digest, fields, load, require, utc
+from site_records import (
+    EvidenceProblem,
+    counter,
+    digest,
+    fields,
+    load,
+    plan_bounds,
+    public_signer,
+    read_plan,
+    require,
+    utc,
+)
 
 INCIDENTS = (
     "unauthorisedRetrievals",
@@ -48,9 +60,12 @@ class Findings:
         }
 
 
+RATE_DENOMINATOR = 200
+
+
 def meets_rate(good, total):
     """Integer comparison, including the exact 199/200 boundary."""
-    return total > 0 and good * 200 >= 199 * total
+    return total > 0 and good * RATE_DENOMINATOR >= (RATE_DENOMINATOR - 1) * total
 
 
 def _index(rows, names):
@@ -75,7 +90,28 @@ def order_tables(records):
     return register, supplier, buyer
 
 
-def exchange(plan, start, end, cutoff, records, findings):
+def months(start, end):
+    """Include every UTC month touched by the half-open observation interval."""
+    periods = {}
+    cursor = start
+    while cursor < end:
+        days = calendar.monthrange(cursor.year, cursor.month)[1]
+        until = end
+        if (cursor.year, cursor.month) != (end.year, end.month):
+            until = cursor.replace(day=1, hour=0, minute=0) + timedelta(days=days)
+        key = cursor.isoformat()[:7]
+        periods[key] = {
+            "month": key,
+            "minutes": (until - cursor) // timedelta(minutes=1),
+            "eligible": 0,
+            "onTime": 0,
+            "daysWithOrders": set(),
+        }
+        cursor = until
+    return periods
+
+
+def exchange(plan, start, end, cutoff, records, findings, periods=None):
     register, supplier, buyer = order_tables(records)
     unexpected = (supplier.keys() | buyer.keys()) - register.keys()
     if unexpected:
@@ -89,6 +125,10 @@ def exchange(plan, start, end, cutoff, records, findings):
     for key, order in register.items():
         began = utc(order["startedUTC"])
         require(start <= began < end, "Order outside its frozen window.")
+        bucket = periods[order["startedUTC"][:7]] if periods is not None else None
+        if bucket is not None:
+            bucket["eligible"] += 1
+            bucket["daysWithOrders"].add(began.day)
         service = supplier.get(key)
         evidence = buyer.get(key)
         if not service:
@@ -153,6 +193,8 @@ def exchange(plan, start, end, cutoff, records, findings):
             late += 1
         else:
             timely += 1
+            if bucket is not None:
+                bucket["onTime"] += 1
     total = len(register)
     findings.needs(total >= plan["minimumOrders"], "order-volume")
     findings.needs(meets_rate(timely, total), "timely-receipt-rate")
@@ -175,6 +217,7 @@ def exchange(plan, start, end, cutoff, records, findings):
         },
         set(register),
         received,
+        audits,
     )
 
 
@@ -198,33 +241,50 @@ def minutes(start, end, periods):
     return bitmap
 
 
-def availability(plan, operator, start, end, findings):
+def _count_minutes(rows):
+    planned = good = missing = down = omitted = 0
+    for active, off, up, fault in rows:
+        if not active:
+            continue
+        if off:
+            omitted += 1
+            continue
+        planned += 1
+        if fault:
+            down += 1
+        elif up:
+            good += 1
+        else:
+            missing += 1
+    return {
+        "scheduled": planned,
+        "excluded": omitted,
+        "available": good,
+        "outage": down,
+        "missing": missing,
+    }
+
+
+def availability(plan, operator, start, end, findings, periods=None):
     scheduled = minutes(start, end, plan["scheduled"])
     excluded = minutes(start, end, plan["maintenance"])
     available = minutes(start, end, operator["healthy"])
     outage = minutes(start, end, operator["outages"])
-    planned = good = missing = down = 0
-    for active, off, up, fault in zip(
-        scheduled, excluded, available, outage, strict=True
-    ):
-        if active and not off:
-            planned += 1
-            if fault:
-                down += 1
-            elif up:
-                good += 1
-            else:
-                missing += 1
-    ok = meets_rate(good, planned)
+    rows = zip(scheduled, excluded, available, outage, strict=True)
+    if periods is None:
+        totals = _count_minutes(rows)
+    else:
+        totals = Counter()
+        for bucket in periods.values():
+            counts = _count_minutes(islice(rows, bucket["minutes"]))
+            totals.update(counts)
+            bucket.update(counts)
+            bucket["daysWithOrders"] = len(bucket["daysWithOrders"])
+        require(next(rows, None) is None, "Monthly intervals leave uncounted minutes.")
+    planned = totals["scheduled"]
+    ok = meets_rate(totals["available"], planned)
     findings.needs(ok, "service-availability" if planned else "no-scheduled-minutes")
-    return {
-        "scheduled": planned,
-        "excluded": sum(scheduled) - planned,
-        "available": good,
-        "outage": down,
-        "missing": missing,
-        "rateMet": ok,
-    }
+    return {**totals, "rateMet": ok}
 
 
 def operations(plan, operator, findings):
@@ -288,20 +348,28 @@ def earliest_end(start, phase):
 
 
 @dataclass
-class Review:
+class PlannedWindow:
     summary: dict
     plan: dict
+
+
+@dataclass
+class Review(PlannedWindow):
     orders: set
     receipts: set
+    audits: set
 
 
-def analyse(plan, pin, start, end, cutoff, records, hashes):
+def analyse(plan, pin, start, end, cutoff, records, hashes, *, monthly=False):
+    periods = months(start, end) if monthly else None
     observed = Findings()
     expected = earliest_end(start, plan["phase"])
     observed.needs(end >= expected, "observation-duration")
-    stats, orders, receipts = exchange(plan, start, end, cutoff, records, observed)
+    stats, orders, receipts, audits = exchange(
+        plan, start, end, cutoff, records, observed, periods
+    )
     ops = operations(plan, records["operator"], observed)
-    uptime = availability(plan, records["operator"], start, end, observed)
+    uptime = availability(plan, records["operator"], start, end, observed, periods)
     summary = {
         "phase": plan["phase"],
         "site": plan["site"],
@@ -316,10 +384,13 @@ def analyse(plan, pin, start, end, cutoff, records, hashes):
         "operations": ops,
         **observed.result(),
     }
-    return Review(summary, plan, orders, receipts)
+    if periods is not None:
+        summary["monthly"] = list(periods.values())
+    return Review(summary, plan, orders, receipts, audits)
 
 
-def joint(pilots: list[Review], routine: list[Review]):
+def _joint_scope(pilots, routine):
+    """Validate the scope, signers and qualification before using any observations."""
     require(
         1 <= len(pilots) <= 2 and len(routine) in (0, 2),
         "Use one or two pilot records, then both routine records.",
@@ -333,18 +404,10 @@ def joint(pilots: list[Review], routine: list[Review]):
             all(item.plan[name] == first[name] for item in windows),
             "The observations use different scopes.",
         )
-    seen_orders = set()
-    seen_receipts = set()
     participants = {}
     for item in windows:
         result.stop.update(item.summary["stop"])
         result.hold.update(item.summary["hold"])
-        if seen_orders & item.orders:
-            result.hold.add("orders-counted-twice")
-        if seen_receipts & item.receipts:
-            result.stop.add("receipt-reused-across-windows")
-        seen_orders.update(item.orders)
-        seen_receipts.update(item.receipts)
         for role, key in item.plan["publicKeys"].items():
             identity = (role, None if role == "supplier" else item.plan["site"])
             if participants.setdefault(key, identity) != identity:
@@ -368,6 +431,26 @@ def joint(pilots: list[Review], routine: list[Review]):
                 "Missing or premature joint qualification reference.",
             )
         require(len(decisions) == 1, "Confirm one decision covering both pilots.")
+    return result
+
+
+def joint(pilots: list[Review], routine: list[Review]):
+    result = _joint_scope(pilots, routine)
+    windows = pilots + routine
+    first = pilots[0].plan
+    seen_orders = set()
+    seen_receipts = set()
+    seen_audits = set()
+    for item in windows:
+        if seen_orders & item.orders:
+            result.hold.add("orders-counted-twice")
+        if seen_receipts & item.receipts:
+            result.stop.add("receipt-reused-across-windows")
+        if seen_audits & item.audits:
+            result.hold.add("order-audit-reused-across-windows")
+        seen_audits.update(item.audits)
+        seen_orders.update(item.orders)
+        seen_receipts.update(item.receipts)
     return {
         "siteReview": 1,
         "evidenceClass": first["evidenceClass"],
@@ -383,6 +466,69 @@ def joint(pilots: list[Review], routine: list[Review]):
     }
 
 
+def check_plan(folder: Path, pin: str, phase: str, synthetic: bool):
+    """Read only the pinned plan. No exports, signatures or operator observations."""
+    plan = read_plan(folder, pin)
+    start, end, cutoff = plan_bounds(plan, phase, synthetic)
+    for key in plan["publicKeys"].values():
+        public_signer(key)
+        # Ask the same OpenSSH installation used during the eventual export review.
+        # Neither the key nor its fingerprint belongs in the aggregate report.
+        parsed = subprocess.run(
+            ["ssh-keygen", "-l", "-f", "-"],
+            input=(key + "\n").encode("ascii"),
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        require(
+            parsed.returncode == 0, "OpenSSH could not read an enrolled public key."
+        )
+
+    scheduled = minutes(start, end, plan["scheduled"])
+    excluded = minutes(start, end, plan["maintenance"])
+    omitted = sum(active & off for active, off in zip(scheduled, excluded, strict=True))
+    eligible = scheduled.count(1) - omitted
+    earliest = earliest_end(start, phase)
+    findings = Findings()
+    findings.needs(end >= earliest, "observation-duration")
+    findings.needs(eligible > 0, "no-scheduled-minutes")
+    summary = {
+        "site": plan["site"],
+        "phase": phase,
+        "planSha256": pin,
+        "startUTC": plan["startUTC"],
+        "endUTC": plan["endUTC"],
+        "earliestEndUTC": earliest.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "cutoffUTC": cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "receiptSeconds": plan["receiptSeconds"],
+        "minimumOrders": plan["minimumOrders"],
+        "scheduledMinutes": eligible,
+        "excludedMinutes": omitted,
+        "maximumUnavailableMinutes": eligible // RATE_DENOMINATOR,
+        "maximumLateAtMinimumVolume": plan["minimumOrders"] // RATE_DENOMINATOR,
+        "plannedDrills": len(plan["restoreDrills"]),
+        **findings.result(),
+    }
+    return PlannedWindow(summary, plan)
+
+
+def plan_report(pilots: list[PlannedWindow], routine: list[PlannedWindow]):
+    findings = _joint_scope(pilots, routine)
+    return {
+        "sitePlanCheck": 1,
+        "evidenceClass": pilots[0].plan["evidenceClass"],
+        "sites": len(pilots),
+        "routineWindows": len(routine),
+        "approvalGranted": False,
+        "trlAwarded": None,
+        "observationsChecked": False,
+        "scope": "Plan consistency and timing only. Verify authorisation, signing authority, actual deployment and signed observations separately.",
+        "plans": [r.summary for r in pilots + routine],
+        **findings.result(),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for phase in ("pilot", "routine"):
@@ -395,6 +541,17 @@ def main():
             required=phase == "pilot",
             help="Repeat for the other site. Use an independently agreed plan hash.",
         )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--plans-only",
+        action="store_true",
+        help="Inspect pinned plans before collecting data. Do not read or credit observations.",
+    )
+    mode.add_argument(
+        "--monthly",
+        action="store_true",
+        help="Include monthly order and service totals for the continuity review.",
+    )
     parser.add_argument(
         "--synthetic",
         action="store_true",
@@ -409,8 +566,15 @@ def main():
     args = parser.parse_args()
 
     def read(items, phase):
+        if args.plans_only:
+            return [
+                check_plan(Path(folder), pin, phase, args.synthetic)
+                for folder, pin in items
+            ]
         return [
-            analyse(*load(Path(folder), pin, phase, args.synthetic))
+            analyse(
+                *load(Path(folder), pin, phase, args.synthetic), monthly=args.monthly
+            )
             for folder, pin in items
         ]
 
@@ -418,9 +582,12 @@ def main():
         require(
             len(args.pilot) <= 2 and len(args.routine) in (0, 2), "Invalid site count."
         )
-        result = joint(read(args.pilot, "pilot"), read(args.routine, "routine"))
+        report = plan_report if args.plans_only else joint
+        result = report(read(args.pilot, "pilot"), read(args.routine, "routine"))
         with args.output.open("x", encoding="utf-8") as file:
             file.write(json.dumps(result, indent=2) + "\n")
+        if args.plans_only:
+            print("plans only — no observations checked")
         print(result["evidenceClass"], result["status"], "— no automatic approval")
         return 0 if result["status"] == "review" else 1
     except EvidenceProblem as error:

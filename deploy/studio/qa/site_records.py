@@ -21,6 +21,10 @@ FILE_NAMESPACES = {
     "buyer": "idta-smt-file-buyer-v1",
     "operator": "idta-smt-file-operator-v1",
 }
+REFUSAL_NAMESPACES = {
+    "buyer": "idta-smt-pilot-refusals-buyer-v1",
+    "operator": "idta-smt-pilot-refusals-operator-v1",
+}
 MIB = 1024 * 1024
 
 
@@ -103,12 +107,20 @@ def public_signer(public_key):
     )
 
 
-def verify(role, public_key, raw, signature, *, file_receipt=False):
+def verify(
+    role, public_key, raw, signature, *, file_receipt=False, pilot_refusals=False
+):
     """Use only the signature and input bytes already read from the bundle."""
     require(role in ROLES, "Unknown export role.")
-    if file_receipt:
+    require(not (file_receipt and pilot_refusals), "Choose one signature purpose.")
+    if pilot_refusals:
+        require(role in REFUSAL_NAMESPACES, "Unknown refusal witness.")
+        namespace = REFUSAL_NAMESPACES[role]
+    elif file_receipt:
         require(role in FILE_NAMESPACES, "Unknown file receipt role.")
-    namespace = FILE_NAMESPACES[role] if file_receipt else NAMESPACE
+        namespace = FILE_NAMESPACES[role]
+    else:
+        namespace = NAMESPACE
     public_signer(public_key)
     with tempfile.TemporaryDirectory() as work:
         signers, sig = Path(work) / "allowed", Path(work) / "signature"

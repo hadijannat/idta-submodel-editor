@@ -191,6 +191,66 @@ class SiteTest(unittest.TestCase):
         self.assertIn("observation-duration", self.check()["hold"])
 
 
+class MonthlyTest(unittest.TestCase):
+    def report(self, plan, payload):
+        start, end, cutoff = records.window(plan, plan["phase"], True, NOW)
+        return review.analyse(
+            plan, token("periods"), start, end, cutoff, payload, {}, monthly=True
+        ).summary
+
+    def test_quiet_months_still_appear_and_do_not_create_new_thresholds(self):
+        plan, entries = example("S01", "routine", token("prior"))
+        detailed = self.report(plan, entries)
+        rows = detailed.pop("monthly")
+        expected = reconcile(plan, entries).summary
+        expected["planSha256"] = token("periods")
+        self.assertEqual(detailed, expected)
+        self.assertEqual(detailed["status"], "review")
+        self.assertEqual(
+            [r["month"] for r in rows], [f"2025-{m:02d}" for m in range(6, 12)]
+        )
+        self.assertEqual([r["eligible"] for r in rows], [72, 75, 53, 0, 0, 0])
+        self.assertEqual([r["onTime"] for r in rows], [71, 75, 53, 0, 0, 0])
+        self.assertEqual([r["daysWithOrders"] for r in rows], [30, 31, 22, 0, 0, 0])
+        self.assertEqual(
+            sum(r["available"] for r in rows), detailed["minutes"]["available"]
+        )
+        for field in ("scheduled", "excluded", "available", "outage", "missing"):
+            self.assertEqual(sum(r[field] for r in rows), detailed["minutes"][field])
+        self.assertNotIn("orderKey", json.dumps(rows))
+
+    def test_month_end_receipts_failures_and_maintenance_count_by_original_start(self):
+        plan, entries = example("S01")
+        entries["register"][1]["startedUTC"] = "2025-01-31T23:59:59Z"
+        entries["supplier"][1]["deliveredUTC"] = "2025-02-01T00:01:00Z"
+        entries["buyer"][1]["verifiedUTC"] = "2025-02-01T00:03:00Z"
+        plan["maintenance"] = [["2025-01-31T23:59:00Z", "2025-02-01T00:01:00Z"]]
+        entries["supplier"].pop(2)
+        entries["buyer"].pop(2)
+        for ledger in ("supplier", "register", "buyer"):
+            entries[ledger].reverse()
+        report = self.report(plan, entries)
+        self.assertEqual(report["status"], "hold")
+        jan, feb, mar = report["monthly"]
+        self.assertEqual((jan["eligible"], jan["onTime"]), (75, 73))
+        self.assertEqual((jan["excluded"], feb["excluded"], mar["excluded"]), (1, 1, 0))
+        self.assertEqual(
+            (jan["available"], jan["outage"], jan["missing"]),
+            (31 * 1440 - 649, 600, 48),
+        )
+
+    def test_part_months_and_leap_day_at_exclusive_end(self):
+        start = records.utc("2023-12-31T23:59:00Z")
+        end = records.utc("2024-03-01T00:00:00Z")
+        rows = review.months(start, end)
+        self.assertEqual(list(rows), ["2023-12", "2024-01", "2024-02"])
+        self.assertEqual(
+            [r["minutes"] for r in rows.values()], [1, 31 * 1440, 29 * 1440]
+        )
+        last = review.months(start, end + timedelta(minutes=1))["2024-03"]
+        self.assertEqual(last["minutes"], 1)
+
+
 class CombinedTest(unittest.TestCase):
     def setUp(self):
         self.pairs = [reconcile(*example(site)) for site in ("S01", "S02")]
@@ -207,6 +267,36 @@ class CombinedTest(unittest.TestCase):
             "operator"
         ]
         self.assertIn("independent-signers", review.joint(self.pairs, [])["hold"])
+
+    def test_same_audit_record_cannot_support_a_second_order(self):
+        plan1, records1 = example("S01")
+        original = records1["supplier"][7]["auditSha256"]
+        first = reconcile(plan1, records1)
+        plan2, records2 = example("S02")
+        records2["supplier"][81]["auditSha256"] = original
+        second = reconcile(plan2, records2)
+        self.assertEqual(second.summary["status"], "review")
+        joint = review.joint([first, second], [])
+        self.assertEqual(joint["status"], "hold")
+        self.assertEqual(joint["hold"], ["order-audit-reused-across-windows"])
+        self.assertNotIn(original, json.dumps(joint))
+
+        plan3, records3 = example("S01", "routine", first.summary["planSha256"])
+        records3["supplier"][21]["auditSha256"] = original
+        combined = review.joint(
+            self.pairs, [reconcile(plan3, records3), self.routine[1]]
+        )
+        self.assertEqual(combined["hold"], joint["hold"])
+        self.assertNotIn(original, json.dumps(combined))
+
+    def test_duplicate_order_audits_cannot_clear_a_stop(self):
+        plan, records = example("S02")
+        records["supplier"][2]["auditSha256"] = token("S01 pilot 5 history")
+        records["operator"]["incidents"]["falseApprovals"] = 1
+        report = review.joint([self.pairs[0], reconcile(plan, records)], [])
+        self.assertEqual(report["status"], "stop")
+        self.assertIn("falseApprovals", report["stop"])
+        self.assertIn("order-audit-reused-across-windows", report["hold"])
 
     def test_change_in_profile_disallows_pooling(self):
         self.pairs[0].plan["profileSha256"] = token("other")
@@ -262,15 +352,33 @@ class SignedTrialTest(unittest.TestCase):
         report = json.loads(before)
         self.assertEqual(report["status"], "review")
         self.assertEqual(report["routineWindows"], 2)
+        detailed_path = self.root / "months.json"
+        detailed_args = [str(detailed_path) if s == str(out) else s for s in args]
+        subprocess.run(
+            [*detailed_args, "--monthly"], capture_output=True, check=True, timeout=30
+        )
+        detailed = json.loads(detailed_path.read_bytes())
+        for row in detailed["windows"]:
+            months = row.pop("monthly")
+            self.assertEqual(
+                sum(m["eligible"] for m in months), row["orders"]["eligible"]
+            )
+            self.assertEqual(sum(m["onTime"] for m in months), row["orders"]["onTime"])
+            self.assertEqual(
+                sum(m["scheduled"] for m in months), row["minutes"]["scheduled"]
+            )
+        self.assertEqual(detailed, report)
         self.assertFalse(report["approvalGranted"])
         self.assertIsNone(report["trlAwarded"])
         for private_field in (
             b"orderKey",
             b"originalSha256",
             b"receiptSha256",
+            b"auditSha256",
             b"ssh-ed25519",
         ):
             self.assertNotIn(private_field, before)
+            self.assertNotIn(private_field, detailed_path.read_bytes())
         self.assertEqual(
             subprocess.run(
                 args, capture_output=True, check=False, timeout=30
