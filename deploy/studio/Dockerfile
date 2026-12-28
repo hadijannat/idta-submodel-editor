@@ -29,14 +29,20 @@ WORKDIR /srv
 ENV PATH="/opt/web/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     ENV=production OIDC_ENABLED=true STUDIO_STATIC_DIR=/srv/studio
 COPY --from=dependencies /opt/web /opt/web
-COPY --from=web /work/dist /srv/studio
-COPY LICENSE.txt VERSION /srv/
-COPY deploy/studio/third-party/basyx-python-sdk/ /srv/third-party/basyx-python-sdk/
-COPY backend/app/config.py backend/app/studio_identity.py backend/app/studio_web.py /srv/app/
-COPY backend/app/routers/studio.py /srv/app/routers/
-COPY backend/app/services/studio /srv/app/services/studio/
+# The builder may check out source files with a private umask. Keep the
+# runtime assets root-owned and readable by the unprivileged service.
+# COPY can also create the destination directory. X keeps it traversable.
+COPY --from=web --chmod=u=rwX,go=rX /work/dist /srv/studio
+COPY --chmod=u=rwX,go=rX LICENSE.txt VERSION /srv/
+COPY --chmod=u=rwX,go=rX deploy/studio/third-party/basyx-python-sdk/ /srv/third-party/basyx-python-sdk/
+COPY --chmod=u=rwX,go=rX backend/app/config.py backend/app/studio_identity.py backend/app/studio_web.py /srv/app/
+COPY --chmod=u=rwX,go=rX backend/app/routers/studio.py /srv/app/routers/
+COPY --chmod=u=rwX,go=rX backend/app/services/studio /srv/app/services/studio/
 RUN touch app/__init__.py app/routers/__init__.py app/services/__init__.py
 USER 10001:10001
+# Check the actual factory import as the service user, without starting a
+# listener, loading deployment secrets or contacting an identity provider.
+RUN --network=none python -B -c "from app.studio_web import create_application; assert callable(create_application)"
 EXPOSE 8443
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8443), timeout=3).close()"]
