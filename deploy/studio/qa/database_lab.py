@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 import subprocess
 import time
 
-from lab import KEYCLOAK, LOGIN, LOOPBACK, Lab, docker
+from lab import IMPORT, IMPORT_REALM, KEYCLOAK, LOGIN, LOOPBACK, Lab, docker
 
 POSTGRES = "postgres:18-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0"
 STORE = "identity-store"
@@ -65,19 +66,13 @@ class DatabaseLab(Lab):
     def _new_store(self):
         if self.database:
             raise RuntimeError("A database is already running.")
-        database_secret = secrets.token_urlsafe(36)
-        self.db_config = self.root / "keycloak.env"
-        self.db_config.write_text("KC_DB_PASSWORD=" + database_secret + "\n")
-        env = self.root / "postgres.env"
-        env.write_text("POSTGRES_PASSWORD=" + secrets.token_urlsafe(36) + "\n")
-        env.chmod(0o600)
-        self.db_config.chmod(0o600)
+        self.database_secret = secrets.token_urlsafe(36)
         hba = self.root / "postgres" / "client.conf"
         hba.write_text(
             "local all all trust\nhostssl identity studio_identity all scram-sha-256\n"
         )
         hba.chmod(0o644)
-        self.database = self._run(
+        self.database = self._start_private(
             "--network-alias",
             STORE,
             "--user=postgres",
@@ -91,16 +86,21 @@ class DatabaseLab(Lab):
             "/var/run/postgresql:rw,nosuid,nodev,noexec,uid=999,gid=999,mode=0700,size=4m",
             "--tmpfs",
             "/tmp:rw,nosuid,nodev,noexec,size=16m",
-            "--env-file",
-            str(env),
             "-v",
             f"{self.root}/postgres:/tls:ro",
-            POSTGRES,
-            "sh",
-            "-ec",
-            "umask 077; cp /tls/tls.key /tmp/key; "
-            "exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/tls.crt "
-            "-c ssl_key_file=/tmp/key -c hba_file=/tls/client.conf",
+            image=POSTGRES,
+            uid=999,
+            prepare="IFS= read -r POSTGRES_PASSWORD; export POSTGRES_PASSWORD",
+            lines=(secrets.token_urlsafe(36),),
+            command=(
+                "sh",
+                "-ec",
+                (
+                    "umask 077; cp /tls/tls.key /tmp/key; "
+                    "exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/tls.crt "
+                    "-c ssl_key_file=/tmp/key -c hba_file=/tls/client.conf"
+                ),
+            ),
         )
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline:
@@ -116,7 +116,7 @@ class DatabaseLab(Lab):
         else:
             raise TimeoutError("The temporary database never accepted connections.")
         self.sql(
-            f"CREATE ROLE studio_identity LOGIN PASSWORD '{database_secret}';\n"
+            f"CREATE ROLE studio_identity LOGIN PASSWORD '{self.database_secret}';\n"
             "CREATE DATABASE identity OWNER studio_identity;\n"
         )
 
@@ -124,12 +124,12 @@ class DatabaseLab(Lab):
         if self.idp or not self.database:
             raise RuntimeError("Unexpected identity service state.")
         port = self.login_port
-        realm = (
-            ["-v", f"{self.realm}:/opt/keycloak/data/import/site-realm.json:ro"]
-            if provision
-            else []
-        )
-        self.idp = self._run(
+        prepare = "IFS= read -r KC_DB_PASSWORD; export KC_DB_PASSWORD"
+        lines = (self.database_secret,)
+        if provision:
+            prepare += "; " + IMPORT_REALM
+            lines += (json.dumps(self.realm),)
+        self.idp = self._start_private(
             "--memory=1536m",
             "--network-alias",
             LOGIN,
@@ -139,21 +139,25 @@ class DatabaseLab(Lab):
             f"{self.root}/login:/tls:ro",
             "-v",
             f"{self.ca}:/trust/ca.pem:ro",
-            "--env-file",
-            str(self.db_config),
-            *realm,
-            KEYCLOAK,
-            "start",
-            "--cache=local",
-            "--db=postgres",
-            f"--db-url=jdbc:postgresql://{STORE}:5432/identity?sslmode=verify-full&sslrootcert=/trust/ca.pem",
-            "--db-username=studio_identity",
-            "--http-enabled=false",
-            f"--hostname=https://{LOGIN}:{port}",
-            f"--https-port={port}",
-            "--https-certificate-file=/tls/tls.crt",
-            "--https-certificate-key-file=/tls/tls.key",
-            *(["--import-realm"] if provision else []),
+            *(("--tmpfs", IMPORT) if provision else ()),
+            image=KEYCLOAK,
+            uid=1000,
+            prepare=prepare,
+            lines=lines,
+            command=(
+                "/opt/keycloak/bin/kc.sh",
+                "start",
+                "--cache=local",
+                "--db=postgres",
+                f"--db-url=jdbc:postgresql://{STORE}:5432/identity?sslmode=verify-full&sslrootcert=/trust/ca.pem",
+                "--db-username=studio_identity",
+                "--http-enabled=false",
+                f"--hostname=https://{LOGIN}:{port}",
+                f"--https-port={port}",
+                "--https-certificate-file=/tls/tls.crt",
+                "--https-certificate-key-file=/tls/tls.key",
+                *(["--import-realm"] if provision else []),
+            ),
         )
         self._wait(
             self.idp,
