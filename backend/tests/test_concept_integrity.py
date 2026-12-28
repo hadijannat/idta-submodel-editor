@@ -11,6 +11,7 @@ from app.services.hydrator import HydratorService
 from app.services.parser import ParserService
 from app.services.validation import validate_form_data
 from fastapi.testclient import TestClient
+from scripts.build_studio_catalogue import probe
 
 from tests.test_concept_inventory import definition, package
 
@@ -71,6 +72,19 @@ def test_export_routes_require_a_source_that_preserves_concepts(xml, monkeypatch
     for fmt in ("json", "aasx", "aasx-xml"):
         result = client.post("/api/export/pinned", params={"format": fmt}, json=body)
         assert result.status_code == 422 and "source_incomplete" in result.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("xml", [True, False])
+async def test_catalogue_distinguishes_inspection_from_a_faithful_export(xml):
+    held = await probe(source(xml, "language"))
+    assert held["schema"] and held["readWarnings"]
+    assert not held["preserved"] and not held["exported"] and not held["reopened"]
+    assert held["transfer"] == "ineligible"
+
+    clean = await probe(source(xml, "good"))
+    assert clean["schema"] and not clean["readWarnings"]
+    assert clean["preserved"] and clean["exported"] and clean["reopened"]
 
 
 @pytest.mark.parametrize("xml", [True, False])
