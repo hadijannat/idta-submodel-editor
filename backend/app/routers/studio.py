@@ -426,7 +426,12 @@ def _submit(data: bytes, kind: str, request: Request) -> dict:
             return deliver(payload, set(peers))
         if kind == "batch":
             return batch(payload, set(peers), check_connection)
-        return review(payload, set(peers))[0]
+        report, _ = review(payload, set(peers))
+        if not report["ready"]:
+            # A refusal has no output file to identify the attempted review.
+            # Pair it with the original HTTP body, including JSON whitespace.
+            report["reviewInputSha256"] = sha256(data).hexdigest()
+        return report
     except (KeyError, TypeError, AttributeError, UnicodeError, IndexError) as exc:
         raise StudioError(
             "The submitted model or buyer request has an unexpected structure."

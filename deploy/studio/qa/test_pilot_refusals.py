@@ -10,6 +10,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from pathlib import Path
+from shutil import copytree
 from types import SimpleNamespace
 
 import file_review
@@ -167,9 +168,10 @@ class RefusalTests(unittest.TestCase):
             False,
         )
 
-    def sign(self, manifest, *, buyer="buyer", namespace=None):
+    def sign(self, manifest, *, buyer="buyer", namespace=None, copy_to=None):
+        folder = self.folder if copy_to is None else copytree(self.folder, copy_to)
         raw = manifest if isinstance(manifest, bytes) else encode(manifest)
-        (self.folder / review.MANIFEST).write_bytes(raw)
+        (folder / review.MANIFEST).write_bytes(raw)
         for role, name in records.REFUSAL_NAMESPACES.items():
             key = self.keys / (buyer if role == "buyer" else role)
             sig = subprocess.check_output(
@@ -187,11 +189,87 @@ class RefusalTests(unittest.TestCase):
                 input=raw,
                 timeout=15,
             )
-            (self.folder / (role + ".sig")).write_bytes(sig)
-        return self.folder, hash_bytes(raw)
+            (folder / (role + ".sig")).write_bytes(sig)
+        return folder, hash_bytes(raw)
 
     def check(self, selection, matrix=None):
         return review.verify(selection, self.window, self.originals, matrix)
+
+    def bind_inputs(self):
+        codes = [k for k in self.times if k.startswith(("N02-", "N03-", "N04-"))]
+        for code in codes:
+            path = self.folder / (code + ".result.json")
+            result = json.loads(path.read_bytes())
+            raw = (self.folder / (code + ".input")).read_bytes()
+            path.write_bytes(encode(dict(result, reviewInputSha256=hash_bytes(raw))))
+        return codes
+
+    def test_manual_pairing_is_visible_and_can_be_held_by_the_reviewer(self):
+        manifest, report = self.prepare()
+        self.assertEqual(report["status"], "review")
+        self.assertEqual(report["reviewInputsMatched"], 0)
+        codes = [k for k in self.times if k.startswith(("N02-", "N03-", "N04-"))]
+        self.assertEqual(report["unboundReviewInputs"], codes)
+        signed = self.sign(manifest)
+        strict = review.verify(
+            signed, self.window, self.originals, require_review_inputs=True
+        )
+        self.assertEqual(strict["status"], "hold")
+        self.assertEqual(strict["missing"], codes)
+        self.assertEqual(strict["matched"], 6)
+        self.assertEqual(strict["ordersCounted"], 0)
+        self.assertFalse(strict["releaseApproved"])
+        self.assertEqual(self.check(signed)["status"], "review")
+
+    def test_resigned_review_body_still_has_to_match_the_saved_response(self):
+        codes = self.bind_inputs()
+        manifest, _ = self.prepare()
+        report = review.verify(
+            self.sign(manifest, copy_to=self.root / "intact"),
+            self.window,
+            self.originals,
+            require_review_inputs=True,
+        )
+        self.assertEqual(report["status"], "review")
+        self.assertEqual(report["reviewInputsMatched"], 6)
+        self.assertEqual(report["matched"], 12)
+        self.assertEqual(report["unboundReviewInputs"], [])
+        self.assertFalse(report["releaseApproved"])
+        for code in codes:
+            with self.subTest(code=code):
+                path = self.folder / (code + ".input")
+                raw = path.read_bytes()
+                path.write_bytes(raw + b"\n")
+                changed, prepared = self.prepare()
+                self.assertEqual(prepared["conflicts"], [code])
+                self.assertEqual(prepared["status"], "stop")
+                report = self.check(self.sign(changed, copy_to=self.root / code))
+                self.assertEqual(report["status"], "stop")
+                self.assertEqual(report["conflicts"], [code])
+                self.assertEqual(report["reviewInputsMatched"], 5)
+                self.assertEqual(report["matched"], 11)
+                path.write_bytes(raw)
+
+    def test_missing_and_invalid_review_digests_are_distinct(self):
+        self.bind_inputs()
+        path = self.folder / "N02-JSON.result.json"
+        result = json.loads(path.read_bytes())
+        del result["reviewInputSha256"]
+        path.write_bytes(encode(result))
+        signed = self.sign(self.prepare()[0], copy_to=self.root / "missing")
+        report = review.verify(
+            signed, self.window, self.originals, require_review_inputs=True
+        )
+        self.assertEqual(report["missing"], ["N02-JSON"])
+        self.assertEqual(report["status"], "hold")
+        for value in (None, False, [], "", "private", token("unrelated")):
+            with self.subTest(value=value):
+                path.write_bytes(encode(dict(result, reviewInputSha256=value)))
+                _, report = self.prepare()
+                self.assertEqual(report["status"], "stop")
+                self.assertEqual(report["conflicts"], ["N02-JSON"])
+                self.assertEqual(report["unboundReviewInputs"], [])
+                self.assertNotIn("private", json.dumps(report))
 
     def test_complete_real_signatures_do_not_authorise_operations(self):
         manifest, prepared = self.prepare()
@@ -394,6 +472,12 @@ class RefusalTests(unittest.TestCase):
         with redirect_stdout(output):
             self.assertEqual(review.main(args), 0)
         self.assertEqual(json.loads(output.getvalue())["matched"], 12)
+        strict = io.StringIO()
+        with redirect_stdout(strict):
+            self.assertEqual(review.main([*args, "--require-review-inputs"]), 1)
+        checked = json.loads(strict.getvalue())
+        self.assertEqual(checked["status"], "hold")
+        self.assertEqual(len(checked["unboundReviewInputs"]), 6)
         ns = argparse.Namespace(
             pilot_refusals=(folder, pin),
             output=folder / "report.json",

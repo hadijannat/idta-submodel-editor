@@ -33,6 +33,7 @@ GUIDES = {
     "N06": TECHNICAL,
 }
 CODES = tuple(f"{case}-{fmt}" for case in GUIDES for fmt in ("JSON", "XML"))
+REVIEW_CASES = ("N02", "N03", "N04")
 
 
 def _same(left, right):
@@ -127,11 +128,10 @@ def _restored(failed, recovered, row, start, observed):
     )
 
 
-def expected(code, row, files, start):
+def expected(code, row, files, start, *, result):
     """Return a conflict for a different control, reason, acceptance or recovery."""
     case, enc = code.split("-")
     original = records._load(files["original"])
-    result = records._load(files["result"])
     (guide,) = original["guides"]
     report = result["inspection"] if case == "N05" else result
     (requirement,) = report["requirements"]
@@ -145,7 +145,12 @@ def expected(code, row, files, start):
         and counter(requirement["matches"]) == (0 if case == "N04" else 1)
     ):
         return False
-    if case in ("N02", "N03", "N04"):
+    if case in REVIEW_CASES:
+        if (
+            "reviewInputSha256" in report
+            and report["reviewInputSha256"] != row["inputSha256"]
+        ):
+            return False
         return _review(case, original, records._load(files["input"]), report)
     observed = utc(row["observedUTC"])
     if not _bound(report, row, start, observed):

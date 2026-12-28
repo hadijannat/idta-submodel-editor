@@ -463,6 +463,32 @@ In `$OBSERVATIONS` use the full row code followed by each suffix.
   Set an entirely unrun case to JSON `null` and leave its observation
   files absent. An incomplete set stays on hold.
 
+### Pair each refused product review with its request
+
+For N02, N03 and N04 in both encodings, the product review service
+returns `reviewInputSha256` when it refuses a product. This is the lowercase
+SHA-256 of the exact JSON request body, including whitespace. It excludes
+HTTP headers. Retain the original bytes at submission time. Reformatting
+the JSON, even adding a newline, changes the digest. Successful product
+reviews, batch and delivery responses, and HTTP errors use their existing
+formats.
+
+The reviewer checks every supplied digest against the saved input.
+A mismatch, empty value or null stops the review even when the buyer and
+operator signed the record. The digest helps detect a mix-up. It cannot
+identify the server or prove that the control was actually run.
+
+Older service responses lack this field. The default review lists those
+cases in `unboundReviewInputs` for witness confirmation. Do not edit an
+old response to add a digest. If the agreed pilot requires a digest for
+all six responses, add `--require-review-inputs` to **each** preparation,
+verification and final file review command below. Supply `--pilot-refusals`
+for the final review. The option belongs to the reviewer, outside the
+submitted record. It places missing digests on hold. Check that
+`reviewInputsRequired` is true, `reviewInputsMatched` is 6 and
+`unboundReviewInputs` is empty in the verified report. The draft and
+the two signature formats remain unchanged.
+
 ### Prepare and sign the record
 
 ```sh
@@ -520,9 +546,9 @@ receive only a manual comparison.
 
 The tool verifies the signatures, file hashes, time bounds and specific
 response fields. It never executes a delivery, extracts the ZIP or
-repeats a reader outage. For N02 through N04 the response lacks a digest
-of the posted body. Witnesses must confirm the pairing and the exact
-failure cause. Check the original observations, unmodified environment,
+repeats a reader outage. Witnesses must confirm the exact failure cause
+and check any request and response pairing without a service digest.
+Check the original observations, unmodified environment,
 independence of the witnesses, authorization to use the data and any
 unexpected approvals separately. A verified record alone grants no field
 credit, release approval or technology readiness level.
