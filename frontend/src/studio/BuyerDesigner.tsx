@@ -1,3 +1,4 @@
+import { can } from './webSession';
 import { nextRevision, packageProblem } from './designer';
 import { useBuyerDesign, type DesignerProps } from './useBuyerDesign';
 import { Feedback, FilePicker, Icon, Modal } from './ui';
@@ -230,7 +231,9 @@ export default function BuyerDesigner(props: DesignerProps) {
                   langs={langs}
                   setLangs={(value) => {
                     setLangs(value);
-                    change({ languages: value.split(/[,\s]+/).filter(Boolean) });
+                    change({
+                      languages: value.split(/[,\s]+/).filter(Boolean),
+                    });
                   }}
                 />
                 <Feedback message={packageProblem(buyer, t)} />
@@ -347,9 +350,11 @@ export default function BuyerDesigner(props: DesignerProps) {
                   ? t('Saved locally', 'Lokal gespeichert')
                   : t('Save locally', 'Lokal speichern')}
               </button>
-              <button className="button light" disabled={!!busy} onClick={() => persist('start')}>
-                {t('Start product', 'Produkt anlegen')}
-              </button>
+              {can('author') && (
+                <button className="button light" disabled={!!busy} onClick={() => persist('start')}>
+                  {t('Start product', 'Produkt anlegen')}
+                </button>
+              )}
               <button className="button teal" disabled={!!busy} onClick={() => persist('download')}>
                 <Icon name="download" />
                 {t('Download request', 'Anfrage herunterladen')}

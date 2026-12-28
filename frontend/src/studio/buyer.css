@@ -189,6 +189,7 @@
   }
   .termHeader,
   .termHeader .overline,
+  .termHeader .overline .termVersion,
   .termFormat {
     color: var(--ink);
     background: white;
@@ -201,4 +202,17 @@
 
 .termVersion {
   text-transform: none;
+}
+
+@media (forced-colors: active) {
+  .termHeader,
+  .termHeader .overline,
+  .termHeader .overline .termVersion,
+  .termFormat {
+    color: CanvasText;
+    background: Canvas;
+  }
+  .termHeader {
+    border-bottom: 1px solid CanvasText;
+  }
 }

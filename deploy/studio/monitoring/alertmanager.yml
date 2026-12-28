@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MPL-2.0
+# Private operator endpoints only. Each URL and bearer secret is a separate file.
+route:
+  receiver: operations
+  group_by: [alertname, severity]
+  group_wait: 5s
+  group_interval: 15s
+  repeat_interval: 15m
+  routes:
+    - receiver: access
+      matchers:
+        - 'alertname="StudioAccessRefusals"'
+receivers:
+  - name: operations
+    webhook_configs:
+      - url_file: /run/studio/operations-url
+        send_resolved: true
+        http_config:
+          follow_redirects: false
+          authorization:
+            credentials_file: /run/studio/operations-token
+          tls_config:
+            ca_file: /etc/studio/notification-ca.pem
+            min_version: TLS12
+  - name: access
+    webhook_configs:
+      - url_file: /run/studio/access-url
+        send_resolved: true
+        http_config:
+          follow_redirects: false
+          authorization:
+            credentials_file: /run/studio/access-token
+          tls_config:
+            ca_file: /etc/studio/notification-ca.pem
+            min_version: TLS12

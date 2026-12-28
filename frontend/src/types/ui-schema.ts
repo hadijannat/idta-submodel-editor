@@ -171,6 +171,12 @@ export interface UIElementSchema {
   specificAssetIds?: Array<{ name: string; value: string }>;
   statements?: UIElementSchema[];
 
+  /** Only the last key is editable. The template owns the prefix and kind. */
+  referenceTargets?: Partial<Record<'value' | 'first' | 'second', {
+    kind: 'list-index' | 'id-short' | 'fragment';
+    prefix: string[];
+  }>> | null;
+
   // Relationship-specific
   first?: string | null;
   second?: string | null;
@@ -264,10 +270,28 @@ export interface SpecificationNotes {
   notes: Record<string, SpecificationNote>;
 }
 
+export interface ConceptChoice {
+  id: string;
+  key: string;
+  options: Array<{ sha256: string; definition: Record<string, unknown> }>;
+}
+
 /**
  * Complete UI schema for a Submodel.
  */
 export interface SubmodelUISchema {
+  /** The server supports assigning the AAS, asset and submodel together for this template. */
+  instanceIdentity?: boolean;
+  conceptChoices?: ConceptChoice[];
+  incompleteSource?: boolean;
+  textListProposals?: Record<string, number>;
+  aas?: {
+    id?: string | null;
+    assetInformation?: {
+      globalAssetId?: string | null;
+      specificAssetIds?: Array<{ name: string; value: string }>;
+    } | null;
+  } | null;
   templateName?: string | null;
   templatePath?: string | null;
   templateSha256?: string | null;
@@ -285,6 +309,8 @@ export interface SubmodelUISchema {
   administration: AdministrationSchema | null;
   elements: UIElementSchema[];
   supplementaryFiles: string[];
+  /** Source references with no local bytes or a conflicting content type. */
+  fileIssues?: Array<{ path: string; expectedTypes: string[]; storedType: string | null }>;
   pcfActivityListInjected?: boolean | null;
   /** Read issues and notices about other submodels included in the export. */
   readWarnings?: string[];

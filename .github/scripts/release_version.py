@@ -102,6 +102,17 @@ FIELDS: tuple[Field, ...] = (
         description="backend image tag",
     ),
     Field(
+        "kubernetes/base/dataspace/worker-deployment.yaml",
+        _m(r"^\s+image: registry\.example\.com/submodel-editor-backend:(?P<v>\S+)$"),
+        count=2,
+        description="dataspace initialization and worker image tags",
+    ),
+    Field(
+        "kubernetes/base/dataspace/beat-deployment.yaml",
+        _m(r"^\s+image: registry\.example\.com/submodel-editor-backend:(?P<v>\S+)$"),
+        description="dataspace scheduler image tag",
+    ),
+    Field(
         "kubernetes/base/frontend-deployment.yaml",
         _m(r"^\s+image: registry\.example\.com/submodel-editor-frontend:(?P<v>\S+)$"),
         description="frontend image tag",

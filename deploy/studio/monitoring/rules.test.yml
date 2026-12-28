@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: MPL-2.0
+rule_files: [rules.yml]
+evaluation_interval: 15s
+tests:
+  - name: No discoverable targets
+    interval: 15s
+    input_series: []
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: StudioMonitoringLost
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: StudioMonitoringLost
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: No Studio replica is reporting application counters
+  - name: A status page on the wrong port cannot count as a second worker
+    interval: 15s
+    input_series:
+      - series: 'up{job="studio-web",instance="first"}'
+        values: '1x12'
+      - series: 'up{job="studio-web",instance="second"}'
+        values: '1x12'
+      - series: 'studio_operations_total{job="studio-web",outcome="success",instance="first"}'
+        values: '0x12'
+      - series: 'studio_operations_total{job="studio-web",outcome="success",instance="second"}'
+        values: '_ _ _ _ _ 5x7'
+      - series: 'up{job="other",instance="third"}'
+        values: '1x12'
+      - series: 'studio_operations_total{job="other",outcome="success",instance="third"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: StudioMonitoringDegraded
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: Only one Studio replica is reporting application counters
+      - eval_time: 1m15s
+        alertname: StudioMonitoringDegraded
+        exp_alerts: []
+  - name: Refused scrapes leave no workers reporting even with old counters
+    interval: 15s
+    input_series:
+      - series: 'up{job="studio-web",instance="worker"}'
+        values: '1 0x7'
+      - series: 'studio_operations_total{job="studio-web",outcome="success",instance="worker"}'
+        values: '12x8'
+    promql_expr_test:
+      - expr: 'studio:observed_replicas'
+        eval_time: 30s
+        exp_samples:
+          - labels: 'studio:observed_replicas'
+            value: 0
+  - name: No orders and expected refusals do not dilute or consume the service budget
+    interval: 15s
+    input_series:
+      - series: 'studio_operations_total{job="studio-web",outcome="failure"}'
+        values: '0x24'
+      - series: 'studio_operations_total{job="studio-web",outcome="success"}'
+        values: '0x24'
+      - series: 'studio_operations_total{job="studio-web",outcome="identity"}'
+        values: '0+1x24'
+      - series: 'studio_operations_total{job="studio-web",outcome="denied"}'
+        values: '0+1x24'
+      - series: 'studio_operations_total{job="studio-web",outcome="other"}'
+        values: '0+55x24'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: StudioServiceErrors
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: StudioAccessRefusals
+        exp_alerts:
+          - exp_labels: {severity: warn}
+            exp_annotations:
+              summary: Repeated 401 or 403 responses on Studio operations
+  - name: Exactly one throttled in 200 attempts across two workers breaches the limit
+    interval: 15s
+    input_series:
+      - series: 'studio_operations_total{job="studio-web",outcome="success",instance="one"}'
+        values: '0+99x28'
+      - series: 'studio_operations_total{job="studio-web",outcome="success",instance="two"}'
+        values: '0+100x28'
+      - series: 'studio_operations_total{job="studio-web",outcome="capacity",instance="one"}'
+        values: '0+1x28'
+      - series: 'studio_operations_total{job="studio-web",outcome="denied",instance="one"}'
+        values: '0+100x28'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: StudioServiceErrors
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: StudioServiceErrors
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: At least 0.5% of eligible Studio requests returned 429 or 5xx
+  - name: A restart and one failure per 250 operations stay below the limit
+    interval: 15s
+    input_series:
+      - series: 'studio_operations_total{job="studio-web",outcome="success",instance="one"}'
+        values: '0+249x10 0+249x17'
+      - series: 'studio_operations_total{job="studio-web",outcome="failure",instance="one"}'
+        values: '0+1x10 0+1x17'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: StudioServiceErrors
+        exp_alerts: []
+  - name: Exactly 95 percent within the bucket is allowed
+    interval: 15s
+    input_series:
+      - series: 'studio_http_request_seconds_count{job="studio-web",route="/api/studio/review",status="200"}'
+        values: '0+100x28'
+      - series: 'studio_http_request_seconds_bucket{job="studio-web",route="/api/studio/review",status="200",le="2.0"}'
+        values: '0+95x28'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: StudioSlowReviews
+        exp_alerts: []
+  - name: 94 percent within the bucket causes an alert
+    interval: 15s
+    input_series:
+      - series: 'studio_http_request_seconds_count{job="studio-web",route="/api/studio/review",status="200"}'
+        values: '0+100x28'
+      - series: 'studio_http_request_seconds_bucket{job="studio-web",route="/api/studio/review",status="200",le="2"}'
+        values: '0+94x28'
+      - series: 'studio_http_request_seconds_bucket{job="studio-web",route="/api/studio/review",status="403",le="2"}'
+        values: '0+50x28'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: StudioSlowReviews
+        exp_alerts:
+          - exp_labels: {severity: warn}
+            exp_annotations:
+              summary: Over 5% of successful reviews took more than two seconds on the worker

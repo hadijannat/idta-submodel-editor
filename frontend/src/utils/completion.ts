@@ -1,5 +1,6 @@
 import type { SubmodelUISchema, UIElementSchema } from '../types/ui-schema';
 import type { ElementFormData, SubmodelFormData } from '../types/aas-elements';
+import { listDefinition } from './listItems';
 import { isRequired } from '../types/aas-elements';
 
 export type CompletionMetrics = {
@@ -62,8 +63,10 @@ export const countElementCompletion = (
 
       if (element.itemTemplate) {
         return items.reduce<CompletionMetrics>(
-          (acc, item) => {
-            const counts = countElementCompletion(element.itemTemplate as UIElementSchema, item);
+          (acc, item, index) => {
+            const definition = listDefinition(element, item, index);
+            if (!definition) return { ...acc, required: acc.required + 1 };
+            const counts = countElementCompletion(definition, item);
             acc.required += counts.required;
             acc.completed += counts.completed;
             return acc;

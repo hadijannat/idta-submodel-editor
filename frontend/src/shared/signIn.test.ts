@@ -108,3 +108,38 @@ describe('sign-in', () => {
     expect(popup.close).toHaveBeenCalled();
   });
 });
+
+describe('managed sign-in', () => {
+  const endpoints = {
+    issuer: login.issuer,
+    authorization_endpoint: login.issuer + '/protocol/openid-connect/auth',
+    token_endpoint: login.issuer + '/protocol/openid-connect/token',
+  };
+  it('requests fresh authentication and forbids discovery and credential redirects', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(reply(endpoints));
+    const done = signIn(login, t, signal(), { keycloak: true });
+    const asked = await answer((q) => ({
+      state: q.get('state')!,
+      code: 'valid',
+      iss: login.issuer,
+    }));
+    await done;
+    expect(asked.get('prompt')).toBe('login');
+    expect(vi.mocked(fetch).mock.calls.map((call) => call[1]?.redirect)).toEqual([
+      'error',
+      'error',
+    ]);
+  });
+  it('refuses different issuer endpoints before opening a login page', async () => {
+    await expect(signIn(login, t, signal(), { keycloak: true })).rejects.toThrow('Unexpected');
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+  it('requires a matching response issuer for the managed Keycloak client', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(reply(endpoints));
+    const done = signIn(login, t, signal(), { keycloak: true });
+    const refused = expect(done).rejects.toThrow('Sign-in was refused');
+    await answer((q) => ({ state: q.get('state')!, code: 'c' }));
+    await refused;
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+});

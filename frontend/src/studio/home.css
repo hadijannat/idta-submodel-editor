@@ -166,3 +166,21 @@
     margin-bottom: 12px;
   }
 }
+
+.lastImport {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.importSource {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lastImport .button {
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+  min-height: 38px;
+}

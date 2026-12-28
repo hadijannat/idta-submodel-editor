@@ -9,7 +9,7 @@
  * 5. Apply migration
  */
 
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef, useContext } from 'react';
 import type {
   RecipeMigrationRequest,
   RecipeMigrationResult,
@@ -19,6 +19,9 @@ import type {
 } from '../../services/templateOpsApi';
 import { migrateRecipe, migrateFormData } from '../../services/templateOpsApi';
 import MappingTable from './MappingTable';
+import MigrationDecisionPanel from './MigrationDecisionPanel';
+import { heldPreview } from './migrationDecision';
+import { PackageFilesContext } from '../../hooks/usePackageFiles';
 import './TemplateOps.css';
 
 type WizardStep = 'select-artifact' | 'select-target' | 'preview' | 'review' | 'complete';
@@ -30,6 +33,7 @@ interface MigrationWizardProps {
   availableVersions?: Array<{ version: string; status: string }>;
   recipes?: Array<{ name: string; template: { name: string; version?: string | null } }>;
   currentFormData?: Record<string, unknown>;
+  readCurrentFormData?: () => Record<string, unknown>;
   sourceSha256?: string | null;
   onMigrationComplete?: (
     result: RecipeMigrationResult | FormDataMigrationResult, snapshot?: string, signal?: AbortSignal
@@ -44,10 +48,12 @@ export default function MigrationWizard({
   availableVersions = [],
   recipes = [],
   currentFormData,
+  readCurrentFormData,
   sourceSha256,
   onMigrationComplete,
   onClose,
 }: MigrationWizardProps) {
+  const files = useContext(PackageFilesContext);
   const [step, setStep] = useState<WizardStep>('select-artifact');
   const [artifactType, setArtifactType] = useState<'recipe' | 'form_data' | null>(null);
   const [selectedRecipe, setSelectedRecipe] = useState<Record<string, unknown> | null>(null);
@@ -110,9 +116,11 @@ export default function MigrationWizard({
         };
         result = await migrateRecipe(request);
       } else if (artifactType === 'form_data' && currentFormData) {
-        preview.current = JSON.stringify(currentFormData);
+        preview.current = JSON.stringify(readCurrentFormData?.() ?? currentFormData);
+        const attachments = await files?.selectedParts();
         const request: FormDataMigrationRequest = {
           form_data: JSON.parse(preview.current),
+          ...(attachments?.length ? { attachments } : {}),
           source_template: templateName,
           source_sha256: sourceSha256,
           source_version: templateVersion,
@@ -123,6 +131,10 @@ export default function MigrationWizard({
           min_confidence: 0.5,
         };
         result = await migrateFormData(request);
+        if (result.can_apply && files) {
+          const checkFiles = await files.verifyTransfer(result.verified_attachments ?? []);
+          checkFiles();
+        }
       } else {
         throw new Error('No artifact selected');
       }
@@ -138,6 +150,8 @@ export default function MigrationWizard({
     artifactType,
     selectedRecipe,
     currentFormData,
+    readCurrentFormData,
+    files,
     sourceSha256,
     templateName,
     templateVersion,
@@ -147,15 +161,54 @@ export default function MigrationWizard({
   ]);
 
   const draft = migrationResult && 'migrated_form_data' in migrationResult ? migrationResult : null;
-  const verified = !!draft && draft.can_apply === true && draft.target_verified === true &&
+  const verified = !!draft && !draft.review && templateStatus === targetStatus &&
+    draft.can_apply === true && draft.target_verified === true &&
     draft.migration_coverage === 1 && draft.warnings.length === 0 &&
     !!draft.migrated_form_data?.elements && !!draft.source_sha256 && !!draft.target_sha256 &&
     draft.target_version === targetVersion && !!onMigrationComplete;
   const blocked = artifactType === 'form_data' && (!verified || !acknowledged);
 
+  const scope = {
+    template: templateName, sourceVersion: templateVersion ?? '', sourceStatus: templateStatus,
+    targetVersion: targetVersion ?? '', targetStatus,
+  };
+  const hold = draft && sourceSha256 && sourceSha256 === draft.source_sha256
+    ? heldPreview(scope, draft) : null;
+
+  async function recheckHeldPreview(signal: AbortSignal) {
+    const guard = () => {
+      signal.throwIfAborted();
+      if (JSON.stringify(readCurrentFormData?.() ?? currentFormData) !== preview.current) {
+        throw new Error('The draft changed. Compute a new preview.');
+      }
+    };
+    guard();
+    const attachments = await files?.selectedParts();
+    const checkFiles = files ? await files.verifyTransfer(attachments ?? []) : undefined;
+    guard();
+    checkFiles?.();
+    const result = await migrateFormData({
+      form_data: JSON.parse(preview.current),
+      ...(attachments?.length ? { attachments } : {}),
+      source_template: templateName,
+      source_sha256: sourceSha256,
+      source_version: templateVersion,
+      source_status: templateStatus,
+      target_template: templateName,
+      target_version: targetVersion,
+      target_status: targetStatus,
+      min_confidence: 0.5,
+    }, signal);
+    guard();
+    checkFiles?.();
+    if (!hold || JSON.stringify(heldPreview(scope, result)) !== JSON.stringify(hold)) {
+      throw new Error('The releases, attachments or findings changed. Compute a new preview.');
+    }
+  }
+
   const handleApplyMigration = async () => {
     if (!migrationResult || blocked || loading || pending.current) return;
-    if (artifactType === 'form_data' && JSON.stringify(currentFormData) !== preview.current) {
+    if (artifactType === 'form_data' && JSON.stringify(readCurrentFormData?.() ?? currentFormData) !== preview.current) {
       setError('The draft changed. Compute a new preview.');
       setAcknowledged(false);
       return;
@@ -182,7 +235,10 @@ export default function MigrationWizard({
       template: templateName, source_version: templateVersion, target_version: targetVersion,
       source_sha256: draft.source_sha256, target_sha256: draft.target_sha256,
       coverage: draft.migration_coverage, target_verified: draft.target_verified === true,
+      source_status: templateStatus, target_status: targetStatus,
+      ...(hold ? { review_sha256: hold.previewSha256, selected_file_sha256s: hold.selectedFileSha256s } : {}),
       updates_template_id: !!draft.updated_template_id,
+      attachment_hashes: (draft.verified_attachments ?? []).map(({ sha256 }) => sha256),
       can_apply: draft.can_apply === true, warnings: draft.warnings,
       paths: draft.value_migrations.map(({ original_path, migrated_path, match_reason }) => ({
         original_path, migrated_path, match_reason,
@@ -212,6 +268,10 @@ export default function MigrationWizard({
         break;
     }
   }, [step]);
+
+  const versions = availableVersions.filter(v =>
+    v.status === templateStatus || artifactType === 'form_data'
+  );
 
   const renderStepIndicator = () => {
     const steps = [
@@ -323,22 +383,24 @@ export default function MigrationWizard({
               Current: {templateName} {templateVersion ? `v${templateVersion}` : '(latest)'}
             </p>
             <div className="version-options">
-              {availableVersions.map((v) => (
+              {versions.map((v) => (
                 <button
                   type="button"
-                  key={v.version}
-                  className={`version-option ${v.version === templateVersion ? 'version-option--current' : ''}`}
+                  key={v.status + v.version}
+                  className={`version-option ${v.version === templateVersion && v.status === templateStatus ? 'version-option--current' : ''}`}
                   onClick={() => handleSelectTarget(v.version, v.status)}
-                  disabled={v.version === templateVersion}
+                  disabled={v.version === templateVersion && v.status === templateStatus}
                 >
                   <span className="version-option__version">v{v.version}</span>
-                  <span className="version-option__status">{v.status}</span>
-                  {v.version === templateVersion && (
+                  <span className="version-option__status">
+                    {v.status}{v.status !== templateStatus && ' · review only'}
+                  </span>
+                  {v.version === templateVersion && v.status === templateStatus && (
                     <span className="version-option__current-tag">Current</span>
                   )}
                 </button>
               ))}
-              {availableVersions.length === 0 && (
+              {versions.length === 0 && (
                 <p className="no-versions">No other versions available for this template.</p>
               )}
             </div>
@@ -352,6 +414,10 @@ export default function MigrationWizard({
               Migrating {artifactType === 'recipe' ? 'recipe' : 'form data'} from v
               {templateVersion || 'latest'} to v{targetVersion}
             </p>
+            {artifactType === 'form_data' && !!files?.files.length && (
+              <p>Computing the preview sends {files.files.length} selected attachment(s) to this
+                editor service for verification. The browser keeps file contents out of saved revisions.</p>
+            )}
             {loading ? (
               <div className="wizard-loading">
                 <div className="wizard-loading__spinner" />
@@ -399,6 +465,10 @@ export default function MigrationWizard({
                 {verified ? (
                   <>
                     <p role="status">The exported AASX reopened with the submitted values.</p>
+                    {!!draft.verified_attachments?.length && (
+                      <p>Verified attachments · {draft.verified_attachments.length}. They stay selected
+                        during this switch. Keep the originals for a later session.</p>
+                    )}
                     {draft.updated_template_id && (
                       <p>The inherited Template ID will change to <code>{draft.updated_template_id}</code>.
                         The instance ID stays the same.</p>
@@ -427,7 +497,12 @@ export default function MigrationWizard({
               />
             )}
 
-            {migrationResult.warnings.length > 0 && (
+            {hold && (
+              <MigrationDecisionPanel key={hold.previewSha256} preview={hold}
+                warnings={migrationResult.warnings} recheck={recheckHeldPreview} />
+            )}
+
+            {!hold && migrationResult.warnings.length > 0 && (
               <div className="migration-warnings">
                 <h5>Warnings</h5>
                 <ul>

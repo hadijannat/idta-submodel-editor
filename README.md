@@ -8,7 +8,7 @@
 
 **Define the requirements. Prepare the product. Check the delivery.** Supplier Studio connects a buyer’s versioned requirements to the Asset Administration Shell (AAS) that travels with a product. Work in English or German, locally or on your own server.
 
-[Run locally](#run-locally) · [Try a buyer handoff](#try-a-buyer-handoff) · [Search IDTA templates](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases) · [API](docs/reference/api-endpoints.md#supplier-studio) · [macOS](desktop/macos/README.md) · [Documentation](https://hadijannat.github.io/idta-submodel-editor/)
+[Run locally](#run-locally) · [Try a buyer handoff](#try-a-buyer-handoff) · [Search IDTA templates](https://hadijannat.github.io/idta-submodel-editor/reference/studio-guides/#published-releases) · [API](docs/reference/api-endpoints.md#supplier-studio) · [Managed web pilot](docs/reference/managed-studio.md) · [macOS](desktop/macos/README.md) · [Documentation](https://hadijannat.github.io/idta-submodel-editor/)
 
 [![Supplier Studio with pump P-402, actions for files, catalogues and buyer requests, and five versioned IDTA templates.](docs/features/supplier-studio-start.png)](docs/features/supplier-studio.md#choose-a-starting-point)
 
@@ -71,7 +71,9 @@ In **IDTA catalogue**, paste `02017@1.2.2` for one patch or `02017 v1.2` for a r
 
 Studio offers **77 guided choices across all 75 published release lines** in the [pinned IDTA repository](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd). Each line covers one major/minor version of a template or part. Studio guides the newest patch of each line, both templates in 02001 and the earlier 02004 v2.0.3 patch. Search spans 235 releases including older patches and deprecated lines. See [which versions and variants are covered](docs/features/supplier-studio.md#where-the-idta-lists-differ), including 02008 and 02021.
 
-[The table of all 75 published lines](docs/reference/studio-guides.md) links each guide to its specification and source. It separates guided authoring from three checks on the latest published patches. **74** opened an original file, **61** passed the classic editor checks and **19** passed a separate buyer ZIP test using a synthetic classic export. These counts describe the fixtures. Review your own package and test it with the receiving system.
+[The table of all 75 published lines](docs/reference/studio-guides.md) links each guide to its specification and source. It separates guided authoring from three checks on the latest published patches. **74** opened an original file, **46** passed the classic editor checks and **21** passed a separate buyer ZIP test using a synthetic classic export. These counts describe the fixtures. Review your own package and test it with the receiving system.
+
+In the separate [Classic export matrix](docs/reference/conformance.md), **54 of 75** passed all six combinations of required or expanded synthetic values with standalone JSON, AASX with JSON and AASX with XML. Some cases include explicit choices about the source data. The unattended check above also tests rewriting a template.
 
 ## How a package is checked
 

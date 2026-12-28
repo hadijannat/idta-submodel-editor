@@ -7,8 +7,9 @@ Transforms AAS Submodel structures into UI-neutral JSON schema
 that the frontend can render without knowledge of AAS specifics.
 """
 
-import logging
 import base64
+import hashlib
+import logging
 import re
 from io import BytesIO
 from typing import Any, Protocol
@@ -16,28 +17,36 @@ from typing import Any, Protocol
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 
-from app.services.template_profiles import identify_template
+from app.config import get_settings
+from app.services.classic_files import file_issues
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
     find_referenced_standards,
 )
-from app.services.submodel_identity import first_shell, inspect_shell_links, primary_submodel
+from app.services.occurrences import is_repeatable
+from app.services.reference_fields import reference_targets
+from app.services.submodel_identity import (
+    first_shell,
+    inspect_shell_links,
+    primary_submodel,
+)
 from app.services.template_constraints import (
     extract_constraints,
     normalize_cardinality,
     qualifier_family,
 )
-from app.services.occurrences import is_repeatable
+from app.services.template_profiles import identify_template
+from app.utils.aasx_reader import SafeAASXReader
+from app.utils.exact_numbers import json_integer
+from app.utils.concept_inventory import ConceptInventory
+from app.utils.semantic_index import SemanticIndex
 from app.utils.semantic_resolver import (
     _resolve_concept_description,
     get_unit_from_concept_description,
-    resolve_semantic_label,
     resolve_semantic_description,
+    resolve_semantic_label,
 )
-from app.utils.semantic_index import SemanticIndex
-from app.utils.aasx_reader import SafeAASXReader
-from app.utils.exact_numbers import json_integer
 from app.utils.xsd_mapping import (
     get_input_type,
     get_range_constraints,
@@ -119,7 +128,9 @@ class ParserService:
     - Cardinality from Qualifiers
     """
 
-    def parse_aasx_to_ui_schema(self, aasx_bytes: bytes) -> dict[str, Any]:
+    def parse_aasx_to_ui_schema(
+        self, aasx_bytes: bytes, *, concept_selections: Any = None
+    ) -> dict[str, Any]:
         """
         Parse AASX file and generate UI schema.
 
@@ -134,7 +145,9 @@ class ParserService:
 
         with SafeAASXReader(BytesIO(aasx_bytes)) as reader:
             reader.read_into(object_store, file_store)
-            read_warnings = reader.read_issues
+            inventory = ConceptInventory(reader.original_concepts, object_store)
+            inventory.apply(object_store, concept_selections, exporting=False)
+            read_warnings = [*reader.read_issues, *inventory.notices()]
 
         # Find the AAS and submodel
         aas = first_shell(object_store)
@@ -143,6 +156,13 @@ class ParserService:
             raise ValueError("No Submodel found in AASX file")
 
         schema = self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
+        if reader.incomplete:
+            schema["incompleteSource"] = True
+        if reader.text_proposals:
+            schema["textListProposals"] = dict(reader.text_proposals)
+            schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
+        if inventory.conflicts:
+            schema["conceptChoices"] = inventory.choices()
         if profile := identify_template(aasx_bytes):
             schema["validationProfile"] = profile
         return schema
@@ -186,6 +206,7 @@ class ParserService:
         )
         schema["readWarnings"] = warnings
         if schema.get("kind") == "Template":
+            schema["instanceIdentity"] = get_settings().export_submodel_kind == "instance"
             # Values in a template are illustrations from the specification,
             # not data of the user's asset.
             for element_schema in schema["elements"]:
@@ -239,6 +260,7 @@ class ParserService:
                 for e in submodel.submodel_element
             ],
             "supplementaryFiles": list(file_store),
+            "fileIssues": file_issues(object_store, file_store),
             **self._submodel_form_metadata(submodel),
         }
 
@@ -706,9 +728,10 @@ class ParserService:
         }
 
     def _reference_schema(self, element: model.ReferenceElement) -> dict[str, Any]:
-        """Generate schema for ReferenceElement."""
+        """Keep the original path when editing a reference's final key."""
         return {
             "value": self._serialize_reference(element.value),
+            **reference_targets(value=element.value),
         }
 
     def _entity_schema(
@@ -742,6 +765,7 @@ class ParserService:
         return {
             "first": self._serialize_reference(element.first),
             "second": self._serialize_reference(element.second),
+            **reference_targets(first=element.first, second=element.second),
         }
 
     def _annotated_relationship_schema(
@@ -901,6 +925,11 @@ class ParserService:
 
         Used when SubmodelElementList has no items but specifies the type.
         """
+        # Expose an explicit, constructible choice for an unconstrained empty
+        # list. Keep the declared list type and all existing items unchanged.
+        if element_type in (model.SubmodelElement, model.DataElement):
+            element_type, value_type = model.Property, "xs:string"
+
         type_name = element_type.__name__ if hasattr(element_type, "__name__") else str(element_type)
 
         template: dict[str, Any] = {
@@ -1024,3 +1053,11 @@ def iterate_elements(
         elif isinstance(element, model.Entity):
             result.extend(iterate_elements(element.statement, depth + 1))
     return result
+
+
+def schema_for_submission(parser: ParserService, source: bytes, data: dict) -> dict:
+    """Apply the exact reviewed definitions when deriving server constraints."""
+    selections = (data.get("metadata") or {}).get("conceptSelections")
+    if selections is None:
+        return parser.parse_aasx_to_ui_schema(source)
+    return parser.parse_aasx_to_ui_schema(source, concept_selections=selections)

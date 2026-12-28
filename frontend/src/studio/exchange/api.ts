@@ -2,7 +2,7 @@
 /** The exchange routes of our own server. The browser never reaches a connector. */
 import { API_BASE_URL } from '../../services/apiBase';
 import { send } from '../../shared/http';
-import { standalone } from '../runtime';
+import { studioOnly } from '../runtime';
 import type { Login } from '../../shared/signIn';
 
 const base = API_BASE_URL + '/api/exchange';
@@ -36,7 +36,7 @@ async function call(path: string, init: RequestInit): Promise<Response> {
 
 /** Where to sign in, or null if no exchange is set up. The desktop app never asks. */
 export async function findLogin(signal: AbortSignal): Promise<Login | null> {
-  if (standalone) return null;
+  if (studioOnly) return null;
   try {
     const found = await (await call('/login', { signal })).json();
     return found.configured === true ? found : null;

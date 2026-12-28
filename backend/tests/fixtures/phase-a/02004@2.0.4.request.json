@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "name": "Synthetic P-402 procurement",
+  "version": "2026.1",
+  "target": "3.1",
+  "format": "aasx-json",
+  "template": "any",
+  "languages": [],
+  "require": [
+    "reader"
+  ],
+  "guides": [
+    {
+      "guide": "02004@2.0.4",
+      "version": "2.0.4",
+      "releaseHash": "c99862b18780588996525bf7046659203d1400d150c6eaab1a6a58018966185c",
+      "rules": [
+        {
+          "field": "Documents[].DocumentIds[].DocumentIdentifier",
+          "operator": "oneOf",
+          "values": [
+            "P402-QA-01",
+            "P402-QA-02"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "Documents[].DocumentVersions[].Title",
+          "operator": "languages",
+          "values": [
+            "en"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "Documents[].DocumentVersions[].DigitalFiles[]",
+          "operator": "mediaTypes",
+          "values": [
+            "application/pdf"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    }
+  ]
+}

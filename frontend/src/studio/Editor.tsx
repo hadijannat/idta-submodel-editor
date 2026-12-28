@@ -1,4 +1,5 @@
 import { useContext, useMemo, useState } from 'react';
+import ProductShortcuts from './ProductShortcuts';
 import { plateLanguages, requiresProductLink } from './buyerRequest';
 import { guideTree } from './guideTree';
 import { fieldLocation, indexIssues, missingTemplate } from './issueTarget';
@@ -302,6 +303,7 @@ export default function Editor(props: Props) {
           <h1 id="studio-heading" tabIndex={-1}>
             {title}
           </h1>
+          <ProductShortcuts />
         </div>
         <div className="row wrap gap-sm">
           {otherArrays.length > 1 && (
@@ -771,7 +773,7 @@ export default function Editor(props: Props) {
                 'Lokaler Entwurf · Vor Auslieferung das Paket prüfen.'
               )}
         </span>
-        <button className="textButton" onClick={dialogTrigger(onBuyer)}>
+        <button id="studio-buyer" className="textButton" onClick={dialogTrigger(onBuyer)}>
           <Icon name="inbox" size={16} />
           {t('Buyer requirements', 'Kundenanforderungen')}
         </button>

@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: MPL-2.0
+# One two-replica installation per job. Apply increase before summing replicas.
+groups:
+  - name: studio-web
+    interval: 15s
+    rules:
+      - record: studio:observed_replicas
+        expr: |
+          count(
+            (up{job="studio-web"} == 1)
+            and on(job, instance)
+            studio_operations_total{job="studio-web", outcome="success"}
+          ) or vector(0)
+      - record: studio:attempts:increase5m
+        expr: |
+          sum(increase(studio_operations_total{
+            job="studio-web", outcome=~"success|failure|capacity"
+          }[5m]))
+      - record: studio:errors:increase5m
+        expr: |
+          sum(increase(studio_operations_total{
+            job="studio-web", outcome=~"failure|capacity"
+          }[5m]))
+      - record: studio:reviews:increase5m
+        expr: |
+          sum(increase(studio_http_request_seconds_count{
+            job="studio-web",route="/api/studio/review",status="200"
+          }[5m]))
+      - record: studio:reviews_within_two_seconds:increase5m
+        expr: |
+          sum(increase(studio_http_request_seconds_bucket{
+            job="studio-web",route="/api/studio/review",status="200",le=~"2[.]0|2"
+          }[5m]))
+      - alert: StudioMonitoringLost
+        expr: studio:observed_replicas == 0
+        for: 30s
+        labels:
+          severity: page
+        annotations:
+          summary: No Studio replica is reporting application counters
+      - alert: StudioMonitoringDegraded
+        expr: studio:observed_replicas == 1
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: Only one Studio replica is reporting application counters
+      - alert: StudioServiceErrors
+        expr: |
+          (200 * studio:errors:increase5m >= studio:attempts:increase5m)
+          and (studio:attempts:increase5m > 0)
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: At least 0.5% of eligible Studio requests returned 429 or 5xx
+      - alert: StudioSlowReviews
+        expr: |
+          100 * studio:reviews_within_two_seconds:increase5m < 95 * studio:reviews:increase5m
+        for: 2m
+        labels:
+          severity: warn
+        annotations:
+          summary: Over 5% of successful reviews took more than two seconds on the worker
+      - alert: StudioAccessRefusals
+        expr: |
+          sum(increase(studio_operations_total{
+            job="studio-web", outcome=~"identity|denied"
+          }[5m])) >= 10
+        for: 1m
+        labels:
+          severity: warn
+        annotations:
+          summary: Repeated 401 or 403 responses on Studio operations

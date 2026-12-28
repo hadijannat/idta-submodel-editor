@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "name": "Synthetic P-402 procurement",
+  "version": "2026.1",
+  "target": "3.1",
+  "format": "aasx-json",
+  "template": "any",
+  "languages": [],
+  "require": [
+    "reader"
+  ],
+  "guides": [
+    {
+      "guide": "02003",
+      "version": "2.0.4",
+      "releaseHash": "674a050af3fe9bf3c5cf811e7981d33fd4587d1fcd80a023e01018062871eae7",
+      "rules": [
+        {
+          "field": "GeneralInformation.ManufacturerArticleNumber",
+          "operator": "equals",
+          "values": [
+            "P-402"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "ProductClassifications[].ProductClassId",
+          "operator": "oneOf",
+          "values": [
+            "PUMP",
+            "ROTATING"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        },
+        {
+          "field": "GeneralInformation.ProductImages[].ImageFile",
+          "operator": "mediaTypes",
+          "values": [
+            "image/svg+xml"
+          ],
+          "severity": "required",
+          "scope": "every",
+          "note": ""
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Compare a clean verifier installation to the HTTP API on the battery fixtures."""
+"""Compare a clean verifier installation to the HTTP API on the battery and pilot fixtures."""
 
 from __future__ import annotations
 
@@ -12,10 +12,9 @@ import tempfile
 from datetime import datetime
 from pathlib import Path
 
+from app.main import app
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
-
-from app.main import app
 
 PROBE = """
 import importlib.util
@@ -59,6 +58,11 @@ def main() -> None:
     parser.add_argument(
         "examples", nargs="+", type=Path, help="directories from tests.studio_battery"
     )
+    parser.add_argument(
+        "--pilot",
+        type=Path,
+        help="directory from tests.studio_pilot or managed_pilot.py --save-synthetic",
+    )
     args = parser.parse_args()
     binaries = args.environment.resolve() / ("Scripts" if os.name == "nt" else "bin")
     python = binaries / ("python.exe" if os.name == "nt" else "python")
@@ -70,7 +74,7 @@ def main() -> None:
 
         def run(*cmd, expect: int = 0) -> dict:
             child = subprocess.run(
-                cmd, cwd=folder, env=env, capture_output=True, timeout=120
+                cmd, cwd=folder, env=env, capture_output=True, timeout=120, check=False
             )
             if child.returncode != expect:
                 raise RuntimeError(
@@ -82,14 +86,20 @@ def main() -> None:
         schema = run(python, "-I", "-c", PROBE)
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
-        for group in args.examples:
-            for slug in ("aas-3.1-json", "aas-3.1-xml", "aas-3.0-json"):
+        battery = ("aas-3.1-json", "aas-3.1-xml", "aas-3.0-json")
+        groups = [(directory, battery) for directory in args.examples]
+        if args.pilot:
+            groups.append((args.pilot, tuple(f"P{i:02}" for i in range(1, 13))))
+        for group, slugs in groups:
+            for slug in slugs:
                 order = (group / f"{slug}.request.json").read_bytes()
                 archive = group / f"{slug}.buyer.zip"
                 original = folder / "original.json"
                 original.write_bytes(order)
 
-                def compare(path: Path, expected: int) -> dict:
+                def compare(
+                    path: Path, expected: int, *, group=group, original=original
+                ) -> dict:
                     response = client.post(
                         "/api/studio/inspect",
                         files={
@@ -126,9 +136,13 @@ def main() -> None:
 
                 wrapped = compare(archive, 0)
                 assert wrapped["requestMatch"] == "matched"
-                assert stable(wrapped) == stable(
-                    json.loads((group / f"{slug}.inspection.json").read_bytes())
-                )
+                saved = json.loads((group / f"{slug}.inspection.json").read_bytes())
+                validator.validate(saved)
+                from_browser = "originalSource" in saved
+                if from_browser:
+                    # managed_pilot uploads the buyer original in an empty profile.
+                    assert group == args.pilot and saved.pop("originalSource") == "file"
+                assert stable(wrapped) == stable(saved), (group, slug)
                 bare = compare(group / f"{slug}.aasx", 0)
                 assert (
                     bare["requestMatch"] == "bare"
@@ -139,12 +153,64 @@ def main() -> None:
                     == hashlib.sha256((group / f"{slug}.aasx").read_bytes()).hexdigest()
                 )
 
+                if group == args.pilot and slug in {"P05", "P06", "P07", "P08"}:
+                    terms = (group / f"{slug}.quantities.json").resolve()
+
+                    def quantities(
+                        path: Path, expected: int, *, original=original, archive=archive
+                    ) -> dict:
+                        return run(
+                            command,
+                            "check-quantities",
+                            original,
+                            archive.resolve(),
+                            path,
+                            expect=expected,
+                        )
+
+                    verified = quantities(terms, 0)
+                    assert (
+                        verified["passed"]
+                        and verified["productSha256"] == wrapped["sha256"]
+                    )
+                    assert (
+                        verified["agreementSha256"]
+                        == hashlib.sha256(terms.read_bytes()).hexdigest()
+                    )
+                    if from_browser:
+                        combined = json.loads(
+                            (group / f"{slug}.quantities.inspection.json").read_bytes()
+                        )
+                        assert combined["originalSource"] == "file"
+                        assert combined["studioQuantityInspection"] == 1
+                        assert combined["passed"] is True
+                        assert (
+                            combined["inspection"]["checkedAt"]
+                            == combined["quantity"]["checkedAt"]
+                        )
+                        validator.validate(combined["inspection"])
+                        assert stable(combined["inspection"]) == stable(wrapped)
+                        assert stable(combined["quantity"]) == stable(verified)
+                    different = json.loads(terms.read_bytes())
+                    different["quantities"][0]["unitId"] = (
+                        "http://qudt.org/vocab/unit/PA"
+                    )
+                    wrong = folder / "wrong-unit.json"
+                    wrong.write_text(json.dumps(different))
+                    refused = quantities(wrong, 1)
+                    assert not refused["passed"]
+                    assert refused["failures"] == [
+                        {"index": 0, "reason": "unit-mismatch"}
+                    ]
+
                 changed = json.loads(order)
                 changed["guides"][-1]["rules"][0]["values"] = ["urn:example:dpp:other"]
                 original.write_text(json.dumps(changed))
                 assert compare(archive, 1)["requestMatch"] == "different"
                 incompatible = json.loads(order)
-                incompatible["require"].append("definitions")
+                incompatible["require"].append(
+                    "unknown-term" if group == args.pilot else "definitions"
+                )
                 original.write_text(json.dumps(incompatible))
                 assert compare(archive, 2)["code"] == "invalid-input"
                 original.write_bytes(order)
@@ -168,18 +234,18 @@ def main() -> None:
                     for i in missing["issues"]
                 )
                 results.append(
-                    dict(
-                        fixture=group.name,
-                        case=slug,
-                        productSha256=wrapped["sha256"],
-                        reportsEqualExceptCheckedAt=[
+                    {
+                        "fixture": group.name,
+                        "case": slug,
+                        "productSha256": wrapped["sha256"],
+                        "reportsEqualExceptCheckedAt": [
                             "buyer.zip",
                             "aasx",
                             "different-order",
                         ],
-                        incompatibleOriginals="refused",
-                        missingReader="failed inspection",
-                    )
+                        "incompatibleOriginals": "refused",
+                        "missingReader": "failed inspection",
+                    }
                 )
     print(json.dumps(results, indent=2))
 

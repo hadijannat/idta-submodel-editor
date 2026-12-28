@@ -1,16 +1,15 @@
-"""
-Conformance checking using aas-test-engines CLI.
-"""
+"""Conformance checking in a separate aas-test-engines process."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from functools import lru_cache
 import json
-from importlib import metadata
 import re
 import subprocess
+import sys
 import time
+from dataclasses import dataclass
+from functools import lru_cache
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -205,24 +204,32 @@ def _runtime_failure_issue(
     return ConformanceIssue(level="error", message=message)
 
 
+def _needs_file_api() -> bool:
+    # 1.0.3 imports the network test suite at CLI startup. Its forward
+    # references rely on caching removed in Python 3.14. Import only the
+    # file checkers on affected runtimes, before attempting any validation.
+    return sys.version_info >= (3, 14) and get_engine_version() == "aas-test-engines 1.0.3"
+
+
 def run_conformance_check(file_path: Path, format_name: str) -> ConformanceResult:
-    """Run aas-test-engines on an uploaded artifact."""
+    """Run the same file checker and enforce the timeout on both entry points."""
     started = time.perf_counter()
-    base_cmd = [
-        "aas_test_engines",
-        "check_file",
-        "--format",
-        format_name,
-    ]
+    file_api = _needs_file_api()
+    base_cmd = ["aas_test_engines", "check_file", "--format", format_name]
+    if file_api:
+        worker = Path(__file__).with_name("_conformance_worker.py")
+        command = [sys.executable, "-I", str(worker), format_name, str(file_path)]
+    else:
+        command = [*base_cmd, "--output", "json", str(file_path)]
     try:
         proc = subprocess.run(
-            [*base_cmd, "--output", "json", str(file_path)],
+            command,
             check=False,
             capture_output=True,
             text=True,
             timeout=CONFORMANCE_TIMEOUT_SECONDS,
         )
-        if _json_output_unsupported(proc):
+        if not file_api and _json_output_unsupported(proc):
             proc = subprocess.run(
                 [*base_cmd, str(file_path)],
                 check=False,

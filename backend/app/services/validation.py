@@ -15,13 +15,17 @@ from typing import Any
 
 from app.schemas.form_data import ValidationError
 from app.services.format_rules import check_format
-from app.services.template_constraints import normalize_cardinality
+from app.services.instance_identity import form_identity_errors
+from app.services.list_items import check_item_shape, list_sources
 from app.services.occurrences import (
     OCCURRENCES_KEY,
     additional_occurrences,
     is_repeatable,
     max_occurrences,
 )
+from app.services.reference_fields import reference_issue
+from app.services.template_constraints import normalize_cardinality
+from app.utils.concept_inventory import selection_errors
 from app.utils.exact_numbers import MAX_DIGITS, exact_number, is_whole
 from app.utils.xsd_mapping import get_integer_bounds
 
@@ -64,7 +68,28 @@ def validate_form_data(
     Returns:
         (errors, warnings)
     """
-    errors: list[ValidationError] = []
+    errors = form_identity_errors(schema, form_data.get("metadata"))
+    if schema.get("incompleteSource"):
+        errors.append(
+            ValidationError(
+                field="source", code="source_incomplete",
+                message="Repair unreadable elements or shortened names in the source before export.",
+            )
+        )
+    if schema.get("textListProposals") and (
+        not schema.get("templateSha256")
+        or (form_data.get("metadata") or {}).get("acceptTextListsFor") != schema["templateSha256"]
+    ):
+        errors.append(
+            ValidationError(
+                field="metadata.acceptTextListsFor", code="list_type",
+                message="Review the text type proposed for the empty Property lists in this source.",
+            )
+        )
+    selections = (form_data.get("metadata") or {}).get("conceptSelections")
+    for key, message in selection_errors(schema.get("conceptChoices") or [], selections).items():
+        field = "metadata.conceptSelections" + (f".{key}" if key else "")
+        errors.append(ValidationError(field=field, message=message, code="concept_selection"))
     warnings: list[ValidationError] = []
 
     # The limits read for this call are kept until it returns, see ``_limit``.
@@ -316,11 +341,28 @@ def _validate_element(
                 )
             )
 
-        item_template = schema_elem.get("itemTemplate")
-        if item_template:
-            for idx, item in enumerate(items):
-                item_path = f"{elem_path}[{idx}]"
-                _validate_element(item_template, item, errors, warnings, item_path)
+        existing = schema_elem.get("items") or []
+        try:
+            sources = list_sources(items, len(existing))
+        except ValueError as exc:
+            errors.append(ValidationError(field=elem_path, message=str(exc), code="list_source"))
+            return
+        for idx, (item, source) in enumerate(zip(items, sources)):
+            item_path = f"{elem_path}[{idx}]"
+            definition = existing[source] if source is not None else schema_elem.get("itemTemplate")
+            if not definition:
+                continue
+            try:
+                check_item_shape(
+                    item,
+                    definition,
+                    open_text_list=not existing
+                    and schema_elem.get("typeValueListElement") in ("SubmodelElement", "DataElement"),
+                )
+            except ValueError as exc:
+                errors.append(ValidationError(field=item_path, message=str(exc), code="list_shape"))
+                continue
+            _validate_element(definition, item, errors, warnings, item_path)
 
     elif model_type == "Property":
         value = form_elem.get("value") if form_elem else None
@@ -482,7 +524,12 @@ def _validate_element(
             )
         elif _is_blank_value(value):
             return
-        elif not _is_valid_reference(value):
+        elif target := (schema_elem.get("referenceTargets") or {}).get("value"):
+            if message := reference_issue(target["kind"], value):
+                errors.append(
+                    ValidationError(field=elem_path, message=message, code="invalid_reference")
+                )
+        elif not isinstance(value, str) or not _is_valid_reference(value):
             errors.append(
                 ValidationError(
                     field=elem_path,
@@ -502,6 +549,15 @@ def _validate_element(
                     code="required_value",
                 )
             )
+
+        for name, value in (("first", first), ("second", second)):
+            target = (schema_elem.get("referenceTargets") or {}).get(name)
+            if target and value and (message := reference_issue(target["kind"], value)):
+                errors.append(
+                    ValidationError(
+                        field=f"{elem_path}.{name}", message=message, code="invalid_reference"
+                    )
+                )
 
         if model_type == "AnnotatedRelationshipElement":
             annotations_schema = schema_elem.get("annotations", []) or []

@@ -734,6 +734,7 @@ describe('MigrationWizard form migration apply gating', () => {
   it.each([
     ['can_apply is false', { can_apply: false, target_verified: true }],
     ['target_verified is missing', { can_apply: true }],
+    ['a hold is attached', { can_apply: true, target_verified: true, review: { groups: [] } }],
   ])('disables Apply Migration at 100%% coverage when %s', async (_, extra) => {
     const { apply } = await setup(buildResult(extra));
     expect(apply).toHaveProperty('disabled', true);

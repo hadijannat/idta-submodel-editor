@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "operations": [
+    {"id": "session", "method": "GET", "path": "/api/session", "roles": ["issue", "author", "inspect"]},
+    {"id": "metrics", "method": "GET", "path": "/ops/metrics", "roles": ["monitor"]},
+    {"id": "templates", "method": "GET", "path": "/api/studio/templates?guides=v6", "roles": ["issue", "author", "inspect"]},
+    {"id": "guide", "method": "GET", "path": "/api/studio/guides/02004@2.0.4", "roles": ["issue", "author", "inspect"]},
+    {"id": "schema", "method": "GET", "path": "/api/studio/requirements/schema", "roles": ["issue", "author", "inspect"]},
+    {"id": "fields", "method": "GET", "path": "/api/studio/requirements/fields/02003", "roles": ["issue", "author", "inspect"]},
+    {"id": "catalogue", "method": "GET", "path": "/api/studio/catalogue", "roles": ["issue", "author", "inspect"]},
+    {"id": "validate", "method": "POST", "path": "/api/studio/requirements/validate", "roles": ["issue", "author", "inspect"]},
+    {"id": "issue", "method": "POST", "path": "/api/studio/requirements/issue", "roles": ["issue"]},
+    {"id": "inspect", "method": "POST", "path": "/api/studio/inspect", "roles": ["inspect"]},
+    {"id": "measure", "method": "POST", "path": "/api/studio/inspect-quantities", "roles": ["inspect"]},
+    {"id": "partType", "method": "POST", "path": "/api/studio/part-type", "roles": ["author"]},
+    {"id": "open", "method": "POST", "path": "/api/studio/open?purpose=open&buyerSchema=2", "roles": ["author"]},
+    {"id": "request", "method": "POST", "path": "/api/studio/open?purpose=request&buyerSchema=2", "roles": ["issue", "author", "inspect"]},
+    {"id": "draft", "method": "POST", "path": "/api/studio/open?purpose=draft&buyerSchema=2", "roles": ["author"]},
+    {"id": "attachment", "method": "POST", "path": "/api/studio/open?purpose=attachment&buyerSchema=2", "roles": ["author"]},
+    {"id": "source", "method": "POST", "path": "/api/studio/open?purpose=source&buyerSchema=2", "roles": ["author"]},
+    {"id": "delivery", "method": "POST", "path": "/api/studio/open?purpose=delivery&buyerSchema=2", "roles": ["author"]},
+    {"id": "plant", "method": "POST", "path": "/api/studio/open?purpose=plant&buyerSchema=2", "roles": ["author"]},
+    {"id": "product", "method": "POST", "path": "/api/studio/review?kind=product", "roles": ["author"]},
+    {"id": "batch", "method": "POST", "path": "/api/studio/review?kind=batch", "roles": ["author"]},
+    {"id": "send", "method": "POST", "path": "/api/studio/review?kind=delivery", "roles": ["author"]}
+  ]
+}

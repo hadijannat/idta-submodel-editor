@@ -154,3 +154,31 @@ describe('useSubmodelForm zod v4 compatibility', () => {
     });
   });
 });
+
+describe('lists of distinct collections', () => {
+  const collection = (idShort: string) => baseElement({
+    modelType: 'SubmodelElementCollection',
+    elements: [baseElement({ idShort, modelType: 'Property', value: 'Example' })],
+  });
+  const items = [collection('Vendor'), collection('Product')];
+  const schema = makeSchema([baseElement({
+    idShort: 'Orders', modelType: 'SubmodelElementList', items, itemTemplate: items[0],
+  })]);
+
+  it('validates each original schema after reorder and rejects duplicate source markers', async () => {
+    const { result } = renderHook(() => useSubmodelForm({ initialSchema: schema }));
+    const { form } = result.current;
+    const rows = form.getValues('elements.Orders.items') ?? [];
+    expect(rows.map((item) => item.sourceItem)).toEqual([0, 1]);
+    await act(async () => {
+      form.setValue('elements.Orders.items', [rows[1], rows[0]]);
+      expect(await form.trigger()).toBe(true);
+      form.setValue('elements.Orders.items', [rows[1], rows[1]]);
+      expect(await form.trigger()).toBe(false);
+      form.setValue('elements.Orders.items', [{ ...rows[0], sourceItem: 7 }]);
+      expect(await form.trigger()).toBe(false);
+      form.setValue('elements.Orders.items', [{ ...rows[1], sourceItem: 0 }]);
+      expect(await form.trigger()).toBe(false);
+    });
+  });
+});

@@ -137,7 +137,7 @@ A successful HTTP request returns `studioInspection: 1` with a separate Boolean 
 
 | Evidence | Meaning |
 | --- | --- |
-| `original`, `input` | SHA-256 and size of each submitted file. The browser verifies both and adds `originalSource` to its downloaded report. |
+| `original`, `input` | SHA-256 and size of each submitted file. The browser verifies both and adds `originalSource` to its downloaded report. It uses `file` for a separate upload and `saved` for a saved request. The API and CLI omit this browser-only field. |
 | `buyer`, `buyerSha256` | Validated original terms and SHA-256 of their compact server representation. |
 | `requestMatch`, `enclosed` | `matched`, `different`, `missing` or `bare`. Missing or changed terms in a ZIP block the delivery. A bare product has no envelope. |
 | `format`, `target`, `targetBasis` | Actual encoding and AAS version. The version comes from `xml-namespace`, `delivery-report` or `buyer-request`. |
@@ -145,6 +145,36 @@ A successful HTTP request returns `studioInspection: 1` with a separate Boolean 
 | `requirements`, `issues`, `omittedIssues`, `reader` | Ordered v2 guide and rule outcomes, prioritized findings, omitted count and independent AASX read-back. Errors precede warnings, with buyer findings first within each severity. At most 150 detailed findings plus a reader result are returned. |
 
 The service checks the product against the buyer's original terms. It uses no sender verdict as proof and never re-exports the product. A successful response is unsigned. See [the inspection workflow](../features/supplier-studio.md#inspect-a-delivery-against-your-order) for scope and retention.
+
+### Inspect a delivery against separately agreed quantities
+
+`POST /api/studio/inspect-quantities` accepts exactly three multipart files.
+Use the retained request JSON in `original` (64 KiB), the single-product
+buyer ZIP containing AASX in `file` (22 MiB), and an independent
+[quantity agreement](offline-inspection.md#additional-check-for-agreed-quantities)
+in `agreement` (64 KiB). In managed Studio the `inspect` role is required.
+Keep the request bytes unchanged. The agreement identifies the file by hash.
+
+```bash
+curl -F original=@order.request.json -F file=@order.buyer.zip \
+  -F agreement=@order.quantities.json \
+  http://localhost:8000/api/studio/inspect-quantities
+```
+
+A completed HTTP 200 response has `studioQuantityInspection: 1`. Require the
+**top-level** `passed` to be true. Its `inspection` is the ordinary report.
+Its `quantity` is the offline verifier's `quantityCheck: 1` result. The ordinary
+report can pass while a unit is wrong. The combined decision must then fail.
+The two reports share a timestamp and the exact request, input and product
+hashes. The quantity result also includes the agreement hash.
+
+A missing or incompatible reader, a failed ordinary inspection or a
+different enclosed request prevents the quantity comparison. The quantity
+result then records `inspection-or-reader-failed`. Item failures use zero-based
+indexes in the agreement. An asset mismatch applies to the whole agreement.
+Treat refusals, unavailable services, missing fields and unknown versions
+as unresolved. Never fall back to the ordinary check for an order that
+requires the agreement.
 
 ### Review and deliver
 
@@ -222,9 +252,225 @@ Security note: these endpoints should be treated as operational surfaces, not pu
 
 | Endpoint | Description |
 |---|---|
-| `POST /api/export/{template_name}` | Export template data (`format=aasx|json|pdf`) |
+| `POST /api/export/{template_name}` | Export template data (`format=aasx`, `aasx-xml`, `json` or `pdf`) |
 | `GET /api/export/{template_name}/preview` | Template preview |
 | `POST /api/export/batch` | Batch export ZIP |
+
+### Choose the encoding inside AASX
+
+Classic keeps `format=aasx` as its default JSON-based package. Select
+**Model inside AASX → XML (AAS 3.1)** or `format=aasx-xml` to receive
+an `.aasx` file with `/aasx/data.xml`. Both formats write the complete
+hydrated store. The XML route reopens the result before download. It
+compares the AAS 3.1 SDK's model with the JSON representation of the
+same store, checks the model constraints and uses a strict BaSyx reader to
+check identifiers, local files, content types and hashes. The comparison
+applies the [default instance kind](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/common.html)
+when omitted. A failed XML check returns HTTP 422 and no download.
+An external file URL is a reference. This process never fetches its contents.
+
+Set `format_name` in `POST /api/conformance/check/form` to the same value.
+The XML option returns the AAS 3.1 SDK and package reader result. The
+existing `aasx` and `json` options use the installed AAS 3.0 test engine.
+The separate upload endpoint `/check` uses that engine and has no XML
+3.1 mode. A form check rebuilds the model. Preserve downloaded bytes for
+an independent buyer comparison. Neither check establishes that business
+values match an order or that a third-party receiver preserves them.
+
+### Attach files in Classic
+
+For a File element choose **Attach a file**. Classic keeps the selected file in
+memory and writes the package path and content type into the form. A file under
+an existing source name stays in the source. Selecting a replacement creates a
+fresh path. Removing the selection keeps the path for correction or reselection.
+The sidebar reports missing files and content type mismatches found in the
+original package, including related submodels and thumbnails. Only supply files
+you are authorised to send. Correct a conflicting type or unsupported path in
+the form or the source. Use **Verify** after edits.
+
+Drafts and revisions retain paths only. Reselect files after a reload, reset,
+revision switch or recovery. Classic reads the selected bytes for AASX verification
+and download. It never includes these bytes in form autosave, standalone JSON or
+PDF. Use HTTPS or localhost for the browser digest. Keep original files separately.
+
+For API use, submit an optional `attachments` array alongside `elements` and
+`metadata`, inside each `form_data` for batches or conformance. Supply these
+four fields for each selected part.
+
+| Field | Contract |
+|---|---|
+| `path` | Exact package reference, for example `/aasx/files/spec.pdf`. Use a unique absolute path with simple ASCII components. |
+| `contentType` | A media type matching the file suffix, bytes and AAS reference. |
+| `sha256` | Lowercase hexadecimal SHA-256 of the original bytes. |
+| `dataBase64` | Standard padded base64 without a data URL prefix or whitespace. |
+
+Classic accepts new PNG, JPEG, PDF, UTF-8 TXT, CSV, JSON, XML and AutomationML
+files. The XML checks reject document type declarations. Format checks do not
+establish the safety or business meaning of a document. Apply the site's file
+review and scanning policy before sharing or opening it. Each selected file is
+non-empty and at most 8 MiB. The total is at most 20 MiB and 256 files per
+package. The complete JSON request, including all batch rows and base64 expansion,
+is limited to the lower of `MAX_UPLOAD_SIZE_MB` and 50 MiB.
+
+Both package encodings reject missing local parts, mismatched media types and
+unreferenced uploads. For packages with local files the reader checks identifiers,
+file paths, declared types and SHA-256 after writing. The default instance export
+uses the strict reader. The JSON template round trip uses the template reader
+to preserve unfilled entity placeholders and checks the same file bytes.
+The server rejects explicit attachments on model-only downloads. A standalone
+JSON file may still reference another file that must be supplied separately.
+
+### Review conflicting concept definitions
+
+When different concept descriptions use the same ID, the initial form has
+no preferred definition for that ID. In **Configure Instance**, compare the
+differing attributes or open a full definition. Choose the definition agreed
+with the buyer for every affected ID. Server validation and export use those
+exact choices. Stop if none of the definitions fits the buyer's request.
+Clear the choices and review again after changing the template.
+
+For API clients, the schema's `conceptChoices` holds an array of groups.
+Map each group's `key` to an option's `sha256` in
+`metadata.conceptSelections`. Only choose an option after comparing its
+`definition` with the approved version. The key hashes the UTF-8 identifier.
+The option hashes its parsed, compact, key-sorted UTF-8 JSON. Both use SHA-256.
+Neither hash authenticates the source. Store the source file digest separately.
+Missing, unknown and stale choices fail the check. Identical repetitions are
+reported and included once.
+
+If a concept and another object use the same identifier, assign the other
+object a fresh instance ID. The original concept is then restored. Rewriting
+a template with that conflict unresolved would discard an object and is blocked.
+
+### Review an empty Property list without a value type
+
+AASd-109 requires a value type for Property lists. If the declaration is
+missing and the list has no rows, Classic can propose `xs:string`. The form
+lists the affected names and counts under **Check missing list types**.
+Approve only when every affected list should hold text. For an API request
+send the current schema's `templateSha256` in `metadata.acceptTextListsFor`.
+A changed package needs a new review. When any list needs another type,
+correct the source instead. Existing values never receive this repair.
+
+If the reader lost elements or shortened an overlong name, the schema reports
+`incompleteSource`. The remaining fields can still be inspected. Validation
+and export stop until the original is repaired. AAS 3.1 display names retain
+up to 128 characters per language.
+
+### Keep list rows linked to the template
+
+A list can have different fields on each row. When moving a row, keep its
+`sourceItem` value with its edits. This is the zero-based row in the original
+template. Provide `"new"` for a fresh copy of the first row. If a form omits
+the marker, the server uses the row position for compatibility with earlier
+drafts. It rejects duplicate or out-of-range markers and fields from a different
+row. Changing or removing a target of an unchanged local model link also stops
+the download. Review the reference and update its position in the same edit.
+
+In an empty list that declares only `SubmodelElement` or `DataElement`, the
+first new row creates a list of `Property` with `xs:string` values. Keeping
+that list empty retains its original declaration. Other concrete types in an
+existing list retain their own definitions. Unsupported rows stop export.
+
+### Recover a Classic draft
+
+On a trusted browser, Classic saves edited form values every 30 seconds or
+when you choose **Save draft now**. After reopening the same template, choose
+**Restore saved draft** and reselect any files before verifying. The saved
+record remains available after restoration. **Delete saved copy** removes the
+stored copy and leaves the current form alone. Existing work awaiting a
+decision pauses automatic saves for that release.
+
+The recovery check compares template name, version and source SHA-256. A changed
+or unknown source blocks automatic restoration. **Download saved values** saves
+the recorded fields for local review. This is a draft record, separate from a
+deliverable AASX. A conflicting save in a second tab remains in that tab and
+shows a warning. Browsers supporting Web Locks serialize draft changes across
+tabs. Other browsers compare revisions before writing and can still race. Use
+one editing tab when Web Locks are unavailable.
+
+Browser storage is local to the origin and browser profile. Other people with
+access to the same profile can read drafts. Use an approved profile for private
+data. Drafts expire after seven days and are removed when next opened. Storage
+errors are visible. Keep a separate approved backup before clearing site data
+or switching devices. Studio has its own draft and backup format.
+
+### Classic batch export
+
+Send a JSON array of 1–100 entries to `POST /api/export/batch`. Each entry
+needs a `template_name` and the same `form_data` as a single export. The
+optional `format` defaults to `aasx`. Choose `aasx-xml` for XML in AASX,
+`json` for JSON or `pdf` when
+the PDF service is enabled. Query parameters `status` and `version` apply
+to the entire batch. The name `batch` is reserved for this route.
+
+Supply a unique portable `filename` including the selected extension or
+accept the default `<template_name>_<zero-based index>.<extension>`. Both
+AASX encodings use `.aasx`. Names
+must be single components of at most 255 UTF-8 bytes. The check compares
+Unicode-normalised names without regard to case.
+
+The response is one ZIP in request order. The combined member size before
+compression may not exceed 50 MiB. A failed export stops the batch and
+returns a JSON error instead of a partial archive. Processing errors identify
+the one-based `detail.row`. Request schema errors use FastAPI's zero-based
+array locations. Supplier Studio has a [separate review endpoint](#supplier-studio)
+that can deliver successful rows alongside a manifest of exceptions.
+
+### Assign the shell, asset and submodel together
+
+When the template schema returns `instanceIdentity: true`, Classic proposes
+three separate IDs. Replace these with approved values on the identity step.
+The client keeps the IDs for a draft and proposes new ones on a full reset.
+Check each ID before publishing an instance. A deterministic example is
+shown below. The same metadata applies to the single and batch routes.
+
+```json
+{
+  "metadata": {
+    "aasId": "urn:example:shell:42",
+    "globalAssetId": "urn:example:asset:42",
+    "submodelId": "urn:example:nameplate:42",
+    "assetKind": "Instance"
+  }
+}
+```
+
+The optional group becomes mandatory as a whole when any shell or asset
+field is supplied. Choose `Instance`, `Type`, `Role` or `NotApplicable`.
+Use a version of the [AAS metamodel](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/core.html)
+and a receiver that support the chosen value. A role asset requires AAS 3.1.
+Use printable identifiers of at most 2,048 characters without outer spaces.
+The editor checks that all three IDs are distinct and do not reuse an
+existing object or global asset ID from the source. It cannot establish
+global uniqueness outside that package.
+
+The selected submodel must have one unambiguous owning shell. A single
+submodel in a package without a shell can receive a new one. Local model
+links follow the new identities. Semantic identifiers, external references,
+template provenance, other shells and attachments remain in the package.
+If the template has additional specific asset identifiers, check them first.
+Set `metadata.confirmSpecificAssetIds` to the boolean `true` only if they
+apply to the new asset. A conflicting specific ID requires a corrected
+source. A confirmation does not rewrite it.
+
+Older clients sending just a submodel ID keep the original shell and asset.
+Review these legacy exports before use. Explicit instance assignment is
+unavailable in template export mode. The preceding rules apply to the
+Classic routes and do not change signed Supplier Studio requests.
+
+### Edit a model reference
+
+For a multi-key reference, `referenceTargets` in the element schema shows
+the prefix and the kind of its last key. The keys `value`, `first` and
+`second` identify the reference field. The form only edits the last key.
+A path into a list needs a zero-based position as text, such as `"0"`.
+This follows [AASd-128](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/referencing.html).
+A named element instead takes its idShort. A file fragment uses its own
+syntax. Validation reads the shape from the source template. A submitted
+hint cannot change the path or its type. Verify that the target still
+exists after reordering rows or removing elements. Syntactic validation
+cannot resolve a reference into an external environment.
 
 ### What an export contains
 

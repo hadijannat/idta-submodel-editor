@@ -85,8 +85,9 @@ _NAMEPLATE_ROWS = [
         '[]<br>"Muster AG"@de',
         "1",
     ),
+    # Force the long label to wrap inside the cell even with wide system fonts.
     _row(
-        "[SubmodelElem<br>entCollection]<br>ContactInformati<br>on{00}",
+        "[SubmodelElem<br>entCollection]<br>ContactIn<br>formati<br>on{00}",
         "[IRI] https://example.org/zvei/nameplate/1/0/ContactInformations/ContactInformation<br>"
         "contains information on how to contact the manufacturer<br>See separate clause",
         "n/a",
@@ -772,7 +773,7 @@ def test_max_pages_is_respected(multipage_doc: SpecDocument) -> None:
 
 
 def test_time_budget_stops_early_with_warning() -> None:
-    pdf = _render("<table>" + _header("Budget") + "".join(_NAMEPLATE_ROWS) + "</table>")
+    pdf = _render("<table>" + _header("Budget") + _NAMEPLATE_ROWS[0] + "</table>")
     doc = extract_spec_document(pdf, time_budget_seconds=-1.0)
     assert doc.elements == []
     assert doc.page_count == 1

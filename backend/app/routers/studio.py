@@ -18,6 +18,7 @@ from app.config import get_settings
 from app.services.studio import plant, published, releases, requirement_fields
 from app.services.studio.backup import restore
 from app.services.studio.buyer import read_buyer
+from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV2
 from app.services.studio.delivery import batch, inspect, review
 from app.services.studio.handoff import deliver, open_delivery
 from app.services.studio.inspection import inspect_receipt
@@ -25,7 +26,7 @@ from app.services.studio.models import RESOURCES, catalogue
 from app.services.studio.package import Part
 from app.services.studio.part_type import part_type
 from app.services.studio.product_checks import read_product
-from app.services.studio.buyer_schema import MAX_REQUEST, BuyerV2
+from app.services.studio.quantities import inspect_quantities
 from app.services.studio.requirements import validate_for_issue, validate_requirements
 from app.services.studio.safety import (
     MAX_FILE,
@@ -296,6 +297,43 @@ async def inspect_delivery(request: Request, response: Response) -> dict:
     try:
         return await run_in_threadpool(
             inspect_receipt, data, Path(name).suffix.lower().removeprefix("."), original
+        )
+    except releases.ReleaseMismatch as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
+    except StudioError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post(
+    "/inspect-quantities",
+    openapi_extra=_file_schema("original", "file", "agreement"),
+)
+async def inspect_agreed_quantities(request: Request, response: Response) -> dict:
+    """Inspect a buyer ZIP and the separately retained quantity agreement together."""
+    response.headers["Cache-Control"] = "no-store"
+    uploads = await _uploads(
+        request,
+        {
+            "original": MAX_REQUEST,
+            "file": MAX_TOTAL + 2 * MIB,
+            "agreement": MAX_REQUEST,
+        },
+    )
+    for key, suffix in (
+        ("original", ".json"),
+        ("file", ".zip"),
+        ("agreement", ".json"),
+    ):
+        if Path(uploads[key][0]).suffix.lower() != suffix:
+            raise HTTPException(
+                422, "Choose the request JSON, buyer ZIP and quantity agreement JSON."
+            )
+    try:
+        return await run_in_threadpool(
+            inspect_quantities,
+            uploads["original"][1],
+            uploads["file"][1],
+            uploads["agreement"][1],
         )
     except releases.ReleaseMismatch as exc:
         raise HTTPException(503, detail=str(exc)) from exc

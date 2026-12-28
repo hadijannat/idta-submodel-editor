@@ -4,12 +4,23 @@ import localforage from 'localforage';
 import type { UseFormReturn } from 'react-hook-form';
 import type { SubmodelFormData } from '../types/aas-elements';
 import type { SubmodelUISchema } from '../types/ui-schema';
-import type { FormDataMigrationResult } from '../services/templateOpsApi';
+import type { PackageFiles } from './usePackageFiles';
+import type { CheckedAttachment, FormDataMigrationResult } from '../services/templateOpsApi';
 import { getTemplateSchema } from '../services/api';
 import { newInstanceId } from '../utils/instance-id';
 import { getDraftKey } from './useDraftAutoSave';
 
+interface MigrationReview {
+  from: string;
+  to: string;
+  source: string;
+  target: string;
+  paths: number;
+  parts: CheckedAttachment[];
+}
+
 interface Revision {
+  review?: MigrationReview;
   key: string;
   version: string;
   sha256: string;
@@ -25,6 +36,7 @@ export function useDraftRevisions(
   form: UseFormReturn<SubmodelFormData>,
   schema: SubmodelUISchema | null,
   activate: (schema: SubmodelUISchema, data: SubmodelFormData) => void,
+  files?: PackageFiles,
 ) {
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [error, setError] = useState('');
@@ -54,10 +66,15 @@ export function useDraftRevisions(
   }, [prefix, schema]);
 
   const open = useCallback(async (
-    version: string, sha256: string, data: SubmodelFormData, snapshot: string, signal?: AbortSignal
+    version: string, sha256: string, data: SubmodelFormData, snapshot: string,
+    signal?: AbortSignal, review?: MigrationReview
   ) => {
     const id = generation.current;
+    if ('attachments' in data) throw new Error('Remove file contents before saving a revision.');
+    if (review?.parts.length && !files) throw new Error('Select the verified attachments again.');
+    const checkFiles = review && files ? await files.verifyTransfer(review.parts) : undefined;
     function guard() {
+      checkFiles?.();
       if (signal?.aborted || id !== generation.current || JSON.stringify(form.getValues()) !== snapshot) {
         throw new Error('The active draft changed. Preview the migration again.');
       }
@@ -75,37 +92,61 @@ export function useDraftRevisions(
     }
 
     // Keep an independent revision. A regular, mutable auto-save is never our rollback copy.
+    const written: string[] = [];
     const save = async (revision: Omit<Revision, 'key' | 'timestamp'>) => {
+      if ('attachments' in revision.data) throw new Error('Remove file contents before saving a revision.');
       const key = prefix + newInstanceId();
       await localforage.setItem(key, { ...revision, key, timestamp: Date.now() });
+      written.push(key);
       guard();
     };
     const previous = await localforage.getItem<{ data: SubmodelFormData; templateSha256?: string }>(
       getDraftKey(source.name, version)
     );
     guard();
-    if (previous?.data && version !== source.version) {
-      if (previous.templateSha256 !== sha256) {
-        throw new Error('An existing draft for this release has a different or unknown source. Review it before switching.');
+    try {
+      if (previous?.data && version !== source.version) {
+        if (previous.templateSha256 !== sha256) {
+          throw new Error('An existing draft for this release has a different or unknown source. Review it before switching.');
+        }
+        await save({ version, sha256, data: previous.data });
       }
-      await save({ version, sha256, data: previous.data });
+      if (signal) await save({ version, sha256, data, review });
+      await save({
+        version: source.version, sha256: schema.templateSha256, data: JSON.parse(snapshot),
+        ...(signal ? { review } : {}),
+      });
+      guard();
+      checkFiles?.(target);
+      activate(target, data);
+    } catch (reason) {
+      // Only remove this attempt's new keys. Other tabs and prior revisions are independent.
+      const cleanup = await Promise.allSettled(written.map((key) => localforage.removeItem(key)));
+      if (cleanup.some(({ status }) => status === 'rejected')) {
+        const message = 'Migration stopped. Some preview copies could not be removed. Check saved drafts.';
+        throw Object.assign(new Error(message), { cause: reason });
+      }
+      throw reason;
     }
-    if (signal) await save({ version, sha256, data });
-    await save({ version: source.version, sha256: schema.templateSha256, data: JSON.parse(snapshot) });
-    guard();
-    activate(target, data);
-  }, [activate, form, prefix, schema, source]);
+  }, [activate, files, form, prefix, schema, source]);
 
   const apply: ApplyMigration = useCallback(async (result, snapshot, signal) => {
-    if (result.can_apply !== true || result.target_verified !== true ||
+    if (result.review || result.can_apply !== true || result.target_verified !== true ||
         result.migration_coverage !== 1 || result.warnings.length ||
         !result.migrated_form_data?.elements || !result.target_version ||
         !result.source_sha256 || !result.target_sha256 ||
-        result.source_sha256 !== schema?.templateSha256 || result.target_version === source?.version) {
+        !source?.version || result.source_sha256 !== schema?.templateSha256 || result.target_version === source.version) {
       throw new Error('This preview does not match the active release. Compute a new preview.');
     }
     await open(result.target_version, result.target_sha256,
-      result.migrated_form_data as unknown as SubmodelFormData, snapshot, signal);
+      result.migrated_form_data as unknown as SubmodelFormData, snapshot, signal, {
+        from: source.version, to: result.target_version,
+        source: result.source_sha256, target: result.target_sha256,
+        paths: result.value_migrations.length,
+        parts: (result.verified_attachments ?? []).map(({ path, sha256, contentType }) => ({
+          path, sha256, contentType,
+        })),
+      });
   }, [open, schema, source]);
 
   async function restore(revision: Revision) {
@@ -113,7 +154,9 @@ export function useDraftRevisions(
     setBusy(true);
     setError('');
     try {
-      await open(revision.version, revision.sha256, revision.data, JSON.stringify(form.getValues()));
+      const inSession = files?.files.length ? revision.review : undefined;
+      await open(revision.version, revision.sha256, revision.data, JSON.stringify(form.getValues()),
+        undefined, inSession);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not restore the saved draft.');
     } finally {

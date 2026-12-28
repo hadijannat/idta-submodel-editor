@@ -45,6 +45,7 @@ LIBRARIES = {
     "buyer_schema": {"pydantic"},
     "guide_integers": {"aas_core3_1"},
     "model_codecs": {"aas_core3", "aas_core3_1"},
+    "quantities": {"pydantic"},
     "reader": {"basyx"},
     "requirement_fields": {"pydantic"},
     "requirements": {"aas_core3", "aas_core3_1", "pydantic"},
@@ -1164,9 +1165,11 @@ def test_reading_a_resource_is_not_reported_as_writing():
 def test_an_archive_built_in_memory_is_not_reported_as_a_file():
     # ``package.py`` builds its container this way and returns the bytes.
     assert 'zipfile.ZipFile(output, "w")' in REAL[f"{STUDIO}.package"]
-    # The read-back has its library write the model it read as text in memory.
-    assert "rendered = io.StringIO()" in REAL[READER]
-    assert "write_aas_json_file(rendered, store" in REAL[READER]
+    # The read-back asks the SDK for a string, without opening a file.
+    assert (
+        "basyx_json.object_store_to_json(store, encoder=_ReaderEncoder)" in REAL[READER]
+    )
+    assert "write_aas_json_file(" not in REAL[READER]
     project = adding(
         "model_sources",
         "def pack():\n    output = io.BytesIO()\n"

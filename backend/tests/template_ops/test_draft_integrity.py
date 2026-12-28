@@ -1,20 +1,22 @@
 # SPDX-License-Identifier: MPL-2.0
 """A mapping score alone never authorizes switching an editor to another release."""
 
+import base64
 import hashlib
 from copy import deepcopy
 from io import BytesIO
 
 import pytest
+from basyx.aas import model
+from basyx.aas.adapter import aasx
+from fastapi.testclient import TestClient
+
 from app.dependencies import get_fetcher, get_migration_service
 from app.main import app
 from app.services.parser import ParserService
 from app.services.template_ops.form_projection import project
 from app.services.template_ops.migration_check import readback_issues, same_value
 from app.services.template_ops.migration_service import MigrationService
-from basyx.aas import model
-from basyx.aas.adapter import aasx
-from fastapi.testclient import TestClient
 
 
 def element(name, kind="Property", **extra):
@@ -198,7 +200,7 @@ def test_comparison_checks_row_count_empty_shapes_and_exact_numbers():
     ]
 
 
-def package(file: bytes = b"original", identifier: str = "1") -> bytes:
+def package(file: bytes = b"original", identifier: str = "1", *, note: bool = False) -> bytes:
     files = aasx.DictSupplementaryFileContainer()
     path = "/aasx/evidence.txt"
     files.add_file(path, BytesIO(file), "text/plain")
@@ -215,6 +217,7 @@ def package(file: bytes = b"original", identifier: str = "1") -> bytes:
                 value=[model.Property(id_short=None, value_type=model.datatypes.String)],
             ),
             model.File(id_short="Evidence", value=path, content_type="text/plain"),
+            *([model.File(id_short="OperatorNote", content_type="text/plain")] if note else []),
         ],
     )
     shell = model.AssetAdministrationShell(
@@ -359,3 +362,230 @@ def test_readback_difference_blocks_apply(migration_http, monkeypatch):
     result = client.post(URL, json=request).json()
     assert not result["can_apply"]
     assert any("EUDeclarationOfConformity[1].value" in warning for warning in result["warnings"])
+
+
+@pytest.fixture
+def migration_with_note(migration_http):
+    client, releases, request = migration_http
+    releases["published/Guide/1.0"] = package(note=True)
+    releases["published/Guide/1.0.1"] = package(identifier="2", note=True)
+    request["source_sha256"] = hashlib.sha256(releases["published/Guide/1.0"]).hexdigest()
+    return client, releases, request
+
+
+def selected_note():
+    body = b"Pump 402 test sheet"
+    return {
+        "path": "/aasx/files/operation.txt",
+        "sha256": hashlib.sha256(body).hexdigest(),
+        "contentType": "text/plain",
+        "dataBase64": base64.b64encode(body).decode(),
+    }
+
+
+def test_real_editor_identities_and_selected_file_survive_both_encodings(migration_with_note):
+    client, _, request = migration_with_note
+    part = selected_note()
+    request["attachments"] = [part]
+    form = request["form_data"]
+    form["elements"]["OperatorNote"] = {"value": part["path"], "contentType": "text/plain"}
+    form["metadata"].update(
+        aasId="urn:example:shell",
+        globalAssetId="urn:example:asset",
+        assetKind="Instance",
+        idShort="Example",
+    )
+    items = form["elements"]["EUDeclarationOfConformity"]["items"]
+    items[0]["sourceItem"] = 0
+    items[1]["sourceItem"] = "new"
+    response = client.post(URL, json=request)
+    assert response.status_code == 200
+    assert part["dataBase64"] not in response.text
+    result = response.json()
+    assert result["can_apply"] and result["target_verified"], result["warnings"]
+    assert result["verified_attachments"] == [
+        {key: value for key, value in part.items() if key != "dataBase64"}
+    ]
+    assert result["migrated_form_data"] == form
+    for fmt in ("aasx", "aasx-xml"):
+        export = client.post(
+            "/api/export/Guide",
+            params={"version": "1.0.1", "format": fmt},
+            json={**result["migrated_form_data"], "attachments": [part]},
+        )
+        assert export.status_code == 200, export.text[:200]
+        reopened = ParserService().parse_aasx_to_ui_schema(export.content)
+        assert not list(readback_issues(form, reopened, target=reopened))
+        assert reopened["aas"]["id"] == "urn:example:shell"
+        assert reopened["aas"]["assetInformation"]["globalAssetId"] == "urn:example:asset"
+        assert reopened["aas"]["submodelRefs"] == ["urn:example:draft"]
+        assert part["path"] in reopened["supplementaryFiles"]
+
+
+@pytest.mark.parametrize("failure", ["omitted", "digest", "media", "duplicate", "unreferenced"])
+def test_migration_must_verify_a_selected_attachment(migration_with_note, failure):
+    client, _, request = migration_with_note
+    part = selected_note()
+    request["form_data"]["elements"]["OperatorNote"] = {
+        "value": part["path"],
+        "contentType": "text/plain",
+    }
+    request["attachments"] = [part]
+    if failure == "omitted":
+        request["attachments"] = []
+    elif failure == "digest":
+        part["sha256"] = "5" * 64
+    elif failure == "media":
+        part["contentType"] = "application/json"
+    elif failure == "duplicate":
+        request["attachments"].append(part.copy())
+    else:
+        del request["form_data"]["elements"]["OperatorNote"]
+    response = client.post(URL, json=request)
+    assert response.status_code == 200
+    assert part["dataBase64"] not in response.text
+    result = response.json()
+    assert not result["can_apply"] and result["migrated_form_data"] is None
+    assert result["verified_attachments"] == [] and result["warnings"]
+
+
+def test_reject_attachments_in_the_persistable_form(migration_http):
+    client, _, request = migration_http
+    part = selected_note()
+    request["form_data"]["attachments"] = [part]
+    response = client.post(URL, json=request)
+    assert response.status_code == 422
+    assert part["dataBase64"] not in response.text
+
+
+def test_readback_compares_identity_locations_and_only_retargets_the_typed_root():
+    form = {
+        "metadata": {
+            "aasId": "urn:example:shell",
+            "globalAssetId": "urn:example:asset",
+            "submodelId": "urn:example:sm",
+            "assetKind": "NotApplicable",
+        },
+        "elements": {"Ref": {"value": "Name"}},
+    }
+    reference = element(
+        "Ref",
+        "ReferenceElement",
+        referencePaths={"value": [("SUBMODEL", "urn:template"), ("PROPERTY", "Name")]},
+        value="Name",
+    )
+    target = {"submodelId": "urn:template", "elements": [reference]}
+    reopened = {
+        "aas": {
+            "id": "urn:example:shell",
+            "assetInformation": {
+                "assetKind": "NOT_APPLICABLE",
+                "globalAssetId": "urn:example:asset",
+            },
+            "submodelRefs": ["urn:example:sm"],
+        },
+        "submodelId": "urn:example:sm",
+        "elements": [deepcopy(reference)],
+    }
+    chain = reopened["elements"][0]["referencePaths"]["value"]
+    chain[0] = ("SUBMODEL", "urn:example:sm")
+    assert not list(readback_issues(form, reopened, target=target))
+    chain[0] = ("SUBMODEL", "urn:another:sm")
+    assert list(readback_issues(form, reopened, target=target)) == ["Ref.referencePaths"]
+    chain[0] = ("SUBMODEL", "urn:example:sm")
+    chain[1] = ("FILE", "Name")
+    assert list(readback_issues(form, reopened, target=target)) == ["Ref.referencePaths"]
+    chain[1] = ("PROPERTY", "Name")
+    reopened["aas"]["id"] = "urn:other:shell"
+    reopened["aas"]["submodelRefs"] = ["urn:template"]
+    reopened["aas"]["assetInformation"] = {"globalAssetId": "urn:other", "assetKind": "TYPE"}
+    assert set(readback_issues(form, reopened, target=target)) == {
+        "metadata.aasId",
+        "metadata.globalAssetId",
+        "metadata.assetKind",
+        "metadata.submodelReference",
+    }
+
+
+def test_project_uses_the_selected_list_definition_and_rejects_repeated_origins():
+    a, b = element("A", unit="mm"), element("B", unit="m")
+    source = {"elements": [element("Sizes", "SubmodelElementList", items=[a, b], itemTemplate=a)]}
+    target = deepcopy(source)
+    target["elements"][0]["items"][0]["unit"] = "cm"
+    form = {"elements": {"Sizes": {"items": [{"sourceItem": 1, "value": "2"}]}}}
+    warnings = []
+    assert project(form, source, target, [], warnings) == form
+    assert not warnings
+    items = form["elements"]["Sizes"]["items"]
+    items.append({"sourceItem": 0, "value": "5"})
+    project(form, source, target, [], warnings)
+    assert warnings == ["Sizes[1] could not be migrated (changed unit)."]
+    items[-1]["sourceItem"] = 1
+    with pytest.raises(ValueError, match="source position"):
+        project(form, source, target, [], [])
+
+
+def test_major_version_requires_review_even_if_export_is_unchanged(migration_http):
+    client, releases, request = migration_http
+    releases["published/Guide/2.0"] = releases["published/Guide/1.0.1"]
+    result = client.post(URL, json={**request, "target_version": "2.0"}).json()
+    assert result["target_verified"] and result["migration_coverage"] == 1
+    assert not result["can_apply"] and result["migrated_form_data"] is None
+    assert "major version" in result["warnings"][0]
+    assert result["review"]["groups"] == [{
+        "reason": "Release and package checks", "paths": [], "warning_indexes": [0]
+    }]
+    assert "review" not in client.post(URL, json=request).json()
+    assert "review" not in client.post(URL, json={**request, "source_sha256": None}).json()
+
+
+def test_held_draft_covers_every_unmapped_path_and_warning(migration_http):
+    client, _, request = migration_http
+    elements = request["form_data"]["elements"]
+    elements["Legacy"] = {"elements": {"OldValue": {"value": "confidential"}}}
+    elements["Other"] = {"value": "sensitive"}
+    result = client.post(URL, json=request).json()
+    assert not result["can_apply"]
+    groups = result["review"]["groups"]
+    assert sorted(i for group in groups for i in group["warning_indexes"]) == list(
+        range(len(result["warnings"]))
+    )
+    assert groups[0]["paths"] == ["Legacy", "Legacy.OldValue", "Other"]
+    assert groups[0]["reason"] == "missing or ambiguous path"
+    assert all(value not in str(groups) for value in ("confidential", "sensitive"))
+
+
+def test_hold_binds_values_releases_and_actual_attachment_bytes(migration_with_note):
+    client, releases, request = migration_with_note
+    part = selected_note()
+    request["attachments"] = [part]
+    form = request["form_data"]
+    form["elements"]["OperatorNote"] = {"value": part["path"], "contentType": "text/plain"}
+    form["elements"]["Retired"] = {"value": "private value"}
+
+    def preview():
+        response = client.post(URL, json=request)
+        assert response.status_code == 200
+        result = response.json()
+        assert not result["can_apply"] and result["verified_attachments"] == []
+        review = result["review"]
+        assert review["selected_file_sha256s"] == [part["sha256"]]
+        for private in (part["path"], part["dataBase64"], "private value"):
+            assert private not in str(review)
+        return review["sha256"]
+
+    digests = {preview()}
+    assert preview() in digests
+    form["elements"]["Retired"]["value"] = "value changed"
+    digests.add(preview())
+    form["metadata"]["submodelId"] = "urn:example:draft-two"
+    digests.add(preview())
+    releases["published/Guide/1.0.1"] = package(identifier="different", note=True)
+    digests.add(preview())
+    # Hold the declared hash fixed while changing the supplied file twice.
+    for value in (b"other-file", b"other-size"):
+        part["dataBase64"] = base64.b64encode(value).decode()
+        digests.add(preview())
+    part["path"] = "/aasx/files/operation-2.txt"
+    digests.add(preview())
+    assert len(digests) == 7

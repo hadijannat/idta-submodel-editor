@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.form_data import MAX_ATTACHMENTS, PackageAttachment
 
 # -----------------------------------------------------------------------------
 # Schema Digest (for change detection)
@@ -77,9 +78,20 @@ class ValueMigrationItem(BaseModel):
     match_reason: Literal["exact_path", "semantic_id", "fuzzy", "unmapped"]
 
 
+class CheckedAttachment(BaseModel):
+    """The browser retains the bytes. A revision only names verified parts."""
+
+    path: str
+    contentType: str
+    sha256: str
+
+
 class FormDataMigrationRequest(BaseModel):
     """Request to migrate form data to a new template version."""
 
+    attachments: list[PackageAttachment] = Field(
+        default_factory=list, max_length=MAX_ATTACHMENTS, repr=False
+    )
     form_data: dict
     source_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     source_template: str
@@ -91,11 +103,29 @@ class FormDataMigrationRequest(BaseModel):
     min_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
+class MigrationReviewGroup(BaseModel):
+    """Related findings. Every index points to a warning in the same response."""
+
+    reason: str
+    paths: list[str] = Field(default_factory=list)
+    warning_indexes: list[int] = Field(default_factory=list)
+
+
+class MigrationReview(BaseModel):
+    """A held draft requires a disposition. A record can never authorize application."""
+
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    selected_file_sha256s: list[str]
+    groups: list[MigrationReviewGroup]
+
+
 class FormDataMigrationResult(BaseModel):
     """Result of form data migration operation."""
 
     migrated_form_data: dict | None
+    review: MigrationReview | None = Field(default=None, exclude_if=lambda review: review is None)
     preview_form_data: dict | None = None
+    verified_attachments: list[CheckedAttachment] = Field(default_factory=list)
     # Coverage measures structural matches. Only an independently checked
     # target and an unambiguous draft can be offered for application.
     can_apply: bool = False

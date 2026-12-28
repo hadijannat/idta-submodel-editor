@@ -5,7 +5,9 @@
  */
 
 import React from 'react';
-import { useFormContext, Controller } from 'react-hook-form';
+import { useFormContext, Controller, useWatch } from 'react-hook-form';
+import { PackageFilesContext } from '../../hooks/usePackageFiles';
+import { FilePicker } from '../PackageFiles';
 import type { UIElementSchema } from '../../types/ui-schema';
 import DescriptionText from './DescriptionText';
 
@@ -44,7 +46,10 @@ export const FileField: React.FC<FileFieldProps> = ({
   label,
   required,
 }) => {
-  const { control } = useFormContext();
+  const { control, getValues, setValue } = useFormContext();
+  const store = React.useContext(PackageFilesContext);
+  const currentPath = useWatch({ control, name: path + '.value', defaultValue: schema.value ?? '' });
+  const selected = store?.files.find(item => item.path === currentPath);
 
   return (
     <div className="aas-field aas-field-file">
@@ -74,6 +79,8 @@ export const FileField: React.FC<FileFieldProps> = ({
               <>
                 <input
                   {...field}
+                  value={field.value ?? ''}
+                  readOnly={!!selected}
                   id={`${path}.value`}
                   type="text"
                   placeholder="e.g., /files/document.pdf or https://..."
@@ -101,6 +108,8 @@ export const FileField: React.FC<FileFieldProps> = ({
               <>
                 <input
                   {...field}
+                  value={field.value ?? ''}
+                  readOnly={!!selected}
                   id={`${path}.contentType`}
                   type="text"
                   list={`${path}-mime-types`}
@@ -118,8 +127,27 @@ export const FileField: React.FC<FileFieldProps> = ({
         </div>
       </div>
 
+      {store && (
+        selected ? (
+          <div className="classic-file-entry">
+            <span role="status">{selected.file.name} selected · {Math.ceil(selected.file.size / 1024)} KiB</span>
+            <button type="button" className="btn btn-secondary" aria-label={'Remove attachment for ' + label}
+              onClick={() => store.remove(selected.path)}>Remove file</button>
+          </div>
+        ) : (
+          <FilePicker label={'Attach a file for ' + label} select={file => {
+            const item = store.stage(file, {
+              path: getValues(path + '.value'),
+              contentType: getValues(path + '.contentType'),
+            });
+            setValue(path + '.value', item.path, { shouldDirty: true, shouldValidate: true });
+            setValue(path + '.contentType', item.contentType, { shouldDirty: true, shouldValidate: true });
+          }} />
+        )
+      )}
       <p className="aas-help-text">
         Specify the path or URL to the file and its MIME content type.
+        {store && ' Attach up to 8 MiB per file and 20 MiB in total. Drafts save the path only.'}
       </p>
     </div>
   );

@@ -433,6 +433,12 @@ export default function ImportData({ catalogue, drafts, prefs, close, apply }: P
               </div>
             ))}
           </div>
+          <p className="muted">
+            {t(
+              'You can undo the latest import on this device until another import or a change to an imported draft. Earlier versions and files are kept locally until then.',
+              'Der letzte Import kann auf diesem Gerät bis zum nächsten Import oder zur Änderung eines importierten Entwurfs rückgängig gemacht werden. Frühere Versionen und Dateien bleiben bis dahin lokal gespeichert.'
+            )}
+          </p>
           <div className="actions">
             <button className="button light" disabled={committing} onClick={close}>
               {t('Cancel', 'Abbrechen')}

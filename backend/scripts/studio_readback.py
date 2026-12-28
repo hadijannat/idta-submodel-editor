@@ -460,6 +460,11 @@ def read_back(
     return report, rebuilt
 
 
+def passed_result(report: dict) -> dict:
+    """The successful CLI record retained for a receiver countersignature."""
+    return {"status": "passed", "reason": "The read-back matched.", "report": report}
+
+
 def _emit(status, reason, report=None):
     doc = {"status": status, "reason": reason}
     if isinstance(report, dict):
@@ -554,7 +559,7 @@ def main(argv=None) -> int:
                 os.unlink(tmp)
             except OSError:
                 pass
-    _emit("passed", "The read-back matched.", report)
+    print(json.dumps(passed_result(report), sort_keys=True))
     return 0
 
 

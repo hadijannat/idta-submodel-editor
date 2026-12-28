@@ -92,10 +92,15 @@ async function downloadFile(
   });
 
   if (!response.ok) {
-    throw new ApiError(
-      `Download failed: ${response.statusText}`,
-      response.status
-    );
+    // Surface structured validation feedback without displaying raw HTML
+    // or an internal server exception to the person editing the model.
+    let details: unknown;
+    if (response.status < 500 && response.headers.get('content-type')?.includes('json')) {
+      details = await response.json().catch(() => undefined);
+    }
+    const message = details && typeof details === 'object' && 'message' in details
+      && typeof details.message === 'string' ? details.message : undefined;
+    throw new ApiError(message || `Download failed: ${response.statusText}`, response.status, details);
   }
 
   const blob = await response.blob();
@@ -319,6 +324,8 @@ export async function uploadAasx(file: File): Promise<UploadResponse> {
 // Export API
 // ============================================================================
 
+export type AasxExportFormat = 'aasx' | 'aasx-xml';
+
 /**
  * Export a filled submodel as AASX.
  */
@@ -327,9 +334,10 @@ export async function exportAsAasx(
   formData: SubmodelFormData,
   filename?: string,
   status?: 'published' | 'deprecated',
-  version?: string | null
+  version?: string | null,
+  format: AasxExportFormat = 'aasx'
 ): Promise<void> {
-  const params = new URLSearchParams({ format: 'aasx' });
+  const params = new URLSearchParams({ format });
   if (status) params.set('status', status);
   if (version) params.set('version', version);
   await downloadFile(
@@ -338,7 +346,7 @@ export async function exportAsAasx(
       method: 'POST',
       body: JSON.stringify(formData),
     },
-    filename || `${templateName}.aasx`
+    filename && /\.aasx$/i.test(filename) ? filename : `${filename || templateName}.aasx`
   );
 }
 
@@ -394,7 +402,7 @@ export async function exportAsPdf(
 export async function verifyExport(
   templateName: string,
   formData: SubmodelFormData,
-  format: 'aasx' | 'json' | 'pdf' = 'aasx',
+  format: AasxExportFormat | 'json' | 'pdf' = 'aasx',
   status?: 'published' | 'deprecated',
   version?: string | null
 ): Promise<Blob> {
@@ -445,7 +453,7 @@ export interface ConformanceCheckResult {
   warnings: ConformanceIssue[];
   engine_version: string | null;
   duration_ms: number;
-  format: 'aasx' | 'json';
+  format: AasxExportFormat | 'json';
 }
 
 export async function checkConformance(
@@ -478,7 +486,7 @@ export async function checkConformance(
 export async function checkConformanceForTemplate(
   templateName: string,
   formData: SubmodelFormData,
-  format: 'aasx' | 'json' = 'aasx',
+  format: AasxExportFormat | 'json' = 'aasx',
   status: 'published' | 'deprecated' = 'published',
   version?: string | null
 ): Promise<ConformanceCheckResult> {

@@ -35,9 +35,12 @@ test('loads on demand, compares both inventories, exports only results and recov
   for (const [code, n] of [
     ['inspect', 74],
     ['blocked', 1],
-    ['classic', 61],
-    ['zip', 19],
-    ['both', 19],
+    // e629f8ecfa · current published releases. The independent ZIP check
+    // also reopens three lines that require a Classic editor review.
+    ['classic', 46],
+    ['attention', 29],
+    ['zip', 21],
+    ['both', 18],
     // One guided release has a position that a buyer request cannot require.
     ['limits', 1],
     // Both 02001 templates share a release row. Both 02004 patches have their own row.

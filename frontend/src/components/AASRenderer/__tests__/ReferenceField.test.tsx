@@ -29,7 +29,7 @@ const schema: UIElementSchema = {
   value: '',
 };
 
-const renderField = () => {
+const renderField = (field: UIElementSchema = schema) => {
   const TestHarness = () => {
     const form = useForm({
       defaultValues: {
@@ -48,7 +48,7 @@ const renderField = () => {
         <form onSubmit={form.handleSubmit(() => undefined)}>
           <ReferenceField
             path="elements.Reference.value"
-            schema={schema}
+            schema={field}
             label="Reference"
             required
           />
@@ -62,6 +62,23 @@ const renderField = () => {
 };
 
 describe('ReferenceField', () => {
+  it('displays the preserved path and accepts zero only as a digit string', async () => {
+    renderField({
+      ...schema,
+      referenceTargets: { value: { kind: 'list-index', prefix: ['urn:model', 'Profiles'] } },
+    });
+    const text = screen.getByRole('textbox', { name: /reference/i });
+    expect(text).toHaveAttribute('inputmode', 'numeric');
+    expect(text).toHaveAccessibleDescription(/first item is 0.*urn:model → Profiles/);
+    const submit = screen.getByRole('button', { name: 'Validate' });
+    fireEvent.change(text, { target: { value: 'urn:example' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(document.querySelector('.aas-error-message')).toHaveTextContent(/list position/));
+    fireEvent.change(text, { target: { value: '0' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(document.querySelector('.aas-error-message')).toBeNull());
+  });
+
   it('accepts URN references to match backend validation', async () => {
     renderField();
 

@@ -85,6 +85,8 @@ export function Modal({
       className={'modal' + (wide ? ' wide' : '')}
       aria-label={title}
       onCancel={(e) => {
+        // Dismissing a native file picker also bubbles a cancel event.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}

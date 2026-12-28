@@ -2,6 +2,8 @@
 
 The [release workflow](https://github.com/hadijannat/idta-submodel-editor/blob/main/.github/workflows/release.yml) distributes two Linux AMD64 images and eight named assets. Its scope is the backend and frontend. The macOS application, PLC4X bridge and Python package have separate distribution decisions.
 
+For the authenticated Studio-only image and the offline verifier, follow the [private candidate procedure](studio-candidate.md). It uses a separate trust record and does not change the public release file set.
+
 ## Verify a download
 
 Obtain the expected tag and full 40-character commit ID from the approved change record. Use a reviewed checkout of the verification scripts. Running a script from the unverified archive would let that archive choose its own trust rules.
@@ -38,9 +40,40 @@ The inventory is SPDX. A buyer requiring CycloneDX needs a separately generated 
 3. Confirm runner access to GHCR, GitHub OIDC and Sigstore. Grant recipients read access to both GHCR packages according to the agreed distribution policy. Test with a separate reader account.
 4. Maintain the pinned BuildKit and scanner digests and the Cosign and Crane versions in the workflow. The Go tools are installed using the Go module checksum database. Rehearse a candidate after changing any of them.
 
+### Record the repository controls before tagging
+
+Run this from a trusted checkout outside GitHub Actions. Use an account with
+administrative read access and visibility of the bypass lists. Keep the output
+with the review. The script makes only GET requests to the upstream repository
+on GitHub.com and refuses to replace an existing report.
+
+```sh
+work=$(mktemp -d)
+python3 .github/scripts/release_policy.py --output "$work/release-policy.json"
+```
+
+The proposed publication profile uses two active [rulesets](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset)
+covering `refs/tags/v*`, without exclusions. One restricts creation to the
+[repository administrator role](https://github.com/integrations/terraform-provider-github/blob/main/docs/resources/organization_ruleset.md#bypass_actors).
+The other forbids changes and deletion with an empty bypass list. Separating
+them avoids extending a creator's exception to edits. The checker verifies
+the main branch's protection flag and [immutable release setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository).
+Hidden exceptions, a different tag ruleset arrangement, an unavailable API
+or any failed comparison require review. A passing result says nothing about
+the identities of administrators, required reviewers, package writers,
+previous releases or the contents of the next release.
+
+Check the administrator list, branch protection details, latest release job
+and registry access separately. Once a protected tag exists, use a fresh
+version for a changed build. Do not remove protections to move a tag.
+
 ## Prepare a version
 
-The root `VERSION` file drives the backend runtime, frontend, packaging and example deployment tags. Use a numeric version or a candidate ending in `-rc.N`. The macOS short version uses only the three numeric components.
+The root `VERSION` file drives the backend runtime, frontend, packaging and example deployment tags. Use a numeric version or a candidate ending in `-rc.N`. The macOS short version uses only the three numeric components. Keep the optional dataspace initialization, worker and scheduler on the API image tag. After setting a version run the rendered component test before packaging.
+
+```sh
+python .github/scripts/verify_kubernetes_component.py
+```
 
 ```sh
 python3 .github/scripts/release_version.py set 1.1.0-rc.1
@@ -62,7 +95,10 @@ After approval, the release maintainer tags the reviewed commit on `main` and pu
 1. The workflow accepts a newly created upstream version tag. It checks the version copies, dated notes, local commit, main ancestry and remote tag, including annotated tags. A failed API call or visible prior release stops the job.
 2. The builder pushes by digest, generates SPDX and maximum-mode SLSA v1 evidence, and signs the two indexes using GitHub OIDC. Build secrets must stay out of build arguments because provenance can expose them.
 3. A separate job verifies both images and constructs a signed download. The publishing runner has no OIDC signing permission. It downloads the completed bundle and runs the same recipient command.
-4. The publisher checks for existing releases including drafts and verifies both target digests before assigning version aliases. It checks the registry results and remote tag again before creating the GitHub release.
+4. The publisher checks for existing releases including drafts and verifies both target digests before assigning version aliases. It rechecks the registry results and remote tag and creates a draft against the existing tag.
+5. The publisher reads the draft back from GitHub. All eight [asset digests](https://docs.github.com/en/rest/releases/assets#get-a-release-asset), names, sizes and upload states must agree with the verified files. It checks the remote tag and prerelease flag, then publishes that exact draft by numeric ID. It rechecks the tag, ID, assets and immutable flag on the published release. These checks use the existing publishing job permissions. The separate administrator check stays out of the workflow.
+
+A failed draft check leaves the draft for review. A post-publication failure can leave an already visible release. Stop distribution, alert the release owner and compare the retained signed bundle with a fresh download. Quarantine both image aliases pending review. Resolve content changes through a new version. [GitHub release immutability](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) applies on publication. Access to the draft and the period between the checks must stay restricted.
 
 For an interrupted publication, retain the original bundle and inspect both registry destinations. A retry of the publishing job can reuse the same verified digests and complete a missing alias. A different digest, a moved tag or an existing GitHub draft or release blocks publication. Resolve an orphaned draft under maintainer review. Use a new version for a different build. Never retag a published release.
 

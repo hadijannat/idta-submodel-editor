@@ -1,0 +1,52 @@
+.studioAccess {
+  color: var(--ink);
+  background: var(--paper);
+  width: min(460px, calc(100vw - 32px));
+  border: none;
+  border-radius: 20px;
+  padding: clamp(24px, 5vw, 36px);
+  margin: auto;
+  box-shadow: 0 16px 70px #0003;
+}
+.studioAccess::backdrop {
+  background: #102f42;
+}
+.accessBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.accessBrand strong {
+  flex: 1;
+}
+.studioAccess h1 {
+  margin: 32px 0 12px;
+  font-size: 1.65rem;
+  line-height: 1.24;
+}
+.studioAccess p {
+  color: var(--body);
+  line-height: 1.6;
+  margin-bottom: 24px;
+}
+.studioAccess [role='alert'] {
+  color: #962e2b;
+}
+.buyerLanding {
+  max-width: 760px;
+  padding-block: 48px;
+}
+.buyerLanding h1 {
+  margin: 10px 0 18px;
+}
+.buyerLanding .card {
+  padding: 24px;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 14px;
+  margin-bottom: 12px;
+}
+.buyerLanding p {
+  line-height: 1.5;
+  margin: 8px 0 16px;
+}

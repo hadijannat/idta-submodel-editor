@@ -67,6 +67,26 @@ async function visibleVerdict(page: Page, name: string) {
   );
 }
 
+test('cancelling the delivery picker keeps the original request in the open inspection', async ({
+  page,
+}) => {
+  await page.goto('/studio');
+  const inspect = button(page, 'Inspect delivery');
+  await inspect.focus();
+  await page.keyboard.press('Enter');
+  await original(page).setInputFiles(order(await pumpRequest()));
+  await expect(dialog(page)).toContainText('pumps.json');
+
+  // Browsers bubble a non-cancelable event from a dismissed native picker.
+  await delivery(page).dispatchEvent('cancel', { bubbles: true, cancelable: false });
+  await expect(dialog(page)).toBeVisible();
+  await expect(dialog(page)).toContainText('pumps.json');
+  await expect(button(page, 'Inspect files')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(inspect).toBeFocused();
+});
+
 test('buyer checks a received ZIP against the original, catches changed terms and rechecks the bare product', async ({
   page,
   browser,

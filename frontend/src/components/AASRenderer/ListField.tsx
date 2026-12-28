@@ -14,6 +14,8 @@ import { VirtualizedList } from './VirtualizedList';
 import { createDefaultItem } from './elementDefaults';
 import FieldGuidance from './FieldGuidance';
 import { useFormOptions } from './FormOptionsContext';
+import { sourceOf } from '../../utils/listItems';
+import type { ElementFormData } from '../../types/aas-elements';
 import { elementLabel } from '../../utils/fieldRequirements';
 
 /** Threshold above which virtualization is enabled for performance */
@@ -44,7 +46,7 @@ export const ListField: React.FC<ListFieldProps> = ({
   depth,
   renderItem,
 }) => {
-  const { control } = useFormContext();
+  const { control, getValues, setValue } = useFormContext();
 
   const { fields, append, remove, move } = useFieldArray({
     control,
@@ -64,42 +66,60 @@ export const ListField: React.FC<ListFieldProps> = ({
 
   const handleAddItem = useCallback(() => {
     const newItem = createDefaultItem(itemTemplate || null);
-    append(newItem);
+    append({ ...newItem, sourceItem: 'new' });
   }, [itemTemplate, append]);
+
+  // Older drafts have no source markers. Stamp them before the first
+  // structural edit, while each row still has its original position.
+  const markRows = useCallback(() => {
+    const rows: ElementFormData[] = getValues(`${path}.items`) ?? [];
+    rows.forEach((row, index) => {
+      if (row.sourceItem == null) {
+        setValue(
+          `${path}.items.${index}.sourceItem`,
+          sourceOf(row, index, schema.items?.length ?? 0)
+        );
+      }
+    });
+  }, [getValues, path, schema.items, setValue]);
 
   const handleRemoveItem = useCallback(
     (index: number) => {
       if (canRemove || fields.length > minItems) {
+        markRows();
         remove(index);
       }
     },
-    [canRemove, fields.length, minItems, remove]
+    [canRemove, fields.length, minItems, remove, markRows]
   );
 
   const handleMoveUp = useCallback(
     (index: number) => {
       if (index > 0) {
+        markRows();
         move(index, index - 1);
       }
     },
-    [move]
+    [move, markRows]
   );
 
   const handleMoveDown = useCallback(
     (index: number) => {
       if (index < fields.length - 1) {
+        markRows();
         move(index, index + 1);
       }
     },
-    [move, fields.length]
+    [move, fields.length, markRows]
   );
 
   // Get the effective item schema for rendering
   const getItemSchema = useCallback(
     (index: number): UIElementSchema => {
       // Use existing item schema if available
-      if (schema.items && schema.items[index]) {
-        return schema.items[index];
+      const source = sourceOf(fields[index] as ElementFormData, index, schema.items?.length ?? 0);
+      if (source !== 'new' && schema.items?.[source]) {
+        return schema.items[source];
       }
       // Fall back to template
       if (itemTemplate) {
@@ -122,7 +142,7 @@ export const ListField: React.FC<ListFieldProps> = ({
         inputType: 'text',
       };
     },
-    [schema.items, itemTemplate]
+    [schema.items, itemTemplate, fields]
   );
 
   // Unified render function for a single list item
@@ -224,6 +244,12 @@ export const ListField: React.FC<ListFieldProps> = ({
           + Add Item
         </button>
       </div>
+
+      {!schema.items?.length &&
+        (schema.typeValueListElement === 'SubmodelElement' || schema.typeValueListElement === 'DataElement') &&
+        itemTemplate?.modelType === 'Property' && (
+          <p>Adding a row makes this open list a list of text properties (xs:string) on export.</p>
+        )}
 
       {semanticEnabled && (
         <SemanticField caption="List semantic" name={`${path}.semanticIdListElement`} given={schema.semanticIdListElement} elementType={schema.modelType} valueType={schema.valueTypeListElement} />

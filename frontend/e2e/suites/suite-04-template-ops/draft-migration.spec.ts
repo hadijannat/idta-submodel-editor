@@ -96,3 +96,81 @@ test('closing a pending migration leaves subsequent edits on the old release', a
   await expect(declaration(page, 0)).toHaveValue('EDIT-AFTER-CLOSE');
   await expect(page.getByText(/Saved migration drafts/)).toHaveCount(0);
 });
+
+test('keeps new files through a Technical Data patch, rollback and export', async ({ page }) => {
+  const logo = {
+    name: 'supplier-private.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64'
+    ),
+  };
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const input = (path: string) => page.locator(`[name="elements.${path}.value"]`);
+  const info = 'GeneralInformation.elements.';
+  const compute = async () => {
+    await page.getByRole('button', { name: /Template Operations/ }).click();
+    await button('Migrate Artifacts').click();
+    await page.getByText('Current Form Data').click();
+    await page.getByText('v2.0.4', { exact: true }).click();
+    await expect(page.getByText(/Computing the preview sends/)).toBeVisible();
+    const response = page.waitForResponse('**/api/template-ops/migrate-form');
+    await button('Compute Migration').click();
+    return response;
+  };
+
+  await page.goto('/?template=Technical_Data&status=published&version=2.0.3');
+  await page.getByRole('button', { name: /Fill Required Fields/i }).first().click();
+  await input(info + 'ManufacturerName').fill('Example');
+  await input(info + 'ManufacturerArticleNumber').fill('P-402');
+  await input(info + 'ManufacturerOrderCode').fill('O-432');
+  await page.locator(`[name="elements.${info}ManufacturerProductDesignation.value.en"]`).fill('Pump');
+  await page.getByLabel('Attach a file for Company logo').setInputFiles(logo);
+  const incomplete = await (await compute()).json();
+  expect(incomplete.can_apply).toBe(false);
+  expect(incomplete.migrated_form_data).toBeNull();
+  expect(incomplete.verified_attachments).toEqual([]);
+  expect(incomplete.warnings.join(' ')).toContain('FurtherInformation.ValidDate');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText(logo.name, { exact: true })).toBeVisible();
+
+  const images = page.locator('[data-id-short="ProductImages"]').first();
+  await images.getByText('Product image', { exact: true }).click();
+  await images.locator('input[type="file"]').first().setInputFiles({ ...logo, name: 'product.png' });
+  for (const [field, value] of Object.entries({
+    ClassificationSystem: 'Internal', ProductClassId: '07', ProductClassCodedName: 'Pumps',
+  })) {
+    await input('ProductClassifications.items.0.elements.' + field).fill(value);
+  }
+  await input('FurtherInformation.elements.ValidDate').fill('2026-12-24');
+  const response = await compute();
+  const result = await response.json();
+  expect(result.can_apply, JSON.stringify(result.warnings)).toBe(true);
+  const sent = response.request().postDataJSON();
+  expect(sent.attachments).toHaveLength(2);
+  expect(sent.form_data).not.toHaveProperty('attachments');
+  expect(JSON.stringify(sent)).not.toContain(logo.name);
+  expect(result.verified_attachments).toEqual(sent.attachments.map(
+    ({ path, sha256, contentType }: Record<string, string>) => ({ path, sha256, contentType })
+  ));
+  expect(JSON.stringify(result)).not.toContain(logo.buffer.toString('base64'));
+  await page.locator('.migration-check').getByRole('checkbox').check();
+  await button('Apply Migration').click();
+  const version = page.locator('.submodel-template-id .template-version');
+  await expect(version).toHaveText('v2.0.4');
+  await expect(page.getByText(logo.name, { exact: true })).toBeVisible();
+  await page.getByText(/Saved migration drafts/).click();
+  await page.getByText('Review v2.0.3 → v2.0.4', { exact: true }).first().click();
+  await expect(page.locator('.migration-history')).toContainText(result.verified_attachments[0].sha256);
+  await button('Restore v2.0.3').first().click();
+  await expect(version).toHaveText('v2.0.3');
+  await expect(page.getByText(logo.name, { exact: true })).toBeVisible();
+  const exported = page.waitForResponse(/\/api\/export\/Technical_Data\?/);
+  const download = page.waitForEvent('download');
+  await button('Export AASX').click();
+  const responseAfterRollback = await exported;
+  expect(responseAfterRollback.ok()).toBe(true);
+  expect(responseAfterRollback.request().postDataJSON().attachments).toEqual(sent.attachments);
+  expect(await (await download).failure()).toBeNull();
+});

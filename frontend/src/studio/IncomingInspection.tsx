@@ -6,7 +6,7 @@ import { buyerFeedback } from './buyerRequest';
 import { useText } from './locale';
 import { Control, Feedback, FilePicker, Icon, Modal } from './ui';
 import InspectionResult from './InspectionResult';
-import type { Buyer, Catalogue, Inspection } from './types';
+import type { Buyer, Catalogue, Inspection, QuantityInspection } from './types';
 import './inspection.css';
 
 type Props = { catalogue: Catalogue; profiles: Buyer[]; close: () => void };
@@ -16,7 +16,13 @@ export default function IncomingInspection({ catalogue, profiles, close }: Props
   const [original, setOriginal] = useState<File>();
   const [saved, select] = useState('');
   const [product, setProduct] = useState<File>();
-  const [report, setReport] = useState<Inspection>();
+  const [includeAgreement, setIncludeAgreement] = useState(false);
+  const [agreement, setAgreement] = useState<File>();
+  const [report, setReport] = useState<Inspection | QuantityInspection>();
+  const combined = report && 'studioQuantityInspection' in report ? report : undefined;
+  const receipt = report && 'studioQuantityInspection' in report ? report.inspection : report;
+  const wrongDelivery = product && !/\.zip$/i.test(product.name);
+  const pendingAgreement = includeAgreement && (!agreement || !!saved || !!wrongDelivery);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const job = useRef<AbortController | null>(null);
@@ -38,6 +44,7 @@ export default function IncomingInspection({ catalogue, profiles, close }: Props
   function choose(file?: File, index = '') {
     cancel();
     select(index);
+    setAgreement(undefined);
     setOriginal(file);
   }
   function chooseSaved(index: string) {
@@ -54,14 +61,20 @@ export default function IncomingInspection({ catalogue, profiles, close }: Props
     );
   }
   async function inspect() {
-    if (!original || !product || job.current) return;
+    if (!original || !product || pendingAgreement || job.current) return;
     const controller = new AbortController();
     job.current = controller;
     setError('');
     setReport(undefined);
     setBusy(true);
     try {
-      const result = await inspectDelivery(original, product, controller.signal, catalogue);
+      const result = await inspectDelivery(
+        original,
+        product,
+        controller.signal,
+        catalogue,
+        includeAgreement ? agreement : undefined
+      );
       if (!controller.signal.aborted) setReport(result);
     } catch (e) {
       if (!controller.signal.aborted) setError(buyerFeedback(e, t));
@@ -170,6 +183,68 @@ export default function IncomingInspection({ catalogue, profiles, close }: Props
             />
           </section>
         </div>
+        <div className="quantityAgreement">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={includeAgreement}
+              onChange={(event) => {
+                cancel();
+                setAgreement(undefined);
+                setIncludeAgreement(event.currentTarget.checked);
+              }}
+            />
+            {t('Check agreed values and units', 'Vereinbarte Werte und Einheiten prüfen')}
+          </label>
+          {includeAgreement && (
+            <>
+              <p>
+                {t(
+                  'Choose a separate quantity agreement from the buyer, up to 64 KiB. Studio compares decimal strings and unit identifiers exactly. It does not convert values.',
+                  'Separate Messwertvereinbarung des Kunden bis 64 KiB wählen. Studio vergleicht Dezimalwerte als Zeichenfolge und Einheitenkennungen exakt. Es rechnet die Werte nicht um.'
+                )}
+              </p>
+              {saved && (
+                <p role="status">
+                  {t(
+                    'Choose the original JSON file for the exact order hash. A saved revision may have different bytes.',
+                    'Für den genauen Hash die ursprüngliche JSON-Datei der Bestellung wählen. Eine gespeicherte Version kann andere Bytes enthalten.'
+                  )}
+                </p>
+              )}
+              {wrongDelivery && (
+                <p role="status">
+                  {t(
+                    'For this check, choose the buyer ZIP containing an AASX.',
+                    'Für diese Prüfung das Kunden-ZIP mit einer AASX-Datei wählen.'
+                  )}
+                </p>
+              )}
+              {agreement && (
+                <FileName
+                  file={agreement}
+                  label={t('Quantity agreement', 'Messwertvereinbarung')}
+                  clear={() => {
+                    cancel();
+                    setAgreement(undefined);
+                  }}
+                />
+              )}
+              <FilePicker
+                accept=".json,application/json"
+                label={
+                  agreement
+                    ? t('Replace agreement', 'Vereinbarung ersetzen')
+                    : t('Choose agreement', 'Vereinbarung auswählen')
+                }
+                onFiles={(files) => {
+                  cancel();
+                  setAgreement(files[0]);
+                }}
+              />
+            </>
+          )}
+        </div>
         <div className="inspectionActions">
           {busy ? (
             <>
@@ -191,7 +266,7 @@ export default function IncomingInspection({ catalogue, profiles, close }: Props
             <button
               type="button"
               className="button primary"
-              disabled={!product || !original}
+              disabled={!product || !original || pendingAgreement}
               ref={checkButton}
               onClick={() => void inspect()}
             >
@@ -201,14 +276,16 @@ export default function IncomingInspection({ catalogue, profiles, close }: Props
           )}
         </div>
         <Feedback message={error} />
-        {report && (
+        {report && receipt && (
           <InspectionResult
-            receipt={report}
+            receipt={receipt}
+            quantity={combined?.quantity}
             fromLibrary={Boolean(saved)}
             catalogue={catalogue}
             save={() =>
               void saveJson(
-                filename(report.buyer.name + '-' + report.buyer.version) + '.inspection.json',
+                filename(receipt.buyer.name + '-' + receipt.buyer.version) +
+                  (combined ? '.quantities.inspection.json' : '.inspection.json'),
                 { ...report, originalSource: saved ? 'saved' : 'file' }
               )
             }

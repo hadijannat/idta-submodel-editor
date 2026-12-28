@@ -32,9 +32,10 @@ from xml.parsers import expat
 from basyx.aas import model
 from basyx.aas.adapter import aasx
 from basyx.aas.adapter.json import json_deserialization, read_aas_json_file
-from basyx.aas.adapter.xml import xml_deserialization, read_aas_xml_file
+from basyx.aas.adapter.xml import read_aas_xml_file, xml_deserialization
 
 from app.config import get_settings
+from app.utils import concept_inventory as inventory
 
 logger = logging.getLogger(__name__)
 
@@ -138,13 +139,38 @@ def construct_template_list(*args: Any, **kwargs: Any) -> model.SubmodelElementL
         try:
             strict_check(new, existing)
         except model.AASConstraintViolation as exc:
-            if exc.constraint_id != 108 or not isinstance(new, declared):
+            if (
+                exc.constraint_id != 108
+                or list_.type_value_list_element not in _ABSTRACT_ELEMENT_TYPES
+                or not isinstance(new, declared)
+            ):
                 raise
             # The strict check clears the generated idShort before it raises.
             new.id_short = id_short
 
     items._item_add_hook = check
     return list_
+
+
+def specialize_text_list(list_: model.SubmodelElementList) -> None:
+    """Give the first text row of a previously empty abstract list a concrete type.
+
+    BaSyx 2.1 exposes both type properties as read-only. Keep its narrow
+    compatibility bridge next to the abstract-list reader. Updating the two
+    backing fields together preserves ownership, order and all metadata. The
+    SDK hook now enforces both the exact property class and the value type.
+    """
+    if list_.value or list_.type_value_list_element not in (
+        model.SubmodelElement, model.DataElement
+    ):
+        return
+    list_._type_value_list_element = model.Property
+    list_._value_type_list_element = model.datatypes.String
+    if (
+        list_.type_value_list_element is not model.Property
+        or list_.value_type_list_element is not model.datatypes.String
+    ):
+        raise ValueError("This SDK could not set the list's property and value types.")
 
 
 def drop_duplicate_qualifiers_in_xml(element: Any) -> None:
@@ -304,7 +330,8 @@ _EXPECTED_AAS_XML_NAMESPACE = (
 )
 
 _LENIENT_LANG_STRING_MAX_LENGTH = {
-    model.MultiLanguageNameType: 64,
+    # IDTA-01001 3.1.2 MultiLanguageNameType and BaSyx 2.1 allow 128.
+    model.MultiLanguageNameType: 128,
     model.PreferredNameTypeIEC61360: 255,
     model.ShortNameTypeIEC61360: 18,
 }
@@ -315,6 +342,21 @@ _LENIENT_LANG_STRING_MAX_LENGTH = {
 _shortened_names: ContextVar[Counter[int] | None] = ContextVar(
     "shortened_names", default=None
 )
+
+
+# Empty Property lists without a type occur in real templates. Propose text
+# only for a genuinely empty list, never reinterpret an existing data value.
+_text_proposals: ContextVar[Counter[str] | None] = ContextVar(
+    "empty_property_lists", default=None
+)
+
+
+def _propose_text(identifier: str | None) -> bool:
+    pending = _text_proposals.get()
+    if pending is None:
+        return False
+    pending[identifier or "(unnamed list)"] += 1
+    return True
 
 
 def _bounded_name(text: str, max_len: int) -> str:
@@ -328,6 +370,31 @@ def _bounded_name(text: str, max_len: int) -> str:
 
 class TemplateAASFromJsonDecoder(json_deserialization.AASFromJsonDecoder):
     """JSON decoder that keeps template content the strict model rejects."""
+
+    @classmethod
+    def _construct_value_reference_pair(cls, *args, **kwargs):
+        return inventory.record_pair(super()._construct_value_reference_pair(*args, **kwargs))
+
+    @classmethod
+    def _construct_value_list(cls, *args, **kwargs):
+        with inventory.collect_pairs() as pairs:
+            decoded = super()._construct_value_list(*args, **kwargs)
+        return inventory.ordered_pairs(pairs, decoded)
+
+    @classmethod
+    def _construct_asset_administration_shell(
+        cls, data, object_class=model.AssetAdministrationShell, **kwargs
+    ):
+        if object_class is model.AssetAdministrationShell:
+            object_class = inventory.ordered_shell
+        return super()._construct_asset_administration_shell(data, object_class, **kwargs)
+
+    @classmethod
+    def _construct_concept_description(cls, data, object_class=model.ConceptDescription, **kwargs):
+        if object_class is model.ConceptDescription:
+            object_class = inventory.ordered_concept
+        cd = super()._construct_concept_description(data, object_class, **kwargs)
+        return inventory.record_concept(cd)
 
     @classmethod
     def _amend_abstract_attributes(cls, obj, dct):
@@ -344,6 +411,13 @@ class TemplateAASFromJsonDecoder(json_deserialization.AASFromJsonDecoder):
     def _construct_submodel_element_list(cls, dct, object_class=model.SubmodelElementList):
         if object_class is model.SubmodelElementList:
             object_class = construct_template_list
+        if (
+            dct.get("typeValueListElement") == "Property"
+            and "valueTypeListElement" not in dct
+            and dct.get("value") in (None, [])
+            and _propose_text(dct.get("idShort"))
+        ):
+            dct = dict(dct, valueTypeListElement="xs:string")
         return super()._construct_submodel_element_list(dct, object_class)
 
 
@@ -381,6 +455,31 @@ class TemplateAASFromXmlDecoder(xml_deserialization.AASFromXmlDecoder):
     """XML decoder that keeps template content the strict model rejects."""
 
     @classmethod
+    def construct_value_reference_pair(cls, *args, **kwargs):
+        return inventory.record_pair(super().construct_value_reference_pair(*args, **kwargs))
+
+    @classmethod
+    def construct_value_list(cls, *args, **kwargs):
+        with inventory.collect_pairs() as pairs:
+            decoded = super().construct_value_list(*args, **kwargs)
+        return inventory.ordered_pairs(pairs, decoded)
+
+    @classmethod
+    def construct_asset_administration_shell(
+        cls, data, object_class=model.AssetAdministrationShell, **kwargs
+    ):
+        if object_class is model.AssetAdministrationShell:
+            object_class = inventory.ordered_shell
+        return super().construct_asset_administration_shell(data, object_class, **kwargs)
+
+    @classmethod
+    def construct_concept_description(cls, data, object_class=model.ConceptDescription, **kwargs):
+        if object_class is model.ConceptDescription:
+            object_class = inventory.ordered_concept
+        cd = super().construct_concept_description(data, object_class, **kwargs)
+        return inventory.record_concept(cd)
+
+    @classmethod
     def _amend_abstract_attributes(cls, obj, element):
         drop_duplicate_qualifiers_in_xml(element)
         super()._amend_abstract_attributes(obj, element)
@@ -397,6 +496,18 @@ class TemplateAASFromXmlDecoder(xml_deserialization.AASFromXmlDecoder):
     ):
         if object_class is model.SubmodelElementList:
             object_class = construct_template_list
+        ns = xml_deserialization.NS_AAS
+        values = element.find(ns + "value")
+        if (
+            element.findtext(ns + "typeValueListElement") == "Property"
+            and element.find(ns + "valueTypeListElement") is None
+            and (values is None or (not len(values) and not (values.text or "").strip()))
+            and _propose_text(element.findtext(ns + "idShort"))
+        ):
+            # This is the SDK's temporary parsed element, never the source file.
+            child = element.makeelement(ns + "valueTypeListElement")
+            child.text = "xs:string"
+            element.append(child)
         return super().construct_submodel_element_list(element, object_class, **kwargs)
 
 
@@ -525,6 +636,9 @@ class SafeAASXReader(aasx.AASXReader):
             file = BytesIO(repaired if repaired is not None else data)
         super().__init__(file)
         self.read_issues: list[str] = []
+        self.original_concepts: list[model.ConceptDescription] = []
+        self.text_proposals: Counter[str] = Counter()
+        self.incomplete = False
 
     def read_into(self, *args: Any, **kwargs: Any):
         collector = _ReadErrorCollector()
@@ -534,9 +648,14 @@ class SafeAASXReader(aasx.AASXReader):
         sdk_logger.addHandler(collector)
         shortened: Counter[int] = Counter()
         token = _shortened_names.set(shortened)
+        self.text_proposals = Counter()
+        text_token = _text_proposals.set(self.text_proposals)
         try:
-            result = super().read_into(*args, **kwargs)
+            with inventory.collect_concepts() as concepts:
+                result = super().read_into(*args, **kwargs)
+            self.original_concepts = concepts
         finally:
+            _text_proposals.reset(text_token)
             _shortened_names.reset(token)
             sdk_logger.removeHandler(collector)
 
@@ -554,6 +673,12 @@ class SafeAASXReader(aasx.AASXReader):
             self.read_issues.append(
                 f"The reader shortened {count} {'name' if count == 1 else 'names'} "
                 f"to {limit} characters. Check the original file before delivery."
+            )
+        self.incomplete = bool(self._lost_elements or shortened)
+        if self.text_proposals:
+            self.read_issues.append(
+                f"{self.text_proposals.total()} empty Property list(s) have no declared "
+                "value type. Review the proposed text type before export."
             )
         for issue in self.read_issues:
             logger.warning("AASX read issue: %s", issue)

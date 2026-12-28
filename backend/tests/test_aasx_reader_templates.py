@@ -310,8 +310,9 @@ class TestLossIsReported:
         assert schema["readWarnings"] == []
 
     @pytest.mark.parametrize("fmt", ["json", "xml"])
-    def test_parser_reports_shortened_names_without_disclosing_text(self, fmt):
-        text = "Private-" + "x" * 60
+    @pytest.mark.parametrize("size", [65, 128, 129])
+    def test_parser_reports_shortened_names_without_disclosing_text(self, fmt, size):
+        text = "Private-" + "x" * (size - 8)
         if fmt == "json":
             submodel = {
                 "modelType": "Submodel",
@@ -330,9 +331,12 @@ class TestLossIsReported:
             )
         package = _package(data, part=f"aasx/data.{fmt}")
         submodel, issues = _read(package)
-        assert submodel.display_name["en"] == text[:64]
+        assert submodel.display_name["en"] == text[:128]
+        if size <= 128:
+            assert issues == []
+            return
         assert len(issues) == 1
-        assert "shortened" in issues[0] and "64" in issues[0]
+        assert "shortened" in issues[0] and "128" in issues[0]
         assert "Private-" not in issues[0]
         assert ParserService().parse_aasx_to_ui_schema(package)["readWarnings"] == issues
         _, clean_issues = _read(_package(_environment_xml(PLAIN_PROPERTY)))

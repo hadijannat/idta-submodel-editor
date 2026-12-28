@@ -9,6 +9,54 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Classic batch export · 2026-12-26
+
+`POST /api/export/batch` matched the single-template handler before it reached the ZIP route. The static route now comes first. The single and batch paths share validation and rendering. Filenames are preflighted as a set, output has a byte budget and the first failed row cancels the archive. PDF availability is checked explicitly. The response never omits a requested format. Studio continues to use its separate manifest and partial-success contract.
+
+The HTTP regression submits 100 mixed JSON and AASX exports, checks every instance with the AAS 3.0 test engine and confirms identifiers, shell links and integers beyond the JavaScript safe range. Additional cases cover invalid input, duplicate file names, limits, disabled PDF creation and upstream failures. The 100-row fixture is one synthetic Classic template.
+
+### Catalogue continuity under reload · 2026-12-26
+
+IndexedDB returns drafts by primary key. Many imports share a millisecond and therefore appeared in random order after a reload. Imports now use one transaction timestamp. Recovery breaks ties by source digest and numeric row. Later manual changes keep their position ahead of older batches.
+
+The authenticated lab rechecked 100 valid CSV products and a mixed Excel sheet through the browser. The previous image presented a different row order, though all 103 accepted product digests were correct. On the changed image the row order survived both reloads, a cancelled preview left no extra draft, all 206 files matched and each of the five blocked rows had the expected issue. The separate buyer uses the new hash-locked dependency list. This exercise covers the example Buyer A profile and synthetic nameplates. It does not qualify batch migration or undo after import.
+
+### Phase A · Coordinated Kubernetes version changes · 2026-12-26
+
+The first staged candidate exposed two failures in the component tests. The base and development API moved to the candidate while the optional dataspace initializer, worker and scheduler kept the previous tag. The version command now checks and updates all three image references. The regression changes versions, deliberately leaves each manifest inconsistent and requires the check to fail. Rehearse on an isolated candidate checkout, since the four processes all use matching tags on the default branch.
+
+### Phase A · Private release verification · 2026-12-26
+
+The public release workflow retains its existing eight artifacts and registry policy. The separate `deploy/studio/candidate.py` path verifies a fixed private file set, an independently supplied approved signing identity, full Git revision and platform, the exact source archive, both Python distributions, runtime application files, notices and image attestations. The shared registry reader also checks statement subjects. Only the private rehearsal uses an ephemeral test key. No keys, release tags, uploads or approved trust roots are supplied by the code.
+
+All 46 release helper tests and eight deployment and receipt tests passed, including a real detached OpenSSH test signature. A local ARM64 rehearsal checked the complete package, refused eight negative controls and loaded the expected index digest. The image now omits installer code from its runtime virtual environment. The full regression at the dependency refresh passed 6,931 backend tests and 2,280 frontend tests. The release owner still needs to approve notices, distribution, a protected signer, the exact target architecture, independent installation and rollback.
+
+### Phase A · Runtime and test dependency refresh · 2026-12-26
+
+The managed lock audit identified 43 reports against Pillow 12.3.0. The backend, managed image, private Python verifier and desktop build now require [Pillow 13](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html). The 39-package managed lock still reports one [moderate ImageMath advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9). As of this check, no fixed version is listed. Studio opens PNG and JPEG through Pillow and the product code has no direct ImageMath calls. Track the upstream fix and review any new image processing before release. No risk acceptance is implied.
+
+The frontend lock now selects [parse5 8.1.1](https://github.com/advisories/GHSA-wp8c-jm64-5g84) through jsdom and its required entities version. The npm audit reported zero advisories. The focused Python suite passed 378 checks with Pillow 13. Re-audit on the deployment date and review the base image and operational controls independently.
+
+### Phase A · Managed web installation and service checks · 2026-12-26
+
+The new web entry point serves only a marked Studio build and the authenticated Studio router. Production settings, an HTTPS Keycloak realm, exact client and audience, signature validation and client roles are mandatory. The default editor and desktop entry points retain their existing behaviour. Locking a workspace hides the editor and drops the token. Users still need a private device profile and off-device backups. A new session cannot take over an open draft under a different subject or role set. Unexpected exceptions use a correlation ID. Worker admission now budgets uploads separately from idle connections.
+
+Two restricted namespaces on one disposable Kubernetes 1.35 node each reached two ready pods. A rejected replacement stayed unavailable while the earlier pods served a handoff. After rollback, a scale-to-zero exercise and audit-secret change reached two available pods in 9.5 seconds and verified both retained and regenerated deliveries in 17.6 seconds. A separate two-image Docker exercise verified sign-in against a replacement Keycloak key, rejection of the old token after refresh, backup exchange in both directions and eleven screens in each language with no detected axe violations. The first 25-account preflight reached Uvicorn’s connection limit. The revised service processed 75 of 75 overlapping reviews with 25 distinct signed-in accounts and a p95 of 1.341 seconds. No digest differed.
+
+These are isolated laboratory results using a development realm, test certificates and fictional orders. The Kubernetes port-forward bypassed the public gateway. Actual network policy enforcement, identity backups, independent installation, human accessibility review, licensed content, site recovery and operating acceptance remain separate checks. Follow [the deployment guide](docs/reference/managed-studio.md).
+
+### Phase A · Buyer quantities and receipt matrix · 2026-12-26
+
+**P1 · An agreed unit can change outside a generic request.** With an otherwise valid P-402 package, changing bar to pascal at the same decimal value passed generic inspection. A buyer can now require the additional `check-quantities` command with an independently held agreement. It checks the original request digest, identity, exact decimal string, semantic reference and sole unit reference after a successful inspection and independent read. Existing requests and the inspection report schema are unchanged. Where quantities matter, both checks remain necessary.
+
+The 26 matrix and boundary tests passed, including wrong original, reserved ID, missing file, old patch, changed unit and unavailable reader in both encodings. The 322 verifier and dependency-boundary tests passed. A clean wheel verified 12 pilot and three battery cases. Twelve isolated BaSyx Java 26.04 imports returned 400 of 412 records unchanged. Verified recovery rebuilt every input byte for byte, including 16 attachments in total. These synthetic checks do not qualify an external buyer.
+
+### Phase A · Catalogue reproducibility · 2026-12-26
+
+**P2 · Stale handoff evidence.** Regenerating `backend/app/services/studio/resources/idta-catalogue.json` against IDTA commit `e629f8ecfa05253b0e3b3e9aa1e2307404855bdd` changed checks on 35 of 235 records. On the newest 75 published patches the synthetic buyer ZIP count moved from 19 to 22. The regenerated reference and README report the new results. No check was relaxed. The CI conformance job replays the pinned Git objects and compares the complete output and guide reference.
+
+Local verification passed both generator checks, 38 catalogue tests, actionlint and strict documentation build. The new regression covers changed per-release outcomes even when totals agree. External CI and industrial acceptance are pending.
+
 ### Carbon footprint panel · 2026-12-23
 
 **Verdict** Approved in the second independent review. The first approved the paths and found item 2. Item 3 comes from the second review and was corrected afterwards as the reviewer described.

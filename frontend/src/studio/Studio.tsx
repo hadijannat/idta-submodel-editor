@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { standalone } from './runtime';
+import { managed, standalone, studioOnly } from './runtime';
+import { can, lockWorkspace } from './webSession';
+import StudioWeb from './StudioWeb';
 import { useProductNavigation } from './useProductNavigation';
 import { useWorkspace } from './useWorkspace';
 import BuyerDialog from './BuyerDialog';
+import AgreementDesigner from './AgreementDesigner';
 import BuyerDesigner from './BuyerDesigner';
 import IncomingInspection from './IncomingInspection';
 import { editDraft, emptyHistory, moveEdit, remember, stamp } from './draftHistory';
@@ -13,6 +16,8 @@ import Editor from './Editor';
 import Home from './Home';
 import CreateDialog from './CreateDialog';
 import ImportData from './ImportData';
+import UndoImportDialog from './UndoImportDialog';
+import ProductBackupDialog from './ProductBackupDialog';
 import { Datasheet } from './Datasheet';
 import { BackupButton, History, Inspector } from './Inspect';
 import { OpenDialog } from './OpenDialog';
@@ -33,8 +38,11 @@ type Dialog =
   | 'catalogue'
   | 'open'
   | 'sheet'
+  | 'undoImport'
+  | 'productBackup'
   | 'buyer'
   | 'designer'
+  | 'agreement'
   | 'incoming'
   | 'review'
   | 'history'
@@ -50,6 +58,10 @@ type Dialog =
   | null;
 
 export default function Studio() {
+  return managed ? <StudioWeb Editor={Workspace} /> : <Workspace locked={false} />;
+}
+
+function Workspace({ locked }: { locked: boolean }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const access = useLogin();
   const [candidate, setCandidate] = useState<Candidate>();
@@ -73,13 +85,14 @@ export default function Studio() {
     // Back and Forward change the destination, but a pending save still owns its modal.
     // Keep unsaved buyer terms open over the destination. A hash change
     // must never turn a new-product action into an edit of that product.
-    if (!reserved.current.size) setDialog((value) => (value === 'designer' ? value : null));
+    if (!reserved.current.size)
+      setDialog((value) => (value === 'designer' || value === 'agreement' ? value : null));
     setIndex(0);
     setScreen('maker');
     setFocus({ key: '', sequence: 0 });
     setEdits(emptyHistory);
   });
-  const active = navigation.active;
+  const active = can('author') ? navigation.active : '';
   const {
     catalogue,
     setCatalogue,
@@ -92,6 +105,10 @@ export default function Studio() {
     addDrafts,
     removeDraft,
     commit,
+    importDrafts,
+    restoreProducts,
+    lastImport,
+    finishImport,
     status,
     failed,
     verifyCatalogue,
@@ -106,8 +123,19 @@ export default function Studio() {
   const t = (en: string, de: string) => (prefs.locale === 'de' ? de : en);
   useEffect(() => {
     document.documentElement.lang = prefs.locale;
-    document.title = (draft?.label ? draft.label + ' · ' : '') + 'Supplier Studio';
-  }, [prefs.locale, draft?.label]);
+    document.title = (!locked && draft?.label ? draft.label + ' · ' : '') + 'Supplier Studio';
+  }, [prefs.locale, draft?.label, locked]);
+  // A product change can unmount the opener. Keep an existing field or dialog
+  // focused, and give the keyboard a starting point if focus fell back to the page.
+  const visibleDraft = locked || busy || needed ? undefined : draft?.id;
+  useEffect(() => {
+    if (
+      visibleDraft &&
+      document.activeElement === document.body &&
+      !document.querySelector('dialog[open]')
+    )
+      document.getElementById('studio-heading')?.focus();
+  }, [visibleDraft]);
   function close() {
     setDialog(null);
     setError('');
@@ -210,14 +238,15 @@ export default function Studio() {
       );
     reserved.current = new Set(items.map((item) => item.id));
     try {
+      const importedAt = Date.now();
       const saved = items.map((d) =>
-        stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'), Date.now())
+        stamp(d, t('Imported from spreadsheet', 'Aus Tabelle importiert'), importedAt)
       );
       const preferences = mapping
         ? { ...prefs, mappings: [...prefs.mappings, mapping] }
         : undefined;
       // The preview owns these edits until the products and optional mapping commit together.
-      const result = await commit(saved, preferences);
+      const result = await importDrafts(saved, preferences);
       if (result === 'settings')
         throw new Error(
           t(
@@ -239,6 +268,37 @@ export default function Studio() {
             'Keine Zeilen importiert. Browserspeicher prüfen und die Arbeit vor dem Neuladen sichern.'
           )
         );
+      close();
+    } finally {
+      reserved.current.clear();
+    }
+  }
+  async function completeImport(undo: boolean) {
+    if (!lastImport || reserved.current.size || !navigation.settled()) {
+      throw new Error(
+        t('Wait for the current operation to finish.', 'Bitte den laufenden Vorgang abwarten.')
+      );
+    }
+    reserved.current = new Set(lastImport.rows.map(({ id }) => id));
+    try {
+      const result = await finishImport(
+        lastImport,
+        undo ? t('Spreadsheet import undone', 'Tabellenimport rückgängig gemacht') : undefined
+      );
+      if (result !== 'saved') {
+        throw new Error(
+          result === 'unavailable'
+            ? t(
+                'Storage error. No changes were made. Back up your work before reloading.',
+                'Speicherfehler. Keine Änderungen. Arbeit vor dem Neuladen sichern.'
+              )
+            : t(
+                'The import or a product changed. No changes were made. Reload to see the latest state.',
+                'Der Import oder ein Produkt wurde geändert. Keine Änderungen vorgenommen. Zum Aktualisieren neu laden.'
+              )
+        );
+      }
+      if (undo) for (const row of lastImport.rows) if (row.rev === 1) navigation.leave(row.id);
       close();
     } finally {
       reserved.current.clear();
@@ -361,7 +421,11 @@ export default function Studio() {
             {draft && (
               <>
                 <span className="separator" />
-                <button className="textButton backHome" onClick={() => visit()}>
+                <button
+                  className="textButton backHome"
+                  aria-label={t('Products', 'Produkte')}
+                  onClick={() => visit()}
+                >
                   <Icon name="grid" size={16} />
                   <span className="desktopOnly">{t('Products', 'Produkte')}</span>
                 </button>
@@ -387,11 +451,23 @@ export default function Studio() {
               className="locale"
               title={t('Switch language', 'Sprache wechseln')}
               aria-label={t('Switch to German', 'Auf Englisch wechseln')}
-              onClick={() => settings({ ...prefs, locale: prefs.locale === 'en' ? 'de' : 'en' })}
+              onClick={() =>
+                settings({
+                  ...prefs,
+                  locale: prefs.locale === 'en' ? 'de' : 'en',
+                })
+              }
             >
               <Icon name="globe" size={16} />
-              {prefs.locale.toUpperCase()}
+              <span>{t('German', 'Englisch')}</span>
             </button>
+            {managed && (
+              <Control
+                icon="lock"
+                title={t('Lock workspace', 'Arbeitsbereich sperren')}
+                onClick={lockWorkspace}
+              />
+            )}
             {access.login && (
               <Control
                 icon="link"
@@ -417,6 +493,7 @@ export default function Studio() {
                   {t('Open file', 'Datei öffnen')}
                 </button>
                 <button
+                  id="studio-review"
                   className="button primary reviewTop"
                   disabled={!!needed}
                   onClick={dialogTrigger(() => open('review'))}
@@ -426,7 +503,7 @@ export default function Studio() {
                   <Icon name="arrow" size={17} />
                 </button>
               </>
-            ) : standalone ? (
+            ) : managed ? null : standalone ? (
               <span className="badge neutral localMode">
                 <Icon name="lock" size={14} />
                 {t('On this Mac', 'Auf diesem Mac')}
@@ -535,8 +612,12 @@ export default function Studio() {
             onExample={() => void examples()}
             onOpen={() => open('open')}
             onImport={() => open('sheet')}
+            lastImport={lastImport}
+            onUndoImport={() => open('undoImport')}
+            onBackup={() => open('productBackup')}
             onBuyer={() => open('buyer')}
             onDesign={() => open('designer')}
+            onAgreement={() => open('agreement')}
             onInspect={() => open('incoming')}
             onBatch={(visible) => {
               setBatchIds(visible);
@@ -547,6 +628,9 @@ export default function Studio() {
               open('delete');
             }}
           />
+        )}
+        {!locked && dialog === 'productBackup' && can('author') && (
+          <ProductBackupDialog drafts={drafts} verify={verifyCatalogue} restore={restoreProducts} close={close} />
         )}
         {isCreate && (
           <CreateDialog
@@ -583,6 +667,7 @@ export default function Studio() {
             }}
           />
         )}
+        {dialog === 'agreement' && can('issue') && <AgreementDesigner close={close} />}
         {dialog === 'incoming' && (
           <IncomingInspection profiles={prefs.buyers} catalogue={catalogue} close={close} />
         )}
@@ -648,6 +733,9 @@ export default function Studio() {
             close={close}
             open={(d) => visit(d)}
           />
+        )}
+        {dialog === 'undoImport' && lastImport && (
+          <UndoImportDialog snapshot={lastImport} close={close} finish={completeImport} />
         )}
         {dialog === 'delete' && removing && (
           <Modal
@@ -757,7 +845,7 @@ export default function Studio() {
                   t('CC BY 4.0 licence', 'Lizenz CC BY 4.0'),
                   'https://creativecommons.org/licenses/by/4.0/',
                 ],
-                ...(standalone
+                ...(studioOnly
                   ? []
                   : [
                       [t('Full template editor', 'Vollständiger Vorlageneditor'), '/'],

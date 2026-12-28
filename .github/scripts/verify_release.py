@@ -66,14 +66,18 @@ def check_source(directory: Path, version: str, commit: str) -> None:
                 raise ValueError("source archive version does not match")
 
 
-def verify(directory: Path, tag: str, commit: str) -> None:
-    flags = identity(tag, commit)
-    version = tag[1:]
+def check_directory(directory: Path, version: str) -> None:
     paths = list(directory.iterdir())
     if {p.name for p in paths} != assets(version) | {SUMS, BUNDLE} or any(
         p.is_symlink() or not p.is_file() for p in paths
     ):
         raise ValueError("expected only the eight regular release files in a clean directory")
+
+
+def verify(directory: Path, tag: str, commit: str) -> None:
+    flags = identity(tag, commit)
+    version = tag[1:]
+    check_directory(directory, version)
     subprocess.run(
         ["cosign", "verify-blob", "--bundle", directory / BUNDLE, *flags, directory / SUMS],
         check=True,

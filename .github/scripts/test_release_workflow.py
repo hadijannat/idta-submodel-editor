@@ -11,7 +11,7 @@ WORKFLOWS = Path(__file__).resolve().parents[1] / "workflows"
 class WorkflowTests(unittest.TestCase):
     def test_external_actions_are_commit_pinned(self):
         for path in WORKFLOWS.glob("*.y*ml"):
-            for action in re.findall(r"^\s*(?:-\s*)?uses:\s+([^\s#]+)", path.read_text(), re.M):
+            for action in re.findall(r"^\s*(?:-\s*)?uses:\s+([^\s#]+)", path.read_text(), re.MULTILINE):
                 if not action.startswith("./"):
                     with self.subTest(path=path.name, action=action):
                         self.assertRegex(action, r"^[^@]+@[a-f0-9]{40}$")
@@ -33,3 +33,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("--verify-tag", publish)
         self.assertIn("--prerelease", publish)
         self.assertIn('"${flags[@]}"', publish)
+
+    def test_only_the_verified_draft_can_be_published(self):
+        publish = (WORKFLOWS / "release.yml").read_text().split("  publish:\n")[1]
+        steps = [
+            "flags=(--verify-tag --draft)",
+            'gh release create "$TAG" dist/*',
+            'release_id=$(python3 .github/scripts/release_assets.py dist --draft',
+            '[[ "$release_id" =~ ^[1-9][0-9]*$ ]]',
+            'gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false --silent',
+            'release_assets.py dist --published "$release_id"',
+        ]
+        positions = [publish.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertNotIn("release_policy.py", publish)
+        self.assertEqual(publish.count("draft=false"), 1)

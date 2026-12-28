@@ -15,6 +15,12 @@ export class BuyerProblem extends Error {
 export function buyerFeedback(problem: unknown, t: (en: string, de: string) => string) {
   if (problem instanceof BuyerProblem) return t(problem.message, problem.german);
   const message = problem instanceof Error ? problem.message : String(problem);
+  if (message === 'The quantity agreement belongs to a different request.')
+    return t(message, 'Die Messwertvereinbarung gehört zu einer anderen Anfrage.');
+  if (message === 'Choose a valid, unambiguous quantity agreement.')
+    return t(message, 'Eine gültige, eindeutige Messwertvereinbarung wählen.');
+  if (message === 'Quantity checks require an AASX buyer delivery.')
+    return t(message, 'Für die Messwertprüfung wird ein Kunden-ZIP mit einer AASX-Datei benötigt.');
   const guide =
     /^Guide (\d+) does not match an installed release\. Check its version and hash\.$/.exec(
       message

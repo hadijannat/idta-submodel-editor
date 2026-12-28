@@ -214,6 +214,8 @@ export async function verifyInspection(
     typeof r.format !== 'string' ||
     !Object.prototype.hasOwnProperty.call(formats, r.format) ||
     !count(r.omittedIssues) ||
+    'studioQuantityInspection' in r ||
+    'quantity' in r ||
     'data' in r ||
     'ready' in r ||
     'roundtrip' in r ||

@@ -98,6 +98,19 @@ class SetTests(ReleaseVersionTestCase):
             self.read("kubernetes/overlays/production/kustomization.yaml").count('newTag: "2.3.4"'), 2
         )
 
+    def test_release_moves_all_dataspace_processes_with_the_api(self) -> None:
+        for version in ("2.0.0-rc.2", "2.0.0"):
+            self.assertEqual(self.run_cli("set", version)[0], 0)
+            for name, count in (("worker", 2), ("beat", 1)):
+                manifest = f"kubernetes/base/dataspace/{name}-deployment.yaml"
+                tag = "image: registry.example.com/submodel-editor-backend:" + version
+                self.assertEqual(self.read(manifest).count(tag + "\n"), count)
+                self.write(manifest, self.read(manifest).replace(tag, tag + "-stale", 1))
+                code, _, error = self.run_cli("check")
+                self.assertEqual(code, 1)
+                self.assertIn(manifest, error)
+                self.assertEqual(self.run_cli("set", version)[0], 0)
+
     def test_release_candidate_keeps_the_numeric_bundle_version(self) -> None:
         self.assertEqual(self.run_cli("set", "2.0.0-rc.1")[0], 0)
         self.assertIn("<string>2.0.0</string>", self.read("desktop/macos/Info.plist"))
