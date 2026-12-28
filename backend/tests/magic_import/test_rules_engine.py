@@ -677,7 +677,7 @@ class TestContactRulesExtraction:
 
         website_extractions = [e for e in extractions if e.pattern_name == "Website"]
         assert len(website_extractions) >= 1
-        assert "www.lenntech.com" in website_extractions[0].value
+        assert website_extractions[0].value == "www.lenntech.com"
 
     def test_extract_with_hints_filters_fields(self, contact_index):
         """Test that hints filter which fields to extract."""
