@@ -26,6 +26,7 @@ from scripts.classic_readback import (
     identity_issues,
     sha,
 )
+from scripts.classic_table import cell, outcome
 from tests.test_aasx_reader_templates import CARDINALITY_ONE, _environment_xml, _package
 
 
@@ -272,3 +273,11 @@ def test_published_table_requires_all_profiles_and_hashes_the_substantive_result
     row["profiles"][0]["exports"]["json"]["engine30"]["http"] = 503
     with pytest.raises(ValueError, match="CLI"):
         validate(report, corpus)
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_a_source_hold_is_distinct_from_an_invalid_form(fmt):
+    validation = {"valid": False, "errors": [{"code": "required"}]}
+    case = {"validation": validation, "exports": {}}
+    assert outcome(case, fmt) == cell(case) == "Form"
+    validation["errors"].append({"code": "source_incomplete"})
+    assert outcome(case, fmt) == cell(case) == "Source"

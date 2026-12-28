@@ -73,7 +73,10 @@ def validate_form_data(
         errors.append(
             ValidationError(
                 field="source", code="source_incomplete",
-                message="Repair unreadable elements or shortened names in the source before export.",
+                message=(
+                    "Repair unreadable elements, shortened names or changed "
+                    "concept descriptions before export."
+                ),
             )
         )
     if schema.get("textListProposals") and (

@@ -204,7 +204,8 @@ class HydratorService:
             reader.read_into(object_store, file_store)
             if reader.incomplete:
                 raise ValueError(
-                    "The source contains unreadable elements or shortened names. "
+                    "The source contains unreadable elements, shortened names or "
+                    "changed concept descriptions. "
                     "Repair the source before exporting."
                 )
             if reader.text_proposals and (form_data.get("metadata") or {}).get(

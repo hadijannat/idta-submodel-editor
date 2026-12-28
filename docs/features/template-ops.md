@@ -289,11 +289,15 @@ This separate matrix covers ten published patch pairs and three major
 transitions across Technical Data, Digital Nameplate and Carbon Footprint.
 It submits required and expanded synthetic forms with explicit shell, asset
 and submodel identifiers. It checks files where present and reopens every
-offered target in both JSON-based and XML-based AASX. Four patch cases
-require review on the pinned sources. Three involve changed supplemental
-semantic references. The other changes the order rule for a list of markings.
-All six major cases also require review. The check fails if a required
-scenario disappears or if a previously verified target becomes unavailable.
+offered target in both JSON-based and XML-based AASX. Fourteen patch cases
+reopen in both encodings. Six patch cases require review on the pinned sources.
+Three involve changed supplemental semantic references. One changes the order
+rule for a list of markings. Both Technical Data profiles from 2.0 to 2.0.1
+stop before export because reading those releases drops distinct concept text
+under the same language code. All six major cases also require review.
+
+The check fails if a required scenario disappears, an expected source hold
+changes or a previously verified target becomes unavailable.
 
 ---
 
