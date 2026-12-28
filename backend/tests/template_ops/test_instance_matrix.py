@@ -22,7 +22,12 @@ def report():
             for old, new in pairwise(versions):
                 for profile in PROFILES:
                     reason = REVIEW.get((number, old, new, profile))
-                    review = kind == "major" or reason
+                    warnings = [reason or "changed"] if kind == "major" or reason else []
+                    if (number, old, new) == ("02003", "2.0", "2.0.1"):
+                        warnings = [
+                            "A selected package has unresolved reader warnings.",
+                            "Target validation failed at source.",
+                        ]
                     rows.append(
                         {
                             "number": number,
@@ -31,10 +36,10 @@ def report():
                             "newer": new,
                             "profile": profile,
                             "selectedFiles": 1,
-                            "decision": "review" if review else "apply",
-                            "warnings": [reason or "changed"] if review else [],
+                            "decision": "review" if warnings else "apply",
+                            "warnings": warnings,
                             "exports": {}
-                            if review
+                            if warnings
                             else {
                                 fmt: {
                                     "http": 200,
@@ -56,12 +61,17 @@ def report():
         lambda r: r.pop(),
         lambda r: r.append(r[0]),
         lambda r: r[0].update(newer="invented"),
-        lambda r: r[0].update(decision="review"),
         lambda r: r[0].update(transition="major"),
-        lambda r: r[0]["exports"].pop("aasx-xml"),
-        lambda r: r[0]["exports"]["aasx"].update(selectedFiles=0),
-        lambda r: r[0]["exports"]["aasx"].update(identity=False),
-        lambda r: r[0]["exports"]["aasx"].update(differences=["Length"]),
+        lambda r: r[0].update(decision="apply"),
+        lambda r: r[1]["warnings"].pop(),
+        lambda r: r[0]["warnings"].pop(0),
+        lambda r: r[1].update(exports=r[4]["exports"]),
+        # The first eligible Technical Data pair is 2.0.2 to 2.0.3.
+        lambda r: r[4].update(decision="review"),
+        lambda r: r[4]["exports"].pop("aasx-xml"),
+        lambda r: r[4]["exports"]["aasx"].update(selectedFiles=0),
+        lambda r: r[4]["exports"]["aasx"].update(identity=False),
+        lambda r: r[4]["exports"]["aasx"].update(differences=["Length"]),
         lambda r: r[2].update(warnings=["different reason"]),
         lambda r: r[-1].update(decision="apply"),
     ],
