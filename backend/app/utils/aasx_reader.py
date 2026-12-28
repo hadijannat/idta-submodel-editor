@@ -36,6 +36,7 @@ from basyx.aas.adapter.xml import read_aas_xml_file, xml_deserialization
 
 from app.config import get_settings
 from app.utils import concept_inventory as inventory
+from app.utils.concept_integrity import SourceConcepts
 
 logger = logging.getLogger(__name__)
 
@@ -230,7 +231,9 @@ def drop_duplicate_qualifiers_in_json(dct: dict) -> None:
         dct["qualifiers"] = kept
 
 
-def count_submodel_elements_in_xml(raw: bytes) -> int | None:
+def count_submodel_elements_in_xml(
+    raw: bytes, *, source: SourceConcepts | None = None
+) -> int | None:
     """
     Number of submodel elements below ``submodels`` in an AAS XML document.
 
@@ -245,6 +248,8 @@ def count_submodel_elements_in_xml(raw: bytes) -> int | None:
         root = ElementTree.fromstring(raw)
     except ElementTree.ParseError:
         return None
+    if source is not None:
+        source.collect_xml(root)
     count = 0
     for child in root:
         if child.tag.rsplit("}", 1)[-1] != "submodels":
@@ -643,6 +648,7 @@ class SafeAASXReader(aasx.AASXReader):
     def read_into(self, *args: Any, **kwargs: Any):
         collector = _ReadErrorCollector()
         sdk_logger = logging.getLogger("basyx.aas.adapter")
+        self._source_concepts = SourceConcepts()
         self._lost_elements = 0
         self._total_elements = 0
         sdk_logger.addHandler(collector)
@@ -674,7 +680,10 @@ class SafeAASXReader(aasx.AASXReader):
                 f"The reader shortened {count} {'name' if count == 1 else 'names'} "
                 f"to {limit} characters. Check the original file before delivery."
             )
-        self.incomplete = bool(self._lost_elements or shortened)
+        notice = self._source_concepts.notice(self.original_concepts)
+        if notice:
+            self.read_issues.append(notice)
+        self.incomplete = bool(self._lost_elements or shortened or notice)
         if self.text_proposals:
             self.read_issues.append(
                 f"{self.text_proposals.total()} empty Property list(s) have no declared "
@@ -828,7 +837,8 @@ class SafeAASXReader(aasx.AASXReader):
                     _EXPECTED_AAS_XML_NAMESPACE.decode(),
                 )
             objects = read_aas_xml_file(BytesIO(patched or raw), **kwargs)
-            self._record_element_loss(count_submodel_elements_in_xml(raw), objects)
+            expected = count_submodel_elements_in_xml(raw, source=self._source_concepts)
+            self._record_element_loss(expected, objects)
             return objects
 
         if is_json:
@@ -841,7 +851,9 @@ class SafeAASXReader(aasx.AASXReader):
                 )
             objects = read_aas_json_file(io.StringIO(text), **kwargs)
             try:
-                expected = count_submodel_elements_in_json(json.loads(text))
+                document = json.loads(text)
+                self._source_concepts.collect_json(document)
+                expected = count_submodel_elements_in_json(document)
             except ValueError:
                 expected = None
             self._record_element_loss(expected, objects)

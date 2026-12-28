@@ -577,7 +577,7 @@ function App() {
           <div className="wizard-card">
             {schema?.incompleteSource && (
               <p className="app-error" role="alert">
-                The reader could not retain every element or name. You can inspect this form.
+                The reader could not keep every element, name or concept definition. You can inspect this form.
                 Repair the source before exporting a product.
               </p>
             )}
@@ -1232,7 +1232,7 @@ function App() {
               <div className="instance-guide" role="status">
                 <strong>Export on hold</strong>
                 <p>{schema.incompleteSource
-                  ? 'Repair the source to keep every element and name.'
+                  ? 'Repair the source to keep every element, name and concept definition.'
                   : 'Review source choices in Configure Instance to enable export.'}</p>
               </div>
             ) : <ExportPanel

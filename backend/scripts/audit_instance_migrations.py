@@ -317,6 +317,19 @@ def check_baseline(report: dict):
         if row["transition"] == "major":
             if row["decision"] != "review" or not row["warnings"]:
                 raise ValueError(f"Unexpected major migration result for {key}")
+        elif key[:3] == ("02003", "2.0", "2.0.1"):
+            # Reading either patch drops distinct text under a repeated language
+            # code. Both form profiles must stop before an export is offered.
+            if (
+                row["decision"] != "review"
+                or row.get("exports")
+                or row["warnings"]
+                != [
+                    "A selected package has unresolved reader warnings.",
+                    "Target validation failed at source.",
+                ]
+            ):
+                raise ValueError(f"Expected a source integrity hold at {key}")
         elif key in REVIEW:
             if row["decision"] != "review" or not any(
                 REVIEW[key] in w for w in row["warnings"]
