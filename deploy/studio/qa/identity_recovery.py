@@ -34,7 +34,7 @@ class IdentityLab(DatabaseLab):
         self.subjects: dict[str, str] = {}
 
     def start_identity(self):
-        realm = json.loads(self.realm.read_text())
+        realm = self.realm
         realm["clients"].append(
             {
                 "clientId": ADMIN,
@@ -54,7 +54,6 @@ class IdentityLab(DatabaseLab):
                 "clientRoles": {"realm-management": ["manage-users"]},
             }
         )
-        self.realm.write_text(json.dumps(realm))
         super().start_identity()
 
     @contextmanager

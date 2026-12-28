@@ -123,10 +123,17 @@ def deploy(c, site, image, monitor):
         )
     settings = site.root / "prometheus.yml"
     settings.write_text(lab_config(site.issuer, namespace=PRIMARY))
-    secret = site.root / "collector-secret"
-    secret.write_text(site.secret)
+    # The verified local cluster accepts this manifest over stdin.
     c.kubectl(
-        "-n", OBS, "create", "secret", "generic", "collector", f"--from-file={secret}"
+        "create",
+        "-f",
+        "-",
+        data={
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {"namespace": OBS, "name": "collector"},
+            "stringData": {"collector-secret": site.secret},
+        },
     )
     c.kubectl(
         "-n",

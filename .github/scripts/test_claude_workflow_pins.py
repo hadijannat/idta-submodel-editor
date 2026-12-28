@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import functools
+import io
 import os
 import re
 import subprocess
+import time
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
+from unittest.mock import call, patch
 
 try:
     import yaml
@@ -33,7 +36,7 @@ def _load_yaml_mapping(text: str, source: str) -> dict[str, Any]:
 
     loaded = yaml.safe_load(text) or {}
     if not isinstance(loaded, dict):
-        raise AssertionError(f"{source} did not parse as a YAML mapping.")
+        raise TypeError(f"{source} did not parse as a YAML mapping.")
     return loaded
 
 
@@ -94,28 +97,90 @@ def _claude_config() -> tuple[str, set[str]]:
     return pin, inputs
 
 
+def _read_action_metadata(url: str) -> str:
+    """Retry the read-only request only for a temporary upstream failure."""
+    for attempt in range(1, 4):
+        try:
+            with urllib.request.urlopen(url, timeout=10) as response:
+                return response.read().decode("utf-8")
+        except OSError as exc:
+            temporary = (
+                isinstance(exc, urllib.error.HTTPError)
+                and exc.code in {500, 502, 503, 504}
+            ) or isinstance(getattr(exc, "reason", exc), TimeoutError)
+            if attempt == 3 or not temporary:
+                raise AssertionError(
+                    "Network-dependent Claude action metadata check failed while fetching "
+                    f"{url}: {exc}. Retry CI or verify the pinned action inputs manually."
+                ) from exc
+            time.sleep(attempt)
+    raise RuntimeError("Unreachable retry state")
+
+
 @functools.lru_cache(maxsize=1)
 def _fetch_supported_inputs(sha: str) -> set[str]:
     url = ACTION_METADATA_URL_TEMPLATE.format(sha=sha)
-    try:
-        with urllib.request.urlopen(url, timeout=10) as response:
-            action_metadata = response.read().decode("utf-8")
-    except (OSError, TimeoutError, urllib.error.URLError) as exc:
-        raise AssertionError(
-            "Network-dependent Claude action metadata check failed while fetching "
-            f"{url}: {exc}. Retry CI or verify the pinned action inputs manually."
-        ) from exc
+    action_metadata = _read_action_metadata(url)
 
     metadata = _load_yaml_mapping(action_metadata, url)
     inputs = metadata.get("inputs", {})
     if not isinstance(inputs, dict):
-        raise AssertionError(f"Failed to parse inputs from {url}.")
+        raise TypeError(f"Failed to parse inputs from {url}.")
 
     input_names = {str(name) for name in inputs}
     if not input_names:
         raise AssertionError(f"Failed to parse inputs from {url}.")
 
     return input_names
+
+
+class ActionMetadataFetchTests(unittest.TestCase):
+    def setUp(self) -> None:
+        _fetch_supported_inputs.cache_clear()
+        self.addCleanup(_fetch_supported_inputs.cache_clear)
+        self.sha = "a" * 40
+        self.url = ACTION_METADATA_URL_TEMPLATE.format(sha=self.sha)
+
+    def http_error(self, code: int) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError(self.url, code, "test response", {}, None)
+
+    @patch("time.sleep")
+    @patch("urllib.request.urlopen")
+    def test_temporary_outage_retries_only_the_pinned_metadata(self, fetch, wait):
+        fetch.side_effect = [
+            self.http_error(503),
+            TimeoutError(),
+            io.BytesIO(b"inputs:\n  github_token: {}\n"),
+        ]
+        self.assertEqual(_fetch_supported_inputs(self.sha), {"github_token"})
+        self.assertEqual(fetch.call_args_list, [call(self.url, timeout=10)] * 3)
+        self.assertEqual(wait.call_args_list, [call(1), call(2)])
+
+    @patch("time.sleep")
+    @patch("urllib.request.urlopen")
+    def test_persistent_outage_still_fails(self, fetch, wait):
+        fetch.side_effect = [self.http_error(503) for _ in range(3)]
+        with self.assertRaisesRegex(AssertionError, "HTTP Error 503"):
+            _fetch_supported_inputs(self.sha)
+        self.assertEqual(fetch.call_count, 3)
+        self.assertEqual(wait.call_args_list, [call(1), call(2)])
+
+    @patch("time.sleep")
+    @patch("urllib.request.urlopen")
+    def test_missing_revision_and_invalid_inputs_fail_immediately(self, fetch, wait):
+        fetch.side_effect = [
+            self.http_error(404),
+            io.BytesIO(b"inputs: []"),
+            io.BytesIO(b"- invalid"),
+        ]
+        with self.assertRaisesRegex(AssertionError, "HTTP Error 404"):
+            _fetch_supported_inputs(self.sha)
+        with self.assertRaisesRegex(TypeError, "Failed to parse inputs"):
+            _fetch_supported_inputs(self.sha)
+        with self.assertRaisesRegex(TypeError, "did not parse as a YAML mapping"):
+            _fetch_supported_inputs(self.sha)
+        self.assertEqual(fetch.call_count, 3)
+        wait.assert_not_called()
 
 
 class ClaudeWorkflowPinTests(unittest.TestCase):

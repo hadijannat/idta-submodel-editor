@@ -36,6 +36,8 @@ CLIENT = "studio-web"
 AUDIENCE = "studio-api"
 ROLES = ("issue", "author", "inspect", "monitor")
 LOOPBACK = "127.0.0.1"
+IMPORT = "/opt/keycloak/data/import:rw,nosuid,nodev,noexec,uid=1000,mode=0700,size=8m"
+IMPORT_REALM = 'IFS= read -r realm; printf "%s" "$realm" > /opt/keycloak/data/import/site-realm.json'
 
 
 def docker(*args: str) -> str:
@@ -249,8 +251,7 @@ class Lab:
             self.pins = _certificates(self.root, self.extra_hosts, self.client_certs)
             self.ca = self.root / "ca.pem"
             self.trust = ssl.create_default_context(cafile=str(self.ca))
-            self.realm = self.root / "site-realm.json"
-            self.realm.write_text(json.dumps(_realm(self.origin, self.users)))
+            self.realm = _realm(self.origin, self.users)
             self.env = self.root / "service.env"
             self.env.write_text(
                 f"OIDC_ISSUER_URL={self.issuer}\nOIDC_AUDIENCE={AUDIENCE}\nOIDC_CLIENT_ID={CLIENT}\n"
@@ -258,7 +259,7 @@ class Lab:
             )
             # Non-root processes can read just their mounted file, the private
             # parent directory is mode 0700 and is never mounted into a container.
-            for path in (self.realm, *self.root.glob("*/tls.*")):
+            for path in self.root.glob("*/tls.*"):
                 path.chmod(0o644)
             docker("network", "create", "--label", f"studio.qa={self.id}", self.id)
             self.stack.callback(docker, "network", "rm", self.id)
@@ -278,15 +279,16 @@ class Lab:
     def stop(self, target: str) -> None:
         cid = getattr(self, target)
         if cid:
-            if not re.fullmatch(r"[a-f0-9]{64}", cid):
-                raise ValueError("Invalid container identity.")
-            actual = docker(
-                "inspect", "-f", '{{index .Config.Labels "studio.qa"}}', cid
-            )
-            if actual != self.id:
-                raise RuntimeError("Unexpected container owner.")
-            docker("rm", "-f", cid)
+            self._remove_owned(cid)
             setattr(self, target, "")
+
+    def _remove_owned(self, cid: str) -> None:
+        if not re.fullmatch(r"[a-f0-9]{64}", cid):
+            raise ValueError("Invalid container identity.")
+        actual = docker("inspect", "-f", '{{index .Config.Labels "studio.qa"}}', cid)
+        if actual != self.id:
+            raise RuntimeError("Unexpected container owner.")
+        docker("rm", "-f", cid)
 
     def _run(self, *args: str) -> str:
         cid = docker(
@@ -304,6 +306,62 @@ class Lab:
         )
         if not re.fullmatch(r"[a-f0-9]{64}", cid):
             raise RuntimeError("Unexpected container ID.")
+        return cid
+
+    def _start_private(
+        self,
+        *options: str,
+        image: str,
+        uid: int,
+        prepare: str,
+        lines: tuple[str, ...],
+        command: tuple[str, ...],
+    ) -> str:
+        """Send disposable credentials via stdin, outside argv and Docker metadata.
+
+        The pinned image runs fixed setup commands under its service UID. Only
+        applications requiring files use private tmpfs paths. Never interpolate
+        a supplied value in the shell program.
+        """
+        if not lines or any(not v or any(c in v for c in "\r\n\0") for v in lines):
+            raise ValueError("Expected complete, nonempty lines of lab input.")
+        cid = self._run(
+            *options,
+            "--tmpfs",
+            f"/run/studio:rw,nosuid,nodev,noexec,uid={uid},mode=0700,size=1m",
+            "--entrypoint",
+            "/bin/sh",
+            image,
+            "-ec",
+            "umask 077; mkfifo /run/studio/input; "
+            "exec 3</run/studio/input; rm /run/studio/input; "
+            "{ " + prepare + '; } <&3; exec 3<&-; exec "$@"',
+            "studio-lab",
+            *command,
+        )
+        try:
+            subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    "-i",
+                    cid,
+                    "/bin/sh",
+                    "-ec",
+                    (
+                        "until [ -p /run/studio/input ]; do sleep 0.1; done; "
+                        "exec cat > /run/studio/input"
+                    ),
+                ],
+                input=("\n".join(lines) + "\n").encode(),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=30,
+            )
+        except BaseException:
+            self._remove_owned(cid)
+            raise
         return cid
 
     def _wait(self, cid: str, url: str) -> None:
@@ -328,7 +386,7 @@ class Lab:
         if self.idp:
             raise RuntimeError("Stop the old identity service first.")
         port = self.login_port
-        self.idp = self._run(
+        self.idp = self._start_private(
             "--memory=1536m",
             "--network-alias",
             LOGIN,
@@ -338,16 +396,22 @@ class Lab:
             f"{LOOPBACK}:{port}:{port}",
             "-v",
             f"{self.root}/login:/tls:ro",
-            "-v",
-            f"{self.realm}:/opt/keycloak/data/import/site-realm.json:ro",
-            KEYCLOAK,
-            "start-dev",
-            "--import-realm",
-            "--http-enabled=false",
-            f"--hostname=https://{LOGIN}:{port}",
-            f"--https-port={port}",
-            "--https-certificate-file=/tls/tls.crt",
-            "--https-certificate-key-file=/tls/tls.key",
+            "--tmpfs",
+            IMPORT,
+            image=KEYCLOAK,
+            uid=1000,
+            prepare=IMPORT_REALM,
+            lines=(json.dumps(self.realm),),
+            command=(
+                "/opt/keycloak/bin/kc.sh",
+                "start-dev",
+                "--import-realm",
+                "--http-enabled=false",
+                f"--hostname=https://{LOGIN}:{port}",
+                f"--https-port={port}",
+                "--https-certificate-file=/tls/tls.crt",
+                "--https-certificate-key-file=/tls/tls.key",
+            ),
         )
         self._wait(
             self.idp,
