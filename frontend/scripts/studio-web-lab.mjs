@@ -90,6 +90,10 @@ export async function labPage(onError, screenAudit = false, witness) {
   return page;
 }
 
+// A cold issuer can spend time both opening the form and processing its first
+// submission. Bound each phase separately, without retrying any credentials.
+const issuerTimeout = 45_000;
+
 async function loginForm(page, account, mode) {
   const enter = page.getByRole('button', { name: /^(Sign in|Anmelden)$/ });
   await enter.waitFor();
@@ -100,7 +104,7 @@ async function loginForm(page, account, mode) {
   const issuer = new URL(cfg.issuer);
   await popup.waitForURL(
     (url) => url.origin === issuer.origin && url.pathname.startsWith(issuer.pathname + '/'),
-    { waitUntil: 'commit', timeout: 45_000 }
+    { waitUntil: 'commit', timeout: issuerTimeout }
   );
   await popup.locator('input[name="password"]').waitFor();
   // The issuer can still move focus while loading its login form. Wait for
@@ -128,9 +132,10 @@ export async function checkRecoveredDenials(page, fixture) {
     popup.waitForResponse(
       (response) =>
         response.url().startsWith(cfg.issuer + '/login-actions/authenticate') &&
-        response.request().method() === 'POST'
+        response.request().method() === 'POST',
+      { timeout: issuerTimeout }
     ),
-    password.press('Enter'),
+    password.press('Enter', { timeout: issuerTimeout }),
   ]);
   assert.equal(response.status(), 200);
   assert.equal(new URL(popup.url()).origin, new URL(cfg.issuer).origin);
@@ -143,6 +148,25 @@ export async function checkRecoveredDenials(page, fixture) {
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(session, false);
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+}
+
+// A rejected navigation can include the entire authorization URL. Report
+// only a fixed category, whether the request event or the exception arrives first.
+function navigationFailure(text) {
+  const reason = /\bnet::(ERR_[A-Z0-9_]+)\b/.exec(text)?.[1];
+  return (
+    {
+      ERR_ABORTED: 'aborted',
+      ERR_CONNECTION_CLOSED: 'closed',
+      ERR_CONNECTION_RESET: 'reset',
+      ERR_CONNECTION_REFUSED: 'refused',
+      ERR_NAME_NOT_RESOLVED: 'dns',
+      ERR_CERT_AUTHORITY_INVALID: 'tls',
+      ERR_SSL_PROTOCOL_ERROR: 'tls',
+      ERR_HTTP2_PROTOCOL_ERROR: 'protocol',
+      ERR_TIMED_OUT: 'timeout',
+    }[reason] ?? 'failed'
+  );
 }
 
 export async function enterAs(page, account, mode = 'start') {
@@ -161,12 +185,17 @@ export async function enterAs(page, account, mode = 'start') {
     const url = new URL(event.url());
     return stages.get(url.origin + url.pathname);
   };
-  const started = (request) => {
-    if (stageOf(request) === 'authorization') last = 'authorization pending';
+  const issuerProgress = (request, state) => {
+    const stage = stageOf(request);
+    if (stage === 'authorization' || (stage === 'authentication' && request.method() === 'POST'))
+      last = stage + ' ' + state;
   };
-  const failed = (request) => {
-    if (stageOf(request) === 'authorization') last = 'authorization failed';
-  };
+  const started = (request) => issuerProgress(request, 'pending');
+  const failed = (request) =>
+    issuerProgress(
+      request,
+      stageOf(request) === 'authorization' ? navigationFailure(request.failure()?.errorText) : 'failed'
+    );
   const track = (response) => {
     const stage = stageOf(response);
     if (stage) last = stage + ' ' + response.status();
@@ -179,8 +208,11 @@ export async function enterAs(page, account, mode = 'start') {
     const { password } = await loginForm(page, account, mode);
     last = 'submit';
     const [reply] = await Promise.all([
-      page.waitForResponse((r) => r.url() === cfg.origin + '/api/session'),
-      password.press('Enter'),
+      page.waitForResponse(
+        (r) => r.url() === cfg.origin + '/api/session' && r.request().method() === 'GET',
+        { timeout: issuerTimeout }
+      ),
+      password.press('Enter', { timeout: issuerTimeout }),
     ]);
     // Use only the temporary realm's own tokens and this lab's same-origin routes.
     const credentials = await reply.request().headerValue('authorization');
@@ -189,7 +221,9 @@ export async function enterAs(page, account, mode = 'start') {
   } catch (error) {
     // A navigation can reject before the context emits requestfailed.
     if (last === 'authorization pending' && error.name !== 'TimeoutError')
-      last = 'authorization failed';
+      last = 'authorization ' + navigationFailure(error.message);
+    else if (last.endsWith(' pending') && error.name !== 'TimeoutError')
+      last = last.replace(/ pending$/, ' failed');
     process.stderr.write('Sign-in step ' + last + '\n');
     throw error;
   } finally {

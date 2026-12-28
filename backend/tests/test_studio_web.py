@@ -256,8 +256,6 @@ def test_opening_a_request_is_separate_from_opening_a_product(client, signing):
         {"sub": ""},
         {"typ": "ID"},
         {"exp": 1},
-        {"iat": int(time.time()) + 600},
-        {"exp": int(time.time()) + 3600},
         {"kid": "retired"},
         {"omit": ("sub",)},
         {"omit": ("exp",)},
@@ -268,6 +266,23 @@ def test_session_denies_invalid_or_incomplete_access_tokens(client, signing, cha
     assert (
         client.get("/api/session", headers=auth(signing, **changes)).status_code == 401
     )
+
+
+def test_future_issue_time_is_rejected(client, signing):
+    # Collection may precede execution by more than ten minutes. Keep the
+    # lifetime valid so only the future issue time makes this case fail.
+    issued = int(time.time()) + 600
+    headers = auth(signing, iat=issued, exp=issued + 300)
+    response = client.get("/api/session", headers=headers)
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("seconds,expected", [(900, 200), (901, 401), (3600, 401)])
+def test_access_token_lifetime(client, signing, seconds, expected):
+    issued = int(time.time())
+    headers = auth(signing, iat=issued, exp=issued + seconds)
+    response = client.get("/api/session", headers=headers)
+    assert response.status_code == expected
 
 
 @pytest.mark.parametrize(

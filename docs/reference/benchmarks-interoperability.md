@@ -211,6 +211,13 @@ PYTHONPATH=backend python -m scripts.studio_readback \
 
 `--out` must point into an existing folder where no file with that name exists yet. The tool sends only GET requests to the local loopback address. It never uploads data and never contacts external addresses.
 
+For a local receiver that omits embedded binary values from its default
+response, add `--with-blob-values`. The tool then requests
+`?extent=withBlobValue` on individual submodel reads, using the
+[AAS extent modifier](https://industrialdigitaltwin.io/aas-specifications/IDTA-01002/v3.1/specification/interfaces-operation-parameters.html).
+It never retries a refused request with a reduced response. A changed or
+missing value still prevents the verifier from writing a recovered file.
+
 #### How recovery works
 
 - The tool reads each record by original ID and each attachment by submodel ID and element path. It never follows returned file locations.
@@ -260,6 +267,66 @@ The full run adds 144 cases across 72 guides, including 16 cases for eight guide
 - There is no remote audit, authentication or atomic server snapshot.
 - The output directory must already exist and the destination must be new.
 - XML differences outside the uniquely matched named groups described above block recovery. List positions must match exactly.
+
+### Compare the two local receivers
+
+Run the same twelve [Phase A cases](../planning/11-phase-a.md) against
+[FA³ST Service 2.0.0](https://github.com/FraunhoferIOSB/FAAAST-Service/releases/tag/v2.0.0).
+BaSyx accepts the upload over its HTTP API. FA³ST reads the AASX at startup.
+This exercise checks what each service returns after one import per fresh
+instance. It cannot establish multi-package behaviour or buyer acceptance.
+
+The FA³ST test uses the Linux ARM64 image below. It requires a local Docker
+engine, the repository test dependencies and a trusted local Studio Web image
+built from the reviewed code. Use the full image ID from your verified build
+or [candidate receipt](studio-candidate.md). The test checks the image labels
+to catch selection mistakes. Labels alone cannot establish trust.
+
+```sh
+docker pull --platform=linux/arm64 fraunhoferiosb/faaast-service@sha256:143ca6b7579852ed0ff2316cec71b3860e9f0ee33533d6a1e4b7609cae405be9
+export STUDIO_TEST_VERIFIER_IMAGE="${APPROVED_IMAGE_ID:?Set the local sha256 image ID first}"
+STUDIO_TEST_LOCAL_FAAAST=1 PYTHONPATH=backend python -m pytest -q \
+  -o junit_family=legacy --junitxml=faaast.xml backend/tests/qualify_faaast.py
+```
+
+With the pinned BaSyx image also present, run the two pilot suites together
+and retain the per-case `trial` properties in the test report.
+
+```sh
+STUDIO_TEST_LOCAL_FAAAST=1 STUDIO_TEST_LOCAL_BASYX=1 STUDIO_TEST_PILOT=1 \
+  PYTHONPATH=backend python -m pytest -q -o junit_family=legacy \
+  --junitxml=receivers.xml backend/tests/qualify_faaast.py \
+  backend/tests/qualify_basyx.py::test_pilot
+```
+
+To replay local synthetic browser downloads, set
+`STUDIO_TEST_PILOT_DOWNLOADS` to the directory containing all twelve sets of
+`P01.request.json`, `P01.aasx`, `P01.buyer.zip` through P12. Each request and
+product must match the pinned example. Both tests inspect the enclosed order
+against the original before allowing the package into the receiver.
+Keep real orders out of this lab.
+
+Each FA³ST instance runs without external networking or a published port.
+A separate read-only verifier joins that network namespace and contacts the
+[HTTP endpoint](https://faaast-service.readthedocs.io/en/latest/interfaces/endpoint.html)
+on loopback at `/api/v3.1`. It explicitly requests embedded Blob values during
+submodel retrieval. Plain HTTP is confined to the isolated test. Both
+containers run unprivileged with read-only input mounts. The service reports
+that AAS4j constraint checks are unavailable. Studio separately checks the
+source and reconstructed products with its independent reader.
+
+Compare the following results before deciding which changes a buyer can allow.
+
+- The FA³ST test checks the complete sets of shell, submodel and concept identifiers.
+  Missing, duplicate, extra or incomplete results fail the run.
+- Both tests compare the returned records and verify every file against the
+  original bytes and media type. Check `rawExact` first. The
+  `restoredExact` flag measures the result after permitted reconstruction.
+- The FA³ST regression limits allow no path moves or restored qualifier
+  defaults. JSON must match directly. The six XML examples allow only bounded
+  changes to named child order. Positions in a submodel element list must match.
+- Both tests rebuild the entire AASX and require its original digest. Agree on
+  any permitted recovery with the buyer before starting a site trial.
 
 ### Check the pinned AASX Server derivative
 

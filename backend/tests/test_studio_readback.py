@@ -261,7 +261,7 @@ def test_remote_refused_quietly(server, capsys):
     args = list(server.args)
     args[1] = "http://10.1.2.3:8081"
     code, doc, text = _run(server, capsys, args)
-    assert code == 2 and server.seen == []
+    assert code == 2 and doc["status"] == "refused" and server.seen == []
     assert "10.1.2.3" not in text and "Traceback" not in text
 
 
@@ -450,3 +450,25 @@ def test_mongo_bare_attachment_refused(server, direct, mutate):
     server.routes[server.attachment] = mutate(media, body)
     with pytest.raises(rb.ReadbackError):
         direct(mongodb_files=True)
+
+
+def test_explicit_blob_extent_is_sent_only_on_submodel_gets(server, reviewed, capsys):
+    requested = set()
+    for path in list(server.routes):
+        if path.startswith("/submodels/") and path.count("/") == 2:
+            extended = path + "?extent=withBlobValue"
+            server.routes[extended] = server.routes.pop(path)
+            requested.add(extended)
+    assert requested
+    code, result, _ = _run(server, capsys, [*server.args, "--with-blob-values"])
+    assert code == 0 and result["status"] == "passed"
+    assert server.out.read_bytes() == reviewed["package"]
+    assert {route for route in server.seen if "?" in route} == requested
+    assert all(server.seen.count(route) == 1 for route in requested)
+
+
+def test_refused_blob_extent_has_no_fallback_to_an_incomplete_get(server, capsys):
+    code, _, _ = _run(server, capsys, [*server.args, "--with-blob-values"])
+    assert code != 0 and not server.out.exists()
+    calls = [s for s in server.seen if s.startswith("/submodels/")]
+    assert len(calls) == 1 and calls[0].endswith("?extent=withBlobValue")

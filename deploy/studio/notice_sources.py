@@ -60,7 +60,7 @@ class Sources:
     def observe(self, member: tarfile.TarInfo, archive: tarfile.TarFile) -> None:
         self.inventory.observe(member, archive)
         name = member.name
-        if _EXTRA.fullmatch(name):
+        if _EXTRA.fullmatch(name) or name == "usr/lib/os-release":
             self.extra += member.size
             if (
                 name in self.files
@@ -68,7 +68,7 @@ class Sources:
                 or not 0 < member.size <= MAX_FILE
                 or self.extra > MAX_TOTAL
             ):
-                raise ValueError("Invalid wheel review metadata in the runtime image.")
+                raise ValueError("Invalid review metadata in the runtime image.")
             self.files[name] = archive.extractfile(member).read()
         if _BINARY.fullmatch(name) or _INTERPRETER.fullmatch(name):
             if (

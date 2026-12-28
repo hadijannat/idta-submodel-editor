@@ -118,6 +118,10 @@ receiver on loopback and removes that container afterwards.
 STUDIO_TEST_LOCAL_BASYX=1 STUDIO_TEST_PILOT=1 PYTHONPATH=backend python -m pytest -q -s backend/tests/qualify_basyx.py -k test_pilot
 ```
 
+The [second receiver exercise](../reference/benchmarks-interoperability.md#compare-the-two-local-receivers)
+uses the same pinned downloads with a fresh FA³ST instance for each case.
+Record direct equality and verified reconstruction separately for both receivers.
+
 | Cases | What they exercise |
 |---|---|
 | P01–P04 | Digital Nameplate with address, serial, marking and embedded SVG |

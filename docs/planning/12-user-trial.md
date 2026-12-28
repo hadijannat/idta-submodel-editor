@@ -5,6 +5,10 @@ It measures whether a first-time supplier can correct an example, apply a buyer'
 request and deliver a valid nameplate unaided. Creating a nameplate from a blank
 form is a separate task. Keep the two results separate.
 
+Open `deploy/studio/qa/p402.study.html` from a reviewed local checkout. Use **Save record** before leaving the page. It
+keeps observations in memory until you save them. Use codes that refer to
+the approved study store. Avoid names, account IDs and personal details.
+
 ## Before observing anyone
 
 1. Record the candidate digest, browser, operating system, locale, accessibility
@@ -107,3 +111,48 @@ Keep the decision open while an inaccessible critical path, missing
 accessibility review, unresolved difference or unverified recovery remains.
 Obtain a named human review for the exact build. Save any remedial retest as
 a separate dated observation.
+
+## Independent study check
+
+Keep the first-attempt ZIP for each delivery, including a rejected one. Give
+the reviewer a dedicated directory containing only these files, named
+`01.buyer.zip` to `10.buyer.zip` by slot. Exclude stopped attempts with no
+delivery. Keep the saved `P402-study.json` outside that directory. Record its
+SHA-256 and the approved local image ID independently. Require a separate
+observation code per attempt, even if the exact same bytes were delivered.
+For repeated ZIPs, review the underlying observations and enter the review
+reference in the worksheet. Recheck that decision whenever an attempt changes.
+
+From a trusted checkout on Linux or macOS with Python 3.11 or later, pass
+the independent worksheet digest as `STUDY_PIN`, and the approved image ID
+including its `sha256:` prefix as `IMAGE_ID`. Supply the interpreter from
+the independently verified buyer kit. Do not select one supplied with the
+study files. Use `--synthetic` for a rehearsal and keep it outside the
+participant record.
+
+```sh
+python3 -I -S deploy/studio/qa/review_first_use.py \
+  --study P402-study.json --study-sha256 "$STUDY_PIN" \
+  --image "$IMAGE_ID" --deliveries results/zips \
+  --buyer-python verifier/bin/python
+```
+
+The reviewer checks the recorded build, exact file set and every receipt
+against a fresh buyer inspection of a bounded private copy. It compares
+all ten slots, both languages, unresolved differences, accessibility
+observations and blocking issues. It accepts both worksheet versions.
+Version 1 has no field for the review of repeated deliveries. Reopen it in
+the current worksheet to record that review and retain both versions.
+
+| Result | Next step |
+| --- | --- |
+| Exit 2, refused | Resolve the evidence, configuration or verifier error. Do not charge a tool failure to a participant. |
+| Exit 1, hold | Complete the missing or inconsistent observations and repeat the check. |
+| Exit 1, stop | Investigate a blocking issue or a missed target. Preserve the first attempts. |
+| Exit 0, review | Check the underlying records and obtain a human decision for this exact installation. |
+
+The program checks file agreement and recorded answers. It cannot establish
+who used the service, which build actually served them, consent, assistance,
+equivalence of a different product or the quality of an accessibility session.
+The study digest and the rehearsal flag alone do not authenticate a report.
+Keep independent records for all of those decisions.

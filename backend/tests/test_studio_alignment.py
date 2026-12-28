@@ -161,7 +161,12 @@ def test_read_back_aligns_collection_inside_list(monkeypatch):
             part = by_path[nodes[identifier, path]["value"]]
             return part.content, part.media
 
-    monkeypatch.setattr(rb, "retrieve", lambda receiver, exp: mutated)
+    def retrieve(receiver, exp, *, with_blob_values=False):
+        assert with_blob_values is False
+        assert exp == truth
+        return mutated
+
+    monkeypatch.setattr(rb, "retrieve", retrieve)
 
     report, rebuilt = rb.read_back(Fake(), data, order_bytes("3.1", "aasx-xml"))
 
