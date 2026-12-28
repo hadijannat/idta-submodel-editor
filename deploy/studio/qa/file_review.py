@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 
 import file_receipt as receipt
+import pilot_matrix
+import pilot_refusals
 import site_records as records
 import site_review
 from site_records import MIB, EvidenceProblem, counter, digest, fields, require
@@ -79,7 +81,10 @@ def check_ledger(ledger, orders):
 
 def separate_output(args):
     """Keep the saved review out of every evidence directory."""
-    for folder in (args.cases, args.originals, args.ledger, args.window[1]):
+    locations = [args.cases, args.originals, args.ledger, args.window[1]]
+    if getattr(args, "pilot_refusals", None) is not None:
+        locations.append(Path(args.pilot_refusals[0]))
+    for folder in locations:
         require(
             not args.output.resolve().is_relative_to(directory(folder)),
             "Store the aggregate report outside the evidence directories.",
@@ -126,12 +131,36 @@ def order_inputs(args, index, entry, folder):
     )
 
 
+def combine(site, matrix):
+    """Retain the more restrictive result from the two independent reviews."""
+    return max((site, matrix), key=("review", "hold", "stop").index)
+
+
+def compare_refusals(args, window, matrix, originals):
+    selection = getattr(args, "pilot_refusals", None)
+    if selection is None:
+        return None
+    require(
+        matrix is not None,
+        "Refusal evidence needs the pilot workbook and approved scope.",
+    )
+    folder = directory(Path(selection[0]))
+    for path in (args.cases, args.ledger, args.window[1]):
+        other = directory(path)
+        require(
+            not folder.is_relative_to(other) and not other.is_relative_to(folder),
+            "Separate refusal controls from site records and orders.",
+        )
+    return pilot_refusals.verify(selection, window, originals, matrix)
+
+
 def review(args):
     """Check all four signatures once. The full operating denominators stay intact."""
     window = receipt.SignedWindow(args.window, args.synthetic)
     site = site_review.analyse(*window.loaded).summary
     source, pin = args.index
     index = load_index(records._read(Path(source), 32 * MIB), pin, window)
+    matrix = pilot_matrix.from_args(args, window, pin)
     cases, originals, ledger = map(directory, (args.cases, args.originals, args.ledger))
     require(
         len({cases, originals, ledger}) == 3
@@ -139,6 +168,7 @@ def review(args):
         and not ledger.is_relative_to(originals),
         "Separate the case, original and register directories.",
     )
+    refusals = compare_refusals(args, window, matrix, originals)
     check_ledger(ledger, index["orders"])
     transfers = set()
     on_time = 0
@@ -160,6 +190,8 @@ def review(args):
             and result["window"]["matched"],
             "A signed acceptance could not be verified.",
         )
+        if matrix is not None:
+            matrix.observe(entry["folder"], folder, result["record"])
         transfers.add(plan["transferKey"])
         on_time += int(result["window"]["timely"])
     check_ledger(ledger, index["orders"])
@@ -168,7 +200,7 @@ def review(args):
         on_time == counts["onTime"] and len(transfers) - on_time == counts["late"],
         "Individual checks and operating totals differ.",
     )
-    return {
+    report = {
         "evidenceClass": index["evidenceClass"],
         "status": site["status"],
         "indexSha256": pin,
@@ -177,14 +209,24 @@ def review(args):
         "acceptancesChecked": len(transfers),
         "siteReview": site,
     }
+    if matrix is not None:
+        report["pilotMatrix"] = matrix.summary()
+        report["status"] = combine(site["status"], report["pilotMatrix"]["status"])
+    if refusals is not None:
+        report["pilotRefusals"] = refusals
+        report["status"] = combine(report["status"], refusals["status"])
+    return report
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--window", nargs=3, required=True, metavar=("PHASE", "DIRECTORY", "SHA256")
     )
     parser.add_argument("--index", nargs=2, required=True, metavar=("FILE", "SHA256"))
+    for name in ("pilot-workbook", "pilot-scope"):
+        parser.add_argument("--" + name, nargs=2, metavar=("FILE", "SHA256"))
+    parser.add_argument("--pilot-refusals", nargs=2, metavar=("DIRECTORY", "SHA256"))
     parser.add_argument("--synthetic", action="store_true")
     for option in ("cases", "originals", "ledger", "wheel", "python", "output"):
         parser.add_argument("--" + option, type=Path, required=True)
@@ -205,6 +247,8 @@ def main(argv=None):
     except (
         OSError,
         KeyError,
+        AttributeError,
+        IndexError,
         TypeError,
         ValueError,
         RecursionError,

@@ -124,7 +124,7 @@ create a separate empty directory and set
 Use the pinned browser downloads. A subdirectory per case holds the two files.
 
 ```sh
-python3 deploy/studio/qa/file_receipt.py observe --synthetic \\
+python3 deploy/studio/qa/file_receipt.py observe --synthetic \
   --site-plan pilot "$WINDOW" "$WINDOW_PIN" \
   --folder "$CASE" --plan-sha256 "$PIN"
 ```
@@ -147,9 +147,9 @@ repeats inspection and checks attachment and record counts. This check depends
 on a trustworthy host, interpreter, dependencies and inspection scripts.
 
 ```sh
-python3 deploy/studio/qa/file_receipt.py prepare --synthetic \\
+python3 deploy/studio/qa/file_receipt.py prepare --synthetic \
   --site-plan pilot "$WINDOW" "$WINDOW_PIN" \
-  --folder "$CASE" --plan-sha256 "$PIN" --original "$ORIGINAL" \\
+  --folder "$CASE" --plan-sha256 "$PIN" --original "$ORIGINAL" \
   --agreement "$TERMS" --python "$BUYER" --wheel "$WHEEL"
 ```
 
@@ -172,9 +172,9 @@ At the independent register, repeat the checks with the buyer's separately
 confirmed original and the approved environment.
 
 ```sh
-python3 deploy/studio/qa/file_receipt.py record --synthetic \\
+python3 deploy/studio/qa/file_receipt.py record --synthetic \
   --site-plan pilot "$WINDOW" "$WINDOW_PIN" \
-  --folder "$CASE" --plan-sha256 "$PIN" --original "$ORIGINAL" \\
+  --folder "$CASE" --plan-sha256 "$PIN" --original "$ORIGINAL" \
   --agreement "$TERMS" --python "$BUYER" --wheel "$WHEEL" --ledger "$LEDGER"
 ```
 
@@ -200,9 +200,9 @@ as for `record`. After the final receipt deadline, replace them with
 identity, timing, receipt and product against the signed window.
 
 ```sh
-python3 deploy/studio/qa/file_receipt.py audit --synthetic \\
-  --folder "$CASE" --plan-sha256 "$PIN" --original "$ORIGINAL" \\
-  --agreement "$TERMS" --python "$BUYER" --wheel "$WHEEL" --ledger "$LEDGER" \\
+python3 deploy/studio/qa/file_receipt.py audit --synthetic \
+  --folder "$CASE" --plan-sha256 "$PIN" --original "$ORIGINAL" \
+  --agreement "$TERMS" --python "$BUYER" --wheel "$WHEEL" --ledger "$LEDGER" \
   --window pilot "$WINDOW" "$WINDOW_PIN"
 ```
 
@@ -280,3 +280,249 @@ output path or a failed check. Retain the previous evidence and investigate
 before proceeding. Run the separate [joint site review](13-site-review.md)
 for independent sites and later routine periods. A complete register alone
 does not establish operational readiness.
+
+## Compare the setup before sharing orders
+
+The buyer and operator can check whether they have the same setup before a
+trial starts. This optional comparison works for one site. It requires no
+order data, signing keys, mounted services or observation window.
+
+1. Agree on the site, the installed image index digest, the exact receiver
+   build and the settings reference. Record separate references for the
+   approved guide and order matrix, data rights, support terms and owners.
+   Use short codes. Keep all personal and customer records in approved storage.
+2. Each side prepares its own schema 1 workbook with the eight setup values.
+   Use the blank workbook command below or a compatible offline form.
+   Keep every other field empty in the buyer's agreed copy. Keep the two
+   records separately. Verify that the approvals exist and cover this use.
+3. Obtain each SHA-256 independently from its custodian. Recheck the
+   installation, receiver and policy versions locally. From a trusted
+   checkout, use Python 3.11 or later to compare the records.
+
+~~~sh
+python3 -I -S -B deploy/studio/qa/pilot_setup.py \
+  --agreed "$BUYER_SETUP" "$BUYER_SETUP_SHA256" \
+  --workbook "$WORKBOOK" "$WORKBOOK_SHA256"
+~~~
+
+The JSON output identifies missing or conflicting **field names**. Keep the
+output private. The digests can identify the two records. Supplying the
+same document twice cannot confirm independent agreement.
+
+| Exit | Result | Next step |
+|---|---|---|
+| 0 | `aligned` | Check external permissions and signatories. Matching references alone grant no authority. |
+| 1 | `incomplete` or `conflict` | Pause, resolve differences with both custodians and retain the prior record. |
+| 2 | `invalid` | Check the two files, trusted digests, workbook version and blank observations in the agreed copy. |
+
+Repeat with a new operator workbook digest after adding observations. This
+comparison checks only the eight setup fields, including when observations
+are present. Preserve failed attempts. A complete window needs the separate
+reviewer scope and signed receipts described below.
+
+## Reconcile a partner pilot workbook
+
+Use this optional review for a pilot window with an approved case matrix.
+It requires both an operator workbook and a separate reviewer scope.
+Without these inputs, the window review above keeps its existing behavior.
+The scope owner must confirm the assigned cases, receiver, settings, rights
+and evidence references separately. Keep the references opaque and do not
+include personal data, customer files, keys or access credentials.
+
+Generate empty JSON templates in separate private directories. Use new paths.
+The workbook uses schema 1 and revision `e60c559d511b2007`. All 173 fields are
+strings, including numbers. An empty field records no observation.
+
+```sh
+umask 077
+set -C
+python3 deploy/studio/qa/pilot_matrix.py workbook > "$WORKBOOK"
+python3 deploy/studio/qa/pilot_matrix.py scope > "$SCOPE"
+```
+
+The operator fills in the workbook. The reviewer prepares the scope from
+independently approved records. Copying an operator's claims into the scope
+cannot establish that they are correct. Preserve both originals and obtain
+their SHA-256 digests through a trusted channel after completion.
+
+* Set `evidenceClass` to `synthetic` for a rehearsal or `field` for field
+  evidence. Set `sitePlanSha256` and `indexSha256` to the approved plan and
+  accepted-order index digests. Both must match the inputs to this review.
+* Fill in all eight `scope` labels and the corresponding workbook fields.
+  Use the site code from the signed plan and the image index in
+  `sha256:<64 lowercase hex characters>` form. The remaining labels identify
+  the receiver build, settings, order matrix, rights, support and owner records.
+* Reserve these folder names in the approved order index. For each group of
+  four use required JSON, full JSON, required XML, then full XML. The reviewer
+  must confirm the required and full profile assignments against the plans.
+
+| Cases | Guide | Quantity terms |
+| --- | --- | --- |
+| P01–P04 | Digital Nameplate 02006, 4.0 | None |
+| P05–P08 | Technical Data 02003, 2.0.4 | Separate signed-off agreement |
+| P09–P12 | Handover Documentation 02004, 2.0.4 | None |
+
+For every delivery enter the reviewer and evidence references. Use the
+original request digest, product digest and rebuilt AASX digest from the
+independently retained files. Each product must be unique. Two profiles of
+one guide and encoding may share a request. Use `pass` and an empty recovery
+field only for an unchanged transfer. If the receiver moved files, changed
+records, aligned named arrays or restored qualifier defaults, enter
+`recovered` and the buyer's recovery approval reference. Record a failure as
+`fail`, including when the order never reached acceptance.
+
+For N01 through N06, record separate JSON and XML results. These cover a
+different enclosed request, a reserved identifier, a missing document, a
+wrong guide patch, a changed unit and an unavailable required reader followed
+by recovery. The reviewer records the original request SHA-256, evidence and
+reviewer references in each `refusals` entry. A workbook decision of `pass`
+means that the expected refusal and any required recovery were observed.
+By default the command compares these twelve references. To check the
+signed responses too, follow [the refusal procedure](#verify-the-twelve-refusal-controls).
+
+```sh
+python3 deploy/studio/qa/file_review.py --synthetic \
+  --window pilot "$WINDOW" "$WINDOW_PIN" --index "$INDEX" "$INDEX_PIN" \
+  --cases "$CASES" --originals "$ORIGINALS" --ledger "$LEDGER" \
+  --python "$BUYER" --wheel "$WHEEL" --output "$NEW_REPORT" \
+  --pilot-workbook "$WORKBOOK" "$WORKBOOK_PIN" \
+  --pilot-scope "$SCOPE" "$SCOPE_PIN"
+```
+
+Omit `--synthetic` only for field evidence. A valid report includes a
+`pilotMatrix` result. Missing observations or signed acceptances cause a
+`hold`. Failures and contradictory evidence cause a `stop`. The command
+retains the stricter of this result and the full signed window decision.
+Additional orders, rejections and missed deadlines keep their original
+denominators. A `review` result gives no credit for installation, release,
+accessibility or operations. Those decisions still require separate evidence.
+
+## Verify the twelve refusal controls
+
+Use this optional, offline review for the three-guide pilot. The buyer and
+operator each witness the same twelve controls. Both sign the same record.
+An independent reviewer checks the saved service responses before relying
+on any workbook reference. Controls never enter the order count.
+
+Keep each exercise in an isolated test environment with approved data.
+Test the reader outage only in an isolated copy. Keep the buyer's originals,
+private observations and signing keys separate. Place private files on
+access-controlled storage outside the checkout. Never put them into a
+public archive or a GitHub action.
+
+### Collect the observations
+
+Use Python 3.11 or later and OpenSSH with SSH signature support. Start in
+the directory containing `pilot_refusals.py`. Provide an independently
+approved pilot directory `$PLAN_DIR` containing `plan.json`. Obtain its
+SHA-256 as `$PLAN_PIN` separately. Confirm the site, exact image, release
+profile, deployment, configuration, approved period and the four distinct
+public keys with their owners. Use the same approved plan in the final
+operating review. The early check can run before that period closes.
+
+The commands below use the synthetic rehearsal class. Omit `--synthetic`
+only for observations made under an independently approved field plan.
+A rehearsal cannot become field evidence by changing the flag.
+
+```sh
+umask 077
+set -C
+python3 -I -B pilot_refusals.py template > "$PRIVATE/times.json"
+```
+
+Reserve separate empty directories `$ORIGINALS` and `$OBSERVATIONS`.
+For each row use both `-JSON` and `-XML`. For example, `N01-XML`
+identifies the XML control for Digital Nameplate. The buyer keeps the
+exact original request as `$ORIGINALS/N01-XML.request.json`. This request
+uses JSON in both encodings and specifies `aasx-json` or `aasx-xml`.
+Use the approved required profile and the pinned guide revision.
+
+| Row | Guide | Saved input and expected service result |
+| --- | --- | --- |
+| N01 | 02006 4.0 | Inspect the delivery ZIP. The enclosed request differs from the original. |
+| N02 | 02006 4.0 | Review the JSON body. Reject the reserved asset identifier. |
+| N03 | 02004 2.0.4 | Review the JSON body. Reject a missing referenced file. |
+| N04 | 02004 2.0.4 | Review the JSON body. The supplied 2.0.3 patch does not fulfil the 2.0.4 request. |
+| N05 | 02003 2.0.4 | Inspect quantities on the ZIP. Inspection succeeds and the independent quantity check rejects a changed unit. |
+| N06 | 02003 2.0.4 | Inspect the ZIP with a required reader unavailable. Restore the reader, then inspect the same original and ZIP successfully. |
+
+In `$OBSERVATIONS` use the full row code followed by each suffix.
+
+* Save `.input` as the exact ZIP for N01, N05 and N06. For N02 through N04
+  save the exact request body sent to the review endpoint. Keep the raw
+  service response body in `.result.json`. Exclude HTTP headers, session
+  state and authorization tokens. Do not copy a reformatted preview.
+* For N05 keep the exact agreed quantity file as `.terms.json`.
+* For N06 save the second inspection response as `.restored.json`.
+  Recovery must retain the input, original, product, encoding and reader
+  requirement. Preserve any failed attempts separately for review.
+* Enter `observedUTC` in `times.json` when the response arrives. Use UTC
+  with whole seconds and a final `Z`. Record `restoredUTC` for N06 only
+  after the second response. Keep distinct seconds for these observations.
+  Leave the recovery time empty and omit its file while recovery is pending.
+  Set an entirely unrun case to JSON `null` and leave its observation
+  files absent. An incomplete set stays on hold.
+
+### Prepare and sign the record
+
+```sh
+python3 -I -B pilot_refusals.py prepare --synthetic \
+  --plan "$PLAN_DIR" "$PLAN_PIN" --originals "$ORIGINALS" \
+  --timeline "$PRIVATE/times.json" --observations "$OBSERVATIONS" \
+  > "$PRIVATE/refusals.json"
+```
+
+Review the status on standard error. Keep failed observations. The draft
+contains hashes and observation times. It grants no approval. Each witness
+must check the exact files, their meaning, the times and the site plan
+against their own records before signing. Keep the independent private
+keys with their owners. Run each command separately on the respective
+owner's machine with an independently checked copy of `refusals.json`.
+
+```sh
+ssh-keygen -Y sign -f "$BUYER_KEY" -n idta-smt-pilot-refusals-buyer-v1 - \
+  < refusals.json > buyer.sig
+```
+
+```sh
+ssh-keygen -Y sign -f "$OPERATOR_KEY" -n idta-smt-pilot-refusals-operator-v1 - \
+  < refusals.json > operator.sig
+```
+
+In a fresh private directory `$SIGNED` place copies of all observation
+files, `refusals.json`, `buyer.sig` and `operator.sig`. Keep the timeline,
+plan, originals and reports outside that directory. Obtain `$RECORD_PIN`,
+the SHA-256 of the exact signed JSON bytes, from an independent custodian.
+Never rely on a key or digest supplied only by the submitted directory.
+
+```sh
+python3 -I -B pilot_refusals.py verify --synthetic \
+  --plan "$PLAN_DIR" "$PLAN_PIN" --originals "$ORIGINALS" \
+  --pilot-refusals "$SIGNED" "$RECORD_PIN"
+```
+
+Exit 0 means the record is ready for human review. Exit 1 means `hold`
+for missing evidence or `stop` for a conflict. Exit 2 means the submitted
+evidence could not be verified. Preserve the record and investigate. Do
+not replace an earlier failure with a later success.
+
+### Reconcile with the workbook
+
+For each signed case use its `originalSha256` in the original field. Put
+`sha256:` followed by the case's `resultSha256` in its evidence field
+in both the workbook and the independently approved scope. Record the
+actual reviewer reference. During the final `file_review.py` check supply
+`--pilot-refusals "$SIGNED" "$RECORD_PIN"` alongside `--pilot-workbook`
+and `--pilot-scope`. Check for `pilotRefusals`, `workbookCompared` set
+to true, 12 matches, both recoveries and the final operating decision.
+The stricter result governs. Without that option the refusal references
+receive only a manual comparison.
+
+The tool verifies the signatures, file hashes, time bounds and specific
+response fields. It never executes a delivery, extracts the ZIP or
+repeats a reader outage. For N02 through N04 the response lacks a digest
+of the posted body. Witnesses must confirm the pairing and the exact
+failure cause. Check the original observations, unmodified environment,
+independence of the witnesses, authorization to use the data and any
+unexpected approvals separately. A verified record alone grants no field
+credit, release approval or technology readiness level.
