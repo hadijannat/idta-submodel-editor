@@ -112,6 +112,8 @@ export interface UIElementSchema {
   initialValue?: string | null;
   allowedValues?: AllowedValueSchema[] | null;
   allowedValuesStrict?: boolean | null;
+  /** Unambiguous local codes for a property that already has a value ID. */
+  valueIdPairs?: AllowedValueSchema[] | null;
   pattern?: string | null;
   allowedRange?: AllowedRangeSchema | null;
   requiredLanguages?: string[] | null;

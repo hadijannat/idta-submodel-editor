@@ -40,6 +40,7 @@ from app.services.classic_mtp import apply_mtp_link, pending_mtp_link
 from app.services.classic_mtp_package import MTP_PART
 from app.services.classic_thumbnail import apply_thumbnail_review
 from app.services.classic_uploads import add_attachments
+from app.services.classic_value_codes import apply_value_id
 from app.services.classic_xml import XmlExportError, check_xml_output
 from app.services.instance_identity import apply_instance_identity
 from app.services.instance_identity import requested as identity_requested
@@ -147,6 +148,8 @@ class HydratorService:
     Step 4 is skipped when the output kind is ``"template"``; the result is
     then the template itself with values filled in.
     """
+
+    _code_source: model.DictObjectStore | None = None
 
     def hydrate_submodel(
         self,
@@ -257,7 +260,11 @@ class HydratorService:
             output_kind = getattr(settings, "export_submodel_kind", "instance")
         creating = output_kind != "template" and submodel.kind == model.ModellingKind.TEMPLATE
         choices = original_choices(submodel) if creating else {}
-        self._hydrate_elements(submodel.submodel_element, elements_data)
+        # A service may be shared by concurrent requests. Keep this document's
+        # dictionary on a private copy for all nested rows and occurrences.
+        editor = copy.copy(self)
+        editor._code_source = object_store
+        editor._hydrate_elements(submodel.submodel_element, elements_data)
         apply_mtp_link(pending)
         select_instance_choices(object_store, submodel, choices)
         check_list_targets(original_targets, object_store, submodel)
@@ -620,6 +627,8 @@ class HydratorService:
         Handles each element type appropriately.
         """
         apply_declaration(element, value_data)
+        if isinstance(element, model.Property) and self._code_source is not None:
+            value_data = apply_value_id(self._code_source, element, value_data)
         self._apply_semantic_fields(element, value_data)
 
         if isinstance(element, model.Property):

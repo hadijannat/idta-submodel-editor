@@ -24,6 +24,7 @@ from app.services.classic_mtp import shared_mtp
 from app.services.classic_simulation import simulation_notices
 from app.services.classic_thumbnail import reviewed_thumbnail
 from app.services.classic_uploads import source_file_issues
+from app.services.classic_value_codes import existing_pairs, global_id
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
@@ -142,17 +143,6 @@ except AttributeError:
         value: model.SubmodelElement
 
 
-def _single_global_id(ref: model.Reference | None) -> str | None:
-    if (
-        isinstance(ref, model.ExternalReference)
-        and ref.referred_semantic_id is None
-        and len(ref.key) == 1
-        and ref.key[0].type == model.KeyTypes.GLOBAL_REFERENCE
-    ):
-        return ref.key[0].value
-    return None
-
-
 def _source_code_disagrees(
     element: model.SubmodelElement,
     concept: model.ConceptDescription,
@@ -164,17 +154,17 @@ def _source_code_disagrees(
         or not isinstance(element.value, str)
         or not element.value.strip()
         or not content.value_list
-        or _single_global_id(element.semantic_id) != concept.id
+        or global_id(element.semantic_id) != concept.id
         or len(concept.embedded_data_specifications or []) != 1
     ):
         return False
-    source = _single_global_id(element.value_id)
+    source = global_id(element.value_id)
     if not source:
         return False
     matches = [p for p in content.value_list if p.value == element.value]
     if len(matches) != 1:
         return False
-    proposed = _single_global_id(matches[0].value_id)
+    proposed = global_id(matches[0].value_id)
     return bool(proposed and source != proposed)
 
 
@@ -578,6 +568,8 @@ class ParserService:
             base_schema["unit"] = qualifier_unit
 
         self._apply_text_requirements(base_schema)
+        if iec61360.get("valueIdPairs"):
+            base_schema["valueIdPairs"] = iec61360["valueIdPairs"]
         if iec61360.get("codeDisagreement"):
             # This is advice about the original package, never a format rule.
             base_schema.setdefault("notes", []).append(
@@ -640,6 +632,7 @@ class ParserService:
             value_list.sort(key=lambda pair: str(pair["value"]))
             return {
                 "valueList": value_list,
+                "valueIdPairs": existing_pairs(element, concept_description),
                 "codeDisagreement": _source_code_disagrees(
                     element, concept_description, content
                 ),

@@ -14,6 +14,7 @@ from functools import lru_cache
 from typing import Any
 
 from app.schemas.form_data import ValidationError
+from app.services import classic_value_codes
 from app.services.classic_declarations import declaration_changes
 from app.services.classic_mtp import reviewed_link
 from app.services.draft_lists import retained_rows
@@ -433,6 +434,20 @@ def _validate_element(
 
     elif model_type == "Property":
         value = form_elem.get("value") if form_elem else None
+        if classic_value_codes.mismatched(
+            schema_elem.get("valueIdPairs") or [],
+            schema_elem.get("value"),
+            schema_elem.get("valueId"),
+            schema_elem.get("semanticId"),
+            form_elem,
+        ):
+            errors.append(
+                ValidationError(
+                    field=f"{elem_path}.valueId",
+                    message=classic_value_codes.MESSAGE,
+                    code="value_id_mismatch",
+                )
+            )
         if min_items >= 1 and _is_blank_value(value):
             errors.append(
                 ValidationError(

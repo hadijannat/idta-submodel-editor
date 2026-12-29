@@ -121,6 +121,10 @@ class ElementSchema(BaseModel):
     initialValue: str | None = None
     allowedValues: list[AllowedValueSchema] | None = None
     allowedValuesStrict: bool | None = None
+    # Confirmed local text and ID pairs on a property with an existing code.
+    valueIdPairs: list[AllowedValueSchema] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     pattern: str | None = None
     allowedRange: AllowedRangeSchema | None = None
     requiredLanguages: list[str] | None = None

@@ -6,6 +6,7 @@ import React, { useId } from 'react';
 import { useFormContext, Controller, useWatch } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
 import FieldGuidance from './FieldGuidance';
+import ValueIdReview from './ValueIdReview';
 import FieldLabel from './FieldLabel';
 import { useFormOptions } from './FormOptionsContext';
 import SemanticField from '../semantic/SemanticField';
@@ -253,6 +254,9 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
         }}
       />
 
+      {Boolean(schema.valueIdPairs?.length) && (
+        <ValueIdReview path={basePath} schema={schema} value={currentValue} label={label} />
+      )}
       <FieldGuidance schema={schema} path={basePath} hideExample={holdsExample} />
     </div>
   );
