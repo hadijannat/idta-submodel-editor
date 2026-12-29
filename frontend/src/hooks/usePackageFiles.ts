@@ -158,7 +158,8 @@ function referencedPaths(data: unknown, found = new Set<string>()) {
 export function usePackageFiles(
   form: UseFormReturn<SubmodelFormData>,
   schema: SubmodelUISchema | null,
-  source: FileSource = {}
+  source: FileSource = {},
+  onSelectionChange?: () => void
 ) {
   const review = useFileReferenceReview(form, schema, source);
   const [files, setFiles] = useState<Selection[]>([]);
@@ -167,8 +168,10 @@ export function usePackageFiles(
   const transfer = useRef<{ target: SubmodelUISchema; files: Selection[] } | null>(null);
   const update = useCallback((next: Selection[]) => {
     active.current = next;
+    // A prepared download can finish before React renders the new selection.
+    onSelectionChange?.();
     setFiles(next);
-  }, []);
+  }, [onSelectionChange]);
   const clear = useCallback(() => {
     if (active.current.length) update([]);
   }, [update]);

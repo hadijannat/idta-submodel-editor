@@ -718,6 +718,70 @@ describe('late Classic downloads', () => {
     expect(io.click).not.toHaveBeenCalled();
   });
 
+  it.each(['attach', 'remove', 'replace'] as const)(
+    'stops delivery on a same-turn file change before React renders (%s)',
+    async action => {
+      const io = pendingBody();
+      const { result } = renderHook(() => useDocument());
+      const target = { path: '/aasx/files/Needed.txt', contentType: 'text/plain', source: true };
+      if (action !== 'attach') {
+        act(() => { result.current.packageFiles.stage(makeFile('first'), target); });
+      }
+      let previous!: Promise<void>;
+      await act(async () => { previous = result.current.exportAasx(); });
+      expect(io.blob).toHaveBeenCalledOnce();
+      await act(async () => {
+        if (action !== 'attach') result.current.packageFiles.remove(target.path);
+        if (action !== 'remove') result.current.packageFiles.stage(makeFile('second'), target);
+        io.release();
+        await expect(previous).rejects.toThrow('The form changed');
+      });
+      expect(io.click).not.toHaveBeenCalled();
+      expect(io.create).not.toHaveBeenCalled();
+      await act(async () => { await result.current.exportAasx(); });
+      expect(io.click).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('stops a prepared download if an attachment is added before the request', async () => {
+    const { result } = renderHook(() => useDocument());
+    await act(async () => {
+      const previous = result.current.exportAasx();
+      result.current.packageFiles.stage(makeFile(), {
+        path: '/aasx/files/Needed.txt', contentType: 'text/plain', source: true,
+      });
+      await expect(previous).rejects.toThrow('The form changed');
+    });
+    expect(api.exportAsAasx).not.toHaveBeenCalled();
+  });
+
+  it('invalidates validation synchronously on an attachment change', async () => {
+    vi.spyOn(api, 'validateFormData').mockResolvedValue({ valid: true, errors: [], warnings: [] });
+    const { result } = renderHook(() => useDocument());
+    await act(async () => {
+      const previous = result.current.validate();
+      result.current.packageFiles.stage(makeFile(), {
+        path: '/aasx/files/Needed.txt', contentType: 'text/plain', source: true,
+      });
+      expect(await previous).toBe(false);
+    });
+    expect(result.current.validationResult).toBeNull();
+    await act(async () => { expect(await result.current.validate()).toBe(true); });
+  });
+
+  it('prevents a superseded conformance check from sending a stale package', async () => {
+    const { result } = renderHook(() => useDocument());
+    await act(async () => {
+      const previous = result.current.verifyExport();
+      result.current.packageFiles.stage(makeFile(), {
+        path: '/aasx/files/Needed.txt', contentType: 'text/plain', source: true,
+      });
+      await previous;
+    });
+    expect(api.checkConformanceForTemplate).not.toHaveBeenCalled();
+    expect(result.current.conformanceResult).toBeNull();
+  });
+
   it('discards late refusal details while preserving current feedback', async () => {
     const io = pendingBody(false);
     const { result } = renderHook(() => useDocument());

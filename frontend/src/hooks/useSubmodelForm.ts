@@ -642,11 +642,17 @@ export function useSubmodelForm(
     mode: 'onBlur',
   });
 
+  const revision = useRef(0);
+  const invalidate = useCallback(() => {
+    revision.current++;
+    setValidationResult(null);
+    setConformanceResult(null);
+  }, []);
+
   const packageFiles = usePackageFiles(form, schema, {
     name: templateName, status: templateStatus, version: templateVersion,
-  });
-  const { clear: clearFiles, prepare: preparePackage, files } = packageFiles;
-  const revision = useRef(0);
+  }, invalidate);
+  const { clear: clearFiles, prepare: preparePackage } = packageFiles;
 
   const restoreDraft = useCallback((data: SubmodelFormData) => {
     clearFiles();
@@ -849,18 +855,13 @@ export function useSubmodelForm(
   // after another edit, a reset or a new template selection.
   useEffect(() => {
     const draftRevision = revision;
-    const invalidate = () => {
-      draftRevision.current++;
-      setValidationResult(null);
-      setConformanceResult(null);
-    };
     invalidate();
     const subscription = form.watch(invalidate);
     return () => {
       subscription.unsubscribe();
       draftRevision.current++;
     };
-  }, [form, schema, files]);
+  }, [form, schema, invalidate]);
 
   const conformanceRequest = useRef(0);
   const handleVerifyExport = useCallback(async (format: AasxExportFormat = 'aasx') => {
