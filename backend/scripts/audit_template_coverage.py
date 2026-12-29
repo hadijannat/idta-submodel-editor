@@ -485,6 +485,21 @@ def sample_property_value(element: dict[str, Any]) -> Any:
         return first.strip().lower() == "true" if is_bool else first
 
     pattern = element.get("pattern")
+    # Prefer the source's own textual code when the list is advisory. Do not
+    # infer a new choice, constrain a supplier's form or copy free text.
+    source = element.get("value")
+    if (
+        element.get("allowedValuesStrict") is False
+        and value_type in ("xs:string", "string")
+        and isinstance(source, str)
+        and source.strip()
+        and source in allowed
+        and not pattern
+        and not element.get("allowedRange")
+        and not any(v is not None for v in (element.get("constraints") or {}).values())
+    ):
+        return source
+
     if pattern:
         candidates = [element.get("value"), *(element.get("exampleValues") or [])]
         for candidate in candidates:
