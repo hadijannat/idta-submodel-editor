@@ -28,6 +28,7 @@ from app.services.format_rules import (
 )
 from app.services.occurrences import is_repeatable
 from app.services.reference_fields import reference_targets
+from app.services.submodel_elements import iterate_all_elements
 from app.services.submodel_identity import (
     first_shell,
     inspect_shell_links,
@@ -63,6 +64,26 @@ logger = logging.getLogger(__name__)
 _GENERATED_ID_SHORT_PREFIX = "generated_submodel_list_hack_"
 
 _COUNTER_SUFFIX_RE = re.compile(r"(__\d+__|\{\d+\}|__\d+)$")
+
+
+def single_letter_ids(objects: model.DictObjectStore) -> int:
+    """Count source names that cannot survive AASd-002 in a 3.1 model.
+
+    Check the full delivered store, including concepts and other submodels.
+    BaSyx gives direct list members internal names that neither writer emits.
+    """
+    count = 0
+    for obj in objects:
+        if re.fullmatch(r"[A-Za-z]", obj.id_short or ""):
+            count += 1
+        if isinstance(obj, model.Submodel):
+            count += sum(
+                1
+                for child in iterate_all_elements(obj.submodel_element)
+                if not isinstance(child.parent, model.SubmodelElementList)
+                and re.fullmatch(r"[A-Za-z]", child.id_short or "")
+            )
+    return count
 
 
 def xsd_type_name(value_type: Any) -> str | None:
@@ -211,6 +232,8 @@ class ParserService:
             aas_metadata, submodel, object_store, semantic_index, file_store
         )
         schema["readWarnings"] = warnings
+        if short_names := single_letter_ids(object_store):
+            schema["singleLetterIdShorts"] = short_names
         if schema.get("kind") == "Template":
             schema["instanceIdentity"] = get_settings().export_submodel_kind == "instance"
             # Values in a template are illustrations from the specification,

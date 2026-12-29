@@ -56,9 +56,16 @@ def check_model(
         raise ModelExportError(
             f"The {encoding} read-back differs from the original model. No file was exported."
         )
-    errors = [
-        f"{issue.path} {issue.cause[:240]}"
-        for issue in islice(v31.verify(environment), 5)
-    ]
+    errors = list(islice(v31.verify(environment), 5))
     if errors:
-        raise ModelExportError("AAS 3.1 verification failed. " + " | ".join(errors))
+        guidance = ""
+        if any(
+            str(issue.path).endswith(".id_short") and "ID-short" in issue.cause
+            for issue in errors
+        ):
+            guidance = (
+                "Check the idShort names against AASd-002, including single letters. "
+                "Use a corrected template if source identifiers are affected. "
+            )
+        details = " | ".join(f"{e.path} {e.cause[:240]}" for e in errors)
+        raise ModelExportError("AAS 3.1 verification failed. " + guidance + details)

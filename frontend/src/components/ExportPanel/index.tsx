@@ -9,6 +9,7 @@ import type { AasxExportFormat, JsonExportFormat, ConformanceCheckResult } from 
 interface ExportPanelProps {
   /** Template name */
   templateName: string;
+  singleLetterIdShorts?: number;
   /** Export as AASX */
   onExportAasx: (filename?: string, format?: AasxExportFormat) => Promise<void>;
   /** Export as JSON */
@@ -40,6 +41,7 @@ interface ExportPanelProps {
  */
 export const ExportPanel: React.FC<ExportPanelProps> = ({
   templateName,
+  singleLetterIdShorts = 0,
   onExportAasx,
   onExportJson,
   onExportPdf,
@@ -208,6 +210,15 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           ? 'Verify checks the JSON-based AASX with the AAS 3.0 test engine.'
           : 'Verify and Export AASX check AAS 3.1 and reopen the package to compare the model and its files. Export JSON checks the model alone.'}
       </p>
+      {singleLetterIdShorts > 0 && (
+        <p className="export-scope" role="status">
+          The source contains {singleLetterIdShorts} single-letter idShort {singleLetterIdShorts === 1 ? 'name' : 'names'}.
+          AAS 3.1 requires at least two characters under AASd-002. Renaming a field can break references.
+          {' '}{packageFormat === 'aasx'
+            ? 'Use Verify to check the default JSON package if the receiver accepts AAS 3.0.'
+            : 'Request a corrected template if these identifiers must remain in the model.'}
+        </p>
+      )}
       <p className="export-scope" id="export-scope">
         JSON and AASX include all loaded submodels and concept descriptions. AASX also includes
         their referenced files. Check the full package before sharing.

@@ -299,6 +299,8 @@ export interface SubmodelUISchema {
   templateName?: string | null;
   templatePath?: string | null;
   templateSha256?: string | null;
+  /** Count in the loaded source. The chosen export still checks the final model. */
+  singleLetterIdShorts?: number;
   /** Server-resolved primary AASX identity. Some releases have identical bytes. */
   validationProfile?: { number: string; versions: string[]; sha256: string } | null;
   template?: TemplateSource | null;

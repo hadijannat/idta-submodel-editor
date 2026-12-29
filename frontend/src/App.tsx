@@ -1246,6 +1246,7 @@ function App() {
               </div>
             ) : <ExportPanel
               templateName={selectedTemplate.name}
+              singleLetterIdShorts={schema?.singleLetterIdShorts}
               onExportAasx={exportAasx}
               onExportJson={exportJson}
               onExportPdf={exportPdf}

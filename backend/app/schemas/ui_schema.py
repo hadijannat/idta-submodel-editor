@@ -372,6 +372,7 @@ class SubmodelUISchema(BaseModel):
     elements: list[ElementSchema]
     supplementaryFiles: list[str] = Field(default_factory=list)
     fileIssues: list[PackageFileIssue] = Field(default_factory=list)
+    singleLetterIdShorts: int = Field(default=0, ge=0)
     thumbnailProposal: ThumbnailProposal | None = None
     pcfActivityListInjected: bool | None = None
     readWarnings: list[str] = Field(

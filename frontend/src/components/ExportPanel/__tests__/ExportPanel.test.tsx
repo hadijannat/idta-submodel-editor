@@ -15,6 +15,17 @@ describe('ExportPanel', () => {
     onReset: vi.fn(),
   };
 
+  it('explains the source compatibility limit without switching formats or renaming fields', () => {
+    render(<ExportPanel {...baseProps} singleLetterIdShorts={10} />);
+    const format = screen.getByRole('combobox', { name: 'Model inside AASX' });
+    expect(format).toHaveValue('aasx');
+    expect(screen.getByText(/10 single-letter/)).toHaveTextContent('AASd-002');
+    expect(screen.getByText(/10 single-letter/)).toHaveTextContent('AAS 3.0');
+    fireEvent.change(format, { target: { value: 'aasx-json-3.1' } });
+    expect(format).toHaveValue('aasx-json-3.1');
+    expect(screen.getByText(/10 single-letter/)).toHaveTextContent('corrected template');
+  });
+
   it('uses the selected AASX encoding for both actions and hides a report for the other encoding', async () => {
     const download = vi.fn(async () => {});
     const verify = vi.fn(async () => {});
