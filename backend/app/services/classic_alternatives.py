@@ -45,7 +45,16 @@ def _metadata(branch: model.SubmodelElement) -> tuple:
 
 def original_choices(submodel: model.Submodel) -> dict[int, tuple]:
     """Record the source before applying any edits, including sparse list edits."""
-    return {id(item): _metadata(item) for group in _groups(submodel) for item in group}
+    original = {}
+    for group in _groups(submodel):
+        for item in group:
+            original[id(item)] = _metadata(item)
+        owner = group[0].parent
+        if isinstance(owner, model.SubmodelElementCollection) and _optional_holder(
+            owner, len(group)
+        ):
+            original[id(owner)] = _metadata(owner)
+    return original
 
 
 def _placeholder(item: model.SubmodelElement) -> bool:
@@ -77,9 +86,9 @@ def _model_links(value: object) -> Iterator[tuple[str, ...]]:
             yield from _model_links(child)
 
 
-def _optional_holder(owner: object, size: int) -> bool:
+def _optional_holder(owner: model.SubmodelElementCollection, size: int) -> bool:
     """An omitted optional collection containing only blank alternatives."""
-    if not isinstance(owner, model.SubmodelElementCollection) or len(owner.value) != size:
+    if len(owner.value) != size:
         return False
     if isinstance(owner.parent, model.SubmodelElementList):
         return False
@@ -102,7 +111,11 @@ def select_instance_choices(
     for group in _groups(submodel):
         selected = [member for member in group if not _placeholder(member)]
         holder = group[0].parent
-        if not selected and _optional_holder(holder, len(group)):
+        if (
+            not selected
+            and isinstance(holder, model.SubmodelElementCollection)
+            and _optional_holder(holder, len(group))
+        ):
             remove.append(holder)
         elif len(selected) != 1:
             raise ValueError(
@@ -111,17 +124,17 @@ def select_instance_choices(
             )
         else:
             remove.extend(member for member in group if member is not selected[0])
-        for member in group:
-            if member in selected:
-                continue
-            before = original.get(id(member))
-            current = _metadata(member)
-            # New rows are copies of the original item and have new object IDs.
-            if (before != current if before is not None else current not in original.values()):
-                raise ValueError("An unselected alternative contains an edit. Review its metadata.")
 
     if not remove:
         return
+    for member in remove:
+        # A blank optional holder can have its own semantic edit. Compare the
+        # whole removed subtree, including that holder, before dropping it.
+        before = original.get(id(member))
+        current = _metadata(member)
+        # New rows are copies of the original item and have new object IDs.
+        if (before != current if before is not None else current not in original.values()):
+            raise ValueError("An unselected alternative contains an edit. Review its metadata.")
 
     # Inspect the complete environment, including sibling submodels, extensions,
     # annotations and references to descendants of an unselected collection.

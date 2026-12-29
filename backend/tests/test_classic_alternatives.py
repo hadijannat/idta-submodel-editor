@@ -193,3 +193,38 @@ def test_read_back_allows_an_explicit_clear_but_catches_a_wrong_selection(source
     assert check.issues == []
     check.named("part", schema, _form(Tube=5)["elements"], result)
     assert "part (SMT/EitherOr Shape)" in check.issues
+
+
+@pytest.mark.parametrize(
+    ("initial", "replacement"),
+    [
+        (None, "urn:test:new"),
+        ("urn:test:old", "urn:test:new"),
+        ("urn:test:old", ""),
+    ],
+)
+def test_optional_holder_cannot_discard_edited_metadata(initial, replacement):
+    holder = model.SubmodelElementCollection(
+        "Specification", value=[_shape("Tube"), _shape("Bar")],
+        qualifier=[_qualifier("SMT/Cardinality", "ZeroToOne")],
+        semantic_id=_ref(initial) if initial else None,
+    )
+    source = _build_aasx([holder, model.Property("Name", str, value="Example")])
+    blank = {"semanticId": replacement, "elements": {}}
+    with pytest.raises(ValueError, match="metadata"):
+        _output(source, {"elements": {"Specification": blank}})
+
+    # Repeating the unmodified identifier is a valid empty optional group.
+    same = {"semanticId": initial, "elements": {}}
+    omitted = _output(source, {"elements": {"Specification": same}})
+    assert [item["idShort"] for item in omitted] == ["Name"]
+
+    # Explicit selection keeps the holder, including the edited identifier.
+    selected = {**blank, **_form(Tube=3)}
+    result = _output(source, {"elements": {"Specification": selected}})
+    rendered, = [item for item in result if item["idShort"] == "Specification"]
+    assert [x["idShort"] for x in rendered["value"]] == ["Tube"]
+    if replacement:
+        assert rendered["semanticId"]["keys"][0]["value"] == replacement
+    else:
+        assert "semanticId" not in rendered
