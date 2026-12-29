@@ -21,6 +21,7 @@ import {
 } from '../services/api';
 import { getListItemBounds, isRequired } from '../types/aas-elements';
 import { sourceOf } from '../utils/listItems';
+import { alternativeGroups, entered, selection } from '../utils/alternatives';
 import { inheritDraftLists } from '../utils/draftLists';
 import { booleanAnswer } from '../utils/booleanField';
 import { newInstanceId } from '../utils/instance-id';
@@ -131,6 +132,45 @@ function generateZodSchema(element: UIElementSchema): z.ZodTypeAny {
   });
 }
 
+/** Validate choices among siblings, also for each collection inside a list. */
+function siblingSchema(siblings: UIElementSchema[]) {
+  const groups = alternativeGroups(siblings);
+  const fields: Record<string, z.ZodTypeAny> = {};
+  for (const item of siblings) {
+    const field = generateZodSchema(item);
+    if (!item.eitherOr || !groups.has(item.eitherOr)) {
+      fields[item.idShort] = field;
+      continue;
+    }
+    // Preserve explicit clears. Removing an empty object here could restore
+    // a source example when the service hydrates a sparse draft.
+    const empty = z.custom<ElementFormData>(data =>
+      !!data && typeof data === 'object' && !Array.isArray(data) &&
+      !entered(item, data as ElementFormData)
+    );
+    const once = z.unknown().refine(
+      data => !(data as ElementFormData | undefined)?.occurrences?.length,
+      'Only one occurrence is allowed in this group.'
+    );
+    fields[item.idShort] = once.pipe(z.union([empty, field])).optional();
+  }
+
+  const shape = z.object(fields);
+  if (!groups.size) return shape;
+  return shape.superRefine((children, ctx) => {
+    for (const members of groups.values()) {
+      const { active, valid } = selection(members, children as Record<string, ElementFormData>);
+      if (!valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [(active[0] ?? members[0]).idShort],
+          message: `Provide exactly one alternative from this group (${members.map(m => m.idShort).join(', ')}).`,
+        });
+      }
+    }
+  });
+}
+
 /**
  * Generate Zod schema for one occurrence of a UI element.
  */
@@ -173,6 +213,11 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
       // Requirements the template declares for the value (enumeration,
       // pattern, range) are checked on the raw input before type coercion.
       const requirements = z.unknown().superRefine((raw, ctx) => {
+        // A blank number must not become a supplied zero during coercion.
+        if (required && (raw == null || (typeof raw === 'string' && !raw.trim()))) {
+          ctx.addIssue({ code: 'custom', message: 'This field is required by the template' });
+          return;
+        }
         const message = requirementError(element, raw);
         if (message) {
           ctx.addIssue({ code: 'custom', message });
@@ -231,13 +276,9 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
     }
 
     case 'SubmodelElementCollection': {
-      const elementsSchema: Record<string, z.ZodTypeAny> = {};
-      for (const child of element.elements || []) {
-        elementsSchema[child.idShort] = generateZodSchema(child);
-      }
       return withSemanticFields(
         z.object({
-          elements: z.object(elementsSchema),
+          elements: siblingSchema(element.elements ?? []),
         })
       );
     }
@@ -319,14 +360,10 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
     }
 
     case 'Entity': {
-      const statementsSchema: Record<string, z.ZodTypeAny> = {};
-      for (const stmt of element.statements || []) {
-        statementsSchema[stmt.idShort] = generateZodSchema(stmt);
-      }
       return withSemanticFields(
         z.object({
           globalAssetId: z.string().optional(),
-          statements: z.object(statementsSchema),
+          statements: siblingSchema(element.statements ?? []),
         })
       );
     }
@@ -559,13 +596,8 @@ export function useSubmodelForm(
   const zodSchema = useMemo(() => {
     if (!schema) return z.object({ elements: z.record(z.string(), z.any()) });
 
-    const elementsSchema: Record<string, z.ZodTypeAny> = {};
-    for (const element of schema.elements) {
-      elementsSchema[element.idShort] = generateZodSchema(element);
-    }
-
     return z.object({
-      elements: z.object(elementsSchema),
+      elements: siblingSchema(schema.elements),
       metadata: z
         .object({
           idShort: z.string().optional(),

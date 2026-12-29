@@ -1,24 +1,40 @@
 import type { SubmodelUISchema, UIElementSchema } from '../types/ui-schema';
 import type { ElementFormData, SubmodelFormData } from '../types/aas-elements';
 import { listDefinition } from './listItems';
+import { alternativeGroups, hasValue, selection } from './alternatives';
 import { isRequired } from '../types/aas-elements';
+
+export { hasValue } from './alternatives';
 
 export type CompletionMetrics = {
   required: number;
   completed: number;
 };
 
-export const hasValue = (value: unknown): boolean => {
-  if (value === null || value === undefined) return false;
-  if (typeof value === 'string') return value.trim().length > 0;
-  if (typeof value === 'number') return true;
-  if (typeof value === 'boolean') return true;
-  if (Array.isArray(value)) return value.length > 0;
-  if (typeof value === 'object') {
-    return Object.values(value).some(hasValue);
+function countSiblings(
+  siblings: UIElementSchema[], data?: Record<string, ElementFormData>
+): CompletionMetrics {
+  const groups = alternativeGroups(siblings);
+  const counts = { required: 0, completed: 0 };
+  const include = (item: UIElementSchema) => {
+    const child = countElementCompletion(item, data?.[item.idShort]);
+    counts.required += child.required;
+    counts.completed += child.completed;
+  };
+  for (const item of siblings) {
+    if (!item.eitherOr || !groups.has(item.eitherOr)) include(item);
   }
-  return true;
-};
+  for (const members of groups.values()) {
+    // Resolve the group first. Only the chosen branch needs its children.
+    const { active, valid } = selection(members, data);
+    counts.required += 1;
+    if (valid) {
+      counts.completed += 1;
+      include(active[0]);
+    }
+  }
+  return counts;
+}
 
 export const countElementCompletion = (
   element: UIElementSchema,
@@ -27,33 +43,11 @@ export const countElementCompletion = (
   const required = isRequired(element.cardinality);
 
   switch (element.modelType) {
-    case 'SubmodelElementCollection': {
-      const children = element.elements ?? [];
-      return children.reduce<CompletionMetrics>(
-        (acc, child) => {
-          const childData = data?.elements?.[child.idShort];
-          const counts = countElementCompletion(child, childData);
-          acc.required += counts.required;
-          acc.completed += counts.completed;
-          return acc;
-        },
-        { required: 0, completed: 0 }
-      );
-    }
+    case 'SubmodelElementCollection':
+      return countSiblings(element.elements ?? [], data?.elements);
 
-    case 'Entity': {
-      const statements = element.statements ?? [];
-      return statements.reduce<CompletionMetrics>(
-        (acc, child) => {
-          const childData = data?.statements?.[child.idShort];
-          const counts = countElementCompletion(child, childData);
-          acc.required += counts.required;
-          acc.completed += counts.completed;
-          return acc;
-        },
-        { required: 0, completed: 0 }
-      );
-    }
+    case 'Entity':
+      return countSiblings(element.statements ?? [], data?.statements);
 
     case 'SubmodelElementList': {
       const items = data?.items ?? [];
@@ -122,14 +116,5 @@ export const computeCompletion = (
 ): CompletionMetrics => {
   if (!schema) return { required: 0, completed: 0 };
 
-  return schema.elements.reduce<CompletionMetrics>(
-    (acc, element) => {
-      const elementData = values?.elements?.[element.idShort];
-      const counts = countElementCompletion(element, elementData);
-      acc.required += counts.required;
-      acc.completed += counts.completed;
-      return acc;
-    },
-    { required: 0, completed: 0 }
-  );
+  return countSiblings(schema.elements, values?.elements);
 };

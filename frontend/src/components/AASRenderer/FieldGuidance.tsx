@@ -86,7 +86,7 @@ export const FieldGuidance: React.FC<FieldGuidanceProps> = ({
     constraints.push(`Required languages: ${schema.requiredLanguages.join(', ')}`);
   }
   if (schema.eitherOr) {
-    constraints.push(`One of the "${schema.eitherOr}" alternatives must be provided`);
+    constraints.push(`Choose exactly one alternative in "${schema.eitherOr}". Leave the others empty.`);
   }
   if (schema.defaultValue) constraints.push(`Default: ${schema.defaultValue}`);
   if (
