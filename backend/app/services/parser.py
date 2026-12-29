@@ -21,6 +21,7 @@ from app.config import get_settings
 from app.errors import APIError, ErrorCode
 from app.services.classic_declarations import capability_values, event_values
 from app.services.classic_mtp import shared_mtp
+from app.services.classic_simulation import simulation_notices
 from app.services.classic_thumbnail import reviewed_thumbnail
 from app.services.classic_uploads import source_file_issues
 from app.services.format_rules import (
@@ -279,6 +280,7 @@ class ParserService:
             aas_metadata, submodel, object_store, semantic_index, file_store
         )
         warnings.extend(source_link_notices(submodel, object_store))
+        warnings.extend(simulation_notices(submodel))
         schema["readWarnings"] = warnings
         if short_names := single_letter_ids(object_store):
             schema["singleLetterIdShorts"] = short_names
