@@ -61,6 +61,7 @@ from app.services.submodel_identity import (
 )
 from app.services.template_profiles import identify_template
 from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
+from app.utils.aas_metadata_output import zero_metadata
 from app.utils.aasx_reader import SafeAASXReader, specialize_text_list
 from app.utils.aasx_writer import ConformantAASXWriter
 from app.utils.concept_inventory import ConceptInventory
@@ -351,7 +352,7 @@ class HydratorService:
         # concept descriptions. Serialize the same complete store as JSON.
         output = BytesIO()
         try:
-            with _ExportAASXWriter(output) as writer:
+            with _ExportAASXWriter(output, metadata=zero_metadata(object_store)) as writer:
                 writer.write_all_aas_objects(
                     "/aasx/data.json" if write_json else "/aasx/data.xml",
                     object_store,
@@ -384,7 +385,7 @@ class HydratorService:
         """Serialize hydrated stores to JSON."""
         output = BytesIO()
         aas_json.write_aas_json_file(output, object_store)
-        return normalize_aas_json(output.getvalue().decode("utf-8"))
+        return normalize_aas_json(output.getvalue().decode("utf-8"), zero_metadata(object_store))
 
     def hydrate_to_json(
         self,

@@ -19,6 +19,11 @@ from typing import Any, BinaryIO
 
 from basyx.aas.adapter import aasx
 
+from app.utils.aas_metadata_output import (
+    MetadataValues,
+    retain_metadata,
+    retain_xml_metadata,
+)
 from app.utils.aas_xml_output import omit_absent_blob_values
 
 
@@ -35,17 +40,17 @@ def drop_empty_arrays(node: Any) -> Any:
     return node
 
 
-def normalize_aas_json(text: str) -> str:
+def normalize_aas_json(text: str, metadata: MetadataValues | None = None) -> str:
     """Return ``text`` without empty arrays; text that is not JSON is returned as is."""
     try:
         document = json.loads(text)
     except ValueError:
+        if metadata:
+            raise
         return text
+    if metadata:
+        retain_metadata(document, metadata)
     return json.dumps(drop_empty_arrays(document))
-
-
-def _json_bytes(data: bytes) -> bytes:
-    return normalize_aas_json(data.decode("utf-8")).encode("utf-8")
 
 
 class _ModelPart(io.BytesIO):
@@ -70,10 +75,19 @@ class _ModelPart(io.BytesIO):
 class NormalizingAASXWriter(aasx.AASXWriter):
     """Normalize the model only. JSON and XML attachments are opaque user data."""
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self, *args: Any, metadata: MetadataValues | None = None, **kwargs: Any
+    ) -> None:
         super().__init__(*args, **kwargs)
         self._model_part: str | None = None
         open_part = self.writer.open_part
+
+        def json_model(data: bytes) -> bytes:
+            return normalize_aas_json(data.decode("utf-8"), metadata).encode("utf-8")
+
+        def xml_model(data: bytes) -> bytes:
+            data = omit_absent_blob_values(data)
+            return retain_xml_metadata(data, metadata) if metadata else data
 
         def open_normalized_part(name: str, content_type: str) -> BinaryIO:
             part = open_part(name, content_type)
@@ -81,9 +95,9 @@ class NormalizingAASXWriter(aasx.AASXWriter):
                 return part
             media_type = content_type.split(";")[0].strip()
             if media_type == "application/json":
-                return _ModelPart(part, _json_bytes)
+                return _ModelPart(part, json_model)
             if media_type == "application/xml":
-                return _ModelPart(part, omit_absent_blob_values)
+                return _ModelPart(part, xml_model)
             return part
 
         self.writer.open_part = open_normalized_part
