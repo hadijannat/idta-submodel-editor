@@ -655,3 +655,79 @@ describe('Classic package files', () => {
     expect(result.current.packageFiles.files).toHaveLength(2);
   });
 });
+
+describe('late Classic downloads', () => {
+  function pendingBody(ok = true) {
+    // Exercise the real service boundary. Hold the body after the headers arrived.
+    vi.restoreAllMocks();
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const blob = vi.fn(async () => { await wait; return new Blob(['fixture']); });
+    const json = vi.fn(async () => { await wait; return { message: 'Previous draft failed' }; });
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok, status: ok ? 200 : 422, headers: new Headers({ 'Content-Type': 'application/json' }),
+      blob, json,
+    })));
+    const create = vi.fn(() => 'blob:example');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    return { release, blob, json, create, revoke, click };
+  }
+
+  it.each(['aasx', 'aasx-json-3.1', 'aasx-xml', 'json', 'json-3.1', 'pdf'] as const)(
+    'blocks a late %s body after an edit and accepts the next request',
+    async format => {
+      const io = pendingBody();
+      const { result } = renderHook(() => useDocument());
+      const save = () => {
+        if (format === 'pdf') return result.current.exportPdf();
+        if (format === 'json' || format === 'json-3.1') {
+          return result.current.exportJson(undefined, format);
+        }
+        return result.current.exportAasx(undefined, format);
+      };
+      let previous!: Promise<void>;
+      await act(async () => { previous = save(); });
+      expect(io.blob).toHaveBeenCalledOnce();
+      act(() => result.current.form.setValue('elements.Document.value', 'https://supplier.example/new'));
+      io.release();
+      await expect(previous).rejects.toThrow('The form changed');
+      expect(io.create).not.toHaveBeenCalled();
+      expect(io.click).not.toHaveBeenCalled();
+      await act(async () => { await save(); });
+      expect(io.click).toHaveBeenCalledOnce();
+      expect(io.revoke).toHaveBeenCalledWith('blob:example');
+    },
+  );
+
+  it.each(['leave', 'switch'])('blocks a late download on %s', async mode => {
+    const io = pendingBody();
+    const { result, unmount } = renderHook(() => useDocument());
+    let previous!: Promise<void>;
+    await act(async () => { previous = result.current.exportJson(); });
+    expect(io.blob).toHaveBeenCalledOnce();
+    if (mode === 'leave') unmount();
+    else act(() => result.current.activateRevision({ ...template, idShort: 'Other' }, { elements: {} }));
+    io.release();
+    await expect(previous).rejects.toThrow('The form changed');
+    expect(io.create).not.toHaveBeenCalled();
+    expect(io.click).not.toHaveBeenCalled();
+  });
+
+  it('discards late refusal details while preserving current feedback', async () => {
+    const io = pendingBody(false);
+    const { result } = renderHook(() => useDocument());
+    let previous!: Promise<void>;
+    await act(async () => { previous = result.current.exportPdf(); });
+    expect(io.json).toHaveBeenCalledOnce();
+    act(() => result.current.form.setValue('elements.Document.value', 'https://supplier.example/new'));
+    io.release();
+    await expect(previous).rejects.toThrow('The form changed');
+    await expect(result.current.exportPdf()).rejects.toThrow('Previous draft failed');
+    expect(io.create).not.toHaveBeenCalled();
+  });
+});

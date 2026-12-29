@@ -782,25 +782,34 @@ export function useSubmodelForm(
     }
   }, [schema, templateName, submission, templateStatus, templateVersion]);
 
-  // Export functions
+  // A download must still belong to this draft after the entire response arrives.
+  const guardDownload = useCallback(() => {
+    const checkedRevision = revision.current;
+    const sourceRequest = schemaRequest.current;
+    return () => {
+      if (checkedRevision !== revision.current || sourceRequest !== schemaRequest.current) {
+        throw new Error('The form changed. Review it before downloading.');
+      }
+    };
+  }, []);
+
   const handleExportAasx = useCallback(
     async (filename?: string, format: AasxExportFormat = 'aasx') => {
       if (!templateName) throw new Error('No template loaded');
-      const requestedRevision = revision.current;
+      const assertCurrent = guardDownload();
       const formData = await preparePackage(submission());
-      if (requestedRevision !== revision.current) {
-        throw new Error('The form changed. Review it before downloading.');
-      }
+      assertCurrent();
       await exportAsAasx(
         templateName,
         formData,
         filename,
         templateStatus,
         templateVersion,
-        format
+        format,
+        assertCurrent
       );
     },
-    [templateName, submission, templateStatus, templateVersion, preparePackage]
+    [templateName, submission, templateStatus, templateVersion, preparePackage, guardDownload]
   );
 
   const handleExportJson = useCallback(
@@ -813,10 +822,11 @@ export function useSubmodelForm(
         filename,
         templateStatus,
         templateVersion,
-        format
+        format,
+        guardDownload()
       );
     },
-    [templateName, submission, templateStatus, templateVersion]
+    [templateName, submission, templateStatus, templateVersion, guardDownload]
   );
 
   const handleExportPdf = useCallback(
@@ -828,23 +838,28 @@ export function useSubmodelForm(
         formData,
         filename,
         templateStatus,
-        templateVersion
+        templateVersion,
+        guardDownload()
       );
     },
-    [templateName, submission, templateStatus, templateVersion]
+    [templateName, submission, templateStatus, templateVersion, guardDownload]
   );
 
   // A result belongs to one exact revision, even if a response arrives
   // after another edit, a reset or a new template selection.
   useEffect(() => {
+    const draftRevision = revision;
     const invalidate = () => {
-      revision.current++;
+      draftRevision.current++;
       setValidationResult(null);
       setConformanceResult(null);
     };
     invalidate();
     const subscription = form.watch(invalidate);
-    return () => subscription.unsubscribe();
+    return () => {
+      subscription.unsubscribe();
+      draftRevision.current++;
+    };
   }, [form, schema, files]);
 
   const conformanceRequest = useRef(0);

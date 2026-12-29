@@ -84,7 +84,8 @@ export async function apiFetch<T>(
 async function downloadFile(
   endpoint: string,
   options: RequestInit = {},
-  filename?: string
+  filename?: string,
+  assertCurrent?: () => void
 ): Promise<void> {
   const url = `${API_BASE_URL}${endpoint}`;
 
@@ -105,10 +106,13 @@ async function downloadFile(
     }
     const message = details && typeof details === 'object' && 'message' in details
       && typeof details.message === 'string' ? details.message : undefined;
+    assertCurrent?.();
     throw new ApiError(message || `Download failed: ${response.statusText}`, response.status, details);
   }
 
   const blob = await response.blob();
+  // The form may change while the body is arriving. Check before creating a URL.
+  assertCurrent?.();
   const downloadUrl = window.URL.createObjectURL(blob);
 
   // Extract filename from Content-Disposition header if not provided
@@ -342,7 +346,8 @@ export async function exportAsAasx(
   filename?: string,
   status?: 'published' | 'deprecated',
   version?: string | null,
-  format: AasxExportFormat = 'aasx'
+  format: AasxExportFormat = 'aasx',
+  assertCurrent?: () => void
 ): Promise<void> {
   const params = new URLSearchParams({ format });
   if (status) params.set('status', status);
@@ -353,7 +358,8 @@ export async function exportAsAasx(
       method: 'POST',
       body: JSON.stringify(formData),
     },
-    filename && /\.aasx$/i.test(filename) ? filename : `${filename || templateName}.aasx`
+    filename && /\.aasx$/i.test(filename) ? filename : `${filename || templateName}.aasx`,
+    assertCurrent
   );
 }
 
@@ -366,7 +372,8 @@ export async function exportAsJson(
   filename?: string,
   status?: 'published' | 'deprecated',
   version?: string | null,
-  format: JsonExportFormat = 'json'
+  format: JsonExportFormat = 'json',
+  assertCurrent?: () => void
 ): Promise<void> {
   const params = new URLSearchParams({ format });
   if (status) params.set('status', status);
@@ -377,7 +384,8 @@ export async function exportAsJson(
       method: 'POST',
       body: JSON.stringify(formData),
     },
-    filename && /\.json$/i.test(filename) ? filename : `${filename || templateName}.json`
+    filename && /\.json$/i.test(filename) ? filename : `${filename || templateName}.json`,
+    assertCurrent
   );
 }
 
@@ -389,7 +397,8 @@ export async function exportAsPdf(
   formData: SubmodelFormData,
   filename?: string,
   status?: 'published' | 'deprecated',
-  version?: string | null
+  version?: string | null,
+  assertCurrent?: () => void
 ): Promise<void> {
   const params = new URLSearchParams({ format: 'pdf' });
   if (status) params.set('status', status);
@@ -400,7 +409,8 @@ export async function exportAsPdf(
       method: 'POST',
       body: JSON.stringify(formData),
     },
-    filename || `${templateName}.pdf`
+    filename || `${templateName}.pdf`,
+    assertCurrent
   );
 }
 
