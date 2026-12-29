@@ -43,7 +43,7 @@ from app.services.template_constraints import (
 from app.services.template_profiles import identify_template
 from app.utils.aasx_reader import SafeAASXReader
 from app.utils.exact_numbers import json_integer
-from app.utils.concept_inventory import ConceptInventory
+from app.utils.concept_inventory import ConceptInventory, required_unit_issue
 from app.utils.semantic_index import SemanticIndex
 from app.utils.semantic_resolver import (
     _resolve_concept_description,
@@ -172,6 +172,9 @@ class ParserService:
             inventory = ConceptInventory(reader.original_concepts, object_store)
             inventory.apply(object_store, concept_selections, exporting=False)
             read_warnings = [*reader.read_issues, *inventory.notices()]
+            unit_issue = required_unit_issue(object_store) if not reader.incomplete else None
+            if unit_issue:
+                read_warnings.append(unit_issue)
 
         # Find the AAS and submodel
         aas = first_shell(object_store)
@@ -180,16 +183,17 @@ class ParserService:
             raise ValueError("No Submodel found in AASX file")
 
         schema = self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
-        if reader.incomplete:
+        incomplete = reader.incomplete or bool(unit_issue)
+        if incomplete:
             schema["incompleteSource"] = True
         if reader.text_proposals:
             schema["textListProposals"] = dict(reader.text_proposals)
             schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
-        if not reader.incomplete and any(i["storedType"] for i in schema["fileIssues"]):
+        if not incomplete and any(i["storedType"] for i in schema["fileIssues"]):
             if correction := reviewed_thumbnail(object_store, file_store):
                 schema["thumbnailProposal"] = correction[1].model_dump()
                 schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
-        if not reader.incomplete and (
+        if not incomplete and (
             pair := shared_mtp(object_store, file_store, submodel, aasx_bytes)
         ):
             schema["sharedMtpFile"] = pair.proposal()

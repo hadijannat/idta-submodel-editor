@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, TypeVar
 
+from aas_core3_1.constants import IEC_61360_DATA_TYPES_WITH_UNIT
 from basyx.aas import model
 from basyx.aas.adapter.json import AASToJsonEncoder
 
@@ -114,6 +115,30 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+_MEASURE_TYPES = frozenset(kind.value for kind in IEC_61360_DATA_TYPES_WITH_UNIT)
+
+
+def required_unit_issue(store: model.DictIdentifiableStore) -> str | None:
+    """Check AASc-3a-009 on the definitions actually selected for delivery."""
+    for obj in store:
+        if not isinstance(obj, model.ConceptDescription):
+            continue
+        for spec in obj.embedded_data_specifications:
+            content = spec.data_specification_content
+            if (
+                isinstance(content, model.DataSpecificationIEC61360)
+                and content.data_type is not None
+                and content.data_type.name in _MEASURE_TYPES
+                and not (content.unit or "").strip()
+                and content.unit_id is None
+            ):
+                return (
+                    "An IEC 61360 measure or currency requires a unit or unit ID "
+                    "(AASc-3a-009). Confirm the missing unit with the publisher."
+                )
+    return None
+
+
 class ConceptInventory:
     """Hold only conflicts, repeated definitions and collisions with other objects."""
 
@@ -207,6 +232,9 @@ class ConceptInventory:
                     "A concept still shares an identifier with another object. "
                     "Assign a new instance ID or correct the source package before export."
                 )
+
+        if issue := required_unit_issue(store):
+            raise ValueError(issue)
 
 
 def selection_errors(choices: list[dict], selections: Any) -> dict[str, str]:
