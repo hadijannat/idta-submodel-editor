@@ -141,6 +141,42 @@ except AttributeError:
         value: model.SubmodelElement
 
 
+def _single_global_id(ref: model.Reference | None) -> str | None:
+    if (
+        isinstance(ref, model.ExternalReference)
+        and ref.referred_semantic_id is None
+        and len(ref.key) == 1
+        and ref.key[0].type == model.KeyTypes.GLOBAL_REFERENCE
+    ):
+        return ref.key[0].value
+    return None
+
+
+def _source_code_disagrees(
+    element: model.SubmodelElement,
+    concept: model.ConceptDescription,
+    content: model.DataSpecificationIEC61360,
+) -> bool:
+    """Compare only an exact text with a single unambiguous local value pair."""
+    if (
+        not isinstance(element, model.Property)
+        or not isinstance(element.value, str)
+        or not element.value.strip()
+        or not content.value_list
+        or _single_global_id(element.semantic_id) != concept.id
+        or len(concept.embedded_data_specifications or []) != 1
+    ):
+        return False
+    source = _single_global_id(element.value_id)
+    if not source:
+        return False
+    matches = [p for p in content.value_list if p.value == element.value]
+    if len(matches) != 1:
+        return False
+    proposed = _single_global_id(matches[0].value_id)
+    return bool(proposed and source != proposed)
+
+
 class ParserService:
     """
     Service for parsing AASX files into UI-renderable schemas.
@@ -539,6 +575,13 @@ class ParserService:
             base_schema["unit"] = qualifier_unit
 
         self._apply_text_requirements(base_schema)
+        if iec61360.get("codeDisagreement"):
+            # This is advice about the original package, never a format rule.
+            base_schema.setdefault("notes", []).append(
+                "The source property and its embedded value list use different "
+                "value identifiers for the same text. Ask the publisher which "
+                "identifier to use before handing over this data."
+            )
         return base_schema
 
     def _display_label(
@@ -594,6 +637,9 @@ class ParserService:
             value_list.sort(key=lambda pair: str(pair["value"]))
             return {
                 "valueList": value_list,
+                "codeDisagreement": _source_code_disagrees(
+                    element, concept_description, content
+                ),
                 "valueFormat": content.value_format,
                 "sourceOfDefinition": content.source_of_definition,
             }
