@@ -36,6 +36,7 @@ from basyx.aas.adapter.xml import read_aas_xml_file, xml_deserialization
 
 from app.config import get_settings
 from app.utils import concept_inventory as inventory
+from app.utils import description_lines
 from app.utils.concept_integrity import SourceConcepts
 
 logger = logging.getLogger(__name__)
@@ -419,6 +420,7 @@ class TemplateAASFromJsonDecoder(json_deserialization.AASFromJsonDecoder):
     def _amend_abstract_attributes(cls, obj, dct):
         drop_duplicate_qualifiers_in_json(dct)
         super()._amend_abstract_attributes(obj, dct)
+        description_lines.from_json(obj, dct.get("description"))
 
     @classmethod
     def _construct_entity(cls, dct, object_class=model.Entity):
@@ -508,6 +510,8 @@ class TemplateAASFromXmlDecoder(xml_deserialization.AASFromXmlDecoder):
     def _amend_abstract_attributes(cls, obj, element):
         drop_duplicate_qualifiers_in_xml(element)
         super()._amend_abstract_attributes(obj, element)
+        ns = xml_deserialization.NS_AAS
+        description_lines.from_xml(obj, element.find(ns + "description"), ns)
 
     @classmethod
     def construct_entity(cls, element, object_class=model.Entity, **kwargs):
@@ -677,7 +681,7 @@ class SafeAASXReader(aasx.AASXReader):
         self.text_proposals = Counter()
         text_token = _text_proposals.set(self.text_proposals)
         try:
-            with inventory.collect_concepts() as concepts:
+            with inventory.collect_concepts() as concepts, description_lines.collect() as notes:
                 result = super().read_into(*args, **kwargs)
             self.original_concepts = concepts
         finally:
@@ -703,7 +707,8 @@ class SafeAASXReader(aasx.AASXReader):
         notice = self._source_concepts.notice(self.original_concepts)
         if notice:
             self.read_issues.append(notice)
-        self.incomplete = bool(self._lost_elements or shortened or notice)
+        self.read_issues.extend(notes.notices())
+        self.incomplete = bool(self._lost_elements or shortened or notice or notes.blocked)
         if self.text_proposals:
             self.read_issues.append(
                 f"{self.text_proposals.total()} empty Property list(s) have no declared "
