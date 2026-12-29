@@ -450,8 +450,18 @@ class FieldComparison:
                     actual[n] if n < len(actual) else None,
                 )
         elif kind == "MultiLanguageProperty":
-            actual = {v["language"]: v["text"] for v in node.get("value") or []}
-            self.compare(path + ".value", submitted.get("value") or {}, actual)
+            # Browser forms carry empty controls for unfilled languages.
+            # Only the input can have placeholders. Inspect every output row.
+            translations = node.get("value") or []
+            actual = {v["language"]: v["text"] for v in translations}
+            if len({tag.casefold() for tag in actual}) != len(translations):
+                self.issues.append(path + ".value (repeated language)")
+            expected = {
+                tag: text
+                for tag, text in (submitted.get("value") or {}).items()
+                if text is not None and str(text).strip()
+            }
+            self.compare(path + ".value", expected, actual)
         elif kind in {
             "RelationshipElement",
             "AnnotatedRelationshipElement",
