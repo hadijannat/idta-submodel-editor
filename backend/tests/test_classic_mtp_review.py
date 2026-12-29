@@ -246,3 +246,145 @@ def test_unrelated_ambiguous_or_locked_references_never_offer_the_action(variant
     data = source(**variant)
     assert not ParserService().parse_aasx_to_ui_schema(data).get("sharedMtpFile")
     assert_held(data, submission(data))
+
+
+PART = "/aasx/mtp/package.mtp"
+CAEX = b'<CAEXFile SchemaVersion="2.15"><InstanceHierarchy Name="Test"/></CAEXFile>'
+
+
+def _transport(name="Manifest.aml", body=CAEX, *, method=8, extra=False, link=False):
+    from io import BytesIO
+    from zipfile import ZipFile, ZipInfo
+
+    out = BytesIO()
+    with ZipFile(out, "w") as archive:
+        entry = ZipInfo(name)
+        if link:
+            entry.external_attr = 0o120777 << 16
+        archive.writestr(entry, body, compress_type=method)
+        if extra:
+            archive.writestr("Notes.txt", "Separate evidence")
+    return out.getvalue()
+
+
+def _embedded(data, package):
+    from tests.test_classic_files import _file
+
+    return {**submission(data, PART), "attachments": [_file(PART, "application/mtp", package)]}
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+@pytest.mark.parametrize("method, name", [(0, "manifest.aml"), (8, "Manifest.aml")])
+def test_review_embeds_the_original_mtp_once_for_both_submodels(as_json, method, name):
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from app.services.classic_uploads import source_file_issues
+
+    data = source()
+    blob = _transport(name, method=method)
+    form = _embedded(data, blob)
+    service = HydratorService()
+    errors, _ = validate_form_data(ParserService().parse_aasx_to_ui_schema(data), form)
+    assert not errors
+    objects, files = service.hydrate_to_stores(data, submission(data, PART))
+    issue, = source_file_issues(objects, files, reviewed_mtp=True)
+    assert issue["path"] == PART and issue["referenceCount"] == 2 and "uploadBlock" not in issue
+    assert source_file_issues(objects, files)[0]["uploadBlock"] == "extension"
+
+    output = service.hydrate_submodel(data, form, write_json=as_json, verify_json=as_json)
+    doc, sdk, package = read_output(output, "aasx" if as_json else "aasx-xml")
+    assert not sdk and package and not strict_reopen(package, doc)
+    assert values(doc) == {
+        "ModuleTypePackage": (PART, "application/mtp"),
+        "ProcessEquipmentAssembly": (PART, "application/mtp"),
+    }
+    with ZipFile(BytesIO(output)) as archive:
+        assert archive.namelist().count(PART[1:]) == 1
+        assert archive.read(PART[1:]) == blob
+    assert sha256(data).hexdigest() == form["metadata"]["sharedMtpLink"]["templateSha256"]
+
+
+def test_a_model_reference_does_not_supply_a_file_or_permit_general_archives():
+    from app.services.classic_uploads import verify_media
+
+    data = source()
+    form = submission(data, PART)
+    model = json.loads(HydratorService().hydrate_to_json(data, form, verify_json=True))
+    assert set(values(model).values()) == {(PART, "application/mtp")}
+    with pytest.raises(PackageFileError, match="missing"):
+        HydratorService().hydrate_submodel(data, form)
+    with pytest.raises(PackageFileError):
+        verify_media(_transport(), ".mtp", "application/mtp")
+    unreviewed = _embedded(data, _transport())
+    del unreviewed["metadata"]["sharedMtpLink"]
+    with pytest.raises(PackageFileError):
+        HydratorService().hydrate_submodel(data, unreviewed)
+
+
+@pytest.mark.parametrize(
+    "change",
+    ["aml", "name", "extra", "type", "empty", "large", "directory", "comment", "trailing",
+     "linked", "crc", "prefix", "xml", "schema", "method", "local-name", "header",
+     "damaged-signature", "extra-volume", "disallowed-option"],
+)
+def test_embedded_mtp_requires_an_intact_bounded_single_manifest(change):
+    blob = _transport()
+    if change == "aml":
+        blob = CAEX
+    elif change == "name":
+        blob = _transport("Example.aml")
+    elif change == "extra":
+        blob = _transport(extra=True)
+    elif change == "type":
+        blob = _transport(body=b"<Drawing/>")
+    elif change == "empty":
+        blob = _transport(body=b"")
+    elif change == "large":
+        blob = _transport(body=b" " * (8 * 1024**2 + 1))
+    elif change == "directory":
+        blob = _transport("folder/Manifest.aml")
+    elif change == "comment":
+        blob = blob[:-2] + bytes([1, 0, 65])
+    elif change == "trailing":
+        blob += b"extra"
+    elif change == "linked":
+        blob = _transport(link=True)
+    elif change == "crc":
+        blob = _transport(method=0).replace(b"Test", b"Best")
+    elif change == "prefix":
+        blob = b"extra" + blob
+    elif change == "xml":
+        blob = _transport(body=b"<CAEXFile")
+    elif change == "schema":
+        blob = _transport(body=CAEX.replace(b"2.15", b"1.99"))
+    elif change == "method":
+        blob = _transport(method=12)
+    elif change == "damaged-signature":
+        blob = b"XX" + blob[2:]
+    elif change == "extra-volume":
+        start = blob.index(b"PK\x01\x02") + 34
+        blob = blob[:start] + b"\x01" + blob[start + 1:]
+    elif change == "disallowed-option":
+        blob = _transport(method=0)
+        start = blob.index(b"PK\x01\x02") + 8
+        blob = blob[:start] + b"\x02" + blob[start + 1:]
+        blob = blob[:6] + b"\x02" + blob[7:]
+    elif change == "local-name":
+        blob = blob.replace(b"Manifest.aml", b"Different.xx", 1)
+    elif change == "header":
+        blob = blob[:22] + bytes(4) + blob[26:]
+    data = source()
+    with pytest.raises(PackageFileError):
+        HydratorService().hydrate_submodel(data, _embedded(data, blob))
+
+
+@pytest.mark.parametrize("collision", ["stored", "alias", "reference"])
+def test_embedded_mtp_cannot_take_over_an_existing_part_or_reference(collision):
+    if collision == "reference":
+        other = {"idShort": "Other", "modelType": "File", "contentType": "application/mtp"}
+        data = source(extra=[{**other, "value": PART}])
+    else:
+        data = source(stored=PART[1:] if collision == "stored" else PART[1:].upper())
+    with pytest.raises(ValueError, match="MTP package path"):
+        HydratorService().hydrate_submodel(data, _embedded(data, _transport()))

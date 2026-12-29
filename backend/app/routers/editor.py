@@ -29,6 +29,7 @@ from app.schemas.form_data import (
 )
 from app.schemas.ui_schema import SubmodelUISchema
 from app.services.classic_files import PackageFileError
+from app.services.classic_mtp_package import MTP_PART
 from app.services.classic_uploads import source_file_issues
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService
@@ -458,7 +459,13 @@ async def validate_template_form_data(
                 ) from exc
             review = FileReferenceReview(
                 templateSha256=inspect_files_for,
-                issues=source_file_issues(objects, files),
+                issues=source_file_issues(
+                    objects, files,
+                    reviewed_mtp=(
+                        ((data.get("metadata") or {}).get("sharedMtpLink") or {}).get("href")
+                        == MTP_PART
+                    ),
+                ),
             )
 
         return ValidationResult(

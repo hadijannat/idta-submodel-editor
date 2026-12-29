@@ -33,6 +33,7 @@ from app.services.classic_files import (
     local_parts,
     package_references,
 )
+from app.services.classic_mtp_package import MTP_MEDIA, MTP_PART, manifest
 from app.services.submodel_elements import iterate_all_elements
 
 _TYPES = {
@@ -78,6 +79,7 @@ def source_file_issues(
     files: aasx.DictSupplementaryFileContainer,
     *,
     editable: model.Submodel | None = None,
+    reviewed_mtp: bool = False,
 ) -> list[dict]:
     """Describe inherited issues without suggesting uploads the intake would refuse."""
     issues = file_issues(objects, files)
@@ -121,6 +123,11 @@ def source_file_issues(
             issue["uploadBlock"] = "alias"
         elif len(kinds) > 1:
             issue["uploadBlock"] = "conflict"
+        elif (
+            reviewed_mtp and path == MTP_PART
+            and kinds == [MTP_MEDIA] and occurrences[path] == 2
+        ):
+            continue
         elif suffix not in _TYPES:
             issue["uploadBlock"] = "extension"
         elif kinds and kinds[0] not in _TYPES[suffix]:
@@ -201,6 +208,8 @@ def add_attachments(
     objects: model.DictObjectStore,
     files: aasx.DictSupplementaryFileContainer,
     supplied: list[dict],
+    *,
+    reviewed_mtp: bool = False,
 ) -> None:
     """Add exact referenced bytes to this request's private, disposable store."""
     if not isinstance(supplied, list) or len(supplied) > MAX_ATTACHMENTS:
@@ -241,7 +250,13 @@ def add_attachments(
             raise PackageFileError("Keep the combined attachments within 20 MiB.")
         if hashlib.sha256(data).hexdigest() != item.sha256:
             raise PackageFileError("The attachment does not match its SHA-256 digest.")
-        verify_media(data, suffix, media)
+        if reviewed_mtp and path == MTP_PART and media == MTP_MEDIA:
+            uses = [kind for name, kind in package_references(objects) if name == MTP_PART]
+            if uses != [MTP_MEDIA, MTP_MEDIA]:
+                raise PackageFileError("Check both uses of the shared MTP package.")
+            verify_media(manifest(data), ".aml", "application/xml")
+        else:
+            verify_media(data, suffix, media)
         if files.add_file(path, BytesIO(data), media) != path:
             raise PackageFileError("The embedded file name could not be preserved.")
         occupied.add(key)

@@ -36,6 +36,7 @@ from app.services.classic_files import (
 )
 from app.services.classic_json import check_json_output, check_json_package
 from app.services.classic_mtp import apply_mtp_link, pending_mtp_link
+from app.services.classic_mtp_package import MTP_PART
 from app.services.classic_thumbnail import apply_thumbnail_review
 from app.services.classic_uploads import add_attachments
 from app.services.classic_xml import XmlExportError, check_xml_output
@@ -283,7 +284,10 @@ class HydratorService:
             self._embed_concept_descriptions(object_store, submodel)
 
         if form_data.get("attachments"):
-            add_attachments(object_store, file_store, form_data["attachments"])
+            add_attachments(
+                object_store, file_store, form_data["attachments"],
+                reviewed_mtp=pending is not None and pending[1] == MTP_PART,
+            )
 
         return object_store, file_store, submodel
 
