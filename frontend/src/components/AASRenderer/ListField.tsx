@@ -58,6 +58,7 @@ export const ListField: React.FC<ListFieldProps> = ({
   const itemTemplate = schema.itemTemplate;
   const itemLabel = itemTemplate ? elementLabel(itemTemplate) : 'Item';
   const { min: minItems, max: maxItems } = getListItemBounds(schema);
+  const requiredRows = getListItemBounds(schema, fields.length > 0).min;
   const canRemove = fields.length > minItems;
   const canAdd = maxItems === undefined || fields.length < maxItems;
 
@@ -257,6 +258,11 @@ export const ListField: React.FC<ListFieldProps> = ({
 
       <FieldGuidance schema={schema} path={path} hideExample />
 
+      {fields.length < requiredRows && requiredRows > 1 && (
+        <p role="status">
+          Supply {requiredRows === maxItems ? '' : 'at least '}{requiredRows} items{minItems ? '.' : ' or clear this list.'}
+        </p>
+      )}
       <div className="aas-list-items">
         {fields.length === 0 ? (
           <div className="aas-list-empty">

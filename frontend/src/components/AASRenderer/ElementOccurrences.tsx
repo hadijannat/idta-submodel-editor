@@ -11,7 +11,7 @@
 import React, { useCallback } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
-import { getMaxItems } from '../../types/aas-elements';
+import { parseCardinality } from '../../types/aas-elements';
 import { elementLabel } from '../../utils/fieldRequirements';
 import { createDefaultItem } from './elementDefaults';
 
@@ -36,7 +36,8 @@ export const ElementOccurrences: React.FC<ElementOccurrencesProps> = ({
   });
 
   const label = elementLabel(schema);
-  const maxOccurrences = getMaxItems(schema.cardinality);
+  const { min, max: maxOccurrences } = parseCardinality(schema.cardinality);
+  const remaining = min - fields.length - 1;
   // The element itself is the first occurrence.
   const canAdd = maxOccurrences === undefined || fields.length + 1 < maxOccurrences;
 
@@ -46,6 +47,11 @@ export const ElementOccurrences: React.FC<ElementOccurrencesProps> = ({
 
   return (
     <div className="aas-occurrences" data-id-short={schema.idShort}>
+      {remaining > 0 && (
+        <p role="status">
+          Add {remaining} more {remaining === 1 ? 'entry' : 'entries'} to reach the minimum of {min}.
+        </p>
+      )}
       {fields.map((field, index) => (
         <div key={field.id} className="aas-occurrence" data-index={index}>
           <div className="aas-occurrence-header">

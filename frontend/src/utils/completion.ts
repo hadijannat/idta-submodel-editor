@@ -2,7 +2,7 @@ import type { SubmodelUISchema, UIElementSchema } from '../types/ui-schema';
 import type { ElementFormData, SubmodelFormData } from '../types/aas-elements';
 import { listDefinition } from './listItems';
 import { alternativeGroups, hasValue, selection } from './alternatives';
-import { isRequired } from '../types/aas-elements';
+import { getListItemBounds, getMinItems, isRequired } from '../types/aas-elements';
 
 export { hasValue } from './alternatives';
 
@@ -40,6 +40,20 @@ export const countElementCompletion = (
   element: UIElementSchema,
   data?: ElementFormData
 ): CompletionMetrics => {
+  const counts = countOne(element, data);
+  if (element.repeatable) {
+    const more = data?.occurrences ?? [];
+    for (const occurrence of more) {
+      const row = countOne(element, occurrence);
+      counts.required += row.required;
+      counts.completed += row.completed;
+    }
+    counts.required += Math.max(0, getMinItems(element.cardinality) - 1 - more.length);
+  }
+  return counts;
+};
+
+function countOne(element: UIElementSchema, data?: ElementFormData): CompletionMetrics {
   const required = isRequired(element.cardinality);
 
   switch (element.modelType) {
@@ -56,6 +70,8 @@ export const countElementCompletion = (
       }
 
       if (element.itemTemplate) {
+        const { min, max } = getListItemBounds(element, true);
+        const invalid = items.length < min || (max !== undefined && items.length > max);
         return items.reduce<CompletionMetrics>(
           (acc, item, index) => {
             const definition = listDefinition(element, item, index);
@@ -65,7 +81,7 @@ export const countElementCompletion = (
             acc.completed += counts.completed;
             return acc;
           },
-          { required: 0, completed: 0 }
+          { required: invalid ? 1 : 0, completed: 0 }
         );
       }
 
@@ -90,6 +106,11 @@ export const countElementCompletion = (
       return { required: 1, completed: complete ? 1 : 0 };
     }
 
+    case 'RelationshipElement':
+    case 'AnnotatedRelationshipElement':
+      if (!required) return { required: 0, completed: 0 };
+      return { required: 1, completed: hasValue(data?.first) && hasValue(data?.second) ? 1 : 0 };
+
     case 'Range': {
       if (!required) return { required: 0, completed: 0 };
       const filled = hasValue(data?.min) && hasValue(data?.max);
@@ -108,7 +129,7 @@ export const countElementCompletion = (
       return { required: 1, completed: filled ? 1 : 0 };
     }
   }
-};
+}
 
 export const computeCompletion = (
   schema: SubmodelUISchema | null,

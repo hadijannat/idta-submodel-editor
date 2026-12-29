@@ -146,7 +146,7 @@ export function getMaxItems(cardinality: string): number | undefined {
 export function getListItemBounds(schema: {
   cardinality: string;
   itemTemplate?: { cardinality: string } | null;
-}): { min: number; max?: number } {
+}, populated = false): { min: number; max?: number } {
   const list = parseCardinality(schema.cardinality);
   if (list.max === undefined || list.max > 1) {
     return list;
@@ -155,7 +155,12 @@ export function getListItemBounds(schema: {
     ? parseCardinality(schema.itemTemplate.cardinality)
     : undefined;
   const max = item?.max !== undefined && item.max > 1 ? item.max : undefined;
-  return { min: list.min, max };
+  // An optional list may be empty. Once populated, a minimum on
+  // its row definition applies to the whole set of rows.
+  const min = (list.min || populated) && item && item.min > 1
+    ? Math.max(list.min, item.min)
+    : list.min;
+  return { min, max };
 }
 
 export function parseCardinality(
@@ -180,6 +185,8 @@ export function normalizeCardinality(cardinality: string): string {
     ZeroToOne: '[0..1]',
     ZeroToMany: '[0..*]',
     OneToMany: '[1..*]',
+    TwoToMany: '[2..*]',
+    Three: '[3]',
     One: '[1]',
     Zero: '[0]',
   };

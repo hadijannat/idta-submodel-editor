@@ -19,7 +19,7 @@ import {
   type AasxExportFormat,
   type JsonExportFormat,
 } from '../services/api';
-import { getListItemBounds, isRequired } from '../types/aas-elements';
+import { getListItemBounds, isRequired, parseCardinality } from '../types/aas-elements';
 import { sourceOf } from '../utils/listItems';
 import { alternativeGroups, entered, selection } from '../utils/alternatives';
 import { inheritDraftLists } from '../utils/draftLists';
@@ -127,8 +127,13 @@ function generateZodSchema(element: UIElementSchema): z.ZodTypeAny {
   if (!element.repeatable || !(elementSchema instanceof z.ZodObject)) {
     return elementSchema;
   }
+  const { min, max } = parseCardinality(element.cardinality);
+  let more = z.array(elementSchema);
+  if (max !== undefined) more = more.max(Math.max(0, max - 1));
   return elementSchema.extend({
-    occurrences: z.array(elementSchema).optional(),
+    occurrences: min > 1
+      ? more.min(min - 1, `Provide at least ${min} entries in total.`)
+      : more.optional(),
   });
 }
 
@@ -291,6 +296,13 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
         sourceItem: z.union([z.number().int().nonnegative(), z.literal('new')]).optional(),
       })).min(minItems);
       const itemsSchema = (maxItems ? rows.max(maxItems) : rows).superRefine((items, ctx) => {
+        const filledMinimum = getListItemBounds(element, true).min;
+        if (minItems === 0 && items.length > 0 && items.length < filledMinimum) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `Provide at least ${filledMinimum} items or clear this list.`,
+          });
+        }
         const used = new Set<number>();
         items.forEach((item, index) => {
           const source = sourceOf(item, index, originals.length);
