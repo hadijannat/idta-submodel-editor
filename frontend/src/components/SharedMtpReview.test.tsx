@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 
+import { attachmentTypes, selectPart, sourceFileChoice } from '../hooks/usePackageFiles';
 import { useSubmodelForm } from '../hooks/useSubmodelForm';
 
 import { SharedMtpReview } from './SharedMtpReview';
@@ -96,5 +97,48 @@ describe('Shared MTP link', () => {
   it('does not add an unrelated action to ordinary templates', () => {
     const { container } = render(<SharedMtpReview onChange={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('Shared embedded MTP', () => {
+  afterEach(cleanup);
+  const path = '/aasx/mtp/package.mtp';
+  const contentType = 'application/mtp';
+  const review = { ...decision, href: path };
+  const issue = { path, expectedTypes: [contentType], referenceCount: 2, storedType: null };
+
+  it('only takes a package decision after the operator reviews the assembly', () => {
+    const onChange = vi.fn();
+    const props = { proposal, templateSha256, current: { ...current, value: proposal.path }, onChange };
+    const view = render(<SharedMtpReview {...props} />);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /use an embedded MTP for both/i }));
+    expect(onChange).toHaveBeenCalledWith(review);
+    view.rerender(<SharedMtpReview {...props} current={{ ...current, value: path }} stored={review} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Only AASX contains the file');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear shared package decision' }));
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    view.rerender(<SharedMtpReview {...props} current={current} stored={review} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Clear the old decision');
+  });
+
+  it('respects the server, media type, exact path and both uses of the part', () => {
+    expect(attachmentTypes).not.toContain('.mtp');
+    expect(sourceFileChoice(issue, [])).toEqual({ accept: '.mtp' });
+    expect(sourceFileChoice({ ...issue, referenceCount: 1 }, [])).toEqual({ block: 'extension' });
+    expect(sourceFileChoice({ ...issue, path: '/aasx/other.mtp' }, [])).toEqual({ block: 'extension' });
+    expect(sourceFileChoice({ ...issue, uploadBlock: 'media' }, [])).toEqual({ block: 'media' });
+    expect(sourceFileChoice({ ...issue, expectedTypes: ['text/plain'] }, [])).toEqual({ block: 'extension' });
+    expect(sourceFileChoice(issue, [path.toUpperCase()])).toEqual({ block: 'alias' });
+  });
+
+  it('only stages an MTP through the reviewed file list and rejects loose AutomationML', () => {
+    const file = new File(['sample'], 'pump.mtp');
+    const target = { path, contentType, source: true };
+    expect(selectPart(file, target, [])).toEqual({ file, ...target });
+    expect(() => selectPart(file, { ...target, source: false }, [])).toThrow();
+    expect(() => selectPart(file, { ...target, path: '/aasx/sample.mtp' }, [])).toThrow();
+    expect(() => selectPart(new File(['sample'], 'part.aml'), target, [])).toThrow();
+    expect(() => selectPart(file, target, [path])).toThrow();
   });
 });

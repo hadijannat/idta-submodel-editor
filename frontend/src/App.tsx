@@ -9,7 +9,7 @@ import { FormProvider, useWatch } from 'react-hook-form';
 import { useDraftRevisions } from './hooks/useDraftRevisions';
 import type { SpecificationNote, TemplateInfo, SubmodelUISchema } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
-import { PackageFilesContext } from './hooks/usePackageFiles';
+import { MTP_PART, PackageFilesContext } from './hooks/usePackageFiles';
 import { reviewedDefinitions } from './utils/reviewedDefinitions';
 import { ConceptReview } from './components/ConceptReview';
 import { ClassicRecovery } from './components/ClassicRecovery';
@@ -1239,9 +1239,13 @@ function App() {
               templateSha256={schema.templateSha256}
               current={watchedValues?.elements?.MTPFile}
               stored={watchedValues?.metadata?.sharedMtpLink}
-              onChange={decision => form.setValue(
-                'metadata.sharedMtpLink', decision, { shouldDirty: true }
-              )}
+              onChange={decision => {
+                if (decision?.href === MTP_PART) {
+                  form.setValue('elements.MTPFile.value', MTP_PART, { shouldDirty: true });
+                  form.setValue('elements.MTPFile.contentType', 'application/mtp', { shouldDirty: true });
+                }
+                form.setValue('metadata.sharedMtpLink', decision, { shouldDirty: true });
+              }}
             />
             {packageFiles && (
               <PackageFilesPanel

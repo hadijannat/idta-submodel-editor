@@ -8,6 +8,8 @@ import type { CheckedAttachment } from '../services/templateOpsApi';
 import { newInstanceId } from '../utils/instance-id';
 import { useFileReferenceReview, type FileSource } from './useFileReferenceReview';
 
+export const MTP_PART = '/aasx/mtp/package.mtp';
+
 const MIB = 1024 * 1024;
 const types: Record<string, string[]> = {
   png: ['image/png'],
@@ -63,6 +65,9 @@ export function sourceFileChoice(issue: FileIssue, existing: string[]):
   if (!safePath(path)) return { block: 'path' };
   if (existing.some(p => p.toLowerCase() === path.toLowerCase())) return { block: 'alias' };
   if (expectedTypes.length > 1) return { block: 'conflict' };
+  if (path === MTP_PART && issue.referenceCount === 2 && expectedTypes[0] === 'application/mtp') {
+    return { accept: '.mtp' };
+  }
   const ext = extension(path);
   const supported = allowedTypes(ext);
   if (!supported) return { block: 'extension' };
@@ -73,7 +78,12 @@ export function sourceFileChoice(issue: FileIssue, existing: string[]):
 export function selectPart(file: File, target: Target, existing: string[]): Selection {
   if (!file.size || file.size > 8 * MIB) throw new Error('Choose a non-empty file up to 8 MiB.');
   const ext = extension(file.name);
-  const supported = allowedTypes(ext);
+  const embedded = ext === 'mtp' && target.source && target.path === MTP_PART
+    && target.contentType === 'application/mtp';
+  const supported = embedded ? ['application/mtp'] : allowedTypes(ext);
+  if (!embedded && target.path === MTP_PART && target.contentType === 'application/mtp') {
+    throw new Error('Select the reviewed .mtp through Check current references.');
+  }
   if (!supported) throw new Error('Choose a PNG, JPEG, PDF, TXT, CSV, JSON, XML or AML file.');
   const contentType = target.contentType && supported.includes(target.contentType)
     ? target.contentType : supported[0];
