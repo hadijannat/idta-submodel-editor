@@ -1,6 +1,6 @@
 """Select the model shown for editing and preserve local links during export."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, MutableSet
 from typing import TypeVar
 
 from basyx.aas import model
@@ -9,7 +9,7 @@ from app.services.submodel_elements import iterate_all_elements
 from app.utils.concept_inventory import InSourceOrder
 
 _Target = TypeVar("_Target", bound=model.Referable)
-_LinkValue = model.ModelReference | set[model.ModelReference]
+_LinkValue = model.ModelReference | MutableSet[model.ModelReference]
 _LinkChange = tuple[
     model.Extension | model.SubmodelElement | model.AssetAdministrationShell,
     str,
@@ -175,10 +175,10 @@ def _local_link_changes(
         for extension in owner.extension:
             refs = extension.refers_to
             if any(_points_to(ref, old_id, root) for ref in refs):
-                updated = {
+                updated = InSourceOrder(
                     _retarget(ref, new_id) if _points_to(ref, old_id, root) else ref
                     for ref in refs
-                }
+                )
                 yield extension, "refers_to", refs, updated
 
         fields = _link_fields(owner, old_id)

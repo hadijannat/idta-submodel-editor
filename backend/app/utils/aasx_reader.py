@@ -387,6 +387,20 @@ class TemplateAASFromJsonDecoder(json_deserialization.AASFromJsonDecoder):
         return inventory.ordered_pairs(pairs, decoded)
 
     @classmethod
+    def _construct_extension(cls, dct, object_class=model.Extension, **kwargs):
+        # BaSyx builds a set from the JSON array. Use the same reference
+        # decoder in source order. Leave malformed containers to the SDK.
+        if not isinstance(dct, dict) or not isinstance(dct.get("refersTo"), list):
+            return super()._construct_extension(dct, object_class, **kwargs)
+        data = dct.copy()
+        links = data.pop("refersTo")
+        extension = super()._construct_extension(data, object_class, **kwargs)
+        extension.refers_to = inventory.InSourceOrder(
+            cls._construct_model_reference(link, model.Referable) for link in links
+        )
+        return extension
+
+    @classmethod
     def _construct_asset_administration_shell(
         cls, data, object_class=model.AssetAdministrationShell, **kwargs
     ):
@@ -468,6 +482,12 @@ class TemplateAASFromXmlDecoder(xml_deserialization.AASFromXmlDecoder):
         with inventory.collect_pairs() as pairs:
             decoded = super().construct_value_list(*args, **kwargs)
         return inventory.ordered_pairs(pairs, decoded)
+
+    @classmethod
+    def construct_extension(cls, data, object_class=model.Extension, **kwargs):
+        if object_class is model.Extension:
+            object_class = inventory.ordered_extension
+        return super().construct_extension(data, object_class, **kwargs)
 
     @classmethod
     def construct_asset_administration_shell(

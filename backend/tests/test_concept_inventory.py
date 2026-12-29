@@ -4,6 +4,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from itertools import permutations
 from zipfile import ZipFile
 
 import pytest
@@ -240,3 +241,39 @@ def test_shell_references_retain_source_order_and_the_selected_target(xml, renam
     assert [ref["keys"][0]["value"] for ref in refs] == (
         [ids[0], "urn:test:replacement", *ids[2:]] if rename else ids
     )
+
+
+def extension_links(identifier, order):
+    part = {"type": "Submodel", "value": identifier}
+    keys = {
+        "part": [part],
+        "pick": [part, {"type": "Property", "value": "Pick"}],
+        "concept": [{"type": "ConceptDescription", "value": "urn:test:concept"}],
+    }
+    return {
+        "name": "context",
+        "refersTo": [{"type": "ModelReference", "keys": keys[k]} for k in order],
+    }
+
+
+@pytest.mark.parametrize("xml", [True, False])
+@pytest.mark.parametrize("order", list(permutations(("part", "pick", "concept"))))
+def test_extension_links_keep_source_order_across_read_and_rename(xml, order):
+    cd = definition("Original")
+    cd["extensions"] = [extension_links("urn:test:part", order)]
+    raw = package(cd, xml=xml)
+    assert not ParserService().parse_aasx_to_ui_schema(raw).get("incompleteSource")
+    form = {"metadata": {"submodelId": "urn:test:delivery"}}
+    result = json.loads(HydratorService().hydrate_to_json(raw, form))
+    expected = extension_links("urn:test:delivery", order)
+    assert result["conceptDescriptions"] == [dict(cd, extensions=[expected])]
+
+
+@pytest.mark.parametrize("xml", [True, False])
+def test_collapsed_extension_links_still_block_export(xml):
+    cd = definition("Original")
+    cd["extensions"] = [extension_links("urn:test:part", ("pick", "part", "pick"))]
+    raw = package(cd, xml=xml)
+    assert ParserService().parse_aasx_to_ui_schema(raw)["incompleteSource"]
+    with pytest.raises(ValueError, match="concept description"):
+        HydratorService().hydrate_to_json(raw, {})
