@@ -10,6 +10,10 @@ from basyx.aas import model
 
 from app.services.submodel_elements import iterate_all_elements
 
+PRIMARY_SEMANTIC_REQUIRED = (
+    "Keep the main semantic ID while supplemental semantic IDs are present (AASd-118)."
+)
+
 
 def reference_targets(**references: model.Reference | None) -> dict[str, Any]:
     """The prefix and key types come from the template, never a submitted form."""

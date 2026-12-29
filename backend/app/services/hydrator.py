@@ -52,6 +52,7 @@ from app.services.occurrences import (
 )
 from app.services.parser import ParserService
 from app.services.pcf.activity_list import ensure_activity_list_in_submodel
+from app.services.reference_fields import PRIMARY_SEMANTIC_REQUIRED
 from app.services.submodel_elements import iterate_all_elements
 from app.services.submodel_identity import (
     check_list_targets,
@@ -676,11 +677,10 @@ class HydratorService:
         if "semanticId" in value_data:
             semantic_id = normalize(value_data.get("semanticId"))
             if semantic_id is None:
-                # AASd-118: Can't remove semantic_id if supplemental_semantic_id exists
-                supplemental = getattr(element, "supplemental_semantic_id", None)
-                if not supplemental and element.semantic_id is not None:
+                if getattr(element, "supplemental_semantic_id", None):
+                    raise ValueError(PRIMARY_SEMANTIC_REQUIRED)
+                if element.semantic_id is not None:
                     element.semantic_id = None
-                # else: keep existing semantic_id to maintain validity
             else:
                 updated = self._build_reference(semantic_id, element.semantic_id)
                 if updated != element.semantic_id:

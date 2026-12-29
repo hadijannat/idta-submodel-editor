@@ -26,7 +26,7 @@ from app.services.occurrences import (
     is_repeatable,
     max_occurrences,
 )
-from app.services.reference_fields import reference_issue
+from app.services.reference_fields import PRIMARY_SEMANTIC_REQUIRED, reference_issue
 from app.services.template_constraints import (
     list_item_bounds,
     normalize_cardinality,
@@ -356,6 +356,19 @@ def _validate_element(
 
     if form_elem is None:
         return
+
+    if (
+        schema_elem.get("supplementalSemanticIds")
+        and "semanticId" in form_elem
+        and _is_blank_value(form_elem["semanticId"])
+    ):
+        errors.append(
+            ValidationError(
+                field=f"{elem_path}.semanticId",
+                message=PRIMARY_SEMANTIC_REQUIRED,
+                code="required_semantic_id",
+            )
+        )
 
     model_type = schema_elem.get("modelType")
     try:
