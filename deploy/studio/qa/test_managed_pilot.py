@@ -264,3 +264,95 @@ class ManagedPilotTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 combined_verdict(dict(record, **changes), base, check)
+
+
+class ManagedBrowserFailureTest(unittest.TestCase):
+    def failure(self, message):
+        with (
+            patch("managed_pilot.lab_config", return_value={}),
+            patch("managed_pilot.subprocess.run") as process,
+        ):
+            process.return_value.returncode = 1
+            process.return_value.stderr = message
+            with self.assertRaises(RuntimeError) as failure:
+                pilot.run_browser(None, [])
+            process.assert_called_once()
+            self.assertEqual(process.call_args.kwargs["timeout"], 360)
+            self.assertTrue(process.call_args.kwargs["capture_output"])
+            return str(failure.exception)
+
+    def test_denied_sign_in_before_any_case(self):
+        message = (
+            "Checking pilot denied page\n"
+            "Checking pilot denied sign-in\n"
+            "Sign-in step discovery GET reset\n"
+            "https://example.invalid/callback?code=private\n"
+        )
+        self.assertEqual(
+            self.failure(message),
+            "Checking pilot denied sign-in failed. Sign-in step discovery GET reset.",
+        )
+
+    def test_issuer_sign_in_before_the_first_synthetic_order(self):
+        for step in ("popup closed", "authentication POST timeout", "session 503"):
+            with self.subTest(step=step):
+                self.assertEqual(
+                    self.failure("Checking pilot issuer login\nSign-in step " + step),
+                    "Checking pilot issuer login failed. Sign-in step " + step + ".",
+                )
+
+    def test_sign_in_step_after_a_known_case(self):
+        self.assertEqual(
+            self.failure(
+                "Checking P12 inspect in fresh buyer profile\n"
+                "Sign-in step authorization refused\n"
+            ),
+            "Checking P12 inspect in fresh buyer profile failed."
+            " Sign-in step authorization refused.",
+        )
+
+    def test_progress_discards_earlier_sign_in_context(self):
+        self.assertEqual(
+            self.failure(
+                "Sign-in step authentication POST timeout\n"
+                "Checking P01 issue synthetic order through API\n"
+            ),
+            "Checking P01 issue synthetic order through API failed.",
+        )
+
+    def test_changed_url_or_fabricated_marker_never_passes_through(self):
+        for message in (
+            "Sign-in step authentication POST timeout private",
+            "Sign-in step popup closed?code=private",
+            "Sign-in step session 000",
+            "Checking P04 private details",
+            "Checking P00 prepare buyer agreement",
+            "Checking P13 prepare buyer agreement",
+            "Checking pilot denied sign-in private",
+            "Dialog check private",
+            "Error: https://example.invalid/callback?code=private",
+            "Sign-in step discovery GET reset\tprivate",
+            "",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(self.failure(message), "Browser setup failed.")
+
+    def test_dialog_progress_drops_untrusted_text_and_stale_step(self):
+        self.assertEqual(
+            self.failure(
+                "Checking P05 prepare buyer agreement\n"
+                "Sign-in step session 403\n"
+                "Dialog check P05-en-issuer-select-1440-overflow-0-private-label\n"
+            ),
+            "Dialog check P05-en-issuer-select-1440-overflow-0 failed.",
+        )
+        self.assertEqual(
+            self.failure("Dialog check P08-de-changed-result-320-overflow-12-"),
+            "Dialog check P08-de-changed-result-320-overflow-12 failed.",
+        )
+
+    def test_non_browser_failure_does_not_invent_a_sign_in(self):
+        self.assertEqual(
+            self.failure("Checking pilot denied response\nAssertionError: private"),
+            "Checking pilot denied response failed.",
+        )
