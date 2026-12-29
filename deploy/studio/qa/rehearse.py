@@ -119,13 +119,10 @@ _STEPS = {
 }
 
 
-def browser_failure(errors: str) -> str:
-    """Keep predefined stages and script line numbers, never browser messages."""
-    step, sign_in, line_number = "Browser start", "", ""
-    for line in errors.splitlines():
-        if line.startswith("Checking ") and line[9:] in _STEPS:
-            step, sign_in = line, ""
-        if re.fullmatch(
+def is_sign_in_step(line: str) -> bool:
+    """Accept only the fixed labels and statuses emitted by the browser lab."""
+    return (
+        re.fullmatch(
             r"Sign-in step (?:start|submit|(?:authorization|authentication) (?:pending|failed)|"
             r"authorization (?:aborted|closed|reset|refused|dns|tls|protocol|timeout|"
             r"empty-response|network-changed|unreachable|blocked|request-failed|navigation-failed)|"
@@ -135,7 +132,18 @@ def browser_failure(errors: str) -> str:
             r"(?:discovery|authorization|authentication|"
             r"callback|exchange|session) [1-5][0-9]{2})",
             line,
-        ):
+        )
+        is not None
+    )
+
+
+def browser_failure(errors: str) -> str:
+    """Keep predefined stages and script line numbers, never browser messages."""
+    step, sign_in, line_number = "Browser start", "", ""
+    for line in errors.splitlines():
+        if line.startswith("Checking ") and line[9:] in _STEPS:
+            step, sign_in = line, ""
+        if is_sign_in_step(line):
             sign_in = " " + line + "."
         if not line_number:
             found = re.fullmatch(

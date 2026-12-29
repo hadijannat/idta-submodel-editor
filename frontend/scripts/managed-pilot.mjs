@@ -128,7 +128,9 @@ async function createAgreement(c) {
 }
 
 async function issue() {
+  process.stderr.write('Checking pilot issuer login\n');
   const { page, token } = await login('issue');
+  process.stderr.write('Checking pilot issuer ready\n');
   const orders = new Map();
   for (const c of cfg.cases) {
     const original = Buffer.from(c.original, 'base64');
@@ -322,8 +324,12 @@ async function inspect(c, original, archive, product, altered = false) {
 }
 
 try {
+  process.stderr.write('Checking pilot denied page\n');
   const denied = await fresh();
-  assert.equal((await enterAs(denied, 'denied')).reply.status(), 403);
+  process.stderr.write('Checking pilot denied sign-in\n');
+  const deniedResult = await enterAs(denied, 'denied');
+  process.stderr.write('Checking pilot denied response\n');
+  assert.equal(deniedResult.reply.status(), 403);
   await denied.context().close();
   const orders = await issue();
   const issuedTerms = [];

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from database_lab import POSTGRES, DatabaseLab
 from lab import KEYCLOAK
-from rehearse import AXE, FRONTEND, ROOT, audit, image_id, lab_config
+from rehearse import AXE, FRONTEND, ROOT, audit, image_id, is_sign_in_step, lab_config
 
 
 def digest(data):
@@ -86,6 +86,40 @@ def cases():
     return inputs, contracts
 
 
+_SETUP = {
+    "Checking pilot denied page",
+    "Checking pilot denied sign-in",
+    "Checking pilot denied response",
+    "Checking pilot issuer login",
+    "Checking pilot issuer ready",
+}
+_CASE_STEP = re.compile(
+    r"Checking P(?:0[1-9]|1[0-2]) (?:prepare buyer agreement|issue synthetic order through API|"
+    r"restore draft|edit required business field|review original draft|review explicit order flags|"
+    r"download delivery and receipt|inspect in fresh buyer profile|block changed product unit|"
+    r"verify separate agreement)"
+)
+_DIALOG = re.compile(
+    r"(Dialog check P(?:0[1-9]|1[0-2])-(?:en|de)-"
+    r"(?:issuer-(?:select|entered|invalid|review|download)|(?:original|changed)-(?:select|selected|result))"
+    r"-(?:320|1440)-overflow-[0-9]{1,6})-[A-Za-z0-9-]*"
+)
+
+
+def _browser_failure(errors: str) -> str:
+    """Keep the last known stage and only a recognised sign-in detail."""
+    stage, sign_in = "Browser setup", ""
+    for line in errors.splitlines():
+        if line in _SETUP or _CASE_STEP.fullmatch(line):
+            stage, sign_in = line, ""
+        elif dialog := _DIALOG.fullmatch(line):
+            # The suffix contains arbitrary audit output.
+            stage, sign_in = dialog[1], ""
+        elif is_sign_in_step(line):
+            sign_in = " " + line + "."
+    return stage + " failed." + sign_in
+
+
 def run_browser(lab, inputs):
     p = subprocess.run(
         ["node", str(FRONTEND / "scripts/managed-pilot.mjs")],
@@ -97,15 +131,8 @@ def run_browser(lab, inputs):
         timeout=360,
     )
     if p.returncode:
-        # Never pass OAuth callback URLs or browser diagnostics into CI logs.
-        safe = [
-            x
-            for x in p.stderr.splitlines()
-            if re.fullmatch(
-                r"Checking P[0-9]{2} [A-Za-z ]+|Dialog check [0-9A-Za-z-]+", x
-            )
-        ]
-        raise RuntimeError((safe[-1] if safe else "Browser setup") + " failed.")
+        # Never pass OAuth callback URLs or unfiltered diagnostics to CI.
+        raise RuntimeError(_browser_failure(p.stderr))
     result = json.loads(p.stdout)
     if result["orders"] != 6 or len(result["deliveries"]) != 12:
         raise ValueError("The browser run omitted an order or delivery.")
