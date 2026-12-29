@@ -18,7 +18,9 @@ export default function ValueIdReview({ path, schema, value, label }: Props) {
   const semantic = useWatch({ control, name: `${path}.semanticId` });
   const current = submitted === undefined ? schema.valueId : submitted;
   const originalConcept = semantic === undefined || semantic === schema.semanticId;
-  const proposed = originalConcept
+  const restore = schema.sourceValueIdConflict && originalConcept && value === schema.value
+    ? schema.valueId : undefined;
+  const proposed = originalConcept && !schema.sourceValueIdConflict
     ? schema.valueIdPairs?.find(pair => pair.value === value)?.valueId
     : undefined;
   const status = useRef<HTMLParagraphElement>(null);
@@ -38,6 +40,13 @@ export default function ValueIdReview({ path, schema, value, label }: Props) {
       <p role="status" tabIndex={-1} ref={status}>
         {!current ? (
           <>No value ID will be included for {label}.</>
+        ) : schema.sourceValueIdConflict ? (
+          current === schema.valueId ? (
+            <>The source disagrees about this value ID. Remove the old ID <code>{current}</code>
+              {' '}to keep the changed value, or return to the original text.</>
+          ) : (
+            <>Confirm the replacement value ID <code>{current}</code> with the publisher.</>
+          )
         ) : current === proposed ? (
           <>Value ID for {label} <code>{current}</code></>
         ) : (
@@ -45,6 +54,11 @@ export default function ValueIdReview({ path, schema, value, label }: Props) {
             not match the edited value in the original dictionary.</>
         )}
       </p>
+      {!schema.readOnly && restore && !current && (
+        <button type="button" className="aas-link-button" onClick={() => choose(restore)}>
+          Restore source value ID <code>{restore}</code>
+        </button>
+      )}
       {!schema.readOnly && proposed && proposed !== current && (
         <button type="button" className="aas-link-button" onClick={() => choose(proposed)}>
           Use template value ID <code>{proposed}</code>

@@ -104,6 +104,44 @@ describe('value ID review', () => {
     expect(within(review).queryByRole('button')).toBeNull();
   });
 
+  const disputed = { ...schema, sourceValueIdConflict: true, valueIdPairs: null };
+
+  it('asks for an explicit choice after editing a disputed code', () => {
+    const form = show('one', 'urn:one', 'urn:events', disputed);
+    expect(screen.queryByRole('group')).toBeNull();
+    form.edit('two');
+    expect(screen.getByRole('status')).toHaveTextContent('source disagrees');
+    expect(screen.queryByRole('button', { name: /Use template/ })).toBeNull();
+    expect(form.current().valueId).toBe('urn:one');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove value ID' }));
+    expect(form.field).toHaveFocus();
+    expect(form.current().valueId).toBeNull();
+    expect(screen.queryByRole('button', { name: /Restore source/ })).toBeNull();
+    form.edit('one');
+    expect(form.current().valueId).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Restore source value ID/ }));
+    expect(form.current().valueId).toBe('urn:one');
+    expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  it('does not choose a dictionary value when the source disagrees', () => {
+    show('two', 'urn:one', 'urn:events', { ...schema, sourceValueIdConflict: true });
+    expect(screen.queryByRole('button', { name: /Use template/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove value ID' })).toBeEnabled();
+  });
+
+  it('marks a manually replaced disputed identifier for review', () => {
+    const form = show('two', 'urn:new', 'urn:events', disputed);
+    expect(screen.getByRole('status')).toHaveTextContent('Confirm the replacement');
+    expect(form.current().valueId).toBe('urn:new');
+  });
+
+  it('cannot restore a disputed identifier under another concept', () => {
+    show('one', null, 'urn:other', disputed);
+    expect(screen.getByRole('status')).toHaveTextContent('No value ID');
+    expect(screen.queryByRole('button', { name: /Restore source/ })).toBeNull();
+  });
+
   it('leaves other fields unaffected', () => {
     show('two', 'urn:one', 'urn:events', { ...schema, valueIdPairs: null });
     expect(screen.queryByRole('group')).toBeNull();

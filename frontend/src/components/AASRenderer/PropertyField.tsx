@@ -254,7 +254,7 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
         }}
       />
 
-      {Boolean(schema.valueIdPairs?.length) && (
+      {(schema.sourceValueIdConflict || Boolean(schema.valueIdPairs?.length)) && (
         <ValueIdReview path={basePath} schema={schema} value={currentValue} label={label} />
       )}
       <FieldGuidance schema={schema} path={basePath} hideExample={holdsExample} />
