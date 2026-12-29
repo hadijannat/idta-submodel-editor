@@ -344,6 +344,31 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
       );
     }
 
+    case 'Capability':
+      return withSemanticFields(
+        z.object({
+          capability: z.strictObject({
+            displayName: z.record(z.string(), z.string()).optional(),
+            description: z.record(z.string(), z.string()).optional(),
+          }).optional(),
+          value: z.literal('').nullish(),
+        })
+      );
+
+    case 'BasicEventElement':
+      return withSemanticFields(
+        z.object({
+          event: z.strictObject({
+            direction: z.enum(['input', 'output']).optional(),
+            state: z.enum(['on', 'off']).optional(),
+            messageTopic: z.string().optional(),
+            minInterval: z.string().optional(),
+            maxInterval: z.string().optional(),
+          }).optional(),
+          value: z.literal('').nullish(),
+        })
+      );
+
     default:
       return withSemanticFields(z.object({ value: z.any().optional() }));
   }
@@ -480,6 +505,10 @@ function generateElementDefaults(element: UIElementSchema): ElementFormData {
           generateElementDefaults(annotation)
         ),
       });
+
+    case 'Capability':
+    case 'BasicEventElement':
+      return withSemanticDefaults({});
 
     default:
       return withSemanticDefaults({ value: element.value ?? '' });

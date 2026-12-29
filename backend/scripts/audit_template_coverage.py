@@ -47,13 +47,13 @@ EDITABLE_MODEL_TYPES = {
     "Entity",
     "RelationshipElement",
     "AnnotatedRelationshipElement",
+    "Capability",
+    "BasicEventElement",
 }
 
 READ_ONLY_MODEL_TYPES = {
     "SubmodelElement",
     "Operation",
-    "Capability",
-    "BasicEventElement",
 }
 
 KNOWN_MODEL_TYPES = EDITABLE_MODEL_TYPES | READ_ONLY_MODEL_TYPES
@@ -96,7 +96,7 @@ TYPE_REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
     "RelationshipElement": ("first", "second"),
     "AnnotatedRelationshipElement": ("first", "second", "annotations"),
     "Operation": ("inputVariables", "outputVariables", "inoutputVariables"),
-    "Capability": (),
+    "Capability": ("capabilityMetadata",),
     "BasicEventElement": (
         "observed",
         "direction",

@@ -453,7 +453,9 @@ def test_merge_results_aggregates_pipeline_failures_and_preservation():
 def test_renderer_classification():
     assert classify_renderer("Property") == "editable"
     assert classify_renderer("SubmodelElement") == "readOnly"
-    assert classify_renderer("BasicEventElement") == "readOnly"
+    assert classify_renderer("BasicEventElement") == "editable"
+    assert classify_renderer("Capability") == "editable"
+    assert classify_renderer("Operation") == "readOnly"
     assert classify_renderer("FutureElement") == "unknown"
 
 

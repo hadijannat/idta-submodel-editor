@@ -18,6 +18,7 @@ import BlobField from './BlobField';
 import RangeField from './RangeField';
 import ReferenceField from './ReferenceField';
 import ElementOccurrences from './ElementOccurrences';
+import DeclarationField from './DeclarationField';
 
 interface AASRendererProps {
   /** Element schema to render */
@@ -241,10 +242,12 @@ export const AASRenderer: React.FC<AASRendererProps> = ({
           </div>
         );
 
-      case 'SubmodelElement':
-      case 'Operation':
       case 'Capability':
       case 'BasicEventElement':
+        return <DeclarationField path={path} schema={schema} label={getLabel()} />;
+
+      case 'SubmodelElement':
+      case 'Operation':
         return (
           <div className="aas-element aas-readonly" style={{ marginLeft: depth * 16 }}>
             <label className="aas-label">{getLabel()}</label>

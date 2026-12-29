@@ -187,7 +187,11 @@ export interface UIElementSchema {
   outputVariables?: UIElementSchema[];
   inoutputVariables?: UIElementSchema[];
 
+  // Translations owned by this capability, without dictionary fallback text.
+  capabilityMetadata?: Partial<Record<'displayName' | 'description', Record<string, string>>> | null;
+
   // Event-specific
+  eventReferencePaths?: Partial<Record<'observed' | 'messageBroker', string[]>> | null;
   observed?: string | null;
   direction?: string;
   state?: string;

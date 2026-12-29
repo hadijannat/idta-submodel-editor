@@ -38,6 +38,28 @@ describe('completion helpers', () => {
     expect(hasValue(['x'])).toBe(true);
   });
 
+  it('counts a declared capability without inventing a scalar value', () => {
+    const schema = baseSchema([baseElement({ modelType: 'Capability' })]);
+    expect(computeCompletion(schema, { elements: {} })).toEqual({ required: 1, completed: 0 });
+    expect(computeCompletion(schema, { elements: { base: {} } })).toEqual({
+      required: 1, completed: 1,
+    });
+  });
+
+  it('checks required event attributes and keeps an incompatible interval incomplete', () => {
+    const event = baseElement({
+      modelType: 'BasicEventElement', observed: 'Meter', direction: 'output', state: 'on',
+      maxInterval: 'PT1M',
+    });
+    const check = (patch: Record<string, string>, shape = event) =>
+      computeCompletion(baseSchema([shape]), { elements: { base: { event: patch } } });
+    expect(check({})).toEqual({ required: 1, completed: 1 });
+    expect(check({ direction: 'input' }).completed).toBe(0);
+    expect(check({ direction: 'input', maxInterval: '' }).completed).toBe(1);
+    expect(check({}, { ...event, observed: null }).completed).toBe(0);
+    expect(check({}, { ...event, cardinality: '[0..1]' })).toEqual({ required: 0, completed: 0 });
+  });
+
   it('counts required completion for simple properties', () => {
     const schema = baseSchema([
       baseElement({ idShort: 'required', cardinality: '[1]' }),

@@ -13,6 +13,10 @@ export interface ElementFormData {
   semanticId?: string | null;
   valueId?: string | null;
 
+  // Sparse declarations. An empty string explicitly clears an optional value.
+  capability?: Partial<Record<'displayName' | 'description', Record<string, string>>>;
+  event?: Partial<Record<'direction' | 'state' | 'messageTopic' | 'minInterval' | 'maxInterval', string>>;
+
   // For SubmodelElementCollection
   elements?: Record<string, ElementFormData>;
 

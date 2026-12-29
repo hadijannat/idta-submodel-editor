@@ -78,6 +78,24 @@ export const countElementCompletion = (
       return required ? { required: 1, completed: 1 } : { required: 0, completed: 0 };
     }
 
+    case 'Capability':
+      // The declaration itself is the required element. It has no scalar value.
+      if (!required) return { required: 0, completed: 0 };
+      return { required: 1, completed: data ? 1 : 0 };
+
+    case 'BasicEventElement': {
+      if (!required) return { required: 0, completed: 0 };
+      const direction = data?.event?.direction ?? element.direction;
+      const state = data?.event?.state ?? element.state;
+      const maximum = data?.event?.maxInterval ?? element.maxInterval;
+      const complete =
+        data &&
+        hasValue(element.observed) &&
+        (state === 'on' || state === 'off') &&
+        (direction === 'output' || (direction === 'input' && !maximum));
+      return { required: 1, completed: complete ? 1 : 0 };
+    }
+
     case 'Range': {
       if (!required) return { required: 0, completed: 0 };
       const filled = hasValue(data?.min) && hasValue(data?.max);

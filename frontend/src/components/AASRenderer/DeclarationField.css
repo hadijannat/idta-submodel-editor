@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+.aas-declaration {
+  --color-text-light: #475b73;
+  --color-text-muted: #52657b;
+  --color-danger: #ad2d2d;
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-alt);
+  overflow-wrap: anywhere;
+}
+
+.aas-declaration legend {
+  /* Allow the identifier to wrap below the label when a fieldset narrows. */
+  display: inline-grid;
+  max-width: 100%;
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 0 var(--spacing-xs);
+}
+
+.aas-declaration label {
+  display: grid;
+  gap: var(--spacing-xs);
+  min-inline-size: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  align-content: start;
+}
+
+.aas-declaration :is(.aas-input, .aas-help-text) {
+  min-inline-size: 0;
+  font-weight: 400;
+  margin: 0;
+}
+
+.aas-declaration .aas-input {
+  border-color: #74859b;
+  color: var(--color-text);
+  background: var(--color-bg-alt);
+}
+
+.aas-declaration .aas-input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.aas-declaration .aas-input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.aas-declaration .aas-id-short {
+  justify-self: start;
+  margin: 0;
+  white-space: normal;
+}
+
+.aas-declaration textarea {
+  resize: vertical;
+}
+
+.aas-declaration :disabled {
+  color: var(--color-text-light);
+  background: var(--color-bg);
+}
+
+.aas-declaration-grid,
+.aas-declaration-references {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--spacing-md);
+}
+
+.aas-declaration-references {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-xs);
+  font-size: 0.8125rem;
+  background: var(--color-bg);
+  padding: var(--spacing-sm) var(--spacing-md);
+  border-radius: var(--radius-sm);
+  margin: 0;
+}
+
+.aas-declaration-references dt {
+  font-weight: 600;
+}
+
+.aas-declaration-references dd {
+  margin: 0 0 var(--spacing-xs);
+  font-family: var(--font-mono, monospace);
+}
+
+.aas-declaration-language {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.aas-declaration-language label {
+  flex: 0 1 11rem;
+}
