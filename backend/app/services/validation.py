@@ -16,6 +16,7 @@ from typing import Any
 from app.schemas.form_data import ValidationError
 from app.services.classic_declarations import declaration_changes
 from app.services.classic_mtp import reviewed_link
+from app.services.draft_lists import retained_rows
 from app.services.format_rules import check_format
 from app.services.instance_identity import form_identity_errors
 from app.services.list_items import check_item_shape, list_sources
@@ -119,9 +120,11 @@ def validate_form_data(
 
     # The limits read for this call are kept until it returns, see ``_limit``.
     with limits_kept():
+        definitions = schema.get("elements") or []
+        values = form_data.get("elements") or {}
         _validate_elements(
-            schema.get("elements", []),
-            form_data.get("elements", {}),
+            definitions,
+            retained_rows(definitions, values) if isinstance(values, dict) else {},
             errors,
             warnings,
             "",
