@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Keep one SMT/EitherOr alternative per sibling group when making an instance."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+
+from basyx.aas import model
+from basyx.aas.adapter import json as aas_json
+
+from app.services.submodel_elements import iterate_all_elements
+from app.services.template_constraints import normalize_cardinality, qualifier_family
+
+
+def _groups(submodel: model.Submodel) -> Iterator[list[model.SubmodelElement]]:
+    groups: dict[tuple[int, str], list[model.SubmodelElement]] = {}
+    for item in iterate_all_elements(submodel.submodel_element):
+        if isinstance(item.parent, model.SubmodelElementList):
+            # Rows of a list are repetitions. The children inside each row
+            # form their own sibling groups.
+            continue
+        for qualifier in item.qualifier:
+            if qualifier.value and qualifier_family(qualifier.type) == "eitheror":
+                group = str(qualifier.value).strip()
+                if group:
+                    groups.setdefault((id(item.parent), group), []).append(item)
+                break
+    for members in groups.values():
+        if len(members) > 1:
+            yield members
+
+
+def _metadata(branch: model.SubmodelElement) -> tuple:
+    """A form may edit an identifier or a media type without setting a value."""
+    return tuple(
+        (
+            type(item), item.id_short, item.semantic_id,
+            getattr(item, "semantic_id_list_element", None),
+            getattr(item, "value_id", None), getattr(item, "content_type", None),
+        )
+        for item in iterate_all_elements([branch])
+    )
+
+
+def original_choices(submodel: model.Submodel) -> dict[int, tuple]:
+    """Record the source before applying any edits, including sparse list edits."""
+    return {id(item): _metadata(item) for group in _groups(submodel) for item in group}
+
+
+def _placeholder(item: model.SubmodelElement) -> bool:
+    if isinstance(item, model.SubmodelElementCollection):
+        return all(_placeholder(child) for child in item.value)
+    if isinstance(item, model.SubmodelElementList):
+        return not item.value
+    if isinstance(item, model.Range):
+        return item.min is None and item.max is None
+    if isinstance(item, (model.Property, model.MultiLanguageProperty)):
+        return item.value in (None, "") and item.value_id is None
+    if isinstance(item, (model.File, model.ReferenceElement)):
+        return item.value in (None, "")
+    if isinstance(item, model.Blob):
+        return item.value is None
+    # Declarations, links and other less familiar structures can carry
+    # information without a scalar value. Never silently discard them.
+    return False
+
+
+def _model_links(value: object) -> Iterator[tuple[str, ...]]:
+    if isinstance(value, dict):
+        if value.get("type") == "ModelReference" and value.get("keys"):
+            yield tuple(key["value"] for key in value["keys"])
+        for child in value.values():
+            yield from _model_links(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _model_links(child)
+
+
+def _optional_holder(owner: object, size: int) -> bool:
+    """An omitted optional collection containing only blank alternatives."""
+    if not isinstance(owner, model.SubmodelElementCollection) or len(owner.value) != size:
+        return False
+    if isinstance(owner.parent, model.SubmodelElementList):
+        return False
+    return any(
+        qualifier_family(q.type) in ("cardinality", "multiplicity")
+        and (normalize_cardinality(q.value) or "").startswith("[0..")
+        for q in owner.qualifier
+    )
+
+
+def select_instance_choices(
+    store: model.DictIdentifiableStore[model.Identifiable],
+    submodel: model.Submodel,
+    original: dict[int, tuple],
+) -> None:
+    """Check all choices and inbound model links before removing any placeholders."""
+    if not original:
+        return
+    remove = []
+    for group in _groups(submodel):
+        selected = [member for member in group if not _placeholder(member)]
+        holder = group[0].parent
+        if not selected and _optional_holder(holder, len(group)):
+            remove.append(holder)
+        elif len(selected) != 1:
+            raise ValueError(
+                "Keep exactly one SMT/EitherOr alternative. Review any values already "
+                "in the source and clear the other alternatives explicitly."
+            )
+        else:
+            remove.extend(member for member in group if member is not selected[0])
+        for member in group:
+            if member in selected:
+                continue
+            before = original.get(id(member))
+            current = _metadata(member)
+            # New rows are copies of the original item and have new object IDs.
+            if (before != current if before is not None else current not in original.values()):
+                raise ValueError("An unselected alternative contains an edit. Review its metadata.")
+
+    if not remove:
+        return
+
+    # Inspect the complete environment, including sibling submodels, extensions,
+    # annotations and references to descendants of an unselected collection.
+    paths = {
+        tuple(key.value for key in model.ModelReference.from_referable(item).key)
+        for item in remove
+    }
+    environment = json.loads(aas_json.object_store_to_json(store), parse_int=str, parse_float=str)
+    for link in _model_links(environment):
+        if any(link[:end] in paths for end in range(2, len(link) + 1)):
+            raise ValueError("An existing model link targets an unselected alternative.")
+
+    for member in remove:
+        owner = member.parent
+        if isinstance(owner, model.Submodel):
+            owner.submodel_element.remove(member)
+        elif isinstance(owner, model.SubmodelElementCollection):
+            owner.value.remove(member)
+        elif isinstance(owner, model.Entity):
+            owner.statement.remove(member)
+        else:
+            raise ValueError("Review SMT/EitherOr alternatives in this container before export.")

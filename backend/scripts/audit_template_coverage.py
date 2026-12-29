@@ -651,22 +651,21 @@ def _sample_at_limit(limit: Decimal, sample: int | float) -> Any:
 
 def build_required_children(children: list[dict[str, Any]]) -> dict[str, Any]:
     """Build required data for sibling elements, honouring SMT/EitherOr groups."""
+    # Use the same deterministic branch as the full synthetic profile. Building
+    # every optional collection first can populate each one's mandatory children.
+    groups = Counter(child.get("eitherOr") for child in children if child.get("eitherOr"))
+    selected: set[str] = set()
     data: dict[str, Any] = {}
     for child in children:
-        child_data = build_required_element(child)
+        group = child.get("eitherOr")
+        alternative = bool(group and groups[group] > 1)
+        if alternative and group in selected:
+            continue
+        child_data = build_required_element(child, force=alternative)
         if child_data is not None:
             data[str(child.get("idShort"))] = child_data
-
-    groups: dict[str, list[dict[str, Any]]] = {}
-    for child in children:
-        if child.get("eitherOr"):
-            groups.setdefault(str(child["eitherOr"]), []).append(child)
-    for members in groups.values():
-        if len(members) < 2 or any(str(m.get("idShort")) in data for m in members):
-            continue
-        forced = build_required_element(members[0], force=True)
-        if forced is not None:
-            data[str(members[0].get("idShort"))] = forced
+            if alternative:
+                selected.add(group)
     return data
 
 

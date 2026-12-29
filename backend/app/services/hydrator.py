@@ -26,6 +26,7 @@ from basyx.aas.adapter import aasx
 from basyx.aas.adapter import json as aas_json
 
 from app.config import get_settings
+from app.services.classic_alternatives import original_choices, select_instance_choices
 from app.services.classic_declarations import apply_declaration
 from app.services.classic_files import (
     PackageFileError,
@@ -247,13 +248,16 @@ class HydratorService:
         pending = pending_mtp_link(
             object_store, file_store, submodel, template_aasx_bytes, form_data
         )
-        self._hydrate_elements(submodel.submodel_element, elements_data)
-        apply_mtp_link(pending)
-        check_list_targets(original_targets, object_store, submodel)
-
         settings = get_settings()
         if output_kind is None:
             output_kind = getattr(settings, "export_submodel_kind", "instance")
+        creating = output_kind != "template" and submodel.kind == model.ModellingKind.TEMPLATE
+        choices = original_choices(submodel) if creating else {}
+        self._hydrate_elements(submodel.submodel_element, elements_data)
+        apply_mtp_link(pending)
+        select_instance_choices(object_store, submodel, choices)
+        check_list_targets(original_targets, object_store, submodel)
+
         metadata = form_data.get("metadata")
         if metadata and identity_requested(metadata):
             if output_kind == "template":

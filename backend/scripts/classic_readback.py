@@ -310,6 +310,23 @@ def _equivalent(expected: Any, actual: Any, value_type: str | None) -> bool:
     return expected == actual
 
 
+def _has_answer(data: Any) -> bool:
+    """Distinguish an explicit clear from an answer, independently of the editor."""
+    if not isinstance(data, dict):
+        return False
+    if data.get("items") or data.get("occurrences") or data.get("event") or data.get("capability"):
+        return True
+    for key in ("elements", "statements"):
+        if any(_has_answer(child) for child in (data.get(key) or {}).values()):
+            return True
+    for key in ("value", "min", "max", "first", "second", "globalAssetId"):
+        value = data.get(key)
+        parts = value.values() if isinstance(value, dict) else [value]
+        if any(part is not None and str(part).strip() for part in parts):
+            return True
+    return False
+
+
 @dataclass
 class FieldComparison:
     """Walk the submitted shape, comparing every addressed field in the exported model."""
@@ -331,8 +348,26 @@ class FieldComparison:
         by_name = {item.get("idShort"): item for item in output}
         if len(by_name) != len(output):
             self.issues.append(path + " (duplicate idShort)")
+        groups: dict[str, list[str]] = {}
+        for shape in schema:
+            if shape.get("eitherOr"):
+                groups.setdefault(shape["eitherOr"], []).append(shape["idShort"])
+        cleared = set()
+        for group, members in groups.items():
+            if len(members) < 2:
+                continue
+            # Also check unsubmitted siblings. An untouched placeholder in
+            # the download violates exclusivity even when every value matches.
+            selected = [name for name in members if _has_answer(values.get(name))]
+            actual = [name for name in members if name in by_name]
+            self.checked += 1
+            if len(selected) != 1 or actual != selected:
+                self.issues.append(f"{path} (SMT/EitherOr {group})")
+            cleared.update(set(members).difference(selected, actual))
         reserved = set(stencils)
         for key, value in values.items():
+            if key in cleared:
+                continue
             shape = stencils.get(key, {})
             more = value.get("occurrences") or []
             names = [key, *occurrence_id_shorts(key, len(more), reserved)]

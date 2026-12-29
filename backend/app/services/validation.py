@@ -162,14 +162,16 @@ def _validate_elements(
     if not isinstance(form_elements, dict):
         form_elements = {}
 
+    inactive = _validate_either_or_groups(schema_elements, form_elements, errors, path)
     for schema_elem in schema_elements:
         id_short = schema_elem["idShort"]
+        # Empty controls in the other branches must not require their children.
+        if id_short in inactive:
+            continue
         elem_path = f"{path}.{id_short}" if path else id_short
         form_elem = form_elements.get(id_short)
         _validate_element(schema_elem, form_elem, errors, warnings, elem_path)
         _validate_occurrences(schema_elem, form_elem, errors, warnings, elem_path)
-
-    _validate_either_or_groups(schema_elements, form_elements, errors, path)
 
 
 def _validate_occurrences(
@@ -234,55 +236,61 @@ def _validate_either_or_groups(
     form_elements: dict[str, Any],
     errors: list[ValidationError],
     path: str,
-) -> None:
-    """
-    Enforce SMT/EitherOr: of the sibling elements sharing a group, at least
-    one has to be provided.
-    """
+) -> set[str]:
+    """Validate sibling choices and return the names of inactive branches."""
     groups: dict[str, list[dict[str, Any]]] = {}
     for schema_elem in schema_elements:
         group = schema_elem.get("eitherOr")
         if group:
             groups.setdefault(str(group), []).append(schema_elem)
 
-    for group, members in groups.items():
+    inactive: set[str] = set()
+    for members in groups.values():
         if len(members) < 2:
             continue
-        if any(
-            _has_content(member, form_elements.get(member["idShort"]))
-            for member in members
-        ):
+        selected = []
+        for member in members:
+            name = member["idShort"]
+            value = form_elements.get(name)
+            if _has_content(member, value):
+                selected.append(name)
+            else:
+                inactive.add(name)
+        if len(selected) == 1 and not additional_occurrences(form_elements.get(selected[0])):
             continue
         names = ", ".join(member["idShort"] for member in members)
-        first_path = (
-            f"{path}.{members[0]['idShort']}" if path else members[0]["idShort"]
-        )
+        first = selected[0] if selected else members[0]["idShort"]
         errors.append(
             ValidationError(
-                field=first_path,
-                message=f"At least one of these alternatives is required: {names}",
+                field=f"{path}.{first}" if path else first,
+                message=f"Provide exactly one alternative from this group ({names}).",
                 code="either_or",
             )
         )
+    return inactive
 
 
 def _has_content(schema_elem: dict[str, Any], form_elem: Any) -> bool:
     """Whether the user provided any value for an element (recursively)."""
     if not isinstance(form_elem, dict):
         return False
+    if additional_occurrences(form_elem):
+        return True
     model_type = schema_elem.get("modelType")
     if model_type in ("Capability", "BasicEventElement"):
         return bool(form_elem.get("capability") or form_elem.get("event"))
 
     if model_type == "SubmodelElementCollection":
         nested = form_elem.get("elements") or {}
-        return any(
+        return isinstance(nested, dict) and any(
             _has_content(child, nested.get(child["idShort"]))
             for child in schema_elem.get("elements") or []
         )
     if model_type == "Entity":
+        if not _is_blank_value(form_elem.get("globalAssetId")):
+            return True
         nested = form_elem.get("statements") or {}
-        return any(
+        return isinstance(nested, dict) and any(
             _has_content(child, nested.get(child["idShort"]))
             for child in schema_elem.get("statements") or []
         )
