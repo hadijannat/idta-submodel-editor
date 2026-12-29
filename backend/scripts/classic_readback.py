@@ -511,11 +511,51 @@ class FieldComparison:
                     )
 
 
-def field_delta(schema: dict, form: dict, doc: dict) -> dict:
+def _description_positions(elements: list, parent: str = "model", *, positional: bool = False):
+    for index, item in enumerate(elements):
+        suffix = f"[{index}]" if positional else "." + str(item.get("idShort"))
+        path = parent + suffix
+        if notes := item.get("description"):
+            yield path, notes
+        kind = item.get("modelType")
+        if kind in {"SubmodelElementCollection", "SubmodelElementList"}:
+            yield from _description_positions(
+                item.get("value") or [], path, positional=kind == "SubmodelElementList"
+            )
+        elif kind == "Entity":
+            yield from _description_positions(item.get("statements") or [], path)
+
+
+def _check_description_lines(comparison: FieldComparison, source: dict, output: dict) -> None:
+    """Compare notes against the raw source before a reader can collapse languages."""
+    delivered = None
+    for path, notes in _description_positions(source.get("submodelElements") or []):
+        languages = [note["language"] for note in notes]
+        if len(set(languages)) == len(languages):
+            continue
+        if delivered is None:
+            delivered = dict(_description_positions(output.get("submodelElements") or []))
+        expected: dict[str, list[str]] = {}
+        for note in notes:
+            expected.setdefault(note["language"], []).append(note["text"])
+        observed = delivered.get(path, [])
+        actual = {note["language"]: note["text"] for note in observed}
+        comparison.checked += len(notes)
+        if len(observed) != len(actual) or actual != {
+            lang: "\n".join(lines) for lang, lines in expected.items()
+        }:
+            comparison.issues.append(path + " (source description lines)")
+
+
+def field_delta(schema: dict, form: dict, doc: dict, *, source: dict | None = None) -> dict:
     target = form["metadata"]["submodelId"]
     sm = next((sm for sm in doc.get("submodels", []) if sm.get("id") == target), {})
     comparison = FieldComparison(schema.get("submodelId", ""), target)
     comparison.named(
         "model", schema["elements"], form["elements"], sm.get("submodelElements") or []
     )
+    if source:
+        for original in source.get("submodels") or []:
+            if original.get("id") == schema.get("submodelId"):
+                _check_description_lines(comparison, original, sm)
     return {"checked": comparison.checked, "differences": comparison.issues}

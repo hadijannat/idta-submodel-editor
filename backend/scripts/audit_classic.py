@@ -196,7 +196,7 @@ def export_check(
     doc, sdk, package = read_output(data, fmt)
     check.update(
         identity=identity_issues(original, doc, form["metadata"]),
-        fields=field_delta(schema, form, doc),
+        fields=field_delta(schema, form, doc, source=original),
         concepts=concept_delta(original, doc),
         modelSha256=sha(canonical(doc)),
         artifactSha256=sha(data),
