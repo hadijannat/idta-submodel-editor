@@ -362,6 +362,36 @@ Neither hash authenticates the source. Store the source file digest separately.
 Missing, unknown and stale choices fail the check. Identical repetitions are
 reported and included once.
 
+After selecting the definitions, choose **Save concept receipt** and keep the
+JSON file beside the original template and the final download. Save a fresh
+receipt after changing a selection. The receipt contains a format version, the
+source AASX digest and the selected ID and definition digests. It omits field
+values and definition text. Keep it private with the source.
+
+From `backend`, compare a local Classic download with the original published
+package and the saved choices. Use the same pinned catalogue as the editor.
+
+```sh
+python -m scripts.review_classic_choices \
+  --source original.aasx --receipt concept-receipt.json --export delivery.aasx
+```
+
+The command also accepts a standalone JSON download. It exits with status 1
+on a mismatch or unreadable input. It follows the package relationships for
+AASX files, checks the model against AAS 3.1 and compares every delivered
+definition to the exact option in the source. It leaves the original files
+unchanged. The comparison records each source occurrence in order.
+
+* **delivered** marks the first occurrence of a definition in the download.
+* **unselected** marks another definition of the same ID. It remains in the source.
+* **repeat** marks an identical occurrence that the original file repeats.
+
+The counts must sum to the original inventory. A successful comparison covers
+the concept inventory only. Verify the complete delivery independently and
+retain the buyer's decision separately. The receipt is unsigned and grants
+no acceptance or release authority. The unmodified-source audit continues to
+record every omitted occurrence.
+
 If a concept and another object use the same identifier, assign the other
 object a fresh instance ID. The original concept is then restored. Rewriting
 a template with that conflict unresolved would discard an object and is blocked.

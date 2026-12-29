@@ -1,6 +1,7 @@
 import { useFormContext, useWatch } from 'react-hook-form';
 import type { ConceptChoice } from '../types/ui-schema';
 import type { SubmodelFormData } from '../types/aas-elements';
+import { conceptReceipt } from '../utils/reviewedDefinitions';
 
 function varyingFields(choice: ConceptChoice): string[] {
   const keys = new Set(choice.options.flatMap(({ definition }) => Object.keys(definition)));
@@ -10,11 +11,30 @@ function varyingFields(choice: ConceptChoice): string[] {
 }
 
 /** Show every option from the package. Only the two SHA-256 identifiers travel in the form. */
-export function ConceptReview({ choices }: { choices: ConceptChoice[] }) {
+export function ConceptReview({ choices, templateSha256 }: {
+  choices: ConceptChoice[];
+  templateSha256?: string | null;
+}) {
   const { control, setValue } = useFormContext<SubmodelFormData>();
   const stored = useWatch({ control, name: 'metadata.conceptSelections' });
   const selected = stored && typeof stored === 'object' && !Array.isArray(stored)
     ? stored as Record<string, unknown> : {};
+  const receipt = conceptReceipt(choices, templateSha256, selected);
+
+  function saveReceipt() {
+    if (!receipt) return;
+    const link = document.createElement('a');
+    const file = new Blob([JSON.stringify(receipt, null, 2) + '\n'], { type: 'application/json' });
+    link.href = URL.createObjectURL(file);
+    link.download = 'concept-receipt-' + receipt.templateSha256.slice(0, 12) + '.json';
+    document.body.appendChild(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+  }
   return (
     <section className="concept-review" aria-labelledby="concept-review-title">
       <h3 id="concept-review-title">Choose the concept definitions to deliver</h3>
@@ -63,6 +83,14 @@ export function ConceptReview({ choices }: { choices: ConceptChoice[] }) {
           </fieldset>
         );
       })}
+      {choices.length > 0 && (
+        <div>
+          <p>Save the selected hashes with the original template for offline comparison.
+            Save a new receipt if you change any choice. This local file does not record buyer approval.</p>
+          <button type="button" className="btn btn-secondary" disabled={!receipt}
+            onClick={saveReceipt}>Save concept receipt</button>
+        </div>
+      )}
       <button type="button" className="btn btn-secondary" onClick={() =>
         setValue('metadata.conceptSelections', {}, { shouldDirty: true })
       }>Clear concept choices</button>

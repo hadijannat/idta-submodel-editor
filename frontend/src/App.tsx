@@ -604,7 +604,7 @@ function App() {
               </section>
             )}
             {(Boolean(schema?.conceptChoices?.length) || !conceptsReady) && (
-              <ConceptReview choices={schema?.conceptChoices ?? []} />
+              <ConceptReview choices={schema?.conceptChoices ?? []} templateSha256={schema?.templateSha256} />
             )}
             <h3>Instance metadata</h3>
             {schema?.instanceIdentity && (
