@@ -65,7 +65,8 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
 
   const advice = compatibilityAdvice(conformanceResult);
 
-  const clearServerIssues = () => {
+  const clearFeedback = () => {
+    setError(null);
     setServerErrors([]);
     setServerWarnings([]);
   };
@@ -121,14 +122,13 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
     exportFn: (filename?: string) => Promise<void>
   ) => {
     setExporting(format);
-    setError(null);
-    clearServerIssues();
+    clearFeedback();
 
     try {
       // Validate first
       const isValid = await onValidate();
       if (!isValid) {
-        setError('Please fix validation errors before exporting');
+        setError('Export paused. Check the current form and validate again.');
         setExporting(null);
         return;
       }
@@ -149,13 +149,12 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
 
   const handleVerify = async () => {
     setVerifying(true);
-    setError(null);
-    clearServerIssues();
+    clearFeedback();
 
     try {
       const isValid = await onValidate();
       if (!isValid) {
-        setError('Please fix validation errors before verifying');
+        setError('Verification paused. Check the current form and validate again.');
         return;
       }
 
@@ -182,6 +181,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           id="export-filename"
           type="text"
           value={customFilename}
+          disabled={!!exporting}
           onChange={(e) => setCustomFilename(e.target.value)}
           placeholder={templateName}
           className="export-filename-input"
@@ -200,8 +200,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             const value = event.target.value;
             if (value !== 'aasx' && value !== 'aasx-json-3.1' && value !== 'aasx-xml') return;
             setPackageFormat(value);
-            setError(null);
-            clearServerIssues();
+            clearFeedback();
           }}
         >
           <option value="aasx">JSON (default)</option>
@@ -267,7 +266,10 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         <button
           type="button"
           className="btn btn-validate"
-          onClick={onValidate}
+          onClick={() => {
+            clearFeedback();
+            void onValidate();
+          }}
           disabled={validating || verifying || !!exporting}
         >
           {validating ? 'Validating...' : 'Validate'}
@@ -288,6 +290,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           className="btn btn-reset"
           onClick={() => {
             if (window.confirm('Are you sure you want to reset all fields?')) {
+              clearFeedback();
               onReset();
             }
           }}

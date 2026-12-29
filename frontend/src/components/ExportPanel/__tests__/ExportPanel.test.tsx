@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { ExportPanel } from '../index';
+import { ApiError } from '../../../services/api';
 
 describe('ExportPanel', () => {
   afterEach(cleanup);
@@ -53,6 +54,63 @@ describe('ExportPanel', () => {
     onValidate: vi.fn(async () => true),
     onReset: vi.fn(),
   };
+
+  it.each(['Validate', 'Reset Form'])('clears prior server findings on %s', async label => {
+    const onExportAasx = vi.fn(async () => {
+      throw new ApiError('Rejected', 422, {
+        detail: { errors: [{ field: 'MarkingFile', message: 'Old refusal' }], warnings: ['Old note'] },
+      });
+    });
+    const onValidate = vi.fn(async () => true);
+    const onReset = vi.fn();
+    render(<ExportPanel {...baseProps} {...{ onExportAasx, onValidate, onReset }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Export AASX' }));
+    expect(await screen.findByText('MarkingFile: Old refusal')).toBeInTheDocument();
+    expect(screen.getByText(/Old note/)).toBeInTheDocument();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    try {
+      if (label === 'Reset Form') {
+        fireEvent.click(screen.getByRole('button', { name: label }));
+        expect(onReset).not.toHaveBeenCalled();
+        expect(screen.getByText('MarkingFile: Old refusal')).toBeInTheDocument();
+      }
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      if (label === 'Validate') expect(onValidate).toHaveBeenCalledTimes(2);
+      else expect(onReset).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Old refusal|Old note/)).not.toBeInTheDocument();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it.each(['Export JSON', 'Verify'])('asks for a fresh check when %s loses validation', async label => {
+    const run = vi.fn(async () => {});
+    render(
+      <ExportPanel {...baseProps} onValidate={async () => false} onExportJson={run} onVerify={run} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check the current form and validate again.');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('keeps the submitted filename visible until the response arrives', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const download = vi.fn(() => pending);
+    render(<ExportPanel {...baseProps} onExportJson={download} />);
+    const field = screen.getByLabelText(/Custom filename/);
+    fireEvent.change(field, { target: { value: 'sample' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+    await waitFor(() => expect(download).toHaveBeenCalledOnce());
+    try {
+      expect(field).toBeDisabled();
+      expect(field).toHaveValue('sample');
+    } finally {
+      finish();
+    }
+    await waitFor(() => expect(field).toBeEnabled());
+  });
 
   it('explains the source compatibility limit without switching formats or renaming fields', () => {
     render(<ExportPanel {...baseProps} singleLetterIdShorts={10} />);
