@@ -631,20 +631,14 @@ export class FormEditorPage {
    * Export to AASX format.
    */
   async exportAasx(): Promise<void> {
-    const downloadPromise = this.page.waitForEvent('download');
-    await this.exportAasxButton.click();
-    const download = await downloadPromise;
-    await download.saveAs(`/tmp/${download.suggestedFilename()}`);
+    await this.exportAndGetDownload('aasx');
   }
 
   /**
    * Export to JSON format.
    */
   async exportJson(): Promise<void> {
-    const downloadPromise = this.page.waitForEvent('download');
-    await this.exportJsonButton.click();
-    const download = await downloadPromise;
-    await download.saveAs(`/tmp/${download.suggestedFilename()}`);
+    await this.exportAndGetDownload('json');
   }
 
   /**
@@ -668,11 +662,9 @@ export class FormEditorPage {
     }
 
     const download = await downloadPromise;
-    const filename = download.suggestedFilename();
-    const path = `/tmp/${filename}`;
-    await download.saveAs(path);
-
-    return { filename, path };
+    // Consume this path before the browser context closes. Each download
+    // has its own file even if two exports suggest the same name.
+    return { filename: download.suggestedFilename(), path: await download.path() };
   }
 
   // --------------------------------------------------------------------------
