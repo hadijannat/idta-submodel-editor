@@ -81,6 +81,13 @@ def ordered_shell(*args, **kwargs) -> model.AssetAdministrationShell:
     return shell
 
 
+def ordered_extension(*args, **kwargs) -> model.Extension:
+    """The XML reader adds references one at a time."""
+    extension = model.Extension(*args, **kwargs)
+    extension.refers_to = InSourceOrder(extension.refers_to)
+    return extension
+
+
 def ordered_concept(*args, **kwargs) -> model.ConceptDescription:
     cd = model.ConceptDescription(*args, **kwargs)
     cd.is_case_of = InSourceOrder(cd.is_case_of)
