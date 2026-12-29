@@ -608,6 +608,15 @@ def _validate_element(
             annotations_form = (
                 annotations_form_raw if isinstance(annotations_form_raw, list) else []
             )
+            if len(annotations_form) > len(annotations_schema):
+                errors.append(
+                    ValidationError(
+                        field=f"{elem_path}.annotations",
+                        message="This relationship has fewer annotations than the form.",
+                        code="max_items",
+                    )
+                )
+                return
             for idx, annotation_schema in enumerate(annotations_schema):
                 if idx >= len(annotations_form):
                     continue

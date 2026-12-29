@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import MutableSet, Sequence
 from decimal import Decimal
 from importlib import import_module
 from io import BytesIO
@@ -562,11 +563,20 @@ class HydratorService:
                 ordered.append(occurrence)
                 added = True
 
-        if added:
-            # Keep each occurrence next to the element it repeats.
-            elements.clear()
-            for element in ordered:
-                elements.add(element)
+        if added or isinstance(elements, MutableSet):
+            self._restore_order(elements, ordered)
+
+    @staticmethod
+    def _restore_order(elements: MutableSet, ordered: Sequence) -> None:
+        # Assigning a semantic ID detaches and re-adds a member in BaSyx.
+        # Keep the original positions and put new occurrences next to their source.
+        if len(elements) == len(ordered) and all(
+            current is expected for current, expected in zip(elements, ordered)
+        ):
+            return
+        elements.clear()
+        for element in ordered:
+            elements.add(element)
 
     def _occurrences_to_add(
         self,
@@ -668,13 +678,13 @@ class HydratorService:
             if semantic_id is None:
                 # AASd-118: Can't remove semantic_id if supplemental_semantic_id exists
                 supplemental = getattr(element, "supplemental_semantic_id", None)
-                if not supplemental or len(supplemental) == 0:
+                if not supplemental and element.semantic_id is not None:
                     element.semantic_id = None
                 # else: keep existing semantic_id to maintain validity
             else:
-                element.semantic_id = self._build_reference(
-                    semantic_id, getattr(element, "semantic_id", None)
-                )
+                updated = self._build_reference(semantic_id, element.semantic_id)
+                if updated != element.semantic_id:
+                    element.semantic_id = updated
 
         if "valueId" in value_data and hasattr(element, "value_id"):
             value_id = normalize(value_data.get("valueId"))
@@ -1008,13 +1018,18 @@ class HydratorService:
         value_data: dict[str, Any],
     ) -> None:
         """Hydrate an AnnotatedRelationshipElement."""
+        updates = value_data.get("annotations")
+        if updates is not None and (
+            not isinstance(updates, list) or len(updates) > len(element.annotation)
+        ):
+            raise ValueError("Check the annotation positions against the source relationship.")
         self._hydrate_relationship(element, value_data)
-        if "annotations" in value_data and element.annotation:
-            for idx, annot_data in enumerate(value_data["annotations"]):
-                if idx < len(element.annotation):
-                    self._hydrate_single_element(
-                        list(element.annotation)[idx], annot_data
-                    )
+        if updates:
+            # Resolve positions once, before an edit can move a sibling.
+            annotations = list(element.annotation)
+            for annotation, data in zip(annotations, updates):
+                self._hydrate_single_element(annotation, data)
+            self._restore_order(element.annotation, annotations)
 
     def _coerce_value(self, value: Any, value_type) -> Any:
         """
