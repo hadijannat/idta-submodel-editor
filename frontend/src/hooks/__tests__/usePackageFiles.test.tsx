@@ -77,6 +77,119 @@ afterEach(() => {
 });
 
 describe('Classic package files', () => {
+  it.each(['pass', 'failure'])('ignores a late %s after an edit and stops the pending action', async (outcome) => {
+    let finish!: () => void;
+    const pending = new Promise<Awaited<ReturnType<typeof api.validateFormData>>>((resolve, reject) => {
+      finish = () => outcome === 'pass'
+        ? resolve({ valid: true, errors: [], warnings: [] })
+        : reject(new Error('Outdated response'));
+    });
+    vi.spyOn(api, 'validateFormData').mockReturnValueOnce(pending);
+    const { result } = renderHook(() => useDocument());
+    let answer!: Promise<boolean>;
+    act(() => { answer = result.current.validate(); });
+    expect(result.current.validating).toBe(true);
+    act(() => result.current.form.setValue('elements.Document.value', 'https://supplier.example/new'));
+    await act(async () => { finish(); expect(await answer).toBe(false); });
+    expect(result.current.validationResult).toBeNull();
+    expect(result.current.error).toBeNull();
+    expect(result.current.validating).toBe(false);
+  });
+
+  it('keeps the form usable after a source refusal and permits a fresh check', async () => {
+    const refusal = 'The source package changed. Review the current template.';
+    vi.spyOn(api, 'validateFormData').mockRejectedValueOnce(new Error(refusal))
+      .mockResolvedValueOnce({ valid: true, errors: [], warnings: [] });
+    const { result } = renderHook(() => useDocument());
+    act(() => result.current.form.setValue('elements.Document.value', 'https://supplier.example/manual'));
+    await act(async () => { expect(await result.current.validate()).toBe(false); });
+    expect(result.current.error).toBeNull();
+    expect(result.current.validationResult).toEqual({ valid: false, errors: [refusal], warnings: [] });
+    expect(result.current.form.getValues('elements.Document.value')).toBe('https://supplier.example/manual');
+    await act(async () => { expect(await result.current.validate()).toBe(true); });
+    expect(result.current.validationResult?.valid).toBe(true);
+  });
+
+  it('clears a completed result when a draft is edited', async () => {
+    vi.spyOn(api, 'validateFormData').mockResolvedValue({ valid: true, errors: [], warnings: [] });
+    const { result } = renderHook(() => useDocument());
+    await act(async () => { expect(await result.current.validate()).toBe(true); });
+    expect(result.current.validationResult?.valid).toBe(true);
+    act(() => result.current.form.setValue('elements.Document.value', 'https://supplier.example/updated'));
+    expect(result.current.validationResult).toBeNull();
+  });
+
+  it.each(['first', 'second'])('only applies the latest validation when %s finishes first', async (order) => {
+    const checks: Array<() => void> = [];
+    vi.spyOn(api, 'validateFormData').mockImplementation(() => new Promise(resolve => {
+      const first = !checks.length;
+      checks.push(() => resolve({ valid: first, errors: [], warnings: [] }));
+    }));
+    const { result } = renderHook(() => useDocument());
+    let earlier!: Promise<boolean>;
+    let later!: Promise<boolean>;
+    act(() => { earlier = result.current.validate(); later = result.current.validate(); });
+    if (order === 'first') {
+      await act(async () => { checks[0](); expect(await earlier).toBe(false); });
+      expect(result.current.validating).toBe(true);
+      expect(result.current.validationResult).toBeNull();
+      await act(async () => { checks[1](); expect(await later).toBe(false); });
+    } else {
+      await act(async () => { checks[1](); expect(await later).toBe(false); });
+      await act(async () => { checks[0](); expect(await earlier).toBe(false); });
+    }
+    expect(result.current.validating).toBe(false);
+    expect(result.current.validationResult?.valid).toBe(false);
+  });
+
+  it.each(['first', 'second'])('keeps only the latest package check when %s finishes first', async order => {
+    const { result } = renderHook(() => useDocument());
+    const callbacks: Array<() => void> = [];
+    vi.mocked(api.checkConformanceForTemplate).mockImplementation((_, __, format) =>
+      new Promise(resolve => callbacks.push(() => resolve({
+        format: format ?? 'aasx', passed: format === 'aasx-xml',
+        errors: [], warnings: [], duration_ms: 10, engine_version: 'test',
+      }))));
+    let earlier!: Promise<void>;
+    let later!: Promise<void>;
+    await act(async () => { earlier = result.current.verifyExport('aasx'); });
+    await act(async () => { later = result.current.verifyExport('aasx-xml'); });
+    expect(callbacks).toHaveLength(2);
+    if (order === 'first') {
+      await act(async () => { callbacks[0](); await earlier; });
+      expect(result.current.conformanceChecking).toBe(true);
+      expect(result.current.conformanceResult).toBeNull();
+      await act(async () => { callbacks[1](); await later; });
+    } else {
+      await act(async () => { callbacks[1](); await later; });
+      await act(async () => { callbacks[0](); await earlier; });
+    }
+    expect(result.current.conformanceChecking).toBe(false);
+    expect(result.current.conformanceResult).toMatchObject({ format: 'aasx-xml', passed: true });
+  });
+
+  it('ignores a late package failure after an edit and a new successful check', async () => {
+    const { result } = renderHook(() => useDocument());
+    let refuse!: () => void;
+    vi.mocked(api.checkConformanceForTemplate).mockImplementationOnce(() =>
+      new Promise((_, reject) => { refuse = () => reject(new Error('Previous package failed')); }));
+    let earlier!: Promise<void>;
+    await act(async () => { earlier = result.current.verifyExport('aasx'); });
+    act(() => result.current.form.setValue('elements.Document.value', 'https://supplier.example/new'));
+    await act(async () => { await result.current.verifyExport('aasx-xml'); });
+    await act(async () => { refuse(); await earlier; });
+    expect(result.current.conformanceResult?.passed).toBe(true);
+    expect(result.current.conformanceChecking).toBe(false);
+  });
+
+  it('still surfaces a failure for the current package', async () => {
+    const { result } = renderHook(() => useDocument());
+    vi.mocked(api.checkConformanceForTemplate).mockRejectedValueOnce(new Error('Current package failed'));
+    await act(async () => { await expect(result.current.verifyExport()).rejects.toThrow('Current package failed'); });
+    expect(result.current.conformanceResult).toBeNull();
+    expect(result.current.conformanceChecking).toBe(false);
+  });
+
   it('pins validation and all export requests to the reviewed bytes without changing the draft', async () => {
     const digest = '2'.repeat(64);
     const validate = vi.spyOn(api, 'validateFormData').mockResolvedValue({

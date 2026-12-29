@@ -741,11 +741,18 @@ export function useSubmodelForm(
     return digest ? { ...data, templateSha256: digest } : data;
   }, [form, schema]);
 
-  // Validate form against backend
+  // Only the latest check of the current draft may authorize a download.
+  const validationRequest = useRef(0);
   const validate = useCallback(async (): Promise<boolean> => {
     if (!schema || !templateName) return false;
 
+    const request = ++validationRequest.current;
+    const checkedRevision = revision.current;
+    const sourceRequest = schemaRequest.current;
+    const current = () => request === validationRequest.current
+      && checkedRevision === revision.current && sourceRequest === schemaRequest.current;
     setValidating(true);
+    setValidationResult(null);
     try {
       const formData = submission();
       const result = await validateFormData(
@@ -755,6 +762,7 @@ export function useSubmodelForm(
         templateVersion
       );
 
+      if (!current()) return false;
       setValidationResult({
         valid: result.valid,
         errors: result.errors.map((e) => `${e.field}: ${e.message}`),
@@ -763,11 +771,14 @@ export function useSubmodelForm(
 
       return result.valid;
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Validation failed';
-      setError(message);
+      // A refused request must leave editing and local draft recovery available.
+      if (current()) {
+        const message = err instanceof Error ? err.message : 'Validation failed';
+        setValidationResult({ valid: false, errors: [message], warnings: [] });
+      }
       return false;
     } finally {
-      setValidating(false);
+      if (request === validationRequest.current) setValidating(false);
     }
   }, [schema, templateName, submission, templateStatus, templateVersion]);
 
@@ -826,23 +837,29 @@ export function useSubmodelForm(
   // A result belongs to one exact revision, even if a response arrives
   // after another edit, a reset or a new template selection.
   useEffect(() => {
-    revision.current++;
-    setConformanceResult(null);
-    const subscription = form.watch(() => {
+    const invalidate = () => {
       revision.current++;
+      setValidationResult(null);
       setConformanceResult(null);
-    });
+    };
+    invalidate();
+    const subscription = form.watch(invalidate);
     return () => subscription.unsubscribe();
   }, [form, schema, files]);
 
+  const conformanceRequest = useRef(0);
   const handleVerifyExport = useCallback(async (format: AasxExportFormat = 'aasx') => {
-    const checkedRevision = revision.current;
     if (!templateName) throw new Error('No template loaded');
+    const request = ++conformanceRequest.current;
+    const checkedRevision = revision.current;
+    const sourceRequest = schemaRequest.current;
+    const current = () => request === conformanceRequest.current
+      && checkedRevision === revision.current && sourceRequest === schemaRequest.current;
     setConformanceChecking(true);
     setConformanceResult(null);
     try {
       const formData = await preparePackage(submission());
-      if (checkedRevision !== revision.current) return;
+      if (!current()) return;
       const result = await checkConformanceForTemplate(
         templateName,
         formData,
@@ -850,12 +867,11 @@ export function useSubmodelForm(
         templateStatus,
         templateVersion
       );
-      if (checkedRevision === revision.current) setConformanceResult(result);
+      if (current()) setConformanceResult(result);
     } catch (err) {
-      setConformanceResult(null);
-      throw err;
+      if (current()) throw err;
     } finally {
-      setConformanceChecking(false);
+      if (request === conformanceRequest.current) setConformanceChecking(false);
     }
   }, [templateName, submission, templateStatus, templateVersion, preparePackage]);
 
