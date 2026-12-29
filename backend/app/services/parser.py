@@ -18,6 +18,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx
 
 from app.config import get_settings
+from app.errors import APIError, ErrorCode
 from app.services.classic_declarations import capability_values, event_values
 from app.services.classic_mtp import shared_mtp
 from app.services.classic_thumbnail import reviewed_thumbnail
@@ -1099,7 +1100,14 @@ def iterate_elements(
 
 
 def schema_for_submission(parser: ParserService, source: bytes, data: dict) -> dict:
-    """Apply the exact reviewed definitions when deriving server constraints."""
+    """Bind the submitted values and choices to the bytes the editor reviewed."""
+    expected = data.get("templateSha256")
+    if expected is not None and expected != hashlib.sha256(source).hexdigest():
+        raise APIError(
+            ErrorCode.VALIDATION_FAILED,
+            "The source package changed. Save a copy of your draft and reopen the template "
+            "before reviewing your choices and exporting again.",
+        )
     selections = (data.get("metadata") or {}).get("conceptSelections")
     if selections is None:
         return parser.parse_aasx_to_ui_schema(source)

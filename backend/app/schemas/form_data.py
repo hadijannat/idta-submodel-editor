@@ -92,6 +92,10 @@ class SubmodelFormData(BaseModel):
 
     elements: dict[str, ElementFormData] = Field(default_factory=dict)
     metadata: dict[str, Any] | None = None
+    # Request precondition only. The digest is never written to the AAS.
+    templateSha256: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", strict=True, exclude_if=lambda value: value is None
+    )
     attachments: list[PackageAttachment] = Field(
         default_factory=list,
         max_length=MAX_ATTACHMENTS,
