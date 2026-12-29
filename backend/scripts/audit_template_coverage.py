@@ -26,6 +26,7 @@ from basyx.aas import model
 
 from app.services.draft_lists import generate_element_defaults, json_safe_value as json_safe_value
 from app.services.fetcher import TemplateFetcherService
+from app.services.format_rules import ISO_3166_ALPHA2
 from app.services.hydrator import (
     HydratorService,
     is_template_only_qualifier,
@@ -510,6 +511,33 @@ def sample_property_value(element: dict[str, Any]) -> Any:
                     return candidate
             except re.error:
                 break
+
+    # Use the template's own codes in a synthetic exercise. Never supply a
+    # country on an actual order or invent a new code for a retained value ID.
+    if (
+        value_type in ("xs:string", "string")
+        and not pattern
+        and not allowed
+        and not element.get("allowedRange")
+        and not any(v is not None for v in (element.get("constraints") or {}).values())
+    ):
+        examples = element.get("exampleValues") or []
+        hint = element.get("formatHint") or {}
+        if hint.get("id") == "iso3166-1-alpha2":
+            for code in examples:
+                if (
+                    isinstance(code, str) and code in ISO_3166_ALPHA2
+                    and (not element.get("valueId") or code == element.get("value"))
+                ):
+                    return code
+        elif not hint and element.get("valueId"):
+            current = element.get("value")
+            if (
+                isinstance(current, str)
+                and current in examples
+                and current and not any(ch.isspace() for ch in current)
+            ):
+                return current
 
     value = sample_value(value_type)
     bounds = element.get("allowedRange") or element.get("constraints") or {}
