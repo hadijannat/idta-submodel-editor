@@ -907,6 +907,60 @@ body {
    AAS Field Styles
    ============================================================================ */
 
+/* Nested collections already show depth. Keep space for labels, values
+   and controls even when several lists occur inside one another. */
+.aas-renderer {
+  --color-text-light: #475b73;
+  --color-text-muted: #475b73;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.aas-renderer :is(.aas-collection-header, .aas-list-header,
+  .aas-list-item-header, .aas-list-item-actions, .aas-occurrence-header) {
+  flex-wrap: wrap;
+  row-gap: var(--spacing-xs);
+}
+
+.aas-renderer :is(.aas-id-short, .aas-standard-chip) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.aas-renderer :is(.aas-btn, .aas-link-button) {
+  min-block-size: 2rem;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.aas-renderer .aas-btn-icon {
+  min-inline-size: 2rem;
+}
+
+@media (max-width: 900px) {
+  .aas-renderer :is(.aas-collection-content, .aas-list-items, .aas-list-item-content) {
+    padding-inline: var(--spacing-xs);
+  }
+
+  .aas-renderer :is(.aas-collection-header, .aas-list-header, .aas-list-item-header,
+    .aas-collection > .aas-guidance, .aas-list > .aas-guidance) {
+    padding-inline: var(--spacing-sm);
+  }
+
+  .aas-renderer .aas-id-short {
+    display: inline-block;
+    max-inline-size: 100%;
+    margin-left: 0;
+  }
+
+  .aas-renderer .aas-link-button {
+    display: block;
+    margin-left: 0;
+    text-align: start;
+  }
+}
+
 .aas-field {
   margin-bottom: var(--spacing-md);
 }

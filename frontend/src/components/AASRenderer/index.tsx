@@ -185,7 +185,7 @@ export const AASRenderer: React.FC<AASRendererProps> = ({
 
       case 'RelationshipElement':
         return (
-          <div className="aas-element aas-relationship" style={{ marginLeft: depth * 16 }}>
+          <div className="aas-element aas-relationship">
             <label className="aas-label">{getLabel()}</label>
             <div className="aas-relationship-fields">
               <ReferenceField
@@ -208,7 +208,7 @@ export const AASRenderer: React.FC<AASRendererProps> = ({
 
       case 'AnnotatedRelationshipElement':
         return (
-          <div className="aas-element aas-relationship" style={{ marginLeft: depth * 16 }}>
+          <div className="aas-element aas-relationship">
             <label className="aas-label">{getLabel()}</label>
             <div className="aas-relationship-fields">
               <ReferenceField
@@ -249,7 +249,7 @@ export const AASRenderer: React.FC<AASRendererProps> = ({
       case 'SubmodelElement':
       case 'Operation':
         return (
-          <div className="aas-element aas-readonly" style={{ marginLeft: depth * 16 }}>
+          <div className="aas-element aas-readonly">
             <label className="aas-label">{getLabel()}</label>
             <span className="aas-unsupported">
               {schema.modelType} is read-only
@@ -265,7 +265,7 @@ export const AASRenderer: React.FC<AASRendererProps> = ({
 
       default:
         return (
-          <div className="aas-element aas-unknown" style={{ marginLeft: depth * 16 }}>
+          <div className="aas-element aas-unknown">
             <label className="aas-label">{getLabel()}</label>
             <span className="aas-warning">
               Unsupported element type: {schema.modelType}
