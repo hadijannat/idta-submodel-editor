@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { UIElementSchema } from '../types/ui-schema';
 import type { SubmodelFormData } from '../types/aas-elements';
 import { conceptReceipt, reviewedDefinitions } from '../utils/reviewedDefinitions';
 import { ConceptReview } from './ConceptReview';
@@ -13,12 +14,19 @@ const choices = [{
   })),
 }];
 
-function Harness() {
+function field(idShort: string, extra: Partial<UIElementSchema> = {}): UIElementSchema {
+  return {
+    idShort, modelType: 'Property', semanticId: null, semanticLabel: null, description: null,
+    qualifiers: [], cardinality: '[1]', category: null, ...extra,
+  };
+}
+
+function Harness({ elements = [] }: { elements?: UIElementSchema[] }) {
   const form = useForm<SubmodelFormData>({ defaultValues: { elements: {} } });
   const selected = form.watch('metadata.conceptSelections');
   return (
     <FormProvider {...form}>
-      <ConceptReview choices={choices} templateSha256={source} />
+      <ConceptReview choices={choices} templateSha256={source} elements={elements} />
       <button type="button" disabled={!reviewedDefinitions(choices, selected)}>Continue</button>
       <output data-testid="data">{JSON.stringify(selected)}</output>
     </FormProvider>
@@ -67,6 +75,65 @@ describe('concept definition decisions', () => {
     expect(conceptReceipt(choices, undefined, selected)).toBeNull();
     expect(conceptReceipt(choices, 'bad', selected)).toBeNull();
     expect(conceptReceipt([], source, {})).toBeNull();
+  });
+
+  it('shows every matching field and avoids repeating the first list item as a template', () => {
+    const shared = field('DeliveryDate', { semanticId: choices[0].id });
+    render(<Harness elements={[
+      field('Order', { modelType: 'SubmodelElementCollection', elements: [shared] }),
+      field('Lines', {
+        modelType: 'SubmodelElementList', items: [shared, shared], itemTemplate: shared,
+      }),
+      field('Other', { semanticId: choices[0].id + '-extra' }),
+    ]} />);
+    expect(screen.getByText('Order / DeliveryDate')).toBeVisible();
+    expect(screen.getByText('Lines / Item 1')).toBeVisible();
+    expect(screen.getByText('Lines / Item 2')).toBeVisible();
+    expect(screen.getAllByText('Semantic ID')).toHaveLength(3);
+    expect(screen.queryByText('Other')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+  });
+
+  it('explains indirect value references, empty lists and nested declarations', () => {
+    const id = choices[0].id;
+    const nested = field('Position', {
+      allowedValues: [{ value: 'Axis', valueId: id }, { value: 'Plane', valueId: 'urn:other' }],
+    });
+    const children = [
+      field('Feature', { modelType: 'Entity', statements: [nested] }),
+      field('Link', { modelType: 'AnnotatedRelationshipElement', annotations: [
+        field('Accuracy', { supplementalSemanticIds: [id] }),
+      ] }),
+      field('Messages', {
+        modelType: 'SubmodelElementList', items: [], semanticIdListElement: id,
+        itemTemplate: field('Demo', { semanticId: id }),
+      }),
+      field('Calibrate', { modelType: 'Operation',
+        inputVariables: [field('Target', { valueId: id })],
+        outputVariables: [field('Result', { semanticId: id })],
+        inoutputVariables: [field('Mode', { semanticId: id })],
+      }),
+    ];
+    render(<Harness elements={children} />);
+    expect(screen.getByText('Feature / Position')).toBeVisible();
+    expect(screen.getByText('Allowed value “Axis”')).toBeVisible();
+    expect(screen.queryByText(/Plane/)).toBeNull();
+    expect(screen.getByText('Link / Accuracy')).toBeVisible();
+    expect(screen.getByText('Supplemental semantic ID')).toBeVisible();
+    expect(screen.getByText('List element semantic ID')).toBeVisible();
+    expect(screen.getByText('Messages / Item template')).toBeVisible();
+    expect(screen.getByText('Calibrate / Input / Target')).toBeVisible();
+    expect(screen.getByText('Calibrate / Output / Result')).toBeVisible();
+    expect(screen.getByText('Calibrate / Input and output / Mode')).toBeVisible();
+    expect(screen.getByText('Value ID')).toBeVisible();
+  });
+
+  it('keeps unresolved references visible and never infers a choice from a similar ID', () => {
+    const nearMatch = field('Name', { semanticId: choices[0].id.toUpperCase() });
+    render(<Harness elements={[nearMatch]} />);
+    expect(screen.getByText(/Check the original package for other uses/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked();
   });
 
   it('starts blank, shows the differences and carries only reviewed hashes', () => {

@@ -1,5 +1,7 @@
+import { useMemo } from 'react';
 import { useFormContext, useWatch } from 'react-hook-form';
-import type { ConceptChoice } from '../types/ui-schema';
+import type { ConceptChoice, UIElementSchema } from '../types/ui-schema';
+import { conceptReferences } from '../utils/conceptReferences';
 import type { SubmodelFormData } from '../types/aas-elements';
 import { conceptReceipt } from '../utils/reviewedDefinitions';
 
@@ -11,14 +13,16 @@ function varyingFields(choice: ConceptChoice): string[] {
 }
 
 /** Show every option from the package. Only the two SHA-256 identifiers travel in the form. */
-export function ConceptReview({ choices, templateSha256 }: {
+export function ConceptReview({ choices, elements, templateSha256 }: {
   choices: ConceptChoice[];
+  elements?: UIElementSchema[];
   templateSha256?: string | null;
 }) {
   const { control, setValue } = useFormContext<SubmodelFormData>();
   const stored = useWatch({ control, name: 'metadata.conceptSelections' });
   const selected = stored && typeof stored === 'object' && !Array.isArray(stored)
     ? stored as Record<string, unknown> : {};
+  const references = useMemo(() => conceptReferences(choices, elements ?? []), [choices, elements]);
   const receipt = conceptReceipt(choices, templateSha256, selected);
 
   function saveReceipt() {
@@ -43,14 +47,29 @@ export function ConceptReview({ choices, templateSha256 }: {
       ) : <p>
         These IDs have more than one definition in the source package. Compare the
         differences and select the definition agreed with the buyer for each ID.
-        Server validation uses the selected definition. If the choice is unclear,
-        keep the draft and ask the template owner.
+        The same definition applies wherever that ID appears. The paths below show
+        references in the original form. Check the package for other submodels or
+        references. If the fields need different meanings, keep the draft and ask
+        the template owner for separate IDs.
       </p>}
       {choices.map((choice) => {
         const differences = varyingFields(choice);
+        const uses = references.get(choice.id) ?? [];
         return (
           <fieldset key={choice.key}>
             <legend>{choice.id}</legend>
+            {uses.length ? (
+              <div className="concept-references">
+                <strong>Where this ID appears in the form</strong>
+                <ul>
+                  {uses.map(({ path, role }, index) => (
+                    <li key={index}><code>{path}</code><span>{role}</span></li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p>No exact match in the form. Check the original package for other uses.</p>
+            )}
             <div className="concept-options">
               {choice.options.map(({ sha256, definition }, index) => (
                 <div key={sha256}>
