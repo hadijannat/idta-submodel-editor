@@ -3,6 +3,8 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 import { FormProvider } from 'react-hook-form';
 import { afterEach, describe, expect, it } from 'vitest';
 import CollectionField from '../../components/AASRenderer/CollectionField';
+import { AlternativeSummary } from '../../components/AASRenderer/AlternativeSummary';
+import { FieldGuidance } from '../../components/AASRenderer/FieldGuidance';
 import type { ElementFormData } from '../../types/aas-elements';
 import type { SubmodelUISchema, UIElementSchema } from '../../types/ui-schema';
 import { computeCompletion } from '../../utils/completion';
@@ -133,5 +135,35 @@ describe('exclusive sibling alternatives', () => {
     });
     expect(completion()).toEqual({ required: 0, completed: 0 });
     await verify(true);
+  });
+});
+
+describe('guidance outside a collection', () => {
+  it('identifies a lone qualifier without asking for a nonexistent choice', async () => {
+    const only = { ...length, cardinality: '[0..1]', eitherOr: 'Width' };
+    const schema = { ...template, elements: [only] };
+    const { form, verify } = fill(schema);
+    render(<FormProvider {...form}>
+      <FieldGuidance schema={only} />
+      <AlternativeSummary siblings={schema.elements} path="elements" />
+    </FormProvider>);
+    expect(screen.getByText('Alternative group “Width”')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+    await verify(true);
+  });
+
+  it('announces root-level conflicts without editing the data', () => {
+    const schema = { ...template, elements: [branch('Sheet'), branch('Profile')] };
+    const { form, set } = fill(schema);
+    render(<FormProvider {...form}>
+      <AlternativeSummary siblings={schema.elements} path="elements" />
+    </FormProvider>);
+    expect(screen.getByRole('status')).toHaveTextContent('Choose exactly one alternative');
+    set({ Profile: shape(0) });
+    expect(screen.getByRole('status')).toHaveTextContent('In use · Profile');
+    const both = { Profile: shape(0), Sheet: shape(1) };
+    set(both);
+    expect(screen.getByRole('status')).toHaveTextContent('Conflicting entries');
+    expect(form.getValues('elements')).toEqual(both);
   });
 });

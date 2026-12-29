@@ -21,6 +21,7 @@ import { useDataspaceSwitch } from './hooks/useDataspaceSwitch';
 import TemplateSelector from './components/TemplateSelector';
 import VersionPicker from './components/TemplateSelector/VersionPicker';
 import AASRenderer from './components/AASRenderer';
+import { AlternativeSummary } from './components/AASRenderer/AlternativeSummary';
 import ExportPanel from './components/ExportPanel';
 import PCFPanel from './components/PCFPanel';
 import { isPCFTemplate } from './components/PCFPanel/pcfUtils';
@@ -822,6 +823,7 @@ function App() {
 
           <PassportView schema={schema} formData={watchedValues}>
             <div className="submodel-elements">
+              <AlternativeSummary path="elements" siblings={schema.elements} />
               {schema.elements.map((element) => (
                 <AASRenderer
                   key={element.idShort}
