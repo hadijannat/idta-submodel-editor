@@ -35,6 +35,8 @@ const nameplateData = {
     CountryCode: 'AT',
   },
   TypeNameOfProduct: { en: 'Smoke Test Product' },
+  // This minimal API example intentionally removes the source marking.
+  Markings: [],
 };
 
 // AAS 3.1 permits empty Files. Give the 3.0 checker real, typed file references.

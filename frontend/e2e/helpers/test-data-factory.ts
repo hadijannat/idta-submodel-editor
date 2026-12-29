@@ -76,6 +76,8 @@ export function createNameplateMarking(type: string) {
 export function createMinimalNameplateFormData(): NameplateFormData {
   return {
     ManufacturerName: { en: 'Minimal Manufacturer' },
+    // Omission retains the unfinished marking from the v4 template.
+    Markings: [],
     AddressInformation: {
       PostalCode: '1010',
       CityName: { en: 'Vienna' },
@@ -123,6 +125,14 @@ export function createProductCarbonFootprint(unit = 'kg') {
     QuantityOfMeasureForCalculation: '1',
     LifeCyclePhases: ['A1-A3'],
     PublicationDate: '2025-01-01T12:00:00Z',
+  };
+}
+
+/** Isolate the required list by explicitly opting out of the optional source row. */
+export function createFootprintListForm(items: ReturnType<typeof createProductCarbonFootprint>[]) {
+  return {
+    ProductCarbonFootprints: items,
+    ProductOrSectorSpecificCarbonFootprints: [],
   };
 }
 
