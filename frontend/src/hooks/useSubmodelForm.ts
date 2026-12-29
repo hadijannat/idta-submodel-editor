@@ -577,6 +577,11 @@ export function useSubmodelForm(
           conceptSelections: z.record(z.string(), z.string()).optional(),
           acceptTextListsFor: z.string().optional(),
           acceptThumbnailTypeFor: z.string().optional(),
+          sharedMtpLink: z.strictObject({
+            templateSha256: z.string(),
+            companionId: z.string(),
+            href: z.string(),
+          }).optional(),
           administration: z
             .object({
               version: z.string().optional(),

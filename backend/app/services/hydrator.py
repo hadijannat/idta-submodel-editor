@@ -34,6 +34,7 @@ from app.services.classic_files import (
     require_local_files,
 )
 from app.services.classic_json import check_json_output, check_json_package
+from app.services.classic_mtp import apply_mtp_link, pending_mtp_link
 from app.services.classic_thumbnail import apply_thumbnail_review
 from app.services.classic_uploads import add_attachments
 from app.services.classic_xml import XmlExportError, check_xml_output
@@ -243,7 +244,11 @@ class HydratorService:
         # Hydrate the submodel elements
         elements_data = form_data.get("elements", {})
         original_targets = list_targets(object_store, submodel)
+        pending = pending_mtp_link(
+            object_store, file_store, submodel, template_aasx_bytes, form_data
+        )
         self._hydrate_elements(submodel.submodel_element, elements_data)
+        apply_mtp_link(pending)
         check_list_targets(original_targets, object_store, submodel)
 
         settings = get_settings()

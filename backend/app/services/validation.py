@@ -15,6 +15,7 @@ from typing import Any
 
 from app.schemas.form_data import ValidationError
 from app.services.classic_declarations import declaration_changes
+from app.services.classic_mtp import reviewed_link
 from app.services.format_rules import check_format
 from app.services.instance_identity import form_identity_errors
 from app.services.list_items import check_item_shape, list_sources
@@ -88,6 +89,14 @@ def validate_form_data(
             ValidationError(
                 field="metadata.acceptTextListsFor", code="list_type",
                 message="Review the text type proposed for the empty Property lists in this source.",
+            )
+        )
+    try:
+        reviewed_link(schema.get("sharedMtpFile"), schema.get("templateSha256"), form_data)
+    except ValueError as exc:
+        errors.append(
+            ValidationError(
+                field="metadata.sharedMtpLink", code="shared_mtp_link", message=str(exc)
             )
         )
     thumbnail = (form_data.get("metadata") or {}).get("acceptThumbnailTypeFor")

@@ -312,6 +312,21 @@ original package, including related submodels and thumbnails. Only supply files
 you are authorised to send. Correct a conflicting type or unsupported path in
 the form or the source. Use **Verify** after edits.
 
+A Module Type Package and a Process Equipment Assembly template can share a
+missing `MTPFile`. If Classic offers **Shared MTP file**, first set the primary
+file to a plain HTTPS address ending in `.mtp` and keep `application/mtp`.
+Confirm with **Use this link in both submodels** only after reviewing the
+assembly ID and the intended public location. The export contains the URL.
+Classic does not fetch it or include its bytes. Obtain a corrected source for
+self-contained delivery. Check the remaining references separately.
+
+The equivalent API decision is `metadata.sharedMtpLink`. Send exactly
+`templateSha256` from the schema, `companionId` from `sharedMtpFile` and
+`href` matching the edited `elements.MTPFile.value`. Use a simple DNS hostname
+and path without credentials, parameters or fragments. The service rechecks
+the original pair and the submitted change. Remove a stale decision before
+reviewing again. Omitting it leaves the assembly reference unchanged.
+
 Drafts and revisions retain paths only. Reselect files after a reload, reset,
 revision switch or recovery. Classic reads the selected bytes for AASX verification
 and download. It never includes these bytes in form autosave, standalone JSON or

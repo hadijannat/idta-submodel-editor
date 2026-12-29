@@ -315,7 +315,8 @@ export interface SubmodelUISchema {
   administration: AdministrationSchema | null;
   elements: UIElementSchema[];
   supplementaryFiles: string[];
-  /** Source references with no local bytes or a conflicting content type. */
+  /** Matching MTP references in two templates, both missing the same file. */
+  sharedMtpFile?: { path: string; companionId: string } | null;
   thumbnailProposal?: {
     path: string;
     expectedType: string;
@@ -323,6 +324,7 @@ export interface SubmodelUISchema {
     sha256: string;
     bytes: number;
   } | null;
+  /** Source references with no local bytes or a conflicting content type. */
   fileIssues?: Array<{
     path: string;
     expectedTypes: string[];

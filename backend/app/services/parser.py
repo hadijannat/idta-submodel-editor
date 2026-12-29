@@ -19,6 +19,7 @@ from basyx.aas.adapter import aasx
 
 from app.config import get_settings
 from app.services.classic_declarations import capability_values, event_values
+from app.services.classic_mtp import shared_mtp
 from app.services.classic_thumbnail import reviewed_thumbnail
 from app.services.classic_uploads import source_file_issues
 from app.services.format_rules import (
@@ -188,6 +189,11 @@ class ParserService:
             if correction := reviewed_thumbnail(object_store, file_store):
                 schema["thumbnailProposal"] = correction[1].model_dump()
                 schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
+        if not reader.incomplete and (
+            pair := shared_mtp(object_store, file_store, submodel, aasx_bytes)
+        ):
+            schema["sharedMtpFile"] = pair.proposal()
+            schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
         if inventory.conflicts:
             schema["conceptChoices"] = inventory.choices()
         if profile := identify_template(aasx_bytes):

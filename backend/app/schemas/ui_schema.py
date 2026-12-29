@@ -332,6 +332,13 @@ class PackageFileIssue(BaseModel):
     )
 
 
+class SharedMtpFile(BaseModel):
+    """Two top-level MTP files share one missing reference in this exact source."""
+
+    path: str
+    companionId: str
+
+
 class ThumbnailProposal(BaseModel):
     """The stored thumbnail bytes passed validation for a different image type."""
 
@@ -373,6 +380,7 @@ class SubmodelUISchema(BaseModel):
     supplementaryFiles: list[str] = Field(default_factory=list)
     fileIssues: list[PackageFileIssue] = Field(default_factory=list)
     singleLetterIdShorts: int = Field(default=0, ge=0)
+    sharedMtpFile: SharedMtpFile | None = None
     thumbnailProposal: ThumbnailProposal | None = None
     pcfActivityListInjected: bool | None = None
     readWarnings: list[str] = Field(

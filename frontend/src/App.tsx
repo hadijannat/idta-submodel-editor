@@ -14,6 +14,7 @@ import { reviewedDefinitions } from './utils/reviewedDefinitions';
 import { ConceptReview } from './components/ConceptReview';
 import { ClassicRecovery } from './components/ClassicRecovery';
 import { PackageFilesPanel } from './components/PackageFiles';
+import { SharedMtpReview } from './components/SharedMtpReview';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
 import { useTemplateSelection } from './hooks/useTemplateSelection';
 import { useDataspaceSwitch } from './hooks/useDataspaceSwitch';
@@ -1227,6 +1228,15 @@ function App() {
 
         {selectedTemplate && canEdit && schema && (
           <aside className="app-export-sidebar">
+            <SharedMtpReview
+              proposal={schema.sharedMtpFile}
+              templateSha256={schema.templateSha256}
+              current={watchedValues?.elements?.MTPFile}
+              stored={watchedValues?.metadata?.sharedMtpLink}
+              onChange={decision => form.setValue(
+                'metadata.sharedMtpLink', decision, { shouldDirty: true }
+              )}
+            />
             {packageFiles && (
               <PackageFilesPanel
                 schema={schema}
