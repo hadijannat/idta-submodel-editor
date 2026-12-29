@@ -122,6 +122,9 @@ class ElementSchema(BaseModel):
     allowedValues: list[AllowedValueSchema] | None = None
     allowedValuesStrict: bool | None = None
     # Confirmed local text and ID pairs on a property with an existing code.
+    sourceValueIdConflict: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     valueIdPairs: list[AllowedValueSchema] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

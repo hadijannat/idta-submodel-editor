@@ -19,7 +19,7 @@ def _model_code(code):
     )
 
 
-def _source(model_id=False, extra=(), suffix="", original="one"):
+def _source(model_id=False, extra=(), suffix="", original="one", *, repeated=False):
     original_id = _model_code("urn:one") if model_id else _ref("urn:one")
     prop = model.Property(
         id_short="Event",
@@ -33,6 +33,13 @@ def _source(model_id=False, extra=(), suffix="", original="one"):
         "urn:events",
         value_list={model.ValueReferencePair(text, ref) for text, ref in pairs},
     )
+    if repeated:
+        rows = model.SubmodelElementList(
+            id_short="Records",
+            type_value_list_element=model.SubmodelElementCollection,
+            value=[model.SubmodelElementCollection(id_short=None, value=[prop])],
+        )
+        return _build_aasx([rows], [concept])
     return _build_aasx([prop], [concept])
 
 
@@ -146,3 +153,93 @@ def test_separate_sources_do_not_share_their_dictionary():
             ("two", _ref("urn:two-b")),
         ]
     assert not getattr(service, "_code_source", None)
+
+
+@pytest.mark.parametrize("position", [0, 1])
+def test_new_record_uses_its_own_code_and_keeps_the_source_row(position):
+    blob = _source(model_id=True, repeated=True)
+    original = {"sourceItem": 0, **_submitted(value="one")}
+    extra = {"sourceItem": "new", **_submitted(value="two")}
+    items = [original]
+    items.insert(position, extra)
+    draft = {"elements": {"Records": {"items": items}}}
+
+    assert _errors(blob, draft) == [
+        (f"Records[{position}].Event.valueId", "value_id_mismatch")
+    ]
+    engine = HydratorService()
+    with pytest.raises(ValueError, match="value ID"):
+        engine.hydrate_to_stores(blob, draft, output_kind="template")
+
+    for selected, expected in (("urn:two", _ref("urn:two")), (None, None)):
+        extra["elements"]["Event"]["valueId"] = selected
+        assert not _errors(blob, draft)
+        objects, _ = engine.hydrate_to_stores(blob, draft, output_kind="template")
+        submodel, = (obj for obj in objects if isinstance(obj, model.Submodel))
+        records, = submodel.submodel_element
+        result = []
+        for record in records.value:
+            event, = record.value
+            result.append((event.value, event.value_id))
+        assert result.pop(position) == ("two", expected)
+        assert result == [("one", _model_code("urn:one"))]
+
+
+def test_original_disagreement_is_flagged_without_offering_either_id():
+    schema = ParserService().parse_aasx_to_ui_schema(_source(original="two"))
+    row, = schema["elements"]
+    assert row["sourceValueIdConflict"] is True
+    assert row.get("valueIdPairs") is None
+    assert row["valueId"] == "urn:one"
+    valid = ParserService().parse_aasx_to_ui_schema(_source())
+    assert not valid["elements"][0].get("sourceValueIdConflict")
+
+
+@pytest.mark.parametrize("submitted", [{}, {"valueId": "urn:one"}])
+@pytest.mark.parametrize("text", ["three", "Two", "two "])
+def test_prevent_reuse_of_disputed_identifier_on_edited_text(submitted, text):
+    blob = _source(original="two")
+    data = _submitted(value=text, **submitted)
+    assert ("Event.valueId", "disputed_value_id") in _errors(blob, data)
+    with pytest.raises(ValueError, match="source disagrees"):
+        _output(blob, data)
+
+
+@pytest.mark.parametrize("identifier", [None, "", "urn:reviewed"])
+def test_accept_explicit_decision_without_resolving_the_disagreement(identifier):
+    blob = _source(original="two")
+    data = _submitted(value="three", valueId=identifier)
+    assert not _errors(blob, data)
+    assert _output(blob, data) == ("three", _ref(identifier) if identifier else None)
+
+
+@pytest.mark.parametrize("position", [0, 1])
+def test_check_disputed_language_on_copies_after_template_values_are_cleared(position):
+    blob = _source(original="two", repeated=True)
+    original = {"sourceItem": 0, **_submitted(value="two")}
+    changed = {"sourceItem": "new", **_submitted(value="three")}
+    items = [original]
+    items.insert(position, changed)
+    data = {"elements": {"Records": {"items": items}}}
+    assert _errors(blob, data) == [
+        (f"Records[{position}].Event.valueId", "disputed_value_id")
+    ]
+    engine = HydratorService()
+    with pytest.raises(ValueError, match="source disagrees"):
+        engine.hydrate_to_stores(blob, data, output_kind="template")
+    for choice, expected in [
+        ({"value": "three", "valueId": None}, ("three", None)),
+        ({"value": "two"}, ("two", _ref("urn:one"))),
+    ]:
+        changed["elements"]["Event"] = choice
+        assert not _errors(blob, data)
+        store, _ = engine.hydrate_to_stores(blob, data, output_kind="template")
+        sm, = (obj for obj in store if isinstance(obj, model.Submodel))
+        rows, = sm.submodel_element
+        result = []
+        for record in rows.value:
+            event, = record.value
+            result.append((event.value, event.value_id))
+        assert result.pop(position) == expected
+        assert result == [("two", _ref("urn:one"))]
+    assert engine._disputed_codes is None

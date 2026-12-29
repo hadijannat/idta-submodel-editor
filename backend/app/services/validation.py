@@ -434,7 +434,17 @@ def _validate_element(
 
     elif model_type == "Property":
         value = form_elem.get("value") if form_elem else None
-        if classic_value_codes.mismatched(
+        if schema_elem.get("sourceValueIdConflict") and classic_value_codes.retains_disputed_id(
+            schema_elem.get("value"), schema_elem.get("valueId"), form_elem,
+        ):
+            errors.append(
+                ValidationError(
+                    field=f"{elem_path}.valueId",
+                    message=classic_value_codes.CONFLICT_MESSAGE,
+                    code="disputed_value_id",
+                )
+            )
+        elif classic_value_codes.mismatched(
             schema_elem.get("valueIdPairs") or [],
             schema_elem.get("value"),
             schema_elem.get("valueId"),

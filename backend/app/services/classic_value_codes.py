@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from basyx.aas import model
@@ -23,6 +24,72 @@ def global_id(ref: model.Reference | None) -> str | None:
     ):
         return ref.key[0].value
     return None
+
+
+def source_code_disagrees(
+    element: model.SubmodelElement,
+    concept: model.ConceptDescription,
+    content: model.DataSpecificationIEC61360,
+) -> bool:
+    """Compare only an exact text with a single unambiguous local value pair."""
+    if (
+        not isinstance(element, model.Property)
+        or not isinstance(element.value, str)
+        or not element.value.strip()
+        or not content.value_list
+        or global_id(element.semantic_id) != concept.id
+        or len(concept.embedded_data_specifications or []) != 1
+    ):
+        return False
+    source = global_id(element.value_id)
+    if not source:
+        return False
+    matches = [p for p in content.value_list if p.value == element.value]
+    if len(matches) != 1:
+        return False
+    proposed = global_id(matches[0].value_id)
+    return bool(proposed and source != proposed)
+
+
+CONFLICT_MESSAGE = (
+    "The source disagrees about this value ID. You changed the value. "
+    "Remove the old value ID or supply a replacement confirmed by the publisher."
+)
+
+
+def retains_disputed_id(
+    original: object, identifier: str | None, data: dict[str, Any],
+) -> bool:
+    """An unchanged pair may be reviewed as supplied. Never guess a replacement."""
+    value = data.get("value", original)
+    code = data.get("valueId", identifier)
+    return bool(
+        identifier and code == identifier and value not in (None, "") and value != original
+    )
+
+
+def disputed_values(
+    store: model.DictObjectStore, elements: Iterable[model.SubmodelElement],
+) -> dict[tuple[str, str], set[str]]:
+    """Remember source text before a new row has its examples cleared."""
+    result: dict[tuple[str, str], set[str]] = {}
+    for prop in elements:
+        if not isinstance(prop, model.Property) or not isinstance(prop.value, str):
+            continue
+        code = global_id(prop.value_id)
+        concept_id = global_id(prop.semantic_id)
+        if not code or not concept_id or concept_id not in store:
+            continue
+        concept = store.get_item(concept_id)
+        if not isinstance(concept, model.ConceptDescription):
+            continue
+        for spec in concept.embedded_data_specifications or []:
+            content = spec.data_specification_content
+            if isinstance(content, model.DataSpecificationIEC61360) and source_code_disagrees(
+                prop, concept, content
+            ):
+                result.setdefault((concept_id, code), set()).add(prop.value)
+    return result
 
 
 def existing_pairs(
@@ -94,6 +161,7 @@ def mismatched(
 
 def apply_value_id(
     store: model.DictObjectStore, prop: model.Property, data: dict[str, Any],
+    conflicts: dict[tuple[str, str], set[str]],
 ) -> dict[str, Any]:
     """Apply a confirmed replacement using the reference kind from the dictionary."""
     if prop.value_id is None or not ("value" in data or "valueId" in data):
@@ -103,6 +171,19 @@ def apply_value_id(
         return data
     concept = store.get_item(semantic_id)
     if not isinstance(concept, model.ConceptDescription):
+        return data
+    code = global_id(prop.value_id)
+    disputed = conflicts.get((semantic_id, code)) if code else None
+    if disputed and (prop.value is None or prop.value in disputed):
+        # A copied row can reuse the original pair only if the original text
+        # can be identified without guessing between conflicting examples.
+        original = prop.value
+        if original is None and len(disputed) == 1:
+            original = next(iter(disputed))
+        if retains_disputed_id(original, code, data):
+            raise ValueError(CONFLICT_MESSAGE)
+        # Clearing a copied row must not make its disputed dictionary look
+        # trustworthy. Handle unchanged pairs and explicit decisions normally.
         return data
     pairs = existing_pairs(prop, concept)
     if not pairs:

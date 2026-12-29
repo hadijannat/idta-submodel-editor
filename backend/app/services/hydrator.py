@@ -40,7 +40,7 @@ from app.services.classic_mtp import apply_mtp_link, pending_mtp_link
 from app.services.classic_mtp_package import MTP_PART
 from app.services.classic_thumbnail import apply_thumbnail_review
 from app.services.classic_uploads import add_attachments
-from app.services.classic_value_codes import apply_value_id
+from app.services.classic_value_codes import apply_value_id, disputed_values
 from app.services.classic_xml import XmlExportError, check_xml_output
 from app.services.instance_identity import apply_instance_identity
 from app.services.instance_identity import requested as identity_requested
@@ -150,6 +150,7 @@ class HydratorService:
     """
 
     _code_source: model.DictObjectStore | None = None
+    _disputed_codes: dict[tuple[str, str], set[str]] | None = None
 
     def hydrate_submodel(
         self,
@@ -264,6 +265,9 @@ class HydratorService:
         # dictionary on a private copy for all nested rows and occurrences.
         editor = copy.copy(self)
         editor._code_source = object_store
+        editor._disputed_codes = disputed_values(
+            object_store, iterate_all_elements(submodel.submodel_element)
+        )
         editor._hydrate_elements(submodel.submodel_element, elements_data)
         apply_mtp_link(pending)
         select_instance_choices(object_store, submodel, choices)
@@ -628,7 +632,9 @@ class HydratorService:
         """
         apply_declaration(element, value_data)
         if isinstance(element, model.Property) and self._code_source is not None:
-            value_data = apply_value_id(self._code_source, element, value_data)
+            value_data = apply_value_id(
+                self._code_source, element, value_data, self._disputed_codes or {}
+            )
         self._apply_semantic_fields(element, value_data)
 
         if isinstance(element, model.Property):

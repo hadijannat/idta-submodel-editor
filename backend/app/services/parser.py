@@ -24,7 +24,7 @@ from app.services.classic_mtp import shared_mtp
 from app.services.classic_simulation import simulation_notices
 from app.services.classic_thumbnail import reviewed_thumbnail
 from app.services.classic_uploads import source_file_issues
-from app.services.classic_value_codes import existing_pairs, global_id
+from app.services.classic_value_codes import existing_pairs, source_code_disagrees
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
@@ -141,31 +141,6 @@ try:  # Keep compatibility with basyx versions that moved/renamed OperationVaria
 except AttributeError:
     class OperationVariableType(Protocol):
         value: model.SubmodelElement
-
-
-def _source_code_disagrees(
-    element: model.SubmodelElement,
-    concept: model.ConceptDescription,
-    content: model.DataSpecificationIEC61360,
-) -> bool:
-    """Compare only an exact text with a single unambiguous local value pair."""
-    if (
-        not isinstance(element, model.Property)
-        or not isinstance(element.value, str)
-        or not element.value.strip()
-        or not content.value_list
-        or global_id(element.semantic_id) != concept.id
-        or len(concept.embedded_data_specifications or []) != 1
-    ):
-        return False
-    source = global_id(element.value_id)
-    if not source:
-        return False
-    matches = [p for p in content.value_list if p.value == element.value]
-    if len(matches) != 1:
-        return False
-    proposed = global_id(matches[0].value_id)
-    return bool(proposed and source != proposed)
 
 
 class ParserService:
@@ -571,7 +546,8 @@ class ParserService:
         if iec61360.get("valueIdPairs"):
             base_schema["valueIdPairs"] = iec61360["valueIdPairs"]
         if iec61360.get("codeDisagreement"):
-            # This is advice about the original package, never a format rule.
+            # The two IDs do not identify a trustworthy replacement dictionary.
+            base_schema["sourceValueIdConflict"] = True
             base_schema.setdefault("notes", []).append(
                 "The source property and its embedded value list use different "
                 "value identifiers for the same text. Ask the publisher which "
@@ -633,7 +609,7 @@ class ParserService:
             return {
                 "valueList": value_list,
                 "valueIdPairs": existing_pairs(element, concept_description),
-                "codeDisagreement": _source_code_disagrees(
+                "codeDisagreement": source_code_disagrees(
                     element, concept_description, content
                 ),
                 "valueFormat": content.value_format,
