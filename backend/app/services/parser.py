@@ -19,7 +19,8 @@ from basyx.aas.adapter import aasx
 
 from app.config import get_settings
 from app.services.classic_declarations import capability_values, event_values
-from app.services.classic_files import file_issues
+from app.services.classic_thumbnail import reviewed_thumbnail
+from app.services.classic_uploads import source_file_issues
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
@@ -162,6 +163,10 @@ class ParserService:
         if reader.text_proposals:
             schema["textListProposals"] = dict(reader.text_proposals)
             schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
+        if not reader.incomplete and any(i["storedType"] for i in schema["fileIssues"]):
+            if correction := reviewed_thumbnail(object_store, file_store):
+                schema["thumbnailProposal"] = correction[1].model_dump()
+                schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
         if inventory.conflicts:
             schema["conceptChoices"] = inventory.choices()
         if profile := identify_template(aasx_bytes):
@@ -261,7 +266,7 @@ class ParserService:
                 for e in submodel.submodel_element
             ],
             "supplementaryFiles": list(file_store),
-            "fileIssues": file_issues(object_store, file_store),
+            "fileIssues": source_file_issues(object_store, file_store, editable=submodel),
             **self._submodel_form_metadata(submodel),
         }
 

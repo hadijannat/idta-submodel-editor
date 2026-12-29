@@ -280,9 +280,24 @@ values match an order or that a third-party receiver preserves them.
 ### Attach files in Classic
 
 For a File element choose **Attach a file**. Classic keeps the selected file in
-memory and writes the package path and content type into the form. A file under
-an existing source name stays in the source. Selecting a replacement creates a
-fresh path. Removing the selection keeps the path for correction or reselection.
+memory. When a selection changes an existing path, URL or media type, review
+the current and proposed references. Choose **Use new reference** to attach the
+file. **Keep current reference** or Escape leaves the form unchanged. Review
+again if the form, revision or other selected files change. This step does
+not convert the bytes or verify the file contents.
+
+A field can reuse a compatible, missing path that belongs to it alone. For
+shared paths, stored parts, changed file formats or changed media types,
+Classic proposes a new internal path for that field. JPEG suffixes `.jpg`
+and `.jpeg` are equivalent. Selecting a replacement leaves the original
+source unchanged. Removing a selection keeps the edited path for correction
+or reselection. The local filename stays in the browser.
+
+Use **Check current references** to see what the form still needs. Supplying
+a missing file by its package path applies to **all** references to that
+path, including other submodels and thumbnails. A reported `referenceCount`
+counts distinct uses of that exact path. Resolve conflicting declarations
+and check the whole delivery before sharing.
 The sidebar reports missing files and content type mismatches found in the
 original package, including related submodels and thumbnails. Only supply files
 you are authorised to send. Correct a conflicting type or unsupported path in

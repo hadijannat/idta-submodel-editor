@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import Counter
 from io import BytesIO
 from pathlib import PurePosixPath
 from urllib.parse import unquote
@@ -21,11 +22,18 @@ from pydantic import ValidationError
 
 from app.schemas.form_data import (
     MAX_ATTACHMENT_BYTES,
+    MAX_ATTACHMENT_PATH,
     MAX_ATTACHMENT_TOTAL,
     MAX_ATTACHMENTS,
     PackageAttachment,
 )
-from app.services.classic_files import PackageFileError, local_parts
+from app.services.classic_files import (
+    PackageFileError,
+    file_issues,
+    local_parts,
+    package_references,
+)
+from app.services.submodel_elements import iterate_all_elements
 
 _TYPES = {
     ".png": {"image/png"},
@@ -40,11 +48,11 @@ _TYPES = {
 }
 
 
-def _key(path: str) -> str:
+def part_key(path: str) -> str:
     return unicodedata.normalize("NFKC", unquote(path)).casefold()
 
 
-def _suffix(path: str) -> str:
+def attachment_suffix(path: str) -> str:
     # Names are OPC part names. Restrict new files to the literal spelling that
     # every reader can resolve. Do not silently rewrite an existing reference.
     parts = path.split("/")
@@ -65,7 +73,62 @@ def _suffix(path: str) -> str:
     return PurePosixPath(path).suffix.lower()
 
 
-def _verify_media(data: bytes, suffix: str, media: str) -> None:
+def source_file_issues(
+    objects: model.DictObjectStore,
+    files: aasx.DictSupplementaryFileContainer,
+    *,
+    editable: model.Submodel | None = None,
+) -> list[dict]:
+    """Describe inherited issues without suggesting uploads the intake would refuse."""
+    issues = file_issues(objects, files)
+    if not issues:
+        return issues
+    # Every reference either names an existing part or appears in the issue list.
+    # Count distinct spellings once, even when several elements share a reference.
+    occupied = set(files)
+    # Exact repeated references and path aliases are different decisions. One
+    # package part can supply several File fields or a thumbnail.
+    occurrences = Counter(path for path, _ in package_references(objects))
+    aliases = Counter(
+        part_key(name) for name in occupied.union(i["path"] for i in issues)
+    )
+    editable_paths = (
+        {
+            item.value
+            for item in iterate_all_elements(editable.submodel_element)
+            if isinstance(item, model.File) and item.value
+        }
+        if editable is not None
+        else set()
+    )
+    for issue in issues:
+        path, kinds = issue["path"], issue["expectedTypes"]
+        if path in editable_paths:
+            issue["fromEditedSubmodel"] = True
+        if path in editable_paths or occurrences[path] > 1:
+            issue["referenceCount"] = occurrences[path]
+        if issue["storedType"]:
+            continue
+        if len(path) > MAX_ATTACHMENT_PATH:
+            issue["uploadBlock"] = "path"
+            continue
+        try:
+            suffix = attachment_suffix(path)
+        except PackageFileError:
+            issue["uploadBlock"] = "path"
+            continue
+        if path in occupied or aliases[part_key(path)] > 1:
+            issue["uploadBlock"] = "alias"
+        elif len(kinds) > 1:
+            issue["uploadBlock"] = "conflict"
+        elif suffix not in _TYPES:
+            issue["uploadBlock"] = "extension"
+        elif kinds and kinds[0] not in _TYPES[suffix]:
+            issue["uploadBlock"] = "media"
+    return issues
+
+
+def verify_media(data: bytes, suffix: str, media: str) -> None:
     """Check the selected format without rendering or opening embedded links."""
     if media not in _TYPES.get(suffix, ()):
         raise PackageFileError(
@@ -143,7 +206,7 @@ def add_attachments(
     if not isinstance(supplied, list) or len(supplied) > MAX_ATTACHMENTS:
         raise PackageFileError("Supply at most 256 attachments.")
     references = local_parts(objects)
-    occupied = {_key(path) for path in files}
+    occupied = {part_key(path) for path in files}
     budget = MAX_ATTACHMENT_TOTAL
     for raw in supplied:
         try:
@@ -153,9 +216,9 @@ def add_attachments(
                 "Invalid attachment details or file over 8 MiB."
             ) from exc
         path, media = item.path, item.contentType
-        suffix = _suffix(path)
-        key = _key(path)
-        if key in occupied or any(p != path and _key(p) == key for p in references):
+        suffix = attachment_suffix(path)
+        key = part_key(path)
+        if key in occupied or any(p != path and part_key(p) == key for p in references):
             raise PackageFileError(
                 "A package file already uses this name. Choose a new path."
             )
@@ -178,7 +241,7 @@ def add_attachments(
             raise PackageFileError("Keep the combined attachments within 20 MiB.")
         if hashlib.sha256(data).hexdigest() != item.sha256:
             raise PackageFileError("The attachment does not match its SHA-256 digest.")
-        _verify_media(data, suffix, media)
+        verify_media(data, suffix, media)
         if files.add_file(path, BytesIO(data), media) != path:
             raise PackageFileError("The embedded file name could not be preserved.")
         occupied.add(key)

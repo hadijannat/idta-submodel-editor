@@ -2711,6 +2711,10 @@ body {
   border-radius: 6px;
 }
 
+.classic-file-picker .aas-sublabel {
+  color: var(--color-text);
+}
+
 .classic-file-picker input {
   width: 100%;
   min-width: 0;

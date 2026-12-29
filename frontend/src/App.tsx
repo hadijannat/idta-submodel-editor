@@ -1227,7 +1227,16 @@ function App() {
 
         {selectedTemplate && canEdit && schema && (
           <aside className="app-export-sidebar">
-            {packageFiles && <PackageFilesPanel schema={schema} store={packageFiles} />}
+            {packageFiles && (
+              <PackageFilesPanel
+                schema={schema}
+                store={packageFiles}
+                thumbnailDecision={watchedValues?.metadata?.acceptThumbnailTypeFor}
+                onThumbnailChange={digest => form.setValue(
+                  'metadata.acceptThumbnailTypeFor', digest, { shouldDirty: true }
+                )}
+              />
+            )}
             {!reviewed || schema.incompleteSource ? (
               <div className="instance-guide" role="status">
                 <strong>Export on hold</strong>

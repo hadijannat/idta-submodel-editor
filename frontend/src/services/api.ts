@@ -281,9 +281,11 @@ export async function validateFormData(
   templateName: string,
   formData: SubmodelFormData,
   status?: 'published' | 'deprecated',
-  version?: string | null
+  version?: string | null,
+  inspectFilesFor?: string
 ): Promise<ValidationResult> {
   const params = new URLSearchParams();
+  if (inspectFilesFor) params.set('inspect_files_for', inspectFilesFor);
   if (status) params.set('status', status);
   if (version) params.set('version', version);
   const query = params.toString();

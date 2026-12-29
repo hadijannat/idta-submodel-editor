@@ -20,6 +20,7 @@ from app.errors import APIError, ErrorCode
 from app.routers.classic_forms import ClassicFormRoute
 from app.schemas.concept_description import ConceptDescriptionResponse
 from app.schemas.form_data import (
+    FileReferenceReview,
     LocalTemplateInfo,
     LocalTemplateUploadResponse,
     SubmodelFormData,
@@ -28,6 +29,7 @@ from app.schemas.form_data import (
 )
 from app.schemas.ui_schema import SubmodelUISchema
 from app.services.classic_files import PackageFileError
+from app.services.classic_uploads import source_file_issues
 from app.services.fetcher import TemplateFetcherService
 from app.services.hydrator import HydratorService
 from app.services.parser import ParserService, schema_for_submission
@@ -407,6 +409,7 @@ async def upload_aasx(
 @router.post("/validate/{template_name}", response_model=ValidationResult)
 async def validate_template_form_data(
     template_name: str,
+    hydrator: Annotated[HydratorService, Depends(get_hydrator)],
     form_data: SubmodelFormData,
     fetcher: Annotated[TemplateFetcherService, Depends(get_fetcher)],
     parser: Annotated[ParserService, Depends(get_parser)],
@@ -415,11 +418,15 @@ async def validate_template_form_data(
         Query(description="Template status filter"),
     ] = "published",
     version: Annotated[str | None, Query(description="Template version")] = None,
+    inspect_files_for: Annotated[
+        str | None, Query(pattern="^[a-f0-9]{64}$", description="Review current references for this source SHA-256")
+    ] = None,
 ) -> ValidationResult:
     """
     Validate form data against the template schema.
 
-    Checks cardinality constraints and value types.
+    Checks cardinality constraints and value types. An optional file review
+    inspects the hydrated references without reading any selected file bytes.
     """
     if form_data.attachments:
         raise APIError(ErrorCode.VALIDATION_FAILED, "Check attachments with AASX conformance.")
@@ -428,6 +435,11 @@ async def validate_template_form_data(
         if version:
             template_path = f"{template_path}/{version}"
         aasx_bytes = await fetcher.fetch_template_aasx(template_path)
+        if inspect_files_for and hashlib.sha256(aasx_bytes).hexdigest() != inspect_files_for:
+            raise APIError(
+                ErrorCode.VALIDATION_FAILED,
+                "The source package changed. Reload this version before checking references.",
+            )
         data = form_data.for_hydration()
         schema = schema_for_submission(parser, aasx_bytes, data)
         if is_pcf_template(schema):
@@ -435,10 +447,25 @@ async def validate_template_form_data(
 
         errors, warnings = run_validation(schema, data)
 
+        review = None
+        if inspect_files_for and not errors:
+            try:
+                objects, files = hydrator.hydrate_to_stores(aasx_bytes, data)
+            except ValueError as exc:
+                raise APIError(
+                    ErrorCode.VALIDATION_FAILED,
+                    "Resolve the form and source choices before checking file references.",
+                ) from exc
+            review = FileReferenceReview(
+                templateSha256=inspect_files_for,
+                issues=source_file_issues(objects, files),
+            )
+
         return ValidationResult(
             valid=len(errors) == 0,
             errors=errors,
             warnings=warnings,
+            fileReview=review,
         )
     except APIError:
         raise

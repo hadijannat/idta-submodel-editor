@@ -561,6 +561,7 @@ export function useSubmodelForm(
           confirmSpecificAssetIds: z.boolean().optional(),
           conceptSelections: z.record(z.string(), z.string()).optional(),
           acceptTextListsFor: z.string().optional(),
+          acceptThumbnailTypeFor: z.string().optional(),
           administration: z
             .object({
               version: z.string().optional(),
@@ -589,7 +590,9 @@ export function useSubmodelForm(
     mode: 'onBlur',
   });
 
-  const packageFiles = usePackageFiles(form, schema);
+  const packageFiles = usePackageFiles(form, schema, {
+    name: templateName, status: templateStatus, version: templateVersion,
+  });
   const { clear: clearFiles, prepare: preparePackage, files } = packageFiles;
   const revision = useRef(0);
 

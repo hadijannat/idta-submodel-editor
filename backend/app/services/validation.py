@@ -90,6 +90,18 @@ def validate_form_data(
                 message="Review the text type proposed for the empty Property lists in this source.",
             )
         )
+    thumbnail = (form_data.get("metadata") or {}).get("acceptThumbnailTypeFor")
+    if thumbnail is not None and (
+        not schema.get("thumbnailProposal")
+        or not schema.get("templateSha256")
+        or thumbnail != schema["templateSha256"]
+    ):
+        errors.append(
+            ValidationError(
+                field="metadata.acceptThumbnailTypeFor", code="thumbnail_type",
+                message="Clear the old thumbnail decision and review the current source.",
+            )
+        )
     selections = (form_data.get("metadata") or {}).get("conceptSelections")
     for key, message in selection_errors(schema.get("conceptChoices") or [], selections).items():
         field = "metadata.conceptSelections" + (f".{key}" if key else "")

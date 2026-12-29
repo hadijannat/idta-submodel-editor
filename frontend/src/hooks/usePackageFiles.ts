@@ -6,6 +6,7 @@ import type { SubmodelFormData } from '../types/aas-elements';
 import type { SubmodelUISchema } from '../types/ui-schema';
 import type { CheckedAttachment } from '../services/templateOpsApi';
 import { newInstanceId } from '../utils/instance-id';
+import { useFileReferenceReview, type FileSource } from './useFileReferenceReview';
 
 const MIB = 1024 * 1024;
 const types: Record<string, string[]> = {
@@ -39,25 +40,49 @@ function extension(name: string) {
   return /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? '';
 }
 
-function pathMatches(path: string, media: string) {
+function allowedTypes(ext: string) {
+  return Object.prototype.hasOwnProperty.call(types, ext) ? types[ext] : undefined;
+}
+
+function safePath(path: string) {
   return path.length <= 512 && path.startsWith('/') &&
     path.slice(1).split('/').every(part =>
       /^[a-z0-9_~-][a-z0-9_.~-]{0,159}$/i.test(part) &&
       !part.endsWith('.') && part.toLowerCase() !== '_rels'
-    ) && !/^\/aasx\/data\.(json|xml)$/i.test(path) &&
-    types[extension(path)]?.includes(media);
+    ) && !/^\/aasx\/data\.(json|xml)$/i.test(path);
+}
+
+type FileIssue = NonNullable<SubmodelUISchema['fileIssues']>[number];
+
+/** Respect the server's checks, including aliases. A saved schema may predate them. */
+export function sourceFileChoice(issue: FileIssue, existing: string[]):
+  | { block: NonNullable<FileIssue['uploadBlock']> }
+  | { accept: string } {
+  const { path, expectedTypes, uploadBlock } = issue;
+  if (uploadBlock) return { block: uploadBlock };
+  if (!safePath(path)) return { block: 'path' };
+  if (existing.some(p => p.toLowerCase() === path.toLowerCase())) return { block: 'alias' };
+  if (expectedTypes.length > 1) return { block: 'conflict' };
+  const ext = extension(path);
+  const supported = allowedTypes(ext);
+  if (!supported) return { block: 'extension' };
+  if (expectedTypes.length && !supported.includes(expectedTypes[0])) return { block: 'media' };
+  return { accept: ext === 'jpg' || ext === 'jpeg' ? '.jpg,.jpeg' : '.' + ext };
 }
 
 export function selectPart(file: File, target: Target, existing: string[]): Selection {
   if (!file.size || file.size > 8 * MIB) throw new Error('Choose a non-empty file up to 8 MiB.');
   const ext = extension(file.name);
-  const supported = Object.prototype.hasOwnProperty.call(types, ext) ? types[ext] : undefined;
+  const supported = allowedTypes(ext);
   if (!supported) throw new Error('Choose a PNG, JPEG, PDF, TXT, CSV, JSON, XML or AML file.');
   const contentType = target.contentType && supported.includes(target.contentType)
     ? target.contentType : supported[0];
-  const reuse = target.path && pathMatches(target.path, contentType) &&
+  const sameFormat = (suffix: string) => suffix === ext
+    || (['jpg', 'jpeg'].includes(ext) && ['jpg', 'jpeg'].includes(suffix));
+  const reuse = target.path && safePath(target.path) && sameFormat(extension(target.path)) &&
+    (!target.contentType || target.contentType === contentType) &&
     !existing.some(p => p.toLowerCase() === target.path?.toLowerCase());
-  if (target.source && (!reuse || (target.contentType && target.contentType !== contentType))) {
+  if (target.source && !reuse) {
     throw new Error('Choose a file matching this path and type, or correct the source reference.');
   }
   // No local file name goes into the draft, a shared form or a generated path.
@@ -90,6 +115,26 @@ async function encode(item: Selection) {
 }
 
 /** A deleted occurrence must release its file. A reorder keeps the reference. */
+/** Treat another occurrence as occupied, including an alias added in this draft. */
+function hasOtherUse(path: string, values: unknown, issues: FileIssue[]) {
+  const lower = path.toLowerCase();
+  if (issues.some(issue => issue.path.toLowerCase() === lower && (
+    issue.path !== path || !issue.fromEditedSubmodel || issue.referenceCount !== 1 || issue.uploadBlock
+  ))) return true;
+  let found = false;
+  function visit(item: unknown): boolean {
+    if (!item || typeof item !== 'object') return false;
+    for (const [key, value] of Object.entries(item)) {
+      if (key === 'value' && typeof value === 'string' && value.toLowerCase() === lower) {
+        if (found || value !== path) return true;
+        found = true;
+      } else if (typeof value === 'object' && visit(value)) return true;
+    }
+    return false;
+  }
+  return visit(values);
+}
+
 function referencedPaths(data: unknown, found = new Set<string>()) {
   if (data && typeof data === 'object') {
     for (const [key, value] of Object.entries(data)) {
@@ -100,7 +145,12 @@ function referencedPaths(data: unknown, found = new Set<string>()) {
   return found;
 }
 
-export function usePackageFiles(form: UseFormReturn<SubmodelFormData>, schema: SubmodelUISchema | null) {
+export function usePackageFiles(
+  form: UseFormReturn<SubmodelFormData>,
+  schema: SubmodelUISchema | null,
+  source: FileSource = {}
+) {
+  const review = useFileReferenceReview(form, schema, source);
   const [files, setFiles] = useState<Selection[]>([]);
   const active = useRef<Selection[]>([]);
   // Carry handles across exactly one verified, explicit release switch.
@@ -115,8 +165,12 @@ export function usePackageFiles(form: UseFormReturn<SubmodelFormData>, schema: S
   const remove = useCallback((path: string) => {
     update(active.current.filter(item => item.path !== path));
   }, [update]);
-  const stage = useCallback((file: File, target: Target) => {
-    const next = selectPart(file, target, schema?.supplementaryFiles ?? []);
+  const propose = useCallback((file: File, target: Target) => {
+    const existing = schema?.supplementaryFiles ?? [];
+    const occupied = !target.source && target.path && safePath(target.path)
+      && hasOtherUse(target.path, form.getValues('elements'), schema?.fileIssues ?? [])
+      ? [...existing, target.path] : existing;
+    const next = selectPart(file, target, occupied);
     const previous = active.current;
     if (previous.some(item => item.path.toLowerCase() === next.path.toLowerCase())) {
       throw new Error('This path already has a file. Remove it before selecting a replacement.');
@@ -125,9 +179,23 @@ export function usePackageFiles(form: UseFormReturn<SubmodelFormData>, schema: S
     if (size > 20 * MIB || previous.length >= 256) {
       throw new Error('Keep selected files within 20 MiB and 256 items.');
     }
-    update([...previous, next]);
-    return next;
-  }, [schema, update]);
+    // The reviewed name can be generated. Preserve that exact path until commit.
+    // A changed selection invalidates the capacity and collision checks above.
+    return {
+      path: next.path,
+      contentType: next.contentType,
+      attach() {
+        if (previous !== active.current) {
+          throw new Error('The selected files changed. Choose the file again.');
+        }
+        update([...previous, next]);
+        return next;
+      },
+    };
+  }, [schema, form, update]);
+  const stage = useCallback((file: File, target: Target) => (
+    propose(file, target).attach()
+  ), [propose]);
 
   useEffect(() => {
     const pending = transfer.current;
@@ -173,8 +241,8 @@ export function usePackageFiles(form: UseFormReturn<SubmodelFormData>, schema: S
       if (target && snapshot.length) transfer.current = { target, files: snapshot };
     };
   }, []);
-  return useMemo(() => ({ files, clear, remove, stage, prepare, selectedParts, verifyTransfer }),
-    [files, clear, remove, stage, prepare, selectedParts, verifyTransfer]);
+  return useMemo(() => ({ files, clear, remove, propose, stage, prepare, selectedParts, verifyTransfer, review }),
+    [files, clear, remove, propose, stage, prepare, selectedParts, verifyTransfer, review]);
 }
 
 export type PackageFiles = ReturnType<typeof usePackageFiles>;

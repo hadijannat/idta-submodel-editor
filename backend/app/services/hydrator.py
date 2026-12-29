@@ -33,6 +33,7 @@ from app.services.classic_files import (
     local_parts,
     require_local_files,
 )
+from app.services.classic_thumbnail import apply_thumbnail_review
 from app.services.classic_uploads import add_attachments
 from app.services.classic_xml import XmlExportError, check_xml_output
 from app.services.instance_identity import apply_instance_identity
@@ -215,6 +216,13 @@ class HydratorService:
                     "Review the proposed text type for the empty Property lists in this source."
                 )
             inventory = ConceptInventory(reader.original_concepts, object_store)
+
+        apply_thumbnail_review(
+            object_store,
+            file_store,
+            template_aasx_bytes,
+            (form_data.get("metadata") or {}).get("acceptThumbnailTypeFor"),
+        )
 
         # Find the submodel
         aas_obj = first_shell(object_store)

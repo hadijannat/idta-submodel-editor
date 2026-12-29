@@ -325,6 +325,21 @@ class PackageFileIssue(BaseModel):
     path: str
     expectedTypes: list[str]
     storedType: str | None
+    fromEditedSubmodel: bool = False
+    referenceCount: int = Field(default=1, ge=1)
+    uploadBlock: Literal["path", "alias", "conflict", "extension", "media"] | None = (
+        None
+    )
+
+
+class ThumbnailProposal(BaseModel):
+    """The stored thumbnail bytes passed validation for a different image type."""
+
+    path: str
+    expectedType: str
+    storedType: str
+    sha256: str
+    bytes: int
 
 
 class SubmodelUISchema(BaseModel):
@@ -357,6 +372,7 @@ class SubmodelUISchema(BaseModel):
     elements: list[ElementSchema]
     supplementaryFiles: list[str] = Field(default_factory=list)
     fileIssues: list[PackageFileIssue] = Field(default_factory=list)
+    thumbnailProposal: ThumbnailProposal | None = None
     pcfActivityListInjected: bool | None = None
     readWarnings: list[str] = Field(
         default_factory=list,

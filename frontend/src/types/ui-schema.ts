@@ -314,7 +314,21 @@ export interface SubmodelUISchema {
   elements: UIElementSchema[];
   supplementaryFiles: string[];
   /** Source references with no local bytes or a conflicting content type. */
-  fileIssues?: Array<{ path: string; expectedTypes: string[]; storedType: string | null }>;
+  thumbnailProposal?: {
+    path: string;
+    expectedType: string;
+    storedType: string;
+    sha256: string;
+    bytes: number;
+  } | null;
+  fileIssues?: Array<{
+    path: string;
+    expectedTypes: string[];
+    storedType: string | null;
+    fromEditedSubmodel?: boolean;
+    referenceCount?: number;
+    uploadBlock?: 'path' | 'alias' | 'conflict' | 'extension' | 'media' | null;
+  }>;
   pcfActivityListInjected?: boolean | null;
   /** Read issues and notices about other submodels included in the export. */
   readWarnings?: string[];
@@ -378,4 +392,5 @@ export interface ValidationResult {
   valid: boolean;
   errors: ValidationError[];
   warnings: ValidationError[];
+  fileReview?: { templateSha256: string; issues: NonNullable<SubmodelUISchema['fileIssues']> };
 }
