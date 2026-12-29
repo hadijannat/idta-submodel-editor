@@ -69,9 +69,8 @@ class _ExportAASXWriter(ConformantAASXWriter, NormalizingAASXWriter):
     """
     AASX writer for exported packages.
 
-    Combines the two corrections an export needs to pass conformance checks:
-    relationships name supplementary files as they are stored, and JSON parts
-    contain no empty arrays.
+    Relationships preserve stored part names. The model omits empty JSON
+    arrays and absent XML Blob values. Attached files remain byte-exact.
     """
 
 
