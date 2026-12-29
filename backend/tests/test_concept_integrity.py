@@ -10,6 +10,7 @@ from app.main import app
 from app.services.hydrator import HydratorService
 from app.services.parser import ParserService
 from app.services.validation import validate_form_data
+from app.utils.concept_integrity import SourceConcepts
 from fastapi.testclient import TestClient
 from scripts.build_studio_catalogue import probe
 
@@ -119,6 +120,100 @@ def test_json_symbol_is_preserved_when_the_reader_can_represent_it():
     assert (
         cd["embeddedDataSpecifications"][0]["dataSpecificationContent"]["symbol"] == ""
     )
+
+
+@pytest.mark.parametrize(
+    ("issue", "hint"),
+    [("name", "preferred name"), ("symbol", "empty symbol")],
+)
+def test_missing_source_fields_are_identified_without_supplying_a_value(issue, hint):
+    raw = source(True, issue)
+    schema = ParserService().parse_aasx_to_ui_schema(raw)
+    (message,) = [w for w in schema["readWarnings"] if "source position" in w]
+    assert schema["incompleteSource"] and hint in message
+    assert "urn:test" not in message and "Original" not in message
+    with pytest.raises(ValueError, match="concept description"):
+        HydratorService().hydrate_to_json(raw, {})
+
+
+@pytest.mark.parametrize(
+    "data_type",
+    [
+        "INTEGER_MEASURE",
+        "REAL_MEASURE",
+        "RATIONAL_MEASURE",
+        "REAL_CURRENCY",
+        "INTEGER_CURRENCY",
+    ],
+)
+def test_review_reports_unit_and_symbol_together_on_a_changed_measure(data_type):
+    cd = definition("Restricted", "urn:private:measure")
+    spec = cd["embeddedDataSpecifications"][0]["dataSpecificationContent"]
+    spec.update(dataType=data_type, symbol="")
+    schema = ParserService().parse_aasx_to_ui_schema(package(cd, xml=True))
+    assert schema.get("incompleteSource")
+    (notice,) = [w for w in schema["readWarnings"] if "source position" in w]
+    assert "unit or unit ID" in notice and "empty symbol" in notice
+    assert "Restricted" not in notice and "urn:private" not in notice
+    assert "%" not in notice
+
+
+@pytest.mark.parametrize("unit", [{"unit": "kg"}, {"unitId": {"keys": []}}])
+def test_existing_unit_or_reference_suppresses_missing_unit_hint(unit):
+    source0 = SourceConcepts()
+    cd = definition("Label")
+    spec = cd["embeddedDataSpecifications"][0]["dataSpecificationContent"]
+    spec.update(dataType="REAL_MEASURE", symbol="", **unit)
+    source0.collect_json({"conceptDescriptions": [cd]})
+    notice = source0.notice([])
+    assert notice and "empty symbol" in notice and "unit or unit ID" not in notice
+
+
+def test_a_shell_conflict_is_reported_only_for_changed_positions_without_ids():
+    source0 = SourceConcepts()
+    shared = "urn:private:shared-id"
+    cd = definition("Private", shared)
+    cd["embeddedDataSpecifications"][0]["dataSpecificationContent"]["preferredName"][0][
+        "text"
+    ] = ""
+    source0.collect_json(
+        {
+            "assetAdministrationShells": [{"id": shared}],
+            "conceptDescriptions": [cd],
+        }
+    )
+    notice = source0.notice([])
+    assert notice and "preferred name" in notice and "shell ID" in notice
+    assert shared not in notice and "Private" not in notice
+
+
+@pytest.mark.parametrize(
+    "value", [None, 42, "not a list", [{"dataSpecificationContent": []}]]
+)
+def test_unreadable_input_keeps_the_generic_notice(value):
+    inventory = SourceConcepts()
+    inventory.collect_json(
+        {
+            "assetAdministrationShells": [None, {"id": []}],
+            "conceptDescriptions": [{"id": {}, "embeddedDataSpecifications": value}],
+        }
+    )
+    assert inventory.notice([]) == (
+        "The reader could not preserve every concept description. "
+        "Check source position 1 (counting from 1) before export."
+    )
+
+
+def test_diagnostics_remain_bounded_and_do_not_include_unaffected_positions():
+    inventory = SourceConcepts()
+    docs = [definition("Private", f"urn:private:{i}") for i in range(10)]
+    for doc in docs:
+        doc["embeddedDataSpecifications"][0]["dataSpecificationContent"]["symbol"] = ""
+    inventory.collect_json({"conceptDescriptions": docs})
+    notice = inventory.notice([])
+    assert notice and "1, 2, 3, 4, 5 and 5 more" in notice
+    assert notice.count("empty symbol") <= 5 and len(notice) < 760
+    assert "Private" not in notice and "urn:private" not in notice
 
 
 def test_a_rejected_json_name_cannot_be_exported_either():
