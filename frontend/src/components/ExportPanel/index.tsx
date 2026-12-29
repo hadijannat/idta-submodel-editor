@@ -6,6 +6,8 @@ import React, { useState } from 'react';
 import { ApiError } from '../../services/api';
 import type { AasxExportFormat, JsonExportFormat, ConformanceCheckResult } from '../../services/api';
 
+import { compatibilityAdvice } from './compatibility';
+
 interface ExportPanelProps {
   /** Template name */
   templateName: string;
@@ -60,6 +62,8 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   const [customFilename, setCustomFilename] = useState('');
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [serverWarnings, setServerWarnings] = useState<string[]>([]);
+
+  const advice = compatibilityAdvice(conformanceResult);
 
   const clearServerIssues = () => {
     setServerErrors([]);
@@ -379,6 +383,12 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             Engine: {conformanceResult.engine_version || 'unknown'} | Duration:{' '}
             {conformanceResult.duration_ms}ms
           </p>
+          {advice.length > 0 && (
+            <div className="validation-info">
+              <strong>What to check for AAS 3.0</strong>
+              {advice.map(message => <p key={message}>{message}</p>)}
+            </div>
+          )}
           {conformanceResult.errors.length > 0 && (
             <ul className="validation-errors">
               {conformanceResult.errors.map((issue, idx) => (

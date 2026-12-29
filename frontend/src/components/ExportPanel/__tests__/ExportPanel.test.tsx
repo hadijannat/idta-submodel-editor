@@ -5,6 +5,45 @@ import { ExportPanel } from '../index';
 
 describe('ExportPanel', () => {
   afterEach(cleanup);
+
+  const legacy = (message: string) => ({
+    passed: false, warnings: [], duration_ms: 3, format: 'aasx' as const,
+    engine_version: 'aas-test-engines 1.0.3',
+    errors: [{ level: 'error', message }],
+  });
+
+  it.each([
+    ['Missing attribute first @ /submodels/0/value/1', 'both relationship endpoints'],
+    ['Missing attribute second @ /submodels/1/value/0', 'both relationship endpoints'],
+    ['Missing attribute contentType @ /submodels/0/value/1', 'media type of the file'],
+    ['Cannot convert to string: must be a Property @ /ContactInformation/0/AvailableTime', 'Preserve translations'],
+    ["'Other' is not a valid RoleOfContactPerson @ /ContactInformation/0/RoleOfContactPerson", 'role code'],
+    ['Constraint AASd-002 violated: idShort shall match [a-zA-Z][a-zA-Z0-9_]* @ /submodels/0', 'A hyphen'],
+    ["invalid namespace, got '{https://admin-shell.io/aas/3/1}environment' @ /", 'reader for that version'],
+  ])('explains a legacy result and keeps the original message for %s', (message, hint) => {
+    const test = legacy(message);
+    render(<ExportPanel {...baseProps} conformanceResult={{ ...test, errors: [...test.errors, ...test.errors] }} />);
+    expect(screen.getAllByText(hint, { exact: false })).toHaveLength(1);
+    expect(screen.getAllByText(message)).toHaveLength(2);
+    expect(screen.getByText(/conformance check failed/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Model inside AASX'), { target: { value: 'aasx-xml' } });
+    expect(screen.queryByText(hint, { exact: false })).toBeNull();
+  });
+
+  it('uses only reported errors from the supported reader and format', () => {
+    const issue = legacy('Missing attribute first @ /submodels/0/value/1');
+    const { rerender } = render(<ExportPanel {...baseProps} conformanceResult={issue} />);
+    expect(screen.getByText('What to check for AAS 3.0')).toBeInTheDocument();
+    for (const change of [
+      { passed: true }, { engine_version: null }, { engine_version: 'other' },
+      { errors: [], warnings: issue.errors },
+      { errors: legacy('Missing attribute first @ /other').errors },
+    ]) {
+      rerender(<ExportPanel {...baseProps} conformanceResult={{ ...issue, ...change }} />);
+      expect(screen.queryByText('What to check for AAS 3.0')).toBeNull();
+    }
+  });
+
   const baseProps = {
     templateName: 'Digital Nameplate',
     onExportAasx: vi.fn(async () => {}),
