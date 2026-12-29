@@ -1429,6 +1429,24 @@ body {
    Export Panel Styles
    ============================================================================ */
 
+.export-panel {
+  --color-text-light: #475b73;
+  --color-success: #16603d;
+  --color-warning: #794000;
+  --color-danger: #9c2828;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.export-panel :is(button, input, select):focus-visible {
+  outline: 3px solid #215ab1;
+  outline-offset: 2px;
+}
+
+.export-panel :is(button, input, select) {
+  min-height: 2.625rem;
+}
+
 .export-panel h3 {
   margin: 0 0 var(--spacing-md);
   font-size: 1rem;
@@ -1474,21 +1492,18 @@ body {
 
 .export-utilities {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-sm);
   padding-top: var(--spacing-md);
   border-top: 1px solid var(--color-border);
 }
 
-.btn-validate {
-  flex: 1;
-}
-
-.btn-verify {
-  flex: 1;
+.export-utilities .btn {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 
 .btn-reset {
-  flex: 1;
   color: var(--color-danger);
 }
 

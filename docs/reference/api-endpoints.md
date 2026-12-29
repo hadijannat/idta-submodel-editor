@@ -252,30 +252,39 @@ Security note: these endpoints should be treated as operational surfaces, not pu
 
 | Endpoint | Description |
 |---|---|
-| `POST /api/export/{template_name}` | Export template data (`format=aasx`, `aasx-xml`, `json` or `pdf`) |
+| `POST /api/export/{template_name}` | Export template data (`aasx`, `aasx-json-3.1`, `aasx-xml`, `json`, `json-3.1` or `pdf`) |
 | `GET /api/export/{template_name}/preview` | Template preview |
 | `POST /api/export/batch` | Batch export ZIP |
 
 ### Choose the encoding inside AASX
 
-Classic keeps `format=aasx` as its default JSON-based package. Select
-**Model inside AASX → XML (AAS 3.1)** or `format=aasx-xml` to receive
-an `.aasx` file with `/aasx/data.xml`. Both formats write the complete
-hydrated store. The XML route reopens the result before download. It
-compares the AAS 3.1 SDK's model with the JSON representation of the
-same store, checks the model constraints and uses a strict BaSyx reader to
-check identifiers, local files, content types and hashes. The comparison
-applies the [default instance kind](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/common.html)
-when omitted. A failed XML check returns HTTP 422 and no download.
-An external file URL is a reference. This process never fetches its contents.
+Classic defaults to an AASX containing JSON. For an independent check before
+download, select **JSON (AAS 3.1)** or **XML (AAS 3.1)** under **Model inside
+AASX**. With either selection, **Export JSON** also checks the standalone
+model against AAS 3.1. The default profile keeps the existing export behaviour.
 
-Set `format_name` in `POST /api/conformance/check/form` to the same value.
-The XML option returns the AAS 3.1 SDK and package reader result. The
-existing `aasx` and `json` options use the installed AAS 3.0 test engine.
-The separate upload endpoint `/check` uses that engine and has no XML
-3.1 mode. A form check rebuilds the model. Preserve downloaded bytes for
-an independent buyer comparison. Neither check establishes that business
-values match an order or that a third-party receiver preserves them.
+| Export `format` | Download | Form verification |
+|---|---|---|
+| `aasx` | JSON in AASX | AAS 3.0 test engine |
+| `aasx-json-3.1` | Checked JSON in AASX | AAS 3.1 SDK and BaSyx package reader |
+| `aasx-xml` | Checked XML in AASX | AAS 3.1 SDK and BaSyx package reader |
+| `json` | Standalone JSON | AAS 3.0 test engine |
+| `json-3.1` | Checked standalone JSON | AAS 3.1 SDK |
+
+The explicit formats request a check on the actual output bytes. The SDK
+reads the entire environment, compares its round trip with the writer and
+checks model constraints. A checked AASX also has to match a separate JSON
+rendering of the hydrated store. A strict BaSyx read through the package
+relationships checks identifiers, file paths, content types and hashes.
+The comparison applies the [default instance kind](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/common.html)
+when omitted. A failed model check returns HTTP 422 with no download.
+An external file URL remains a reference. This process never fetches its contents.
+
+Use the same value as `format_name` in `POST /api/conformance/check/form`.
+This endpoint rebuilds the model. Check the returned `passed` flag even on
+HTTP 200. The upload endpoint `/check` uses the AAS 3.0 engine.
+Preserve the downloaded bytes for a separate buyer comparison of the agreed
+business values and the records returned by a receiving system.
 
 ### Attach files in Classic
 
@@ -414,9 +423,8 @@ or switching devices. Studio has its own draft and backup format.
 
 Send a JSON array of 1–100 entries to `POST /api/export/batch`. Each entry
 needs a `template_name` and the same `form_data` as a single export. The
-optional `format` defaults to `aasx`. Choose `aasx-xml` for XML in AASX,
-`json` for JSON or `pdf` when
-the PDF service is enabled. Query parameters `status` and `version` apply
+optional `format` defaults to `aasx`. Choose any of the [model formats](#choose-the-encoding-inside-aasx)
+or `pdf` when the PDF service is enabled. A failed checked row stops the whole batch. Query parameters `status` and `version` apply
 to the entire batch. The name `batch` is reserved for this route.
 
 Supply a unique portable `filename` including the selected extension or

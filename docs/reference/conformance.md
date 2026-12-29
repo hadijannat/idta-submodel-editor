@@ -132,6 +132,13 @@ Each cell lists **standalone JSON / AASX with JSON / AASX with XML** in that ord
 
 ## Repeat this check
 
+The table uses the default JSON routes and checked XML. For a separate trial
+with the [checked JSON formats](api-endpoints.md#choose-the-encoding-inside-aasx),
+add `--checked-json` to the audit command and use a separate output file.
+The resulting report marks `checkedJson` as true. Keep the approved baseline
+on the default routes so a refused download cannot be mistaken for an improvement
+in the checked file count.
+
 Run the following commands at the repository root in an isolated Python 3.11 environment. Use a local Git checkout of the IDTA repository that contains the pinned commit. The complete output includes the editor revision, test fixture hashes, per-file diagnostics and download timings.
 
 ```sh

@@ -9,8 +9,8 @@ the UI didn't render.
 """
 
 import base64
-import hashlib
 import copy
+import hashlib
 import json
 import logging
 import re
@@ -33,6 +33,7 @@ from app.services.classic_files import (
     local_parts,
     require_local_files,
 )
+from app.services.classic_json import check_json_output, check_json_package
 from app.services.classic_thumbnail import apply_thumbnail_review
 from app.services.classic_uploads import add_attachments
 from app.services.classic_xml import XmlExportError, check_xml_output
@@ -148,6 +149,7 @@ class HydratorService:
         output_kind: OutputKind | None = None,
         *,
         write_json: bool = True,
+        verify_json: bool = False,
     ) -> bytes:
         """
         Hydrate a submodel template with form data.
@@ -158,6 +160,7 @@ class HydratorService:
             output_kind: ``"instance"`` or ``"template"``; defaults to the
                 ``EXPORT_SUBMODEL_KIND`` setting
             write_json: Select JSON (default) or checked AAS 3.1 XML inside AASX.
+            verify_json: Require independent AAS 3.1 JSON and package read-back.
 
         Returns:
             Hydrated AASX file as bytes
@@ -169,6 +172,7 @@ class HydratorService:
             object_store,
             file_store,
             write_json=write_json,
+            verify_json=verify_json,
             template=(output_kind or getattr(get_settings(), "export_submodel_kind", "instance"))
             == "template",
         )
@@ -324,8 +328,11 @@ class HydratorService:
         *,
         write_json: bool = True,
         template: bool = False,
+        verify_json: bool = False,
     ) -> bytes:
         """Serialize hydrated stores to AASX bytes."""
+        if verify_json and not write_json:
+            raise ValueError("Select one model encoding.")
         require_local_files(object_store, file_store)
         # write_aas follows shell links and can drop other submodels and
         # concept descriptions. Serialize the same complete store as JSON.
@@ -349,6 +356,10 @@ class HydratorService:
             check_xml_output(
                 result, self.serialize_stores_to_json(object_store), object_store, file_store
             )
+        elif verify_json:
+            check_json_package(
+                result, self.serialize_stores_to_json(object_store), object_store, file_store
+            )
         elif local_parts(object_store):
             check_package_files(result, object_store, file_store, template=template)
         return result
@@ -367,6 +378,8 @@ class HydratorService:
         template_aasx_bytes: bytes,
         form_data: dict[str, Any],
         output_kind: OutputKind | None = None,
+        *,
+        verify_json: bool = False,
     ) -> str:
         """
         Hydrate a submodel and return as JSON.
@@ -385,7 +398,10 @@ class HydratorService:
         object_store, _ = self.hydrate_to_stores(
             template_aasx_bytes, form_data, output_kind
         )
-        return self.serialize_stores_to_json(object_store)
+        text = self.serialize_stores_to_json(object_store)
+        if verify_json:
+            check_json_output(text)
+        return text
 
     def _apply_metadata_with_reference_updates(
         self,

@@ -10,7 +10,12 @@ import type {
   TemplateVersionInfo,
   ValidationResult,
 } from '../types/ui-schema';
-import type { SubmodelFormData, UploadResponse } from '../types/aas-elements';
+import type {
+  AasxExportFormat,
+  JsonExportFormat,
+  SubmodelFormData,
+  UploadResponse,
+} from '../types/aas-elements';
 import { API_BASE_URL } from './apiBase';
 
 /**
@@ -326,7 +331,7 @@ export async function uploadAasx(file: File): Promise<UploadResponse> {
 // Export API
 // ============================================================================
 
-export type AasxExportFormat = 'aasx' | 'aasx-xml';
+export type { AasxExportFormat, JsonExportFormat } from '../types/aas-elements';
 
 /**
  * Export a filled submodel as AASX.
@@ -360,9 +365,10 @@ export async function exportAsJson(
   formData: SubmodelFormData,
   filename?: string,
   status?: 'published' | 'deprecated',
-  version?: string | null
+  version?: string | null,
+  format: JsonExportFormat = 'json'
 ): Promise<void> {
-  const params = new URLSearchParams({ format: 'json' });
+  const params = new URLSearchParams({ format });
   if (status) params.set('status', status);
   if (version) params.set('version', version);
   await downloadFile(
@@ -371,7 +377,7 @@ export async function exportAsJson(
       method: 'POST',
       body: JSON.stringify(formData),
     },
-    filename || `${templateName}.json`
+    filename && /\.json$/i.test(filename) ? filename : `${filename || templateName}.json`
   );
 }
 
@@ -404,7 +410,7 @@ export async function exportAsPdf(
 export async function verifyExport(
   templateName: string,
   formData: SubmodelFormData,
-  format: AasxExportFormat | 'json' | 'pdf' = 'aasx',
+  format: AasxExportFormat | JsonExportFormat | 'pdf' = 'aasx',
   status?: 'published' | 'deprecated',
   version?: string | null
 ): Promise<Blob> {
@@ -455,7 +461,7 @@ export interface ConformanceCheckResult {
   warnings: ConformanceIssue[];
   engine_version: string | null;
   duration_ms: number;
-  format: AasxExportFormat | 'json';
+  format: AasxExportFormat | JsonExportFormat;
 }
 
 export async function checkConformance(
@@ -488,7 +494,7 @@ export async function checkConformance(
 export async function checkConformanceForTemplate(
   templateName: string,
   formData: SubmodelFormData,
-  format: AasxExportFormat | 'json' = 'aasx',
+  format: AasxExportFormat | JsonExportFormat = 'aasx',
   status: 'published' | 'deprecated' = 'published',
   version?: string | null
 ): Promise<ConformanceCheckResult> {

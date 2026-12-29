@@ -17,9 +17,12 @@ import {
   checkConformanceForTemplate,
   type ConformanceCheckResult,
   type AasxExportFormat,
+  type JsonExportFormat,
 } from '../services/api';
 import { getListItemBounds, isRequired } from '../types/aas-elements';
 import { sourceOf } from '../utils/listItems';
+import { inheritDraftLists } from '../utils/draftLists';
+import { booleanAnswer } from '../utils/booleanField';
 import { newInstanceId } from '../utils/instance-id';
 import { usePackageFiles, type PackageFiles } from './usePackageFiles';
 import { useDraftAutoSave, type DraftInfo } from './useDraftAutoSave';
@@ -70,7 +73,7 @@ interface UseSubmodelFormReturn {
   /** Export as AASX */
   exportAasx: (filename?: string, format?: AasxExportFormat) => Promise<void>;
   /** Export as JSON */
-  exportJson: (filename?: string) => Promise<void>;
+  exportJson: (filename?: string, format?: JsonExportFormat) => Promise<void>;
   /** Export as PDF */
   exportPdf: (filename?: string) => Promise<void>;
   /** Verify export without downloading */
@@ -154,7 +157,10 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
       ) {
         propSchema = z.coerce.number();
       } else if (valueType.includes('bool')) {
-        propSchema = z.boolean();
+        propSchema = z.preprocess(
+          input => input === '' && !required ? undefined : booleanAnswer(input),
+          required ? z.boolean() : z.boolean().optional()
+        );
       } else {
         propSchema = z.string();
       }
@@ -393,6 +399,15 @@ function withInstanceIdentity(schema: SubmodelUISchema | null, data: SubmodelFor
   };
 }
 
+function restoreForm(schema: SubmodelUISchema | null, data: SubmodelFormData): SubmodelFormData {
+  const restored = withInstanceIdentity(schema, data);
+  if (!schema) return restored;
+  return {
+    ...restored,
+    elements: inheritDraftLists(schema.elements, restored.elements, generateElementDefaults),
+  };
+}
+
 /**
  * Generate default values from UI schema.
  */
@@ -598,7 +613,7 @@ export function useSubmodelForm(
 
   const restoreDraft = useCallback((data: SubmodelFormData) => {
     clearFiles();
-    form.reset(withInstanceIdentity(schema, data), { keepDirty: false });
+    form.reset(restoreForm(schema, data), { keepDirty: false });
     setValidationResult(null);
     setConformanceResult(null);
   }, [form, schema, clearFiles]);
@@ -673,7 +688,7 @@ export function useSubmodelForm(
       setConformanceResult(null);
       setValidationResult(null);
       form.reset(revision?.target === schema
-        ? withInstanceIdentity(schema, revision.data)
+        ? restoreForm(schema, revision.data)
         : generateDefaultValues(schema));
     }
   }, [schema, form]);
@@ -730,7 +745,7 @@ export function useSubmodelForm(
   );
 
   const handleExportJson = useCallback(
-    async (filename?: string) => {
+    async (filename?: string, format: JsonExportFormat = 'json') => {
       if (!templateName) throw new Error('No template loaded');
       const formData = form.getValues();
       await exportAsJson(
@@ -738,7 +753,8 @@ export function useSubmodelForm(
         formData,
         filename,
         templateStatus,
-        templateVersion
+        templateVersion,
+        format
       );
     },
     [templateName, form, templateStatus, templateVersion]

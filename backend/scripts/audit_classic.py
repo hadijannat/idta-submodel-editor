@@ -155,11 +155,16 @@ def export_check(
     upstream: dict,
     *,
     cli: bool,
+    packages: dict[str, bytes] | None = None,
+    checked_json: bool = False,
 ) -> dict:
     started = perf_counter()
     body = {k: v for k, v in form.items() if k != "attachments" or fmt != "json"}
+    wire_format = fmt
+    if checked_json:
+        wire_format = {"json": "json-3.1", "aasx": "aasx-json-3.1"}.get(fmt, fmt)
     response = client.post(
-        "/api/export/pinned", params={**params, "format": fmt}, json=body
+        "/api/export/pinned", params={**params, "format": wire_format}, json=body
     )
     check = {
         "http": response.status_code,
@@ -181,6 +186,9 @@ def export_check(
         bytes=len(data),
     )
     if package is not None:
+        if packages is not None:
+            # Keep the actual HTTP body only when the local receiver exercise requests it.
+            packages[check["artifactSha256"]] = data
         check["files"] = file_delta(package, source_files, form, fmt, doc)
         check["strictReader"] = strict_reopen(package, doc)
     check["issues"] = _comparison_labels(check)
@@ -216,6 +224,8 @@ def exercise(
     upstream: dict,
     *,
     cli: bool,
+    packages: dict[str, bytes] | None = None,
+    checked_json: bool = False,
 ) -> dict:
     form, coverage = build_profile(schema, line, profile)
     values = {k: v for k, v in form.items() if k != "attachments"}
@@ -272,7 +282,17 @@ def exercise(
         return result
     for fmt in FORMATS:
         result["exports"][fmt] = export_check(
-            client, fmt, params, schema, form, original, files, upstream, cli=cli
+            client,
+            fmt,
+            params,
+            schema,
+            form,
+            original,
+            files,
+            upstream,
+            cli=cli,
+            packages=packages,
+            checked_json=checked_json,
         )
     for record in result["exports"].values():
         if record["http"] == 200 and coverage["unsupported"]:
@@ -298,6 +318,8 @@ def line_report(
     profiles: list[str],
     *,
     cli: bool,
+    packages: dict[str, bytes] | None = None,
+    checked_json: bool = False,
 ) -> dict:
     release = entry["releases"][0]
     primary = release["primary"]
@@ -342,7 +364,17 @@ def line_report(
         "source": upstream,
         "profiles": [
             exercise(
-                client, p, line, params, schema, original, parts, upstream, cli=cli
+                client,
+                p,
+                line,
+                params,
+                schema,
+                original,
+                parts,
+                upstream,
+                cli=cli,
+                packages=packages,
+                checked_json=checked_json,
             )
             for p in profiles
         ],
@@ -389,7 +421,15 @@ def summary(rows: list) -> list[dict]:
     return counts
 
 
-def audit(checkout: Path, profiles: list[str], lines: list[str], *, cli: bool) -> dict:
+def audit(
+    checkout: Path,
+    profiles: list[str],
+    lines: list[str],
+    *,
+    cli: bool,
+    packages: dict[str, bytes] | None = None,
+    checked_json: bool = False,
+) -> dict:
     pin = json.loads(OUTPUT.read_bytes())
     if pin["commit"] != UPSTREAM:
         raise ValueError("Regenerate the Studio catalogue for this upstream commit")
@@ -440,7 +480,10 @@ def audit(checkout: Path, profiles: list[str], lines: list[str], *, cli: bool) -
     client = TestClient(app)
     try:
         for n, entry in enumerate(entries, start=1):
-            row = line_report(client, fetcher, files, entry, profiles, cli=cli)
+            row = line_report(
+                client, fetcher, files, entry, profiles, cli=cli, packages=packages,
+                checked_json=checked_json,
+            )
             rows.append(row)
             print(f"{n}/{len(entries)} {entry['status']} {row['line']}", flush=True)
     finally:
@@ -451,6 +494,7 @@ def audit(checkout: Path, profiles: list[str], lines: list[str], *, cli: bool) -
         "upstream": UPSTREAM,
         "tools": versions,
         "legacyCLI": cli,
+        "checkedJson": checked_json,
         "profiles": profiles,
         "generatedUTC": datetime.now(UTC).isoformat(timespec="seconds"),
         "summary": summary(rows),
@@ -471,6 +515,11 @@ def main():
         action="store_true",
         help="Development only. Skip HTTP AAS 3.0 engine checks.",
     )
+    parser.add_argument(
+        "--checked-json",
+        action="store_true",
+        help="Exercise AAS 3.1 JSON checks before both forms of JSON download.",
+    )
     args = parser.parse_args()
     logging.disable(logging.WARNING)
     report = audit(
@@ -478,6 +527,7 @@ def main():
         list(dict.fromkeys(args.profile or PROFILES)),
         args.line or [],
         cli=not args.skip_cli,
+        checked_json=args.checked_json,
     )
     destination = args.output.resolve()
     destination.parent.mkdir(exist_ok=True, parents=True)

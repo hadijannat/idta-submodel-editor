@@ -6,10 +6,9 @@ import json
 from zipfile import ZipFile
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.dependencies import get_fetcher
 from app.main import create_application
+from fastapi.testclient import TestClient
 from scripts.audit_classic import (
     Source,
     classify_cli,
@@ -27,6 +26,7 @@ from scripts.classic_readback import (
     sha,
 )
 from scripts.classic_table import cell, outcome
+
 from tests.test_aasx_reader_templates import CARDINALITY_ONE, _environment_xml, _package
 
 
@@ -58,9 +58,18 @@ def test_three_profiles_call_real_http_and_reopen_the_downloads():
     app.dependency_overrides[get_fetcher] = lambda: fetcher
     client = TestClient(app)
     try:
-        row = line_report(client, fetcher, data, entry, PROFILES, cli=False)
+        packages = {}
+        row = line_report(client, fetcher, data, entry, PROFILES, cli=False, packages=packages)
     finally:
         client.close()
+    expected = {
+        result["artifactSha256"]
+        for profile in row["profiles"]
+        for fmt, result in profile["exports"].items()
+        if fmt != "json" and result["http"] == 200
+    }
+    assert packages and set(packages) == expected
+    assert all(sha(data) == digest for digest, data in packages.items())
     assert row["source"]["nodeCount"] == 2
     assert {r["profile"] for r in row["profiles"]} == set(PROFILES)
     assert len({r["fixtureSha256"] for r in row["profiles"]}) == 3
@@ -256,6 +265,8 @@ def test_published_table_requires_all_profiles_and_hashes_the_substantive_result
     }
     validate(report, corpus)
     assert "90000@1.0" in render(report)
+    assert "--checked-json" in render(report)
+    validate({**report, "checkedJson": False}, corpus)
     frozen = gate([row])
     rerun = deepcopy(row)
     result = rerun["profiles"][1]["exports"]["aasx"]
@@ -266,6 +277,8 @@ def test_published_table_requires_all_profiles_and_hashes_the_substantive_result
     assert gate([rerun]) != frozen
     for changes in (
         {"legacyCLI": False},
+        {"checkedJson": True},
+        {"checkedJson": "false"},
         {"uncommittedApplicationOrScripts": True},
         {"summary": []},
         {"rows": []},
@@ -284,3 +297,26 @@ def test_a_source_hold_is_distinct_from_an_invalid_form(fmt):
     assert outcome(case, fmt) == cell(case) == "Form"
     validation["errors"].append({"code": "source_incomplete"})
     assert outcome(case, fmt) == cell(case) == "Source"
+
+
+def test_checked_json_trial_uses_versioned_routes_and_preserves_output_names():
+    data, entry = synthetic()
+    fetcher = Source()
+    app = create_application()
+    app.dependency_overrides[get_fetcher] = lambda: fetcher
+    requests = []
+    client = TestClient(app)
+    client.event_hooks["request"].append(
+        lambda request: requests.append(request.url.params.get("format"))
+        if request.url.path == "/api/export/pinned" else None
+    )
+    try:
+        row = line_report(
+            client, fetcher, data, entry, ["required"], cli=False, checked_json=True
+        )
+    finally:
+        client.close()
+    assert set(requests) == {"json-3.1", "aasx-json-3.1", "aasx-xml"}
+    exports = row["profiles"][0]["exports"]
+    assert set(exports) == {"json", "aasx", "aasx-xml"}
+    assert all(r["http"] == 200 and not r["sdk31"] for r in exports.values())

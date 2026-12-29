@@ -112,7 +112,8 @@ class SubmodelFormData(BaseModel):
         return v
 
 
-ExportFormat = Literal["aasx", "aasx-xml", "json", "pdf"]
+ModelFormat = Literal["aasx", "aasx-xml", "json", "aasx-json-3.1", "json-3.1"]
+ExportFormat = Literal[ModelFormat, "pdf"]
 
 
 class ExportRequest(BaseModel):

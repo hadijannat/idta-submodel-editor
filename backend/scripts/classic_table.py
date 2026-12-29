@@ -42,6 +42,7 @@ PROFILES_LABEL = {"required": "Required", "full": "Expanded", "examples": "Examp
 def validate(report: dict, catalogue: dict) -> None:
     if (
         not report.get("legacyCLI")
+        or report.get("checkedJson", False) is not False
         or report["upstream"] != catalogue["commit"]
         or report["upstream"] != UPSTREAM
         or report["profiles"] != list(PROFILES)
@@ -49,7 +50,8 @@ def validate(report: dict, catalogue: dict) -> None:
         or report["uncommittedApplicationOrScripts"]
     ):
         raise ValueError(
-            "Run all profiles with a clean application, audit scripts and the pinned readers."
+            "Run all profiles with the default JSON routes, a clean application, "
+            "audit scripts and the pinned readers."
         )
     expected = [
         (e["status"], e["number"] + "@" + e["releases"][0]["version"])
@@ -312,6 +314,13 @@ def render(report: dict) -> str:
         [
             "",
             "## Repeat this check",
+            "",
+            "The table uses the default JSON routes and checked XML. For a separate trial",
+            "with the [checked JSON formats](api-endpoints.md#choose-the-encoding-inside-aasx),",
+            "add `--checked-json` to the audit command and use a separate output file.",
+            "The resulting report marks `checkedJson` as true. Keep the approved baseline",
+            "on the default routes so a refused download cannot be mistaken for an improvement",
+            "in the checked file count.",
             "",
             (
                 "Run the following commands at the repository root in an isolated Python 3.11 environment. "

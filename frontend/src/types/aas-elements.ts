@@ -58,13 +58,16 @@ export interface SubmodelFormData {
   metadata?: Record<string, unknown>;
 }
 
+export type AasxExportFormat = 'aasx' | 'aasx-json-3.1' | 'aasx-xml';
+export type JsonExportFormat = 'json' | 'json-3.1';
+
 /**
  * Export request payload.
  */
 export interface ExportRequest {
   template_name: string;
   form_data: SubmodelFormData;
-  format: 'aasx' | 'json' | 'pdf';
+  format: AasxExportFormat | JsonExportFormat | 'pdf';
   filename?: string;
 }
 

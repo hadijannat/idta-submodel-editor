@@ -4,7 +4,7 @@
 
 import React, { useState } from 'react';
 import { ApiError } from '../../services/api';
-import type { AasxExportFormat, ConformanceCheckResult } from '../../services/api';
+import type { AasxExportFormat, JsonExportFormat, ConformanceCheckResult } from '../../services/api';
 
 interface ExportPanelProps {
   /** Template name */
@@ -12,7 +12,7 @@ interface ExportPanelProps {
   /** Export as AASX */
   onExportAasx: (filename?: string, format?: AasxExportFormat) => Promise<void>;
   /** Export as JSON */
-  onExportJson: (filename?: string) => Promise<void>;
+  onExportJson: (filename?: string, format?: JsonExportFormat) => Promise<void>;
   /** Export as PDF */
   onExportPdf: (filename?: string) => Promise<void>;
   /** Verify export without downloading */
@@ -191,19 +191,22 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           value={packageFormat}
           disabled={!!exporting || verifying || conformanceChecking}
           onChange={event => {
-            setPackageFormat(event.target.value === 'aasx-xml' ? 'aasx-xml' : 'aasx');
+            const value = event.target.value;
+            if (value !== 'aasx' && value !== 'aasx-json-3.1' && value !== 'aasx-xml') return;
+            setPackageFormat(value);
             setError(null);
             clearServerIssues();
           }}
         >
           <option value="aasx">JSON (default)</option>
+          <option value="aasx-json-3.1">JSON (AAS 3.1)</option>
           <option value="aasx-xml">XML (AAS 3.1)</option>
         </select>
       </div>
       <p className="export-scope" id="encoding-scope">
-        {packageFormat === 'aasx-xml'
-          ? 'XML export checks AAS 3.1 and reopens the package to compare the model and its files.'
-          : 'Verify checks the JSON-based AASX with the AAS 3.0 test engine.'}
+        {packageFormat === 'aasx'
+          ? 'Verify checks the JSON-based AASX with the AAS 3.0 test engine.'
+          : 'Verify and Export AASX check AAS 3.1 and reopen the package to compare the model and its files. Export JSON checks the model alone.'}
       </p>
       <p className="export-scope" id="export-scope">
         JSON and AASX include all loaded submodels and concept descriptions. AASX also includes
@@ -214,7 +217,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         <button
           type="button"
           className="btn btn-primary btn-export"
-          aria-describedby="export-scope"
+          aria-describedby="encoding-scope export-scope"
           onClick={() => handleExport('aasx', filename => onExportAasx(filename, packageFormat))}
           disabled={!!exporting || verifying}
         >
@@ -224,8 +227,12 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         <button
           type="button"
           className="btn btn-secondary btn-export"
-          aria-describedby="export-scope"
-          onClick={() => handleExport('json', onExportJson)}
+          aria-describedby="encoding-scope export-scope"
+          onClick={() =>
+            handleExport('json', filename =>
+              onExportJson(filename, packageFormat === 'aasx' ? 'json' : 'json-3.1')
+            )
+          }
           disabled={!!exporting || verifying}
         >
           {exporting === 'json' ? 'Exporting...' : 'Export JSON'}
@@ -338,11 +345,15 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         </div>
       )}
 
-      {conformanceResult && (conformanceResult.format === 'aasx-xml') === (packageFormat === 'aasx-xml') && (
+      {conformanceResult &&
+        (conformanceResult.format === packageFormat ||
+          (packageFormat === 'aasx' && conformanceResult.format === 'json')) && (
         <div
           className={`validation-result ${
             conformanceResult.passed ? 'valid' : 'invalid'
           }`}
+          role="status"
+          aria-atomic="true"
         >
           <p
             className={
