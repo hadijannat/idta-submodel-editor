@@ -26,6 +26,7 @@ from basyx.aas.adapter import aasx
 from basyx.aas.adapter import json as aas_json
 
 from app.config import get_settings
+from app.services.classic_declarations import apply_declaration
 from app.services.classic_files import (
     PackageFileError,
     check_package_files,
@@ -569,6 +570,7 @@ class HydratorService:
 
         Handles each element type appropriately.
         """
+        apply_declaration(element, value_data)
         self._apply_semantic_fields(element, value_data)
 
         if isinstance(element, model.Property):

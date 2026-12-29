@@ -14,6 +14,7 @@ from functools import lru_cache
 from typing import Any
 
 from app.schemas.form_data import ValidationError
+from app.services.classic_declarations import declaration_changes
 from app.services.format_rules import check_format
 from app.services.instance_identity import form_identity_errors
 from app.services.list_items import check_item_shape, list_sources
@@ -249,6 +250,8 @@ def _has_content(schema_elem: dict[str, Any], form_elem: Any) -> bool:
     if not isinstance(form_elem, dict):
         return False
     model_type = schema_elem.get("modelType")
+    if model_type in ("Capability", "BasicEventElement"):
+        return bool(form_elem.get("capability") or form_elem.get("event"))
 
     if model_type == "SubmodelElementCollection":
         nested = form_elem.get("elements") or {}
@@ -307,6 +310,11 @@ def _validate_element(
         return
 
     model_type = schema_elem.get("modelType")
+    try:
+        declaration_changes(schema_elem, form_elem)
+    except ValueError as exc:
+        errors.append(ValidationError(field=elem_path, message=str(exc), code="declaration"))
+        return
 
     if model_type == "SubmodelElementCollection":
         nested_schema = schema_elem.get("elements", [])

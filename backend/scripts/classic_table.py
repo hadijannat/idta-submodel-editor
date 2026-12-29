@@ -209,7 +209,8 @@ def render(report: dict) -> str:
         (
             "- **Expanded** also populates optional fields, exercises repetitions and sends a small text attachment "
             "for each selected File. A mutually exclusive group uses its first alternative. "
-            "Read-only elements count as partial coverage."
+            "Capabilities receive translated names and descriptions. Events receive a direction, state, "
+            "topic and intervals. These changes apply to the model only. Read-only elements count as partial coverage."
         ),
         "- **Examples** keeps the original example field values. Many templates intentionally leave mandatory fields empty.",
         (

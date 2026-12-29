@@ -352,7 +352,24 @@ class FieldComparison:
                 self.compare(
                     path + "." + key, [submitted[key]], _keys(node.get(key))[-1:]
                 )
-        if kind in {"SubmodelElementCollection", "Entity"}:
+        if kind == "Capability":
+            originals = shape.get("capabilityMetadata") or {}
+            for key, edits in (submitted.get("capability") or {}).items():
+                expected = dict(originals.get(key, {}))
+                for language, text in edits.items():
+                    if text:
+                        expected[language] = text
+                    else:
+                        expected.pop(language, None)
+                translations = node.get(key) or []
+                actual = {v["language"]: v["text"] for v in translations}
+                if len(actual) != len(translations):
+                    self.issues.append(path + "." + key + " (repeated language)")
+                self.compare(path + "." + key, expected, actual)
+        elif kind == "BasicEventElement":
+            for key, text in (submitted.get("event") or {}).items():
+                self.compare(path + "." + key, text or None, node.get(key))
+        elif kind in {"SubmodelElementCollection", "Entity"}:
             group = "elements" if kind == "SubmodelElementCollection" else "statements"
             children = "value" if group == "elements" else group
             if submitted.get("globalAssetId"):

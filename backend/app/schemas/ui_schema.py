@@ -196,7 +196,11 @@ class ElementSchema(BaseModel):
     outputVariables: list["ElementSchema"] | None = None
     inoutputVariables: list["ElementSchema"] | None = None
 
+    # The capability’s own language maps, without concept dictionary fallback
+    capabilityMetadata: dict[str, dict[str, str]] | None = None
+
     # Event-specific fields
+    eventReferencePaths: dict[str, list[str]] | None = None
     observed: str | None = None
     direction: str | None = None
     state: str | None = None

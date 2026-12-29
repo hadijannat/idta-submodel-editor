@@ -43,6 +43,10 @@ class ElementFormData(BaseModel):
     contentType: str | None = None
     valueEncoding: str | None = None
 
+    # Sparse declarative edits. An empty string explicitly clears an optional field.
+    capability: dict[str, dict[str, str]] | None = None
+    event: dict[str, str] | None = None
+
     # For Relationship
     first: str | None = None
     second: str | None = None

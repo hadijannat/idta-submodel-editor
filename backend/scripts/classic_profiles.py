@@ -71,6 +71,31 @@ class FullProfile:
             if "self" in str(item.get("entityType")).lower():
                 suffix = hashlib.sha256(path.encode()).hexdigest()[:16]
                 value["globalAssetId"] = f"{self.seed}:entity:{suffix}"
+        elif kind in {"Capability", "BasicEventElement"} and item.get("readOnly"):
+            self.unsupported.append(f"{path} (read-only {kind})")
+            value = {}
+        elif kind == "Capability":
+            value = {
+                "capability": {
+                    "displayName": {
+                        "en": "Example part handling",
+                        "de": "Beispiel für Teilehandhabung",
+                    },
+                    "description": {
+                        "en": "Synthetic declaration for a round-trip check."
+                    },
+                }
+            }
+        elif kind == "BasicEventElement":
+            value = {
+                "event": {
+                    "direction": "output",
+                    "state": "on" if item.get("state") == "off" else "off",
+                    "messageTopic": "example/round-trip",
+                    "minInterval": "PT5S",
+                    "maxInterval": "PT1M",
+                }
+            }
         elif kind == "File":
             index = len(self.files) + 1
             data = f"Synthetic text attachment {self.seed} {index} {path}\n".encode()
@@ -103,7 +128,7 @@ class FullProfile:
                     self.element(child, f"{path}.{child['idShort']}")
                     for child in item.get("annotations") or []
                 ]
-            if kind in {"Operation", "Capability", "BasicEventElement"}:
+            if kind == "Operation":
                 self.unsupported.append(f"{path} (read-only {kind})")
         for key in ("semanticId", "semanticIdListElement"):
             if item.get(key):

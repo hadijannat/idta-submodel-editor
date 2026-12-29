@@ -18,6 +18,7 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx
 
 from app.config import get_settings
+from app.services.classic_declarations import capability_values, event_values
 from app.services.classic_files import file_issues
 from app.services.format_rules import (
     detect_format_hint,
@@ -836,19 +837,23 @@ class ParserService:
 
     def _capability_schema(self, element: model.Capability) -> dict[str, Any]:
         """Generate schema for Capability element."""
-        return {}  # Capability has no additional properties beyond base
+        return {"capabilityMetadata": capability_values(element)}
 
     def _event_schema(self, element: model.BasicEventElement) -> dict[str, Any]:
         """Generate schema for BasicEventElement."""
         return {
             "observed": self._serialize_reference(element.observed),
-            "direction": str(element.direction),
-            "state": str(element.state),
-            "messageTopic": element.message_topic,
+            "eventReferencePaths": {
+                name: [key.value for key in ref.key]
+                for name, ref in (
+                    ("observed", element.observed),
+                    ("messageBroker", element.message_broker),
+                )
+                if ref is not None
+            },
+            **event_values(element),
             "messageBroker": self._serialize_reference(element.message_broker),
             "lastUpdate": serialize_xsd_value(element.last_update),
-            "minInterval": serialize_xsd_value(element.min_interval),
-            "maxInterval": serialize_xsd_value(element.max_interval),
         }
 
     def _extract_cardinality(self, element: model.SubmodelElement) -> str:

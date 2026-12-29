@@ -102,7 +102,8 @@ def test_deterministic_full_fixture_respects_alternatives_and_read_only_elements
                 "repeatable": True,
             },
             {"idShort": "B", "modelType": "Property", "eitherOr": "choice"},
-            {"idShort": "C", "modelType": "Capability"},
+            {"idShort": "C", "modelType": "Capability", "readOnly": True},
+            {"idShort": "D", "modelType": "Capability"},
             {"idShort": "Report", "modelType": "File"},
         ]
     }
@@ -110,6 +111,8 @@ def test_deterministic_full_fixture_respects_alternatives_and_read_only_elements
     assert build_profile(schema, "90000@1.2", "full") == (form, details)
     assert details["exclusiveAlternatives"] == ["B"] and "B" not in form["elements"]
     assert details["unsupported"] == ["C (read-only Capability)"]
+    assert not form["elements"]["C"]
+    assert form["elements"]["D"]["capability"]["displayName"]["en"]
     assert len(form["elements"]["A"]["occurrences"]) == 1
     assert leaf_count({"v": 0, "flag": False, "empty": ["", None]}) == 2
 
