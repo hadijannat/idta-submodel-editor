@@ -231,28 +231,25 @@ def test_cli_comparison_never_calls_an_unknown_failure_an_upstream_defect():
     )
 
 
-def test_published_table_requires_all_profiles_and_hashes_the_substantive_results(
-    monkeypatch,
-):
-    from copy import deepcopy
-
+@pytest.fixture(scope="module")
+def published_report():
     from scripts import audit_classic
-    from scripts.classic_table import gate, render, validate
 
     data, entry = synthetic()
     fetcher = Source()
     app = create_application()
     app.dependency_overrides[get_fetcher] = lambda: fetcher
-    monkeypatch.setattr(
-        audit_classic,
-        "engine",
-        lambda *args: {"http": 200, "passed": True, "errors": [], "warnings": []},
-    )
-    client = TestClient(app)
-    try:
-        row = line_report(client, fetcher, data, entry, PROFILES, cli=True)
-    finally:
-        client.close()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            audit_classic,
+            "engine",
+            lambda *args: {"http": 200, "passed": True, "errors": [], "warnings": []},
+        )
+        client = TestClient(app)
+        try:
+            row = line_report(client, fetcher, data, entry, PROFILES, cli=True)
+        finally:
+            client.close()
     corpus = {"entries": [entry], "commit": audit_classic.UPSTREAM}
     report = {
         "profiles": list(PROFILES),
@@ -263,6 +260,18 @@ def test_published_table_requires_all_profiles_and_hashes_the_substantive_result
         "rows": [row],
         "summary": summary([row]),
     }
+    return report, corpus
+
+
+def test_published_table_requires_all_profiles_and_hashes_the_substantive_results(
+    published_report,
+):
+    from copy import deepcopy
+
+    from scripts.classic_table import gate, render, validate
+
+    report, corpus = deepcopy(published_report)
+    row = report["rows"][0]
     validate(report, corpus)
     assert "90000@1.0" in render(report)
     assert "--checked-json" in render(report)
@@ -289,6 +298,82 @@ def test_published_table_requires_all_profiles_and_hashes_the_substantive_result
     row["profiles"][0]["exports"]["json"]["engine30"]["http"] = 503
     with pytest.raises(ValueError, match="CLI"):
         validate(report, corpus)
+
+
+@pytest.mark.parametrize(
+    ("section", "path", "replacement"),
+    [
+        ("case", "exports.aasx", {"http": 422, "issues": []}),
+        ("export", "sdk31", ["invalid"]),
+        ("export", "engine30.classification", "namespace-limit"),
+        ("export", "engine30.errors", ["unexpected issue"]),
+        ("export", "strictReader", ["could not reopen"]),
+        ("export", "strictReader", None),
+        ("export", "files", None),
+        ("export", "files.issues", ["missing part"]),
+        ("export", "fields.differences", ["different value"]),
+        ("export", "identity", ["stale identifier"]),
+        ("export", "concepts.changed", ["different definition"]),
+        ("case", "unsupported", ["read-only"]),
+        ("source", "readWarnings", ["Element missing from the form"]),
+        ("export", "modelSha256", "0" * 64),
+        ("case", "validation.errors", [{"code": "required"}]),
+    ],
+)
+def test_inconsistent_verdict_fails_even_with_recomputed_totals(
+    published_report, section, path, replacement
+):
+    from copy import deepcopy
+
+    from scripts.classic_table import validate
+
+    report, corpus = deepcopy(published_report)
+    row = report["rows"][0]
+    case = row["profiles"][1]
+    result = case["exports"]["aasx"]
+    assert result["issues"] == []
+    target = {"case": case, "source": row["source"], "export": result}[section]
+    *parents, key = path.split(".")
+    for parent in parents:
+        target = target[parent]
+    if replacement is None:
+        del target[key]
+    else:
+        target[key] = replacement
+    report["summary"] = summary(report["rows"])
+    with pytest.raises(ValueError, match="disagree|Missing package"):
+        validate(report, corpus)
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_refused_download_never_displays_as_ok(status):
+    record = {"http": status, "issues": []}
+    case = {"validation": {"valid": True}, "exports": {"json": record}}
+    assert outcome(case, "json") == "Hold"
+
+
+def test_readme_and_guide_count_only_six_clean_published_checks():
+    import csv
+    from collections import defaultdict
+
+    from scripts.classic_table import LOCK, PAGE, ROOT
+
+    profiles = defaultdict(dict)
+    with LOCK.open(encoding="utf-8", newline="") as stream:
+        for item in csv.DictReader(stream):
+            if item["Status"] == "published":
+                line = profiles[item["Line"]]
+                assert item["Profile"] not in line
+                line[item["Profile"]] = all(
+                    item[k] == "OK" for k in ("Standalone", "JSON package", "XML package")
+                )
+    assert profiles and all(set(row) == set(PROFILES) for row in profiles.values())
+    passed = sum(row["required"] and row["full"] for row in profiles.values())
+    count = f"{passed} of {len(profiles)}"
+    assert f"**{count} published lines**" in PAGE.read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"**{count}** passed all six" in readme
+
 
 @pytest.mark.parametrize("fmt", FORMATS)
 def test_a_source_hold_is_distinct_from_an_invalid_form(fmt):

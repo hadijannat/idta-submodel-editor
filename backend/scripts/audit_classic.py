@@ -144,6 +144,24 @@ def _comparison_labels(check: dict) -> list:
     return labels
 
 
+def expected_issues(check: dict, case: dict, source: dict) -> list[str]:
+    """Derive the result from the evidence, including cross-format checks."""
+    if check["http"] != 200:
+        return ["export-refused"]
+    issues = _comparison_labels(check)
+    if case["unsupported"]:
+        issues.append("profile-limited")
+    if any(
+        "missing from the form" in warning or "reader shortened" in warning
+        for warning in source.get("readWarnings") or []
+    ):
+        issues.append("source-read")
+    baseline = case["exports"]["json"].get("modelSha256")
+    if baseline and check["modelSha256"] != baseline:
+        issues.append("encoding-difference")
+    return issues
+
+
 def export_check(
     client: TestClient,
     fmt: str,
@@ -295,18 +313,7 @@ def exercise(
             checked_json=checked_json,
         )
     for record in result["exports"].values():
-        if record["http"] == 200 and coverage["unsupported"]:
-            record["issues"].append("profile-limited")
-        if record["http"] == 200 and any(
-            "missing from the form" in warning or "reader shortened" in warning
-            for warning in schema.get("readWarnings") or []
-        ):
-            record["issues"].append("source-read")
-    baseline = result["exports"]["json"].get("modelSha256")
-    if baseline:
-        for record in result["exports"].values():
-            if record.get("modelSha256") and record["modelSha256"] != baseline:
-                record["issues"].append("encoding-difference")
+        record["issues"] = expected_issues(record, result, schema)
     return result
 
 

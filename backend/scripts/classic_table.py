@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
-from scripts.audit_classic import PINS, summary
+from scripts.audit_classic import PINS, classify_cli, expected_issues, summary
 from scripts.build_studio_catalogue import OUTPUT, UPSTREAM
 from scripts.classic_profiles import FORMATS, PROFILES
 from scripts.classic_readback import canonical, sha
@@ -74,21 +74,42 @@ def validate(report: dict, catalogue: dict) -> None:
         if companion in hashes:
             proofs.append(source["json30"])
         for case in record["profiles"]:
-            wanted = set(FORMATS) if case["validation"]["valid"] else set()
+            valid = case["validation"]["valid"]
+            if not isinstance(valid, bool) or valid == bool(case["validation"]["errors"]):
+                raise ValueError("Form verdict and validation errors disagree")
+            wanted = set(FORMATS) if valid else set()
             if set(case["exports"]) != wanted:
                 raise ValueError("Missing export checks")
-            for check in case["exports"].values():
+            for fmt, check in case["exports"].items():
                 if check["http"] == 200:
-                    proofs.append(check["engine30"])
+                    cli = check["engine30"]
+                    companion = source.get("json30" if fmt == "json" else "aasx30")
+                    if cli["classification"] != classify_cli(cli, companion):
+                        raise ValueError("CLI classification and diagnostics disagree")
+                    proofs.append(cli)
                     if not check.get("modelSha256") or not check.get("artifactSha256"):
                         raise ValueError("Missing read-back digest")
+                    if fmt != "json" and (
+                        not isinstance(check.get("strictReader"), list)
+                        or not isinstance(check.get("files", {}).get("issues"), list)
+                    ):
+                        raise ValueError("Missing package read-back checks")
                 elif check["http"] not in (400, 422):
                     raise ValueError(f"Unexpected export status for {record['line']}")
+                if check["issues"] != expected_issues(check, case, source):
+                    raise ValueError(
+                        f"Export verdict disagrees with evidence for {record['line']} ({fmt})"
+                    )
                 if set(check["issues"]) - set(KEYS):
                     raise ValueError("Unrecognised issue class")
         for proof in proofs:
-            if proof["http"] != 200 or (not proof["passed"] and not proof["errors"]):
-                raise ValueError(f"Missing CLI evidence for {record['line']}")
+            if (
+                proof["http"] != 200
+                or not isinstance(proof["passed"], bool)
+                or not isinstance(proof["errors"], list)
+                or proof["passed"] == bool(proof["errors"])
+            ):
+                raise ValueError(f"CLI verdict and diagnostics disagree for {record['line']}")
     if report["summary"] != summary(report["rows"]):
         raise ValueError("The totals do not match the evidence")
 
@@ -98,7 +119,10 @@ def outcome(case: dict, fmt: str) -> str:
         if any(e.get("code") == "source_incomplete" for e in case["validation"]["errors"]):
             return "Source"
         return "Form"
-    issues = case["exports"][fmt]["issues"]
+    check = case["exports"][fmt]
+    if check["http"] != 200:
+        return KEYS["export-refused"]
+    issues = check["issues"]
     return "+".join(KEYS[item] for item in issues) if issues else "OK"
 
 
