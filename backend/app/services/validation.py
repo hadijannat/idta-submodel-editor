@@ -27,7 +27,11 @@ from app.services.occurrences import (
     max_occurrences,
 )
 from app.services.reference_fields import reference_issue
-from app.services.template_constraints import normalize_cardinality
+from app.services.template_constraints import (
+    list_item_bounds,
+    normalize_cardinality,
+    parse_cardinality as _parse_cardinality,
+)
 from app.utils.concept_inventory import selection_errors
 from app.utils.exact_numbers import MAX_DIGITS, exact_number, is_whole
 from app.utils.xsd_mapping import get_integer_bounds
@@ -185,12 +189,24 @@ def _validate_occurrences(
     elem_path: str,
 ) -> None:
     """Validate the further occurrences of an element against the element's schema."""
+    if form_elem is None:
+        return  # A missing mandatory element already has a required-field error.
     occurrences = additional_occurrences(form_elem)
+    cardinality = _normalize_cardinality_value(schema_elem.get("cardinality")) or "[1]"
+    repeatable = is_repeatable(schema_elem.get("modelType"), cardinality)
+    if repeatable:
+        minimum, _ = _parse_cardinality(cardinality)
+        if 1 + len(occurrences) < minimum:
+            errors.append(
+                ValidationError(
+                    field=f"{elem_path}.{OCCURRENCES_KEY}",
+                    message=f"At least {minimum} occurrences are required, got {1 + len(occurrences)}",
+                    code="min_items",
+                )
+            )
     if not occurrences:
         return
-
-    cardinality = _normalize_cardinality_value(schema_elem.get("cardinality")) or "[1]"
-    if not is_repeatable(schema_elem.get("modelType"), cardinality):
+    if not repeatable:
         errors.append(
             ValidationError(
                 field=f"{elem_path}.{OCCURRENCES_KEY}",
@@ -357,21 +373,16 @@ def _validate_element(
         items_raw = form_elem.get("items")
         items = items_raw if isinstance(items_raw, list) else []
 
-        # The cardinality of a list states how often the list occurs, not how
-        # many items it holds: a list that occurs once may hold any number of
-        # items unless its item declares a bound.
-        if max_items is not None and max_items <= 1:
-            item_schema = schema_elem.get("itemTemplate") or {}
-            _, item_max = _parse_cardinality(item_schema.get("cardinality", "[1]"))
-            max_items = (
-                item_max if item_schema and item_max is not None and item_max > 1 else None
-            )
-
-        if min_items >= 1 and len(items) == 0:
+        min_items, max_items = list_item_bounds(schema_elem, populated=bool(items))
+        if len(items) < min_items:
             errors.append(
                 ValidationError(
                     field=elem_path,
-                    message="At least one item is required",
+                    message=(
+                        "At least one item is required"
+                        if min_items == 1
+                        else f"At least {min_items} items are required, got {len(items)}"
+                    ),
                     code="min_items",
                 )
             )
@@ -1110,21 +1121,6 @@ def _as_text(value: Any, longest: int) -> str | None:
     if isinstance(value, int) and (value.bit_length() - 1) * 1000 >= 3322 * longest:
         return None
     return str(value).strip()
-
-
-def _parse_cardinality(cardinality: str) -> tuple[int, int | None]:
-    normalized = _normalize_cardinality_value(cardinality) or "[1]"
-    match = re.match(r"^\[(\d+)(?:\.\.(\d+|\*))?\]$", normalized)
-    if not match:
-        return (1, 1)
-
-    min_items = int(match.group(1))
-    max_group = match.group(2)
-    if max_group is None:
-        return (min_items, min_items)
-    if max_group == "*":
-        return (min_items, None)
-    return (min_items, int(max_group))
 
 
 def _value_matches_type(value: Any, value_type: str | None) -> bool:

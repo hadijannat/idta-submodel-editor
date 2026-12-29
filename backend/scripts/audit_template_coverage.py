@@ -33,6 +33,7 @@ from app.services.hydrator import (
     iterate_all_elements,
 )
 from app.services.parser import ParserService
+from app.services.template_constraints import list_item_bounds, parse_cardinality
 from app.services.validation import validate_form_data
 from app.utils.exact_numbers import exact_number, plain_number
 
@@ -415,35 +416,11 @@ def dump_validation_results(results: list[Any]) -> list[dict[str, Any]]:
     return dumped
 
 
-def parse_cardinality(cardinality: str | None) -> tuple[int, int | None]:
-    value = str(cardinality or "").strip()
-    if not value:
-        return 1, 1
-    mapping = {
-        "ZeroToOne": "[0..1]",
-        "ZeroToMany": "[0..*]",
-        "OneToMany": "[1..*]",
-        "One": "[1]",
-        "Zero": "[0]",
-    }
-    value = mapping.get(value, value)
-    if ".." in value and not value.startswith("["):
-        value = f"[{value}]"
-    if value.isdigit():
-        value = f"[{value}]"
-
-    import re
-
-    match = re.match(r"^\[(\d+)(?:\.\.(\d+|\*))?\]$", value)
-    if not match:
-        return 1, 1
-    min_items = int(match.group(1))
-    max_group = match.group(2)
-    if max_group is None:
-        return min_items, min_items
-    if max_group == "*":
-        return min_items, None
-    return min_items, int(max_group)
+def sample_count(minimum: int) -> int:
+    """Exercise the two- and three-entry minima found in the pinned catalogue."""
+    # Do not let an arbitrary integer in a qualifier allocate a huge sample.
+    # A larger minimum stays visible as a validation failure for that audit.
+    return minimum if minimum in (2, 3) else 1
 
 
 def sample_value(value_type: str | None, *, high: bool = False) -> Any:
@@ -577,6 +554,13 @@ def build_required_children(children: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         child_data = build_required_element(child, force=alternative)
         if child_data is not None:
+            if child.get("repeatable"):
+                minimum, _ = parse_cardinality(child.get("cardinality"))
+                if minimum > 1:
+                    child_data["occurrences"] = [
+                        build_required_element(child, force=True) or {}
+                        for _ in range(1, sample_count(minimum))
+                    ]
             data[str(child.get("idShort"))] = child_data
             if alternative:
                 selected.add(group)
@@ -601,7 +585,8 @@ def _required_retained_list(element: dict[str, Any]) -> dict[str, Any] | None:
     missing = {
         issue.field for issue in errors if issue.code in {"required_value", "required_translation"}
     }
-    if not missing:
+    partial = {issue.field for issue in errors if issue.code == "min_items"}
+    if not missing and not partial:
         return None
 
     def fill(shape: dict[str, Any], node: dict[str, Any], path: str) -> None:
@@ -622,6 +607,10 @@ def _required_retained_list(element: dict[str, Any]) -> dict[str, Any] | None:
         elif kind == "SubmodelElementList":
             for index, row in enumerate(shape.get("items") or []):
                 fill(row, node["items"][index], f"{path}[{index}]")
+            if path in partial and shape.get("itemTemplate"):
+                minimum, _ = list_item_bounds(shape, populated=True)
+                for _ in range(len(node["items"]), sample_count(minimum)):
+                    node["items"].append(build_required_element(shape["itemTemplate"], force=True) or {})
         elif kind in {"SubmodelElementCollection", "Entity"}:
             key = "elements" if kind == "SubmodelElementCollection" else "statements"
             for child in shape.get(key) or []:
@@ -650,7 +639,9 @@ def build_required_element(
         item_template = element.get("itemTemplate")
         items = []
         if min_items >= 1 and isinstance(item_template, dict):
-            items.append(build_required_element(item_template) or {})
+            minimum, _ = list_item_bounds(element, populated=True)
+            for _ in range(sample_count(minimum)):
+                items.append(build_required_element(item_template) or {})
         return {"items": items} if required or items else None
 
     if model_type == "Property":

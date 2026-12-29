@@ -7,11 +7,13 @@ import base64
 import hashlib
 from dataclasses import dataclass, field
 
+from app.services.template_constraints import list_item_bounds
 from scripts.audit_template_coverage import (
     build_required_element,
     generate_default_form_data,
     generate_required_form_data,
     parse_cardinality,
+    sample_count,
 )
 from scripts.build_studio_catalogue import sample_values
 
@@ -42,7 +44,11 @@ class FullProfile:
                 selected.add(group)
             entry = self.element(item, path)
             if item.get("repeatable"):
-                entry["occurrences"] = [self.element(item, path + "#2")]
+                minimum, _ = parse_cardinality(item.get("cardinality"))
+                total = max(2, sample_count(minimum))
+                entry["occurrences"] = [
+                    self.element(item, f"{path}#{i}") for i in range(2, total + 1)
+                ]
             result[name] = entry
         return result
 
@@ -53,8 +59,9 @@ class FullProfile:
         elif kind == "SubmodelElementList":
             template = item.get("itemTemplate")
             existing = item.get("items") or []
-            low, high = parse_cardinality(item.get("cardinality"))
-            count = max(1, low, len(existing), 2 if high is None or high > 1 else 1)
+            _, high = parse_cardinality(item.get("cardinality"))
+            minimum, _ = list_item_bounds(item, populated=True)
+            count = max(sample_count(minimum), len(existing), 2 if high is None or high > 1 else 1)
             if not template:
                 self.unsupported.append(path + " (missing item schema)")
                 return {"items": []}
