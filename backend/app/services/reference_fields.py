@@ -8,6 +8,8 @@ from typing import Any
 
 from basyx.aas import model
 
+from app.services.submodel_elements import iterate_all_elements
+
 
 def reference_targets(**references: model.Reference | None) -> dict[str, Any]:
     """The prefix and key types come from the template, never a submitted form."""
@@ -49,3 +51,76 @@ def reference_issue(kind: str, value: Any) -> str | None:
     if kind == "fragment" and value.strip() != value:
         return "Enter the fragment within the referenced file without outer spaces."
     return None
+
+
+def source_link_notices(
+    submodel: model.Submodel, store: model.DictIdentifiableStore[model.Identifiable]
+) -> list[str]:
+    """Describe two verifiable local discrepancies without retargeting any key."""
+    notices: list[str] = []
+    # Cache collection names for repeated endpoint checks in large lists.
+    names: dict[int, tuple[set[str], set[str]]] = {}
+
+    def names_a_concept(ref: model.Reference | None) -> bool:
+        if not isinstance(ref, model.ModelReference) or len(ref.key) != 1:
+            return False
+        key = ref.key[0]
+        return (
+            key.type == model.KeyTypes.SUBMODEL
+            and key.value in store
+            and isinstance(store.get_item(key.value), model.ConceptDescription)
+        )
+
+    def different_spelling(ref: model.Reference | None) -> bool:
+        if (
+            not isinstance(ref, model.ModelReference)
+            or len(ref.key) < 3
+            or ref.key[0].type != model.KeyTypes.SUBMODEL
+            or ref.key[-2].type != model.KeyTypes.SUBMODEL_ELEMENT_COLLECTION
+            or ref.key[-1].type != model.KeyTypes.PROPERTY
+        ):
+            return False
+        parent = model.ModelReference(
+            key=ref.key[:-1], type_=model.SubmodelElementCollection
+        )
+        try:
+            group = parent.resolve(store)
+        except (IndexError, TypeError, ValueError, KeyError):
+            return False
+        if id(group) not in names:
+            keys = {x.id_short for x in group.value if x.id_short}
+            props = {
+                x.id_short.casefold()
+                for x in group.value
+                if isinstance(x, model.Property) and x.id_short
+            }
+            names[id(group)] = keys, props
+        exact, folded = names[id(group)]
+        target = ref.key[-1].value
+        return target not in exact and target.casefold() in folded
+
+    if names_a_concept(submodel.semantic_id):
+        notices.append(
+            "The source submodel's semantic ID names a Submodel, but the matching "
+            "local object is a ConceptDescription. Confirm the key type with the publisher."
+        )
+    code_count = case_count = 0
+    for element in iterate_all_elements(submodel.submodel_element):
+        if isinstance(element, model.Property) and names_a_concept(element.value_id):
+            code_count += 1
+        if isinstance(element, model.RelationshipElement):
+            for ref in (element.first, element.second):
+                if different_spelling(ref):
+                    case_count += 1
+    if code_count:
+        notices.append(
+            f"Check {code_count} source value ID(s) with the publisher. The key type is "
+            "Submodel, but the matching local object is a ConceptDescription."
+        )
+    if case_count:
+        notices.append(
+            f"Check {case_count} source relationship endpoint(s). The property name "
+            "differs in letter case from a local target. Confirm the final key "
+            "against the exact idShort before sharing."
+        )
+    return notices

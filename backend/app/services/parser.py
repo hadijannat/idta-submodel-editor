@@ -29,7 +29,7 @@ from app.services.format_rules import (
     find_referenced_standards,
 )
 from app.services.occurrences import is_repeatable
-from app.services.reference_fields import reference_targets
+from app.services.reference_fields import reference_targets, source_link_notices
 from app.services.submodel_elements import iterate_all_elements
 from app.services.submodel_identity import (
     first_shell,
@@ -278,6 +278,7 @@ class ParserService:
         schema = self._build_submodel_schema(
             aas_metadata, submodel, object_store, semantic_index, file_store
         )
+        warnings.extend(source_link_notices(submodel, object_store))
         schema["readWarnings"] = warnings
         if short_names := single_letter_ids(object_store):
             schema["singleLetterIdShorts"] = short_names
