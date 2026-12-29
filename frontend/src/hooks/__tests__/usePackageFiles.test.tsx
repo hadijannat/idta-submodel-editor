@@ -77,6 +77,37 @@ afterEach(() => {
 });
 
 describe('Classic package files', () => {
+  it('pins validation and all export requests to the reviewed bytes without changing the draft', async () => {
+    const digest = '2'.repeat(64);
+    const validate = vi.spyOn(api, 'validateFormData').mockResolvedValue({
+      valid: true, errors: [], warnings: [],
+    });
+    const { result } = renderHook(() => useDocument({ ...template, templateSha256: digest }));
+    const saved = structuredClone(result.current.form.getValues());
+    await act(async () => {
+      await result.current.validate();
+      await result.current.exportAasx(undefined, 'aasx-xml');
+      await result.current.exportJson(undefined, 'json-3.1');
+      await result.current.exportPdf();
+      await result.current.verifyExport();
+    });
+    for (const fn of [
+      validate, api.exportAsAasx, api.exportAsJson, api.exportAsPdf, api.checkConformanceForTemplate,
+    ]) {
+      expect(fn).toHaveBeenCalledOnce();
+      expect(vi.mocked(fn).mock.calls[0][1]).toEqual({ ...saved, templateSha256: digest });
+    }
+    expect(result.current.form.getValues()).toEqual(saved);
+    expect(result.current.form.getValues()).not.toHaveProperty('templateSha256');
+  });
+
+  it('does not rebind a draft explicitly pinned to a different source', async () => {
+    const { result } = renderHook(() => useDocument({ ...template, templateSha256: '3'.repeat(64) }));
+    act(() => result.current.form.reset({ ...result.current.form.getValues(), templateSha256: '4'.repeat(64) }));
+    await expect(result.current.exportJson()).rejects.toThrow('different source package');
+    expect(api.exportAsJson).not.toHaveBeenCalled();
+  });
+
   it('previews both references, keeps the file out of form data and discards a cancelled choice', async () => {
     render(<Editor />);
     const file = makeFile('private bytes', 'personal-name.pdf');

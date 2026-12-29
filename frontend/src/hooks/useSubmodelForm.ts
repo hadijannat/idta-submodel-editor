@@ -730,13 +730,24 @@ export function useSubmodelForm(
     }
   }, [schema, form]);
 
+  // The package behind a version may change between editing and submitting.
+  // Keep the precondition out of saved business values and migration drafts.
+  const submission = useCallback((): SubmodelFormData => {
+    const data = form.getValues();
+    const digest = schema?.templateSha256;
+    if (data.templateSha256 !== undefined && data.templateSha256 !== digest) {
+      throw new Error('This draft belongs to a different source package. Reopen its template.');
+    }
+    return digest ? { ...data, templateSha256: digest } : data;
+  }, [form, schema]);
+
   // Validate form against backend
   const validate = useCallback(async (): Promise<boolean> => {
     if (!schema || !templateName) return false;
 
     setValidating(true);
     try {
-      const formData = form.getValues();
+      const formData = submission();
       const result = await validateFormData(
         templateName,
         formData,
@@ -758,14 +769,14 @@ export function useSubmodelForm(
     } finally {
       setValidating(false);
     }
-  }, [schema, templateName, form, templateStatus, templateVersion]);
+  }, [schema, templateName, submission, templateStatus, templateVersion]);
 
   // Export functions
   const handleExportAasx = useCallback(
     async (filename?: string, format: AasxExportFormat = 'aasx') => {
       if (!templateName) throw new Error('No template loaded');
       const requestedRevision = revision.current;
-      const formData = await preparePackage(form.getValues());
+      const formData = await preparePackage(submission());
       if (requestedRevision !== revision.current) {
         throw new Error('The form changed. Review it before downloading.');
       }
@@ -778,13 +789,13 @@ export function useSubmodelForm(
         format
       );
     },
-    [templateName, form, templateStatus, templateVersion, preparePackage]
+    [templateName, submission, templateStatus, templateVersion, preparePackage]
   );
 
   const handleExportJson = useCallback(
     async (filename?: string, format: JsonExportFormat = 'json') => {
       if (!templateName) throw new Error('No template loaded');
-      const formData = form.getValues();
+      const formData = submission();
       await exportAsJson(
         templateName,
         formData,
@@ -794,13 +805,13 @@ export function useSubmodelForm(
         format
       );
     },
-    [templateName, form, templateStatus, templateVersion]
+    [templateName, submission, templateStatus, templateVersion]
   );
 
   const handleExportPdf = useCallback(
     async (filename?: string) => {
       if (!templateName) throw new Error('No template loaded');
-      const formData = form.getValues();
+      const formData = submission();
       await exportAsPdf(
         templateName,
         formData,
@@ -809,7 +820,7 @@ export function useSubmodelForm(
         templateVersion
       );
     },
-    [templateName, form, templateStatus, templateVersion]
+    [templateName, submission, templateStatus, templateVersion]
   );
 
   // A result belongs to one exact revision, even if a response arrives
@@ -830,7 +841,7 @@ export function useSubmodelForm(
     setConformanceChecking(true);
     setConformanceResult(null);
     try {
-      const formData = await preparePackage(form.getValues());
+      const formData = await preparePackage(submission());
       if (checkedRevision !== revision.current) return;
       const result = await checkConformanceForTemplate(
         templateName,
@@ -846,7 +857,7 @@ export function useSubmodelForm(
     } finally {
       setConformanceChecking(false);
     }
-  }, [templateName, form, templateStatus, templateVersion, preparePackage]);
+  }, [templateName, submission, templateStatus, templateVersion, preparePackage]);
 
   // Reset form
   const resetForm = useCallback(() => {

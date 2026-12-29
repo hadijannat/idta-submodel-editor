@@ -54,6 +54,8 @@ export interface ElementFormData {
  * Complete form submission data.
  */
 export interface SubmodelFormData {
+  /** Optional precondition added on submission, outside the editable fields. */
+  templateSha256?: string;
   elements: Record<string, ElementFormData>;
   metadata?: Record<string, unknown>;
 }
