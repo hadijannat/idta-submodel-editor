@@ -683,8 +683,22 @@ describe('late Classic downloads', () => {
     vi.restoreAllMocks();
     let release!: () => void;
     const wait = new Promise<void>(resolve => { release = resolve; });
-    const blob = vi.fn(async () => { await wait; return new Blob(['fixture']); });
-    const json = vi.fn(async () => { await wait; return { message: 'Previous draft failed' }; });
+    let begin!: () => void;
+    const reading = new Promise<void>(resolve => { begin = resolve; });
+    const blob = vi.fn(async () => { begin(); await wait; return new Blob(['fixture']); });
+    const json = vi.fn(async () => { begin(); await wait; return { message: 'Previous draft failed' }; });
+
+    async function start(send: () => Promise<void>) {
+      let previous!: Promise<void>;
+      await act(async () => {
+        previous = send();
+        // An attachment digest can finish after act flushes. Wait for the body
+        // reader itself, and surface any earlier request failure immediately.
+        await Promise.race([reading, previous]);
+      });
+      return { previous };
+    }
+
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok, status: ok ? 200 : 422, headers: new Headers({
         'Content-Type': 'application/json',
@@ -699,7 +713,7 @@ describe('late Classic downloads', () => {
       static revokeObjectURL = revoke;
     });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    return { release, blob, json, create, revoke, click };
+    return { start, release, blob, json, create, revoke, click };
   }
 
   it.each(['aasx', 'aasx-json-3.1', 'aasx-xml', 'json', 'json-3.1', 'pdf'] as const)(
@@ -714,8 +728,7 @@ describe('late Classic downloads', () => {
         }
         return result.current.exportAasx(undefined, format);
       };
-      let previous!: Promise<void>;
-      await act(async () => { previous = save(); });
+      const { previous } = await io.start(save);
       expect(io.blob).toHaveBeenCalledOnce();
       act(() => result.current.form.setValue('elements.Document.value', 'https://supplier.example/new'));
       io.release();
@@ -731,8 +744,7 @@ describe('late Classic downloads', () => {
   it.each(['leave', 'switch'])('blocks a late download on %s', async mode => {
     const io = pendingBody();
     const { result, unmount } = renderHook(() => useDocument());
-    let previous!: Promise<void>;
-    await act(async () => { previous = result.current.exportJson(); });
+    const { previous } = await io.start(() => result.current.exportJson());
     expect(io.blob).toHaveBeenCalledOnce();
     if (mode === 'leave') unmount();
     else act(() => result.current.activateRevision({ ...template, idShort: 'Other' }, { elements: {} }));
@@ -751,8 +763,7 @@ describe('late Classic downloads', () => {
       if (action !== 'attach') {
         act(() => { result.current.packageFiles.stage(makeFile('first'), target); });
       }
-      let previous!: Promise<void>;
-      await act(async () => { previous = result.current.exportAasx(); });
+      const { previous } = await io.start(() => result.current.exportAasx());
       expect(io.blob).toHaveBeenCalledOnce();
       await act(async () => {
         if (action !== 'attach') result.current.packageFiles.remove(target.path);
@@ -809,8 +820,7 @@ describe('late Classic downloads', () => {
   it('discards late refusal details while preserving current feedback', async () => {
     const io = pendingBody(false);
     const { result } = renderHook(() => useDocument());
-    let previous!: Promise<void>;
-    await act(async () => { previous = result.current.exportPdf(); });
+    const { previous } = await io.start(() => result.current.exportPdf());
     expect(io.json).toHaveBeenCalledOnce();
     act(() => result.current.form.setValue('elements.Document.value', 'https://supplier.example/new'));
     io.release();
