@@ -33,6 +33,87 @@ def capture():
     return checks, witness
 
 
+class AccessFailureTest(unittest.TestCase):
+    def failure(self, *lines):
+        return access._browser_failure("\n".join(lines), access.matrix())
+
+    def test_access_runner_and_reporter_agree_on_the_stage_names(self):
+        script = access.FRONTEND / "scripts/studio-access.mjs"
+        names = re.findall(r"stage\('([a-zA-Z]+)'\)", script.read_text())
+        self.assertEqual(set(names), access._STAGES)
+
+    def test_anonymous_startup_has_distinct_phases(self):
+        for step in ("openPage", "signInButton", "startupTrace"):
+            stage = f"Access anonymous {step}"
+            with self.subTest(step=step):
+                self.assertEqual(self.failure(stage, "secret text"), stage + " failed.")
+
+    def test_config_summary_includes_only_known_values_for_the_button(self):
+        stage = "Access anonymous signInButton"
+        for state in ("missing", "multiple", "200", "503"):
+            detail = "Session config " + state
+            self.assertEqual(
+                self.failure(stage, detail, "Session config 503?code=private"),
+                stage + " failed. " + detail + ".",
+            )
+        for state in ("missing now", "600", "200 private", "000"):
+            with self.subTest(state=state):
+                self.assertEqual(
+                    self.failure(stage, "Session config " + state), stage + " failed."
+                )
+        self.assertEqual(
+            self.failure(stage, "Session config 503", "Access anonymous startupTrace"),
+            "Access anonymous startupTrace failed.",
+        )
+
+    def test_sign_in_details_are_scoped_to_the_current_attempt(self):
+        lines = [
+            "Access denied signInButton",
+            "Session config 200",
+            "Access denied login",
+            "Sign-in step authorization reset",
+            "Sign-in step authorization refused?code=private",
+        ]
+        self.assertEqual(
+            self.failure(*lines),
+            "Access denied login failed. Sign-in step authorization reset.",
+        )
+        self.assertEqual(
+            self.failure(
+                *lines, "Access denied sessionStatus", "Sign-in step exchange 200"
+            ),
+            "Access denied sessionStatus failed.",
+        )
+        self.assertEqual(
+            self.failure(*lines, "Check denied templates", "Session config 200"),
+            "Check denied templates failed.",
+        )
+
+    def test_unknown_accounts_and_operation_names_are_never_printed(self):
+        self.assertEqual(
+            self.failure(
+                "Access private openPage",
+                "Access author private",
+                "Check private templates",
+                "Check anonymous private",
+                "Check anonymous templates?code=private",
+                "Check full metrics private",
+                "Session config 200",
+                "Sign-in step authorization 500",
+            ),
+            "Access setup failed.",
+        )
+
+    def test_every_matrix_entry_and_cleanup_phase_can_be_identified(self):
+        for account in access.ACCOUNTS:
+            for entry in access.matrix():
+                line = f"Check {account} {entry['id']}"
+                self.assertEqual(self.failure(line), line + " failed.")
+            for phase in ("catalogueReady", "closePage", "requestTrace"):
+                line = f"Access {account} {phase}"
+                self.assertEqual(self.failure(line), line + " failed.")
+
+
 class AccessTest(unittest.TestCase):
     def test_signed_in_and_signed_out_profiles(self):
         report = access.reconcile(*capture())

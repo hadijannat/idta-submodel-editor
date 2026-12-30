@@ -157,20 +157,30 @@ function checkSuccess(account, id, result) {
 try {
   assert.equal(cfg.accounts.length, 7);
   for (const account of cfg.accounts) {
-    process.stderr.write('Check ' + account + ' login\n');
+    const stage = (step) => process.stderr.write('Access ' + account + ' ' + step + '\n');
+    stage('openPage');
     const observed = [];
     const page = await labPage((name) => errors.push(name), false, observed);
     // Even the anonymous page loads session configuration. Closing it while
     // that response is in flight leaves a server event without a browser ID.
-    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled({
-      timeout: 15_000,
-    });
+    stage('signInButton');
+    try {
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled({
+        timeout: 15_000,
+      });
+    } catch (error) {
+      const replies = observed.filter(({ route }) => route === '/api/session/config');
+      const status = replies.length > 1 ? 'multiple' : (replies[0]?.status ?? 'missing');
+      process.stderr.write('Session config ' + status + '\n');
+      throw error;
+    }
     const startup = [['/api/session/config', 200]];
     let token;
     if (account !== 'anonymous') {
       const opensWorkspace = roles(account).some((r) => workspace.includes(r));
       // The matrix includes its own catalogue request. Finish the editor's
       // automatic one first so the two cannot be mistaken for each other.
+      stage('login');
       const [catalogue, { reply, credentials }] = await Promise.all([
         opensWorkspace
           ? page.waitForResponse((response) =>
@@ -179,14 +189,17 @@ try {
           : null,
         enterAs(page, account),
       ]);
+      stage('sessionStatus');
       assert.equal(reply.status(), opensWorkspace ? 200 : 403);
       startup.push(['/api/session', reply.status()]);
       if (catalogue) {
+        stage('catalogueReady');
         assert.equal(await catalogue.finished(), null);
         startup.push(['/api/studio/templates', 200]);
       }
       token = credentials;
     }
+    stage('startupTrace');
     assert.deepEqual(observed.map(({ route, status }) => [route, status]), startup);
     const statuses = {};
     for (const action of cfg.actions) {
@@ -212,7 +225,9 @@ try {
       statuses[id] = { request, status };
     }
     checks[account] = statuses;
+    stage('closePage');
     await page.context().close();
+    stage('requestTrace');
     for (const { request } of Object.values(statuses)) {
       assert.ok(observed.some((entry) => entry.request === request));
     }
