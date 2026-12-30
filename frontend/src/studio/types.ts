@@ -343,8 +343,9 @@ export type RestoredDraft = Pick<
 > & { backupSha256: string };
 export interface Report {
   ready: boolean;
-  writerProfile?: 'basyx-java-explicit-order';
+  writerProfile?: 'basyx-java-explicit-order' | 'aasx-json-explicit-instance';
   explicitOrderDefaults?: number;
+  explicitInstanceDefaults?: number;
   format: Format;
   target: Target;
   buyer: Buyer | null;

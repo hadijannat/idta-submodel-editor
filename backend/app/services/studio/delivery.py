@@ -33,7 +33,7 @@ from .product_checks import (
     read_product,
 )
 from .safety import MAX_MODEL, MAX_TOTAL, StudioError, b64, digest
-from .writer_profiles import prepare_for_writer
+from .writer_profiles import EXPLICIT_INSTANCE, prepare_for_writer
 
 
 def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
@@ -154,10 +154,13 @@ def review(
     if any(p["severity"] == "error" for p in problems):
         return report, None
     profile = payload.get("writerProfile")
-    derived, count = prepare_for_writer(obj, profile, fmt)
+    derived, count = prepare_for_writer(obj, profile, fmt, target=target)
     if profile is not None:
         report["writerProfile"] = profile
-        report["explicitOrderDefaults"] = count
+        if profile == EXPLICIT_INSTANCE:
+            report["explicitInstanceDefaults"] = count
+        else:
+            report["explicitOrderDefaults"] = count
     if count and verify_model(derived, target):
         raise StudioError(
             "The writer profile produced an invalid model. Download was blocked."

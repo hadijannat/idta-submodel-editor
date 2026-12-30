@@ -152,6 +152,68 @@ describe('review actions', () => {
     expect(box).not.toBeChecked();
   });
 
+  it('offers explicit instance kinds only for AAS 3.1 JSON packages and resets on edit', async () => {
+    const item: Draft = { ...draft, format: 'aasx-json' };
+    const open = (d: Draft) => <Review draft={d} drafts={[d]} {...props()} />;
+    const view = render(open(draft));
+    const box = () => screen.queryByRole('checkbox', { name: /instance kind/i });
+    await button('Save report');
+    expect(box()).toBeNull();
+    view.rerender(open({ ...item, target: '3.0' }));
+    await button('Save report');
+    expect(box()).toBeNull();
+    view.rerender(open({ ...item, format: 'aasx-xml' }));
+    await button('Save report');
+    expect(box()).toBeNull();
+    view.rerender(open(item));
+    await button('Save report');
+    expect(box()).not.toBeChecked();
+    const order = screen.getByRole('checkbox', { name: /BaSyx Java/ });
+    fireEvent.click(order);
+    expect(box()).toBeDisabled();
+    fireEvent.click(order);
+    fireEvent.click(box()!);
+    expect(order).toBeDisabled();
+    expect(box()).toBeChecked();
+    await waitFor(() =>
+      expect(check).toHaveBeenLastCalledWith(
+        item,
+        [item],
+        expect.anything(),
+        'aasx-json-explicit-instance'
+      )
+    );
+    const edited = { ...item, rev: 2 };
+    view.rerender(open(edited));
+    await button('Save report');
+    expect(box()).not.toBeChecked();
+    expect(check).toHaveBeenLastCalledWith(edited, [edited], expect.anything());
+  });
+
+  it('reports the instance count in German and preserves the option for the buyer ZIP', async () => {
+    const item: Draft = { ...draft, format: 'aasx-json' };
+    const writerProfile = 'aasx-json-explicit-instance' as const;
+    vi.mocked(buyerArchive).mockResolvedValue(new Uint8Array([1, 2]));
+    render(
+      <Language.Provider value="de">
+        <Review draft={item} drafts={[item]} {...props()} />
+      </Language.Provider>
+    );
+    const opt = await screen.findByRole('checkbox', { name: /Instanzart/ });
+    await waitFor(() => expect(check).toHaveBeenCalledOnce());
+    vi.mocked(check).mockResolvedValueOnce({
+      ...report,
+      format: 'aasx-json',
+      writerProfile,
+      explicitInstanceDefaults: 2,
+    });
+    fireEvent.click(opt);
+    expect(await screen.findByText(/Explizite Instanzarten · 2/)).toBeInTheDocument();
+    fireEvent.click(await button('Kunden-ZIP'));
+    await waitFor(() => expect(buyerArchive).toHaveBeenCalledOnce());
+    expect(vi.mocked(buyerArchive).mock.calls[0][5]).toBe(writerProfile);
+  });
+
   it('ignores a stale pending review after the profile changes again', async () => {
     const aasx: Draft = { ...draft, format: 'aasx-json' };
     render(<Review draft={aasx} drafts={[aasx]} {...props()} />);
