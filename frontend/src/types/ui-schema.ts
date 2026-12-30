@@ -280,6 +280,13 @@ export interface SpecificationNotes {
 export interface ConceptChoice {
   id: string;
   key: string;
+  /** One-based source locations before matching menu options are grouped. */
+  valueListUses?: Array<{
+    conceptId: string;
+    definitionSha256: string;
+    specification: number;
+    positions: number[];
+  }>;
   options: Array<{ sha256: string; definition: Record<string, unknown> }>;
 }
 

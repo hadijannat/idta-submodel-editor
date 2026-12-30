@@ -95,6 +95,40 @@ def chosen(choices, index):
 
 
 @pytest.mark.parametrize("xml", [True, False])
+@pytest.mark.parametrize("repeat", [True, False])
+def test_conflict_review_counts_source_list_entries_before_grouping(xml, repeat):
+    owner = definition("Vocabulary")
+    content = owner["embeddedDataSpecifications"][0]["dataSpecificationContent"]
+    pairs = content["valueList"]["valueReferencePairs"]
+    identifier = "urn:example:C"
+    if repeat:
+        pairs.insert(3, pairs[1])
+    other = definition("Unrelated", "urn:example:other")
+    specification = other["embeddedDataSpecifications"][0]["dataSpecificationContent"]
+    specification["valueList"]["valueReferencePairs"][1]["valueId"] = ref(identifier + "2")
+    first = definition("Alpha", identifier)
+    second = definition("Beta", identifier)
+    for variant in (first, second):
+        variant["embeddedDataSpecifications"][0]["dataSpecificationContent"].pop("valueList")
+    data = package(owner, other, first, second, xml=xml)
+    schema = ParserService().parse_aasx_to_ui_schema(data)
+    assert not schema.get("incompleteSource")
+    group, = schema["conceptChoices"]
+    expected = digest(json.dumps(owner, sort_keys=True, separators=(",", ":")))
+    assert group["valueListUses"] == [{
+        "conceptId": owner["id"],
+        "definitionSha256": expected,
+        "specification": 1,
+        "positions": [2, 4] if repeat else [2],
+    }]
+    assert group["key"] == digest(identifier)
+    form = chosen([group], 1)
+    result = json.loads(HydratorService().hydrate_to_json(data, form))
+    assert next(cd for cd in result["conceptDescriptions"] if cd["id"] == owner["id"]) == owner
+    assert next(cd for cd in result["conceptDescriptions"] if cd["id"] == identifier) == second
+
+
+@pytest.mark.parametrize("xml", [True, False])
 def test_conflicting_definitions_need_a_source_bound_decision(xml, monkeypatch):
     data = package(definition("First"), definition("Second"), xml=xml)
 
@@ -108,6 +142,7 @@ def test_conflicting_definitions_need_a_source_bound_decision(xml, monkeypatch):
     assert len(schema["conceptChoices"]) == 1
     group = schema["conceptChoices"][0]
     assert group["key"] == digest("urn:test:concept")
+    assert "valueListUses" not in group
     assert [option["definition"]["idShort"] for option in group["options"]] == [
         "First",
         "Second",

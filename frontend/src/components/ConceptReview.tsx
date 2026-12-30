@@ -70,6 +70,30 @@ export function ConceptReview({ choices, elements, templateSha256 }: {
             ) : (
               <p>No exact match in the form. Check the original package for other uses.</p>
             )}
+            {choice.valueListUses?.length ? (
+              <div className="concept-references">
+                <strong>Value lists in the source package</strong>
+                <p>
+                  Check each listed entry, counting from 1. The form can show a
+                  repeated option only once.
+                </p>
+                <ul>
+                  {choice.valueListUses.map((use, index) => (
+                    <li key={index}>
+                      <code>{use.conceptId}</code>
+                      <span>
+                        Specification {use.specification} ·{' '}
+                        {use.positions.length === 1 ? 'Entry' : 'Entries'} {use.positions.join(', ')}
+                      </span>
+                      <details>
+                        <summary>Source definition SHA-256</summary>
+                        <code>{use.definitionSha256}</code>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="concept-options">
               {choice.options.map(({ sha256, definition }, index) => (
                 <div key={sha256}>

@@ -8,6 +8,8 @@ from typing import Any
 
 from basyx.aas import model
 
+from app.utils.concept_inventory import digest, representation
+
 
 MESSAGE = (
     "This value and value ID do not match. Use the ID for the new value "
@@ -24,6 +26,38 @@ def global_id(ref: model.Reference | None) -> str | None:
     ):
         return ref.key[0].value
     return None
+
+
+def add_value_list_uses(
+    choices: list[dict[str, Any]], concepts: Iterable[model.ConceptDescription],
+) -> None:
+    """Locate exact references before the form combines equivalent menu entries.
+
+    Count from one in each original IEC list. The containing definition's
+    digest distinguishes variants that share an ID. Only call this for a
+    complete read whose concept contents matched the source.
+    """
+    by_id = {choice["id"]: choice for choice in choices}
+    for concept in concepts:
+        fingerprint = None
+        for number, spec in enumerate(concept.embedded_data_specifications, 1):
+            content = spec.data_specification_content
+            if not isinstance(content, model.DataSpecificationIEC61360):
+                continue
+            positions: dict[str, list[int]] = {}
+            for index, pair in enumerate(content.value_list or (), 1):
+                target = global_id(pair.value_id)
+                if target and target in by_id:
+                    positions.setdefault(target, []).append(index)
+            for target, entries in positions.items():
+                if fingerprint is None:
+                    fingerprint = digest(representation(concept))
+                by_id[target].setdefault("valueListUses", []).append({
+                    "conceptId": concept.id,
+                    "definitionSha256": fingerprint,
+                    "specification": number,
+                    "positions": entries,
+                })
 
 
 def source_code_disagrees(

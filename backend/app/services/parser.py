@@ -24,7 +24,11 @@ from app.services.classic_mtp import shared_mtp
 from app.services.classic_simulation import simulation_notices
 from app.services.classic_thumbnail import reviewed_thumbnail
 from app.services.classic_uploads import source_file_issues
-from app.services.classic_value_codes import existing_pairs, source_code_disagrees
+from app.services.classic_value_codes import (
+    add_value_list_uses,
+    existing_pairs,
+    source_code_disagrees,
+)
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
@@ -203,6 +207,8 @@ class ParserService:
             schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
         if inventory.conflicts:
             schema["conceptChoices"] = inventory.choices()
+            if not reader.incomplete:
+                add_value_list_uses(schema["conceptChoices"], reader.original_concepts)
         if profile := identify_template(aasx_bytes):
             schema["validationProfile"] = profile
         return schema

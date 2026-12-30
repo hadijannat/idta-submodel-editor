@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { UIElementSchema } from '../types/ui-schema';
+import type { ConceptChoice, UIElementSchema } from '../types/ui-schema';
 import type { SubmodelFormData } from '../types/aas-elements';
 import { conceptReceipt, reviewedDefinitions } from '../utils/reviewedDefinitions';
 import { ConceptReview } from './ConceptReview';
@@ -21,12 +21,19 @@ function field(idShort: string, extra: Partial<UIElementSchema> = {}): UIElement
   };
 }
 
-function Harness({ elements = [] }: { elements?: UIElementSchema[] }) {
+function Harness({ elements = [], uses }: {
+  elements?: UIElementSchema[];
+  uses?: ConceptChoice['valueListUses'];
+}) {
   const form = useForm<SubmodelFormData>({ defaultValues: { elements: {} } });
   const selected = form.watch('metadata.conceptSelections');
   return (
     <FormProvider {...form}>
-      <ConceptReview choices={choices} templateSha256={source} elements={elements} />
+      <ConceptReview
+        choices={uses ? [{ ...choices[0], valueListUses: uses }] : choices}
+        templateSha256={source}
+        elements={elements}
+      />
       <button type="button" disabled={!reviewedDefinitions(choices, selected)}>Continue</button>
       <output data-testid="data">{JSON.stringify(selected)}</output>
     </FormProvider>
@@ -41,6 +48,31 @@ afterEach(() => {
 });
 
 describe('concept definition decisions', () => {
+  it('distinguishes source list entries from a single visible option', () => {
+    const owner = 'd'.repeat(64);
+    render(<Harness elements={[field('Type', {
+      allowedValues: [{ value: 'Axis', valueId: choices[0].id }],
+    })]} uses={[
+      { conceptId: 'urn:test:first', definitionSha256: owner, specification: 2, positions: [1, 4] },
+      { conceptId: 'urn:test:next', definitionSha256: 'e'.repeat(64), specification: 1, positions: [5] },
+    ]} />);
+    expect(screen.getAllByText('Allowed value “Axis”')).toHaveLength(1);
+    expect(screen.getByText('Value lists in the source package')).toBeVisible();
+    expect(screen.getByText('urn:test:first')).toBeVisible();
+    expect(screen.getByText('Specification 2 · Entries 1, 4')).toBeVisible();
+    expect(screen.getByText('Specification 1 · Entry 5')).toBeVisible();
+    fireEvent.click(screen.getAllByText('Source definition SHA-256')[0]);
+    expect(screen.getByText(owner)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.click(screen.getAllByRole('radio')[1]);
+    expect(JSON.parse(screen.getByTestId('data').textContent!)).toEqual({ [key]: '1'.repeat(64) });
+  });
+
+  it('omits the list section when the source has no matching references', () => {
+    render(<Harness uses={[]} />);
+    expect(screen.queryByText('Value lists in the source package')).toBeNull();
+  });
+
   it('lets reviewers save just the pinned source and the selected digests', () => {
     const url = vi.fn(() => 'blob:local-review');
     const revoke = vi.fn();
