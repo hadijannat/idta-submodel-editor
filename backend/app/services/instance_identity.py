@@ -9,7 +9,7 @@ from typing import Any
 from basyx.aas import model
 
 from app.schemas.form_data import ValidationError
-from app.services.submodel_identity import set_shell_id
+from app.services.submodel_identity import set_shell_id, valid_new_identifier
 
 KINDS = {
     "Instance": model.AssetKind.INSTANCE,
@@ -42,16 +42,11 @@ def _errors(
             ValidationError(field=f"metadata.{key}", message=message, code="identity")
         )
 
-    used = set(reserved)
+    used = {value.strip() for value in reserved if isinstance(value, str)}
     seen = set()
     for key, label in LABELS.items():
         value = metadata.get(key)
-        if (
-            not isinstance(value, str)
-            or not 1 <= len(value) <= 2048
-            or not value.isprintable()
-            or value.strip() != value
-        ):
+        if not valid_new_identifier(value):
             reject(
                 key,
                 f"{label} must be 1–2048 printable characters without outer spaces.",
@@ -81,8 +76,21 @@ def _errors(
 def form_identity_errors(
     schema: dict[str, Any], metadata: dict[str, Any] | None
 ) -> list[ValidationError]:
-    if not metadata or not requested(metadata):
+    if not metadata:
         return []
+    if not requested(metadata):
+        value = metadata.get("submodelId")
+        if value in (None, "", schema.get("submodelId")) or valid_new_identifier(value):
+            return []
+        return [
+            ValidationError(
+                field="metadata.submodelId",
+                code="identity",
+                message=(
+                    "Submodel identifier must be 1–2048 printable characters without outer spaces."
+                ),
+            )
+        ]
     aas = schema.get("aas") or {}
     asset = aas.get("assetInformation") or {}
     reserved = (schema.get("submodelId"), aas.get("id"), asset.get("globalAssetId"))

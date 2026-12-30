@@ -454,7 +454,7 @@ class HydratorService:
         def normalize_text(value: Any) -> str | None:
             return (value.strip() or None) if isinstance(value, str) else None
 
-        requested_id = normalize_text(metadata.get("submodelId")) if metadata else None
+        requested_id = metadata.get("submodelId") if metadata else None
         set_submodel_id(object_store, submodel, requested_id)
         if not metadata:
             return

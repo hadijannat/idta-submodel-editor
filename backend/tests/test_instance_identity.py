@@ -207,3 +207,83 @@ def test_template_mode_is_explicit(monkeypatch):
         HydratorService().hydrate_submodel(
             example(), {"metadata": _identity()}, "template"
         )
+
+
+@pytest.mark.parametrize("value", [" urn:free", "urn:free ", "urn:bad\nline", " "])
+def test_submodel_only_rename_never_silently_trims_the_request(client, value):
+    form = item()["form_data"]
+    form["metadata"] = {"submodelId": value}
+    checks = client.post("/api/editor/validate/Drive", json=form).json()
+    assert not checks["valid"]
+    assert any(
+        entry["field"] == "metadata.submodelId" and entry["code"] == "identity"
+        for entry in checks["errors"]
+    )
+    reply = client.post("/api/export/Drive", json=form)
+    assert reply.status_code == 422
+    assert "content-disposition" not in reply.headers
+
+
+@pytest.mark.parametrize("value", ["urn:reserved ", "urn:reserved", " urn:reserved"])
+def test_submodel_rename_keeps_padded_concept_id_and_original_links(value):
+    sm = model.Submodel(id_="urn:original", id_short="Before")
+    shell = _aas_for_submodel(sm)
+    concept = model.ConceptDescription(id_="urn:reserved ")
+    store = model.DictObjectStore([sm, shell, concept])
+    with pytest.raises(ValueError, match="already in use"):
+        HydratorService()._apply_metadata_with_reference_updates(
+            store, sm, {"submodelId": value, "idShort": "After"}
+        )
+    assert store.get_item("urn:reserved ") is concept
+    assert store.get_item("urn:original") is sm
+    assert sm.id_short == "Before"
+    assert [ref.key[0].value for ref in shell.submodel] == ["urn:original"]
+
+
+def test_repeating_the_padded_source_id_preserves_its_exact_spelling():
+    sm = model.Submodel(id_="urn:source ")
+    shell = _aas_for_submodel(sm)
+    store = model.DictObjectStore([sm, shell])
+    HydratorService()._apply_metadata_with_reference_updates(
+        store, sm, {"submodelId": "urn:source ", "idShort": "Reviewed"}
+    )
+    assert store.get_item("urn:source ") is sm
+    assert sm.id == "urn:source "
+    assert sm.id_short == "Reviewed"
+    assert [ref.key[0].value for ref in shell.submodel] == ["urn:source "]
+
+
+@pytest.mark.parametrize("key", ["aasId", "globalAssetId", "submodelId"])
+def test_new_identity_cannot_reuse_a_padded_source_identifier(key):
+    sm = model.Submodel(id_="urn:original")
+    shell = _aas_for_submodel(sm)
+    concept = model.ConceptDescription(id_="urn:reserved ")
+    store = model.DictObjectStore([sm, shell, concept])
+    with pytest.raises(ValueError, match="already present"):
+        apply_instance_identity(store, sm, {**_identity(), key: "urn:reserved"})
+    assert store.get_item("urn:test-aas") is shell
+    assert store.get_item("urn:reserved ") is concept
+    assert shell.asset_information.global_asset_id == "urn:test-asset"
+
+
+def test_invalid_rename_leaves_an_unoccupied_id_untouched():
+    sm = model.Submodel(id_="urn:original")
+    shell = _aas_for_submodel(sm)
+    store = model.DictObjectStore([sm, shell])
+    with pytest.raises(ValueError, match="outer spaces"):
+        HydratorService()._apply_metadata_with_reference_updates(
+            store, sm, {"submodelId": "urn:fresh "}
+        )
+    assert store.get_item("urn:original") is sm
+    assert [ref.key[0].value for ref in shell.submodel] == ["urn:original"]
+
+
+def test_explicit_correction_to_own_id_rewrites_the_owner_link():
+    sm = model.Submodel(id_="urn:source ")
+    shell = _aas_for_submodel(sm)
+    store = model.DictObjectStore([sm, shell])
+    HydratorService()._apply_metadata_with_reference_updates(
+        store, sm, {"submodelId": "urn:source"}
+    )
+    assert store.get_item("urn:source") is sm
+    assert [ref.key[0].value for ref in shell.submodel] == ["urn:source"]
