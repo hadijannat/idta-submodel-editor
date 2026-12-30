@@ -1,8 +1,62 @@
+import { useId } from 'react';
 import { useText } from './locale';
+import { children } from './modelTree';
 import { Icon, DelayedDetails } from './ui';
-import type { Issue } from './types';
-export function Problems({ items, fix }: { items: Issue[]; fix?: (issue: Issue) => void }) {
+import type { Element, Environment, Issue } from './types';
+
+// A list member has no idShort of its own. Only describe a complete match
+// in the reviewed model. Keep the server path for navigation and support.
+function listMemberLabel(
+  environment: Environment | undefined,
+  issue: Issue,
+  t: ReturnType<typeof useText>
+) {
+  if (!environment || issue.group !== 'template' || !issue.path) return;
+  const [root, ...steps] = issue.path.split('.');
+  const match = /^submodels\[(0|[1-9]\d*)\]$/.exec(root);
+  if (!match) return;
+  const index = Number(match[1]);
+  const sub = environment.submodels?.[index];
+  if (sub?.modelType !== 'Submodel') return;
+  const names = [sub.idShort || t('Submodel ', 'Teilmodell ') + (index + 1)];
+  let node: Element = sub;
+  let member = false;
+  for (const step of steps) {
+    const part = /^(submodelElements|value|statements)\[(0|[1-9]\d*)\]$/.exec(step);
+    if (!part) return;
+    const key =
+      node.modelType === 'Submodel'
+        ? 'submodelElements'
+        : node.modelType === 'Entity'
+          ? 'statements'
+          : 'value';
+    if (key !== part[1]) return;
+    const offset = Number(part[2]);
+    const entries = children(node);
+    if (!Array.isArray(entries)) return;
+    const next = entries[offset];
+    if (!next?.modelType) return;
+    member = node.modelType === 'SubmodelElementList';
+    if (member) names.push(t('Item ', 'Eintrag ') + (offset + 1));
+    else if (next.idShort) names.push(next.idShort);
+    else return;
+    node = next;
+  }
+  return member ? names.join(' / ') : undefined;
+}
+
+export function Problems({
+  items,
+  fix,
+  environment,
+}: {
+  items: Issue[];
+  fix?: (issue: Issue) => void;
+  environment?: Environment;
+}) {
+  const prefix = useId();
   const t = useText();
+  const labels = items.map((issue) => listMemberLabel(environment, issue, t));
   const groups: Record<string, string> = {
     identity: t('Product identity', 'Produktidentität'),
     files: t('Files', 'Dateien'),
@@ -21,10 +75,19 @@ export function Problems({ items, fix }: { items: Issue[]; fix?: (issue: Issue) 
           </span>
           <div className="flex">
             <strong>{issue.message}</strong>
+            {labels[i] && (
+              <small className="mono" id={prefix + i}>
+                {labels[i]}
+              </small>
+            )}
             {issue.path && <small className="mono">{issue.path}</small>}
           </div>
           {fix && issue.severity === 'error' && issue.path && issue.path !== 'format' && (
-            <button className="textButton" onClick={() => fix(issue)}>
+            <button
+              className="textButton"
+              aria-describedby={labels[i] ? prefix + i : undefined}
+              onClick={() => fix(issue)}
+            >
               {t('Fix', 'Ändern')}
               <Icon name="arrow" size={15} />
             </button>
