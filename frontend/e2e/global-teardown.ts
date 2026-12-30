@@ -1,10 +1,10 @@
 /**
  * Global teardown for E2E tests.
  *
- * Runs after all tests to clean up resources.
+ * Report the summary from this test run.
  */
 
-import { FullConfig } from '@playwright/test';
+import type { FullConfig } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -13,52 +13,8 @@ export default async function globalTeardown(_config: FullConfig): Promise<void>
   console.log('\n🧹 E2E Test Teardown');
   console.log('━'.repeat(50));
 
-  // Clean up temp files
-  const tempDir = '/tmp';
-  const testFilePatterns = [
-    /^.*_filled\.(aasx|json)$/,
-    /^aas-conformance-.*$/,
-    /^e2e-test-.*$/,
-  ];
-
-  let cleanedCount = 0;
-
-  try {
-    const files = fs.readdirSync(tempDir);
-
-    for (const file of files) {
-      const shouldClean = testFilePatterns.some((pattern) => pattern.test(file));
-
-      if (shouldClean) {
-        const filePath = path.join(tempDir, file);
-
-        try {
-          const stat = fs.statSync(filePath);
-
-          // Only clean files older than 1 hour to avoid cleaning files from running tests
-          const oneHourAgo = Date.now() - 60 * 60 * 1000;
-
-          if (stat.mtimeMs < oneHourAgo) {
-            if (stat.isDirectory()) {
-              fs.rmSync(filePath, { recursive: true, force: true });
-            } else {
-              fs.unlinkSync(filePath);
-            }
-            cleanedCount++;
-          }
-        } catch {
-          // Ignore errors when cleaning up
-        }
-      }
-    }
-
-    if (cleanedCount > 0) {
-      console.log(`   Cleaned ${cleanedCount} temporary file(s)`);
-    }
-  } catch {
-    // Ignore errors reading temp directory
-  }
-
+  // Playwright owns browser downloads. The conformance runner cleans its
+  // own temporary directory. Never remove another process's files by name.
   // Log test summary if available
   const testResultsPath = path.join(process.cwd(), 'test-results', 'e2e-summary.json');
 
