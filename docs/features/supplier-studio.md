@@ -110,6 +110,8 @@ Use the [pump procurement request](pump-v2.request.json) with **Pump P-402** to 
 
 Each guide is required, including a guide with no added field rules. With **Every occurrence**, each relevant row in each matching submodel needs a value. With **At least one per submodel**, one matching row in each submodel suffices. **Add guide** selects the requested release when available. Resolve an incompatible existing template before trying to add a substitute. Guide checks and package rules still apply if a field is only recommended.
 
+**Recheck repeated fields from Classic.** A second contact can be named `ContactInformation__01__`. Within either contact, a second language can be named `Language__01__`. With two languages per contact, the `ContactInformation.Language` rule must check four values. A single mismatch must block an **Every occurrence** rule when it is required. The same three matching values satisfy **At least one per submodel** in this example.
+
 Use a new request version when instructions change. A saved name and version cannot be overwritten with different rules. **Save request** downloads a portable copy. A v2 request is read-only in the supplier checklist. Send a correction back to the buyer before changing the agreed terms. When the request requires BaSyx read-back for AAS 3.0, use AASX with JSON. BaSyx Python 2.1 cannot read the AAS 3.0 XML namespace. The designer checks the package choice with the server before issuing a new request. An existing order with this combination can still be opened and inspected. Delivery remains blocked if its required reader cannot verify the package.
 
 ## Find the right IDTA release
@@ -317,6 +319,8 @@ In the purchasing or quality team, keep the exact request that went out with you
 The screenshot uses a separate five-guide example. In the checklist, **Required** failures block delivery. **Recommended** failures appear as advice. A rule for every occurrence must hold across all matching submodels. A rule for at least one must hold at least once in each matching submodel.
 
 For a ZIP, Studio verifies the product digest and compares the enclosed request with your original. A missing or changed request blocks the ZIP even when the name and revision match. Expand **Differences from the original** to see what changed. A bare product has no enclosed order to compare. Studio still checks it against your request. For XML the namespace supplies the version. For JSON Studio uses the ZIP declaration when available and your request otherwise.
+
+Earlier builds could skip later occurrences from Classic. If a buyer rule covers a repeated field, inspect the original file against the original request again with the updated verifier. Compare the number of checked values with the submitted rows. Record the verifier build and its distribution digest alongside the new result. Keep the earlier receipt for comparison.
 
 Open **File hashes and identifiers** to see exactly which files were checked. A saved revision is serialized for this check, so its byte hash can differ from a hand-formatted JSON file. The request fingerprint records the validated terms. Replacing either file clears the result.
 

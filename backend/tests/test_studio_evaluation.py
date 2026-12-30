@@ -9,10 +9,10 @@ from app.services.studio.delivery import review
 from app.services.studio.models import field
 
 from .studio_buyer import guide, request_v2, rule
+from .studio_checks import _member
 from .test_studio import unit
 from .test_studio_catalogue import product as quick_product
 from .test_studio_published import _item, _plant_example, product
-from .studio_checks import _member
 
 
 def assess(data, *guides, ready=True, **changes):
@@ -61,6 +61,110 @@ def test_all_matching_submodels_must_independently_satisfy_each_rule():
     assert hit["path"].startswith("submodels[1].submodelElements[")
     field(first["submodels"][1], "SerialNumber")["value"] = "00001"
     assert result(assess(data, requirement))["passed"]
+
+
+@pytest.mark.parametrize("suffix", ["01", "09", "10", "99", "100"])
+def test_classic_repeat_checks_every_result_and_keeps_source_order(suffix):
+    code = "02031-2@1.0"
+    data = product(code)
+    rows = data["environment"]["submodels"][0]["submodelElements"]
+    first = next(row for row in rows if row["idShort"] == "Run01")
+    first["idShort"] = "Run__00__"
+    second = deepcopy(first)
+    second["idShort"] = f"Run__{suffix}__"
+    next(v for v in second["value"] if v["idShort"] == "RunResult")["value"] = (
+        "Different"
+    )
+    rows.insert(0, second)
+    path = "Run__00__.RunResult"
+    terms = guide(code, rule(path, "equals", "Synthetic test"))
+    checked = result(assess(data, terms, ready=False))
+    assert checked["checked"] == 2 and checked["satisfied"] == 1
+    assert not checked["passed"] and ".submodelElements[0]." in checked["path"]
+    terms["rules"][0]["scope"] = "any"
+    checked = result(assess(data, terms))
+    assert checked["passed"] and checked["checked"] == 2 and checked["satisfied"] == 1
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_classic_repeat_checks_each_container(nested):
+    data = product("02020@1.0.3")
+    rows = data["environment"]["submodels"][0]["submodelElements"]
+    group = rows[0]
+    if nested:
+        rows = group["value"]
+    second = deepcopy(rows[0])
+    second["idShort"] += "__01__"
+    rows.append(second)
+    assert not models.template_checks(data["environment"])
+    reference = second.pop("semanticId")
+    bad = models.template_checks(data["environment"])
+    assert any(
+        "type and semantic reference" in issue["message"] and "[1]" in issue["path"]
+        for issue in bad
+    )
+    second["semanticId"] = reference
+    second.pop("value")
+    found = models.template_checks(data["environment"])
+    target = "Capability" if nested else "CapabilityContainer"
+    assert any(
+        "Add " + target + " " in issue["message"] and "[1]" in issue["path"]
+        for issue in found
+    )
+
+
+def test_classic_repeat_reserves_exact_slots_and_leaves_extensions_alone():
+    from app.services.studio.guide_bindings import bound_members
+
+    fields = [
+        {"element": {"idShort": "Part"}, "stem": "Part_"},
+        {"element": {"idShort": "Part__02__"}},
+        {"element": {"idShort": "Run__00__"}, "stem": "Run"},
+        {"element": {"idShort": "Only__00__"}, "stem": "Only", "maximum": 1},
+        {
+            "stem": "Policy",
+            "numbered": True,
+            "element": {
+                "idShort": "Policy",
+                "semanticId": {"type": "ExternalReference", "keys": []},
+            },
+        },
+        {
+            "element": {"idShort": "Images", "modelType": "SubmodelElementList"},
+            "stem": "Images_",
+        },
+    ]
+    names = [
+        "Part",
+        "Part__01__",
+        "Part__02__",
+        "Part_03",
+        "Part__00__",
+        "Part__1__",
+        "Part__001__",
+        "Part__04__Note",
+        "Only__01__",
+        "Policy__01__",
+        "Part__０１__",
+        "Part__100__",
+        "Part__01___",
+        "Part__00__01__",
+        "Run__00____01__",
+        "Run__01__",
+        "Images",
+        "Images__01__",
+        "Images_02",
+    ]
+    rows = [{"idShort": name} for name in names]
+    spec = {"element": {"modelType": "Submodel"}, "children": fields}
+    assert [indices for _, indices in bound_members(spec, rows)] == [
+        [0, 1, 3, 11],
+        [2],
+        [15],
+        [],
+        [],
+        [16, 18],
+    ]
 
 
 def test_only_the_selected_field_can_satisfy_an_exact_condition():
