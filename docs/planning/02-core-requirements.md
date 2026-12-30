@@ -44,6 +44,31 @@ exchange turned off. Status here refers to the December 2026 review. The
 | SEM-R4 | Equivalence is never inferred from labels | Cross-dictionary links need a reviewed mapping with two approvers |
 | SEM-R5 | IDs, types, units, languages and reference kinds survive every hop | 100% preservation on the P-402 witness and the battery |
 
+## Buyer request, review and inspection
+
+Proposed on 23 December 2026 with ADR-010 and ADR-011. Not accepted, and
+priorities are not yet assigned. Most of this is built and tested. The rows
+record it and name what is missing. "State" was read from the code and tests of
+`main` at commit `6210858`. No test was run for this table.
+
+| ID | Requirement | Acceptance test | State |
+|---|---|---|---|
+| HO-R1 | A supplier's review and a buyer's inspection of the same file against the same request give the same findings | For each format: review, issue the delivery, inspect it with the original request. The two sets of findings are equal | Both use one check module. Tests review a product, issue the delivery and inspect it, and check each side against a fixed expectation. No test was found that compares the two sets of findings |
+| HO-R2 | A request that pins a release the installation lacks, or pins it with another hash, is refused with a message that says so | An unknown guide and a wrong hash are each refused, in the service and in the installed package | The service refuses both with HTTP 422; its tests do not check the message. The package source refuses a wrong hash by message. No test was found of an unknown guide through the package, or of either refusal in the installed wheel |
+| HO-R3 | The outcome follows only the received product and the buyer's original request. A different enclosed request blocks the delivery. A changed enclosed report has no effect | Change the product, the enclosed request and the enclosed report of a delivery in turn, and the product together with its report | Covered by `test_studio_inspection.py` |
+| HO-R4 | Inspection runs without the editor and without network access | Install the wheel in an empty environment, block the network and inspect the witness delivery | CI installs the wheel in an empty environment and compares its reports with the API. A static test finds no network import in Studio's modules. No run with the network blocked was found |
+| HO-R5 | The request schema and the outcome schema each have one copy in the repository. The service and the package serve exactly these | Byte comparison in CI | The outcome schema is a file, and CI validates reports against it. The service generates the request schema; it has no file |
+| HO-R6 | Published test cases let a second implementation check itself. Each case is a request, a product and the expected outcome. Together they cover every rule operator and refusal code | A script outside the package runs every case from the published files alone | Not available |
+| HO-R7 | A finding the browser shows while editing never contradicts the service on a blocking finding | Run the browser checks and the review on the same fixtures and compare the blocking findings | Shared cases in `frontend/tests/contracts` for identifiers, file references, countries and product links run against both the browser checks and the service. No comparison that covers all blocking findings was found. The browser code repeats the service's whitespace rule by hand |
+
+## Sources that propose values
+
+Proposed on 23 December 2026 with ADR-010. Not accepted.
+
+| ID | Requirement | Acceptance test | State |
+|---|---|---|---|
+| SRC-R1 | Every source that proposes values reports each value it could not place, and counts only placed values as applied | For each source: propose one value for a field that does not exist and one for a list of plain values. The first is reported, the second is placed | Not met for Magic Import on `main`: a value for a list of plain values is lost, and the count includes it. A fix is on branch `form-shape-module` and is not merged. The other sources are not assessed |
+
 ## Identity
 
 | ID | P | Requirement | Acceptance test | Baseline |
