@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Iterator
+from collections.abc import Iterator
+from typing import Any
 
 from .safety import StudioError
 
@@ -16,6 +17,20 @@ def issue(group: str, message: str, path: str = "", *, warning: bool = False) ->
         "path": path[:500],
         "severity": "warning" if warning else "error",
     }
+
+
+def template_issues(
+    findings: Iterator[tuple[str, str]], path: str, *, kind: str = "template"
+) -> Iterator[dict]:
+    """Keep the first 100 errors, looking ahead once to distinguish a complete list."""
+    for index, (message, location) in enumerate(findings):
+        if index == 100:
+            yield issue(
+                "template",
+                f"More than 100 {kind} errors in {path}. Fix these and run the checks again.",
+            )
+            return
+        yield issue("template", message, location)
 
 
 def compact(obj: Any) -> bytes:

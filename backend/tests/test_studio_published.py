@@ -29,9 +29,9 @@ from scripts.studio_guide_sources import (
     DEVIATION,
     MACHINING,
     MAINTENANCE,
-    PURCHASE_ORDER,
     MATERIALS,
     OMIT,
+    PURCHASE_ORDER,
     source_model,
 )
 
@@ -208,6 +208,45 @@ def _plant_example(sm: dict) -> None:
             ("SubmodelElementCollection", str(i)),
             ("Property", prop["idShort"]),
         )
+
+
+@pytest.mark.parametrize("kind", ["template", "AutomationML link"])
+@pytest.mark.parametrize("count", [0, 1, 99, 100, 101, 200])
+def test_template_finding_limit(kind, count):
+    from app.services.studio import attachments, plant
+    from app.services.studio.model_checks import GuideMatch, check_guide
+    from app.services.studio.model_data import issue
+
+    def findings():
+        for i in range(count):
+            if i > 100:
+                pytest.fail("The check should stop after the first omitted finding")
+            yield f"Invalid entry {i}", f"submodels[2].submodelElements[{i}]"
+
+    code = RUN if kind == "template" else PLANT
+    env = product(code)["environment"]
+    match = GuideMatch(2, env["submodels"][0], code)
+    if kind == "template":
+        with patch.object(published, "check_fields", return_value=findings()):
+            rows = check_guide(match)
+    else:
+        with patch.object(plant, "check_links", return_value=findings()):
+            rows = attachments.file_checks(env, [], (match,), embedded=False)
+    problems = [
+        r for r in rows if r["group"] == "template" and r["severity"] == "error"
+    ]
+    expected = [
+        issue("template", f"Invalid entry {i}", f"submodels[2].submodelElements[{i}]")
+        for i in range(min(count, 100))
+    ]
+    if count > 100:
+        expected.append(
+            issue(
+                "template",
+                f"More than 100 {kind} errors in submodels[2]. Fix these and run the checks again.",
+            )
+        )
+    assert problems == expected
 
 
 def product(code: str, fmt: str = "aasx-json") -> dict:

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import re
-from itertools import islice
 from typing import Any
 from urllib.parse import urlsplit
 
 from . import plant
+from .model_data import template_issues
 from .models import GuideMatch, field, issue, nodes
 from .package import Part
 from .safety import AML_TYPES, MEDIA, StudioError, media_type, safe_path
@@ -127,9 +127,10 @@ def file_checks(
                         result.append(issue("files", str(exc), path))
                 project = projects[local]
         result.extend(
-            issue("template", message, location)
-            for message, location in islice(
-                plant.check_links(sm, path, project, properties), 100
+            template_issues(
+                plant.check_links(sm, path, project, properties),
+                path,
+                kind="AutomationML link",
             )
         )
     for path, item in supplied.items():
