@@ -14,6 +14,7 @@ import type { UIElementSchema } from '../../types/ui-schema';
 import { parseCardinality } from '../../types/aas-elements';
 import { elementLabel } from '../../utils/fieldRequirements';
 import { createDefaultItem } from './elementDefaults';
+import { RowActionIcon } from './RowActionIcon';
 
 interface ElementOccurrencesProps {
   /** Schema of the repeatable element */
@@ -65,7 +66,7 @@ export const ElementOccurrences: React.FC<ElementOccurrencesProps> = ({
               aria-label={`Remove ${label} ${index + 2}`}
               title="Remove"
             >
-              ×
+              <RowActionIcon action="remove" />
             </button>
           </div>
           <div className="aas-occurrence-content">

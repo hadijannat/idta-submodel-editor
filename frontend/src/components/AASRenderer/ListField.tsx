@@ -12,6 +12,7 @@ import { getListItemBounds } from '../../types/aas-elements';
 import SemanticField from '../semantic/SemanticField';
 import { VirtualizedList } from './VirtualizedList';
 import { createDefaultItem } from './elementDefaults';
+import { RowActionIcon } from './RowActionIcon';
 import FieldGuidance from './FieldGuidance';
 import { useFormOptions } from './FormOptionsContext';
 import { sourceOf } from '../../utils/listItems';
@@ -167,7 +168,7 @@ export const ListField: React.FC<ListFieldProps> = ({
                     aria-label="Move up"
                     title="Move up"
                   >
-                    ↑
+                    <RowActionIcon action="up" />
                   </button>
                   <button
                     type="button"
@@ -177,7 +178,7 @@ export const ListField: React.FC<ListFieldProps> = ({
                     aria-label="Move down"
                     title="Move down"
                   >
-                    ↓
+                    <RowActionIcon action="down" />
                   </button>
                 </>
               )}
@@ -189,7 +190,7 @@ export const ListField: React.FC<ListFieldProps> = ({
                 aria-label="Remove item"
                 title="Remove item"
               >
-                ×
+                <RowActionIcon action="remove" />
               </button>
             </div>
           </div>

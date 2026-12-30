@@ -65,6 +65,15 @@ const occurrences = (idShort: string) =>
   form.getValues(`elements.${idShort}.occurrences`) as unknown[] | undefined;
 
 describe('ElementOccurrences', () => {
+  it('names each row action once with the occurrence number', async () => {
+    renderElement(property({}), { value: 'first' });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add another Phone' }));
+
+    const remove = await screen.findByRole('button', { name: 'Remove Phone 2' });
+    expect(remove.querySelector('svg[aria-hidden="true"][focusable="false"]')).toBeTruthy();
+    expect(remove).toBeEnabled();
+  });
+
   it('offers another occurrence for a repeatable element', () => {
     renderElement(property({}), { value: '' });
 
