@@ -372,7 +372,9 @@ export default function Review({
               fix={saving ? undefined : fix}
             />
           )}
-          {errors.length > 0 && <Problems items={errors} fix={fix} />}
+          {errors.length > 0 && (
+            <Problems items={errors} fix={fix} environment={draft.environment} />
+          )}
           {/* The desktop app serves the Studio routes only. */}
           {!studioOnly && (
             <Suspense fallback={null}>
