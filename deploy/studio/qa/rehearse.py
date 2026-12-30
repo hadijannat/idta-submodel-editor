@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import secrets
 import selectors
@@ -156,6 +157,47 @@ def browser_failure(errors: str) -> str:
     return f"{step} failed.{sign_in}{line_number} Inspect the local synthetic run."
 
 
+def _pending_docker_address() -> bool:
+    # Linux if_inet6 columns end with address flags (hex) and device name.
+    # Check IFA_F_TENTATIVE on virtual links. Never log the host's address table.
+    try:
+        table = Path("/proc/net/if_inet6").read_bytes()
+    except OSError:
+        return False
+    for line in table.splitlines():
+        fields = line.split()
+        if (
+            len(fields) == 6
+            and fields[5].startswith((b"veth", b"br-"))
+            and re.fullmatch(rb"[0-9a-fA-F]{2}", fields[4])
+            and int(fields[4], 16) & 0x40
+        ):
+            return True
+    return False
+
+
+def _wait_for_browser_network() -> None:
+    """Let the hosted Linux runner settle after Docker adds an interface."""
+    if (
+        os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
+        or os.getenv("RUNNER_OS") != "Linux"
+        or not _pending_docker_address()
+    ):
+        return
+    print("A Docker address is still tentative before Chromium startup.", flush=True)
+    deadline = time.monotonic() + 3
+    while (remaining := deadline - time.monotonic()) > 0:
+        time.sleep(min(0.1, remaining))
+        if not _pending_docker_address():
+            print(
+                "The pending address check cleared before Chromium startup.", flush=True
+            )
+            return
+    # This is a startup precaution. Keep the original issuer and browser
+    # checks, including their failure behavior, even on a busy runner.
+    print("Address check reached its limit. Running the browser checks.", flush=True)
+
+
 def browser(
     lab: Lab,
     *,
@@ -182,6 +224,8 @@ def browser(
             "node",
             "/qa/scripts/qualify-studio-web.mjs",
         ]
+    if engine == "chromium":
+        _wait_for_browser_network()
     require_login_form(lab)
     request = dict(
         lab_config(lab),
