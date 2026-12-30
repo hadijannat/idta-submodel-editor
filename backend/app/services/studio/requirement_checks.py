@@ -25,9 +25,9 @@ class _Result(TypedDict):
     path: str
 
 
-def _resolve(child: dict, row: dict) -> dict | None:
+def _resolve(child: dict, row: dict, parent: dict) -> dict | None:
     plan = published.typed_list(child, row) if child.get("itemTypes") else child
-    if plan is not None and published.matches_spec(plan["element"], row):
+    if plan is not None and published.matches_spec(plan["element"], row, parent=parent):
         return plan
     return None
 
@@ -46,7 +46,7 @@ def _filled(row: dict, plan: dict) -> bool:
             ):
                 continue
             for index in indices:
-                spec = _resolve(child, rows[index])
+                spec = _resolve(child, rows[index], row)
                 if spec is not None and _filled(rows[index], spec):
                     return True
         return False
@@ -154,7 +154,7 @@ def _walk(
         for pos in indices:
             entry = rows[pos]
             here = f"{path}.{key}[{pos}]"
-            spec = _resolve(child, entry)
+            spec = _resolve(child, entry, row)
             if spec is None:
                 for index in selected.positions():
                     counts[index].record(here, False)
