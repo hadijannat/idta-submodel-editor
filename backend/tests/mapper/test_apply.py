@@ -83,3 +83,93 @@ def test_apply_mapping_list_items_grouped():
     assert items[2]["elements"]["Part"]["value"] == "Washer"
     assert items[2]["elements"]["Quantity"]["value"] == 16
     assert any(d.code == "group_conflict" for d in diagnostics)
+
+
+def _list_column(
+    index, path, *, kind="Property", value_type="xs:string", language=None
+):
+    return MappingItem(
+        source=MapperSourceColumn(column_name=str(index), column_index=index),
+        target=MapperTargetField(
+            id_short_path=path,
+            element_type=kind,
+            value_type=value_type,
+            language=language,
+        ),
+        required=True,
+    )
+
+
+def test_columns_of_one_marking_share_a_list_item():
+    columns = [
+        _list_column(0, "Markings[].TypeOfConformityRegulation"),
+        _list_column(1, "Markings[].MarkingFile", kind="File"),
+    ]
+    values = ["Example", "https://supplier.example.invalid/file.pdf"]
+    form, diagnostics = apply_mapping(values, columns, {}, 1)
+    assert not diagnostics
+    assert form["elements"]["Markings"]["items"] == [
+        {
+            "elements": {
+                "TypeOfConformityRegulation": {"value": values[0]},
+                "MarkingFile": {"value": values[1]},
+            }
+        }
+    ]
+
+
+def test_default_item_selection_is_private_to_one_input_row():
+    columns = [
+        _list_column(0, "Parts[].Label"),
+        _list_column(1, "Parts[].Amount", value_type="xs:int"),
+    ]
+    form = {"elements": {}}
+    for number, row in enumerate([["A", "0"], ["B", "5"]], 1):
+        assert not apply_mapping_into(form, row, columns, {}, number)
+    items = form["elements"]["Parts"]["items"]
+    assert [row["elements"] for row in items] == [
+        {"Label": {"value": "A"}, "Amount": {"value": 0}},
+        {"Label": {"value": "B"}, "Amount": {"value": 5}},
+    ]
+
+
+def test_parallel_lists_and_multiple_languages_share_only_their_own_row():
+    columns = [
+        _list_column(
+            0, "Machines[].Title", kind="MultiLanguageProperty", language="de"
+        ),
+        _list_column(1, "Motors[].Name"),
+        _list_column(
+            2, "Machines[].Title", kind="MultiLanguageProperty", language="en"
+        ),
+        _list_column(3, "Motors[].Enabled", value_type="xs:boolean"),
+    ]
+    form, diagnostics = apply_mapping(["Pumpe", "X", "Pump", "false"], columns, {}, 1)
+    assert not diagnostics
+    machines = form["elements"]["Machines"]["items"]
+    motors = form["elements"]["Motors"]["items"]
+    assert len(machines) == len(motors) == 1
+    assert machines[0]["elements"] == {
+        "Title": {"value": {"de": "Pumpe", "en": "Pump"}}
+    }
+    assert motors[0]["elements"] == {
+        "Name": {"value": "X"},
+        "Enabled": {"value": False},
+    }
+
+
+def test_nested_lists_and_reversed_columns_use_the_same_source_row():
+    columns = [
+        _list_column(0, "Assemblies[].Parts[].Name"),
+        _list_column(1, "Assemblies[].Parts[].Count", value_type="xs:int"),
+        _list_column(2, "Assemblies[].Serial"),
+    ]
+    for order in (columns, list(reversed(columns))):
+        form, diagnostics = apply_mapping(["Valve", "2", "Serial-A"], order, {}, 1)
+        assert not diagnostics
+        items = form["elements"]["Assemblies"]["items"]
+        assert len(items) == 1
+        assert items[0]["elements"]["Serial"] == {"value": "Serial-A"}
+        assert items[0]["elements"]["Parts"]["items"] == [
+            {"elements": {"Name": {"value": "Valve"}, "Count": {"value": 2}}}
+        ]

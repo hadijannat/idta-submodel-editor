@@ -8,8 +8,6 @@ the output AASX against expected structure.
 from __future__ import annotations
 
 import io
-import shutil
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -37,11 +35,6 @@ if TYPE_CHECKING:
 
 
 FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "mapper"
-
-
-def _has_aas_test_engines() -> bool:
-    """Check if aas_test_engines is available on PATH."""
-    return shutil.which("aas_test_engines") is not None
 
 
 @pytest.fixture
@@ -230,113 +223,133 @@ async def test_mapper_produces_hydratable_form_data(mapper_service, nameplate_cs
 
 
 @pytest.mark.asyncio
-@pytest.mark.skip(reason="Requires complete CSV data mapping all required fields for Digital Nameplate")
-async def test_mapper_export_passes_conformance(mapper_service, tmp_path):
-    """Test that mapper-exported AASX passes aas_test_engines conformance check.
+async def test_mapper_export_passes_conformance(mapper_service, tmp_path, monkeypatch):
+    """Export a complete CSV row against the bundled Digital Nameplate 4.0."""
+    import csv
+    import json
+    from zipfile import ZipFile
 
-    NOTE: This test is skipped by default because it requires:
-    1. aas_test_engines installed on PATH
-    2. A complete CSV with all required Digital Nameplate fields mapped
+    from aas_core3_1 import jsonization, verification
 
-    To run this test:
-    1. Create a comprehensive CSV with all required fields
-    2. Remove the skip marker
-    3. Run with: PYTHONPATH=backend pytest backend/tests/mapper/test_mapper_conformance.py::test_mapper_export_passes_conformance -v
-    """
-    if not _has_aas_test_engines():
-        pytest.skip("aas_test_engines not installed")
+    from app.services.conformance import run_conformance_check
+    from app.services.validation import validate_form_data
+    from scripts.classic_readback import strict_reopen
 
-    # This test would need a complete CSV dataset with all required fields:
-    # - URIOfTheProduct
-    # - ManufacturerName
-    # - ManufacturerProductDesignation
-    # - AddressInformation (nested SMC with sub-fields)
-    # - OrderCodeOfManufacturer
-    # Plus their corresponding mappings
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "app/services/studio/resources/02006-4.0.aasx"
+    ).read_bytes()
 
-    # For now, this is a placeholder showing the test structure
-    complete_csv = b"""URIOfTheProduct,ManufacturerName,ManufacturerProductDesignation,OrderCodeOfManufacturer,Street,City,ZipCode,Country
-https://example.com/pump-123,ACME Corp,Industrial Pump Model X,ORD-2024-001,123 Main St,Berlin,10115,DE
-"""
-    file = UploadFile(filename="complete.csv", file=io.BytesIO(complete_csv))
-    profile = await mapper_service.profile(file, sheet=None, header_row=1, sample_rows=10)
+    async def fetch(path):
+        assert path == "published/Digital nameplate/4.0"
+        return source
 
-    # Create mapping for all required fields
+    monkeypatch.setattr(mapper_service.fetcher, "fetch_template_aasx", fetch)
+    marking = "https://supplier.example.invalid/mark.pdf"
+    logo = "https://supplier.example.invalid/logo.png"
+    # Both value and media type must reach the same file within the same list item.
+    fields = [
+        (
+            "Company",
+            "Synthetic supplier",
+            "ManufacturerName",
+            "MultiLanguageProperty",
+            "value",
+        ),
+        ("Postal", "52062", "AddressInformation.PostalCode", "Property", "value"),
+        (
+            "City",
+            "Aachen",
+            "AddressInformation.CityName",
+            "MultiLanguageProperty",
+            "value",
+        ),
+        ("Country", "DE", "AddressInformation.CountryCode", "Property", "value"),
+        (
+            "Regulation",
+            "Example regulation",
+            "Markings[].TypeOfConformityRegulation",
+            "Property",
+            "value",
+        ),
+        ("Certificate", marking, "Markings[].MarkingFile", "File", "value"),
+        (
+            "Certificate type",
+            "application/pdf",
+            "Markings[].MarkingFile",
+            "File",
+            "contentType",
+        ),
+        ("Logo", logo, "CompanyLogo", "File", "value"),
+        ("Logo type", "image/png", "CompanyLogo", "File", "contentType"),
+    ]
+    text = io.StringIO()
+    csv.writer(text).writerows([[row[0] for row in fields], [row[1] for row in fields]])
+    profile = await mapper_service.profile(
+        UploadFile(filename="complete.csv", file=io.BytesIO(text.getvalue().encode())),
+        sheet=None,
+        header_row=1,
+        sample_rows=5,
+    )
     recipe = MapperRecipe(
-        name="conformance-test",
-        schema_version="1.0.0",
-        template=MapperTemplateRef(name="Digital nameplate", status="published"),
+        name="complete-nameplate",
+        template=MapperTemplateRef(
+            name="Digital nameplate", status="published", version="4.0"
+        ),
         source_profile=MapperSourceProfileRef(format="csv", header_row=1),
         mode=MapperMode(type="single"),
         mappings=[
             MappingItem(
-                source=MapperSourceColumn(column_name="URIOfTheProduct", column_index=0),
+                source=MapperSourceColumn(column_name=column, column_index=index),
                 target=MapperTargetField(
-                    id_short_path="URIOfTheProduct",
-                    element_type="Property",
-                    value_type="xs:anyURI",
+                    id_short_path=path,
+                    element_type=kind,
+                    field=field,
+                    language="en" if kind == "MultiLanguageProperty" else None,
                 ),
                 required=True,
-            ),
-            MappingItem(
-                source=MapperSourceColumn(column_name="ManufacturerName", column_index=1),
-                target=MapperTargetField(
-                    id_short_path="ManufacturerName",
-                    element_type="MultiLanguageProperty",
-                    language="en",
-                ),
-                required=True,
-            ),
-            MappingItem(
-                source=MapperSourceColumn(
-                    column_name="ManufacturerProductDesignation", column_index=2
-                ),
-                target=MapperTargetField(
-                    id_short_path="ManufacturerProductDesignation",
-                    element_type="MultiLanguageProperty",
-                    language="en",
-                ),
-                required=True,
-            ),
-            MappingItem(
-                source=MapperSourceColumn(column_name="OrderCodeOfManufacturer", column_index=3),
-                target=MapperTargetField(
-                    id_short_path="OrderCodeOfManufacturer",
-                    element_type="Property",
-                    value_type="xs:string",
-                ),
-                required=True,
-            ),
-            # AddressInformation is a nested SMC - would need nested path mapping
+            )
+            for index, (column, _, path, kind, field) in enumerate(fields)
         ],
     )
-
-    # Export to AASX
     request = MapperRunRequest(
         template_name="Digital nameplate",
-        status="published",
+        version="4.0",
         profile_id=profile.profile_id,
         recipe=recipe,
         output_format="aasx",
         row_index=1,
     )
+    result = await mapper_service.run(request)
+    assert not result.diagnostics
+    assert len(result.form_data["elements"]["Markings"]["items"]) == 1
+    schema = mapper_service.parser.parse_aasx_to_ui_schema(source)
+    errors, _ = validate_form_data(schema, result.form_data)
+    assert not errors
 
     content, _, _ = await mapper_service.export(request)
+    with ZipFile(io.BytesIO(content)) as package:
+        assert package.testzip() is None
+        model = json.loads(package.read("aasx/data.json"))
+    environment = jsonization.environment_from_jsonable(model)
+    assert not list(verification.verify(environment))
+    assert jsonization.to_jsonable(environment) == model
+    assert not strict_reopen(content, model)
+    (submodel,) = model["submodels"]
+    elements = {e["idShort"]: e for e in submodel["submodelElements"]}
+    (mark,) = elements["Markings"]["value"]
+    by_id = {e["idShort"]: e for e in mark["value"]}
+    assert by_id["TypeOfConformityRegulation"]["value"] == "Example regulation"
+    assert by_id["MarkingFile"]["value"] == marking
+    assert by_id["MarkingFile"]["contentType"] == "application/pdf"
+    assert elements["CompanyLogo"]["value"] == logo
+    assert elements["CompanyLogo"]["contentType"] == "image/png"
 
-    # Write to temp file for conformance check
-    aasx_path = tmp_path / "mapper-output.aasx"
-    aasx_path.write_bytes(content)
-
-    # Run aas_test_engines conformance check
-    result = subprocess.run(
-        ["aas_test_engines", "check_file", "--format", "aasx", str(aasx_path)],
-        capture_output=True,
-        text=True,
-    )
-
-    # aas_test_engines may emit warnings but should not fail
-    # Exit code 0 means conformant
-    assert result.returncode == 0, f"Conformance check failed:\n{result.stdout}\n{result.stderr}"
+    path = tmp_path / "mapper-output.aasx"
+    path.write_bytes(content)
+    check = run_conformance_check(path, "aasx")
+    assert check.engine_version
+    assert check.passed, check.errors
 
 
 @pytest.mark.asyncio

@@ -165,7 +165,7 @@ def set_form_value(
             current = items[item_index]
 
             next_segment = path[idx + 1]
-            if not next_segment.endswith("[]") and next_segment not in RESERVED_FIELDS:
+            if next_segment not in RESERVED_FIELDS:
                 current = current.setdefault("elements", {})
             continue
 
@@ -214,6 +214,9 @@ def apply_mapping_into(
     preserve_existing: bool = False,
 ) -> list[MapperDiagnostic]:
     diagnostics: list[MapperDiagnostic] = []
+    # All columns in one input row share a list item for each list path.
+    if list_context is None:
+        list_context = {}
     elements = form_data.setdefault("elements", {})
 
     for mapping in mappings:
@@ -233,7 +236,7 @@ def apply_mapping_into(
                 )
             )
             continue
-        if col_index >= len(row):
+        if not 0 <= col_index < len(row):
             diagnostics.append(
                 MapperDiagnostic(
                     severity="error",
@@ -242,6 +245,23 @@ def apply_mapping_into(
                     target_path=mapping.target.id_short_path,
                     code="column_out_of_range",
                     message=f"Column index {col_index} out of range",
+                )
+            )
+            continue
+        if header_map and header_map.get(source.column_name) != col_index:
+            unknown = source.column_name not in header_map
+            diagnostics.append(
+                MapperDiagnostic(
+                    severity="error",
+                    row_index=row_index,
+                    source_column=source.column_name,
+                    target_path=mapping.target.id_short_path,
+                    code="missing_column" if unknown else "column_mismatch",
+                    message=(
+                        "The source column is missing or ambiguous."
+                        if unknown
+                        else "The source column moved. Check the mapping before exporting."
+                    ),
                 )
             )
             continue

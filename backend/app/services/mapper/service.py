@@ -6,6 +6,7 @@ import errno
 import hashlib
 import json
 import logging
+import os
 import re
 import uuid
 from collections.abc import Iterator
@@ -72,6 +73,62 @@ def _reading_upload(sheet: str | None) -> Iterator[None]:
         raise APIError(code=ErrorCode.BAD_REQUEST, message=message) from exc
 
 
+def _column_names(header: list) -> list[str]:
+    """Use the same visible names while profiling and applying a recipe."""
+    names = []
+    seen: dict[str, int] = {}
+    for idx, cell in enumerate(header):
+        raw = str(cell).strip() if cell is not None else ""
+        name = raw or f"Column {idx + 1}"
+        if name in seen:
+            first = seen[name] + 1
+            raise APIError(
+                code=ErrorCode.BAD_REQUEST,
+                message=f"Columns {first} and {idx + 1} have the same heading. Give each column a unique name.",
+                detail={"columns": [first, idx + 1]},
+            )
+        seen[name] = idx
+        names.append(name)
+    return names
+
+
+def _header_indices(names: list[str]) -> tuple[dict[str, int], dict[str, int]]:
+    """Prefer the exact heading and retain only unambiguous aliases."""
+    indices = {name: idx for idx, name in enumerate(names)}
+    aliases: dict[str, int] = {}
+    ambiguous = set()
+    for name, idx in indices.items():
+        key = normalize_header(name)
+        if not key:
+            continue
+        if key in aliases:
+            ambiguous.add(key)
+        aliases[key] = idx
+    for key in ambiguous:
+        del aliases[key]
+    return {**aliases, **indices}, aliases
+
+
+@contextmanager
+def _profile_file(path: Path, contents: bytes) -> Iterator[None]:
+    """Roll back only the new file if writing or profiling this upload fails."""
+    identity = None
+    try:
+        with path.open("xb") as handle:
+            identity = os.fstat(handle.fileno())
+            handle.write(contents)
+        yield
+    except BaseException:
+        try:
+            if identity is not None and os.path.samestat(identity, path.lstat()):
+                path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.warning("Could not remove the incomplete mapper file", exc_info=True)
+        raise
+
+
 class MapperService:
     def __init__(
         self,
@@ -109,19 +166,44 @@ class MapperService:
                 message="Unsupported file type. Only CSV and XLSX files are supported.",
             )
 
+        if header_row is not None and header_row < 1:
+            raise APIError(
+                code=ErrorCode.BAD_REQUEST, message="Header row must be at least one"
+            )
+
         profile_id = uuid.uuid4().hex
         suffix = ".xlsx" if file_type == "xlsx" else ".csv"
         file_path = self.upload_dir / f"{profile_id}{suffix}"
-        contents = await file.read()
         max_bytes = self.settings.max_upload_size_mb * 1024 * 1024
+        contents = await file.read(max_bytes + 1)
         if len(contents) > max_bytes:
             raise APIError(
                 code=ErrorCode.FILE_TOO_LARGE,
                 message=f"File too large. Maximum size is {self.settings.max_upload_size_mb}MB",
             )
-        file_path.write_bytes(contents)
+        with _profile_file(file_path, contents):
+            return self._profile_upload(
+                profile_id,
+                DatasetFileInfo(
+                    name=file.filename or file_path.name, size=len(contents), type=file.content_type
+                ),
+                file_path, file_type, sheet, header_row or 1, sample_rows, contents,
+            )
 
-        reader = DatasetReader(file_path, file_type, sheet=sheet, header_row=header_row or 1)
+    def _profile_upload(
+        self,
+        profile_id: str,
+        file_info: DatasetFileInfo,
+        file_path: Path,
+        file_type: str,
+        sheet: str | None,
+        header_row: int,
+        sample_rows: int,
+        contents: bytes,
+    ) -> DatasetProfile:
+        reader = DatasetReader(
+            file_path, file_type, sheet=sheet, header_row=header_row, contents=contents
+        )
         with _reading_upload(sheet):
             sheets = [
                 DatasetSheetInfo(name=name, rows=rows, cols=cols)
@@ -142,11 +224,8 @@ class MapperService:
             )
 
         header = rows[header_index]
-        header_values = [str(cell).strip() if cell is not None else "" for cell in header]
-        normalized_headers = [
-            normalize_header(text) if text else f"column_{idx+1}"
-            for idx, text in enumerate(header_values)
-        ]
+        header_values = _column_names(header)
+        normalized_headers = [normalize_header(name) for name in header_values]
 
         data_rows = rows[header_index + 1 :]
         if data_rows:
@@ -166,7 +245,7 @@ class MapperService:
             distinct_count = len({str(v) for v in values if v is not None})
             columns.append(
                 DatasetColumnProfile(
-                    name_original=name or f"Column {idx+1}",
+                    name_original=name,
                     name_normalized=normalized_headers[idx],
                     index=idx,
                     inferred_type=inferred_type,
@@ -182,11 +261,7 @@ class MapperService:
 
         profile = DatasetProfile(
             profile_id=profile_id,
-            file=DatasetFileInfo(
-                name=file.filename or file_path.name,
-                size=len(contents),
-                type=file.content_type,
-            ),
+            file=file_info,
             sheets=sheets,
             columns=columns,
             sample_rows=[[str(v) if v is not None else None for v in row] for row in data_rows[:sample_rows]],
@@ -201,18 +276,38 @@ class MapperService:
             file_type=file_type,
             sheet=sheet,
             header_fingerprint=header_fingerprint,
+            source_sha256=hashlib.sha256(contents).hexdigest(),
         )
 
         return profile
 
     async def run(self, request: MapperRunRequest) -> MapperRunResponse:
+        return self._map_rows(request, set())
+
+    def _map_rows(
+        self, request: MapperRunRequest, blocked_outputs: set[int]
+    ) -> MapperRunResponse:
+        """Map once and associate errors with the output they affect."""
         profile_meta = self._load_profile(request.profile_id)
         file_path = Path(profile_meta["file_path"])
         file_type = profile_meta["file_type"]
         sheet = profile_meta.get("sheet")
         header_row = profile_meta.get("header_row", 1)
 
-        reader = DatasetReader(file_path, file_type, sheet=sheet, header_row=header_row)
+        max_bytes = self.settings.max_upload_size_mb * 1024 * 1024
+        with file_path.open("rb") as source:
+            contents = source.read(max_bytes + 1)
+        # Older profiles identify headings alone. Only a fresh profile can bind every row.
+        if len(contents) > max_bytes or (
+            hashlib.sha256(contents).hexdigest() != profile_meta.get("source_sha256")
+        ):
+            raise APIError(
+                code=ErrorCode.BAD_REQUEST,
+                message="Cannot confirm the original spreadsheet. Upload the file again.",
+            )
+        reader = DatasetReader(
+            file_path, file_type, sheet=sheet, header_row=header_row, contents=contents
+        )
         with _reading_upload(sheet):
             rows = reader.read_rows()
         if not rows:
@@ -222,22 +317,22 @@ class MapperService:
             )
 
         header_index = header_row - 1
-        header = rows[header_index]
-        header_map = {}
-        for idx, cell in enumerate(header):
-            if cell is None:
-                continue
-            raw = str(cell).strip()
-            if not raw:
-                continue
-            header_map[raw] = idx
-            header_map[normalize_header(raw)] = idx
+        if not 0 <= header_index < len(rows):
+            raise APIError(code=ErrorCode.BAD_REQUEST, message="Header row out of range")
+        names = _column_names(rows[header_index])
+        stored_columns = profile_meta.get("columns")
+        if stored_columns and [c["name_original"] for c in stored_columns] != names:
+            raise APIError(
+                code=ErrorCode.BAD_REQUEST,
+                message="The source headings changed after preview. Upload the file again.",
+            )
+        header_map, aliases = _header_indices(names)
 
         data_rows = rows[header_index + 1 :]
         mode = request.recipe.mode
 
         if mode.type == "single":
-            row_index = request.row_index or 1
+            row_index = 1 if request.row_index is None else request.row_index
             if row_index < 1 or row_index > len(data_rows):
                 raise APIError(
                     code=ErrorCode.BAD_REQUEST,
@@ -268,6 +363,8 @@ class MapperService:
                     header_map,
                     idx,
                 )
+                if any(d.severity == "error" for d in row_diagnostics):
+                    blocked_outputs.add(idx)
                 batch_data.append(form_data)
                 diagnostics.extend(row_diagnostics)
             return MapperRunResponse(
@@ -288,7 +385,7 @@ class MapperService:
             for name in mode.group_by:
                 idx = header_map.get(name)
                 if idx is None:
-                    idx = header_map.get(normalize_header(name))
+                    idx = aliases.get(normalize_header(name))
                 if idx is None:
                     raise APIError(
                         code=ErrorCode.BAD_REQUEST,
@@ -305,11 +402,19 @@ class MapperService:
                     else str(row[idx]).strip()
                     for idx in group_indices
                 )
+                if "" in key:
+                    column = mode.group_by[key.index("")]
+                    raise APIError(
+                        code=ErrorCode.BAD_REQUEST,
+                        message=f"Missing group key in column '{column}' at data row {row_index}.",
+                        detail={"column": column, "row_index": row_index},
+                    )
                 grouped_rows.setdefault(key, []).append((row_index, row))
 
             batch_data: list[dict] = []
             diagnostics: list[MapperDiagnostic] = []
-            for rows_in_group in grouped_rows.values():
+            for output, rows_in_group in enumerate(grouped_rows.values(), start=1):
+                first_issue = len(diagnostics)
                 form_data = {"elements": {}}
                 for row_index, row in rows_in_group:
                     list_context: dict[str, int] = {}
@@ -324,6 +429,9 @@ class MapperService:
                             preserve_existing=True,
                         )
                     )
+                # The source row index is distinct from the output number in grouped mode.
+                if any(d.severity == "error" for d in diagnostics[first_issue:]):
+                    blocked_outputs.add(output)
                 form_data.pop("_mapper_values", None)
                 batch_data.append(form_data)
 
@@ -453,17 +561,14 @@ class MapperService:
 
             if model_type == "SubmodelElementList":
                 list_path = [*path, f"{id_short}[]"]
-                template = element.get("itemTemplate") or (
-                    element.get("items", [{}])[0] if element.get("items") else None
-                )
+                template = element.get("itemTemplate") or (element.get("items") or [None])[0]
                 if template:
                     if template.get("modelType") in leaf_types:
-                        template_id_short = template.get("idShort") or "value"
-                        leaf_path = list_path + [template_id_short]
+                        leaf_path = [*list_path, "value"]
                         result.append(self._make_target_field(template, leaf_path))
                     else:
-                        template_id_short = template.get("idShort") or ""
-                        base_path = list_path + [template_id_short]
+                        # The list item itself has no named wrapper in the form.
+                        base_path = list_path
                         if template.get("elements"):
                             result.extend(self._extract_target_fields(template["elements"], base_path))
                         if template.get("statements"):
@@ -600,7 +705,16 @@ class MapperService:
         return [t for t in normalized.split() if t]
 
     async def export(self, request: MapperRunRequest):
-        response = await self.run(request)
+        blocked_outputs: set[int] = set()
+        response = self._map_rows(request, blocked_outputs)
+        if response.mode.type == "single" and any(
+            d.severity == "error" for d in response.diagnostics
+        ):
+            raise APIError(
+                code=ErrorCode.VALIDATION_FAILED,
+                message="Resolve mapping errors before exporting this row.",
+                detail={"mapping": [d.model_dump() for d in response.diagnostics]},
+            )
         template_bytes = await self._fetch_template_bytes(
             request.template_name, request.status, request.version
         )
@@ -638,6 +752,7 @@ class MapperService:
                 schema,
                 response,
                 request.output_format,
+                blocked_outputs,
             )
 
         if mode.type == "grouped":
@@ -647,6 +762,7 @@ class MapperService:
                 schema,
                 response,
                 request.output_format,
+                blocked_outputs,
             )
 
         raise APIError(
@@ -695,10 +811,17 @@ class MapperService:
         schema: dict,
         response: MapperRunResponse,
         output_format: Literal["aasx", "json", "pdf"],
+        blocked_outputs: set[int] | None = None,
     ) -> tuple[bytes, str, str]:
         import io
         import zipfile
 
+        if not blocked_outputs and any(d.severity == "error" for d in response.diagnostics):
+            raise APIError(
+                code=ErrorCode.VALIDATION_FAILED,
+                message="Resolve mapping errors before exporting this batch.",
+                detail={"mapping": [d.model_dump() for d in response.diagnostics]},
+            )
         outputs = response.form_data_batch or []
         zip_buffer = io.BytesIO()
         errors_report: list[dict] = []
@@ -716,6 +839,8 @@ class MapperService:
                             "warnings": [w.model_dump() for w in warnings],
                         }
                     )
+                    continue
+                if blocked_outputs and idx in blocked_outputs:
                     continue
                 content, _, filename = self._export_single(
                     template_name,
@@ -758,6 +883,7 @@ class MapperService:
         file_type: str,
         sheet: str | None,
         header_fingerprint: str | None,
+        source_sha256: str,
     ) -> None:
         data = profile.model_dump()
         data.update(
@@ -767,11 +893,12 @@ class MapperService:
                 "sheet": sheet,
                 "header_row": profile.header_row,
                 "header_fingerprint": header_fingerprint,
+                "source_sha256": source_sha256,
             }
         )
-        (self.profile_dir / f"{profile.profile_id}.json").write_text(
-            json.dumps(data, indent=2)
-        )
+        path = self.profile_dir / f"{profile.profile_id}.json"
+        with _profile_file(path, json.dumps(data, indent=2).encode("utf-8")):
+            pass
 
     def _load_profile(self, profile_id: str) -> dict:
         profile_path = self.profile_dir / f"{profile_id}.json"

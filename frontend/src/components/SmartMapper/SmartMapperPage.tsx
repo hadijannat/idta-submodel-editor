@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import type { SubmodelUISchema } from '../../types/ui-schema';
@@ -10,6 +10,7 @@ import type {
   MapperModeType,
   MapperRecipe,
   MapperRunRequest,
+  MapperRunResponse,
   MapperTransform,
 } from '../../types/mapper';
 import {
@@ -39,6 +40,24 @@ interface SmartMapperPageProps {
   onComplete?: () => void;
 }
 
+function previewForms(result: MapperRunResponse, requested: MapperRecipe['mode']) {
+  const { mode, form_data: single, form_data_batch: batch, row_count: rows } = result;
+  if (mode.type !== requested.type) return null;
+  if (mode.type === 'grouped' && (
+    mode.group_by.length !== requested.group_by.length ||
+    mode.group_by.some((name, index) => name !== requested.group_by[index])
+  )) return null;
+
+  if (mode.type === 'single' ? batch != null : single != null) return null;
+  const forms = mode.type === 'single' ? (single ? [single] : []) : batch;
+  if (!Array.isArray(forms) || !forms.length) return null;
+  if (rows != null && (!Number.isSafeInteger(rows) || rows < forms.length ||
+    (mode.type === 'row-per-submodel' && rows !== forms.length))) return null;
+
+  return forms.every(form => form?.elements && typeof form.elements === 'object' &&
+    !Array.isArray(form.elements)) ? forms : null;
+}
+
 export default function SmartMapperPage({
   schema,
   templateName,
@@ -49,6 +68,13 @@ export default function SmartMapperPage({
 }: SmartMapperPageProps) {
   const [file, setFile] = useState<File | null>(null);
   const [profile, setProfile] = useState<DatasetProfile | null>(null);
+  const [sheet, setSheet] = useState('');
+  const [availableSheets, setAvailableSheets] = useState<string[]>([]);
+  const [headingRow, setHeadingRow] = useState('1');
+  const hasWorksheets = file?.name.toLowerCase().endsWith('.xlsx') ?? false;
+  const header = Number(headingRow);
+  const validHeader = Number.isSafeInteger(header) && header >= 1;
+  const selectedSheet = hasWorksheets ? sheet || profile?.sheets?.[0]?.name || null : null;
   const [profileError, setProfileError] = useState<string | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [mappings, setMappings] = useState<MappingItem[]>([]);
@@ -57,9 +83,12 @@ export default function SmartMapperPage({
   const [groupBy, setGroupBy] = useState<string[]>([]);
   const [rowIndex, setRowIndex] = useState(1);
   const [diagnostics, setDiagnostics] = useState<MapperDiagnostic[]>([]);
-  const [mappedFormData, setMappedFormData] = useState<Record<string, unknown> | null>(
-    null
-  );
+  const [previews, setPreviews] = useState<Record<string, unknown>[]>([]);
+  const [choice, setChoice] = useState('');
+  const position = mode === 'single' ? 1 : Number(choice);
+  const mappedFormData = Number.isSafeInteger(position) && position >= 1
+    ? previews[position - 1] ?? null
+    : null;
   const [recipes, setRecipes] = useState<MapperRecipe[]>([]);
   const [serverRecipes, setServerRecipes] = useState<MapperRecipe[]>([]);
   const [serverRecipeError, setServerRecipeError] = useState<string | null>(null);
@@ -71,6 +100,25 @@ export default function SmartMapperPage({
   const [showMigrationPrompt, setShowMigrationPrompt] = useState(false);
   const [mismatchDetails, setMismatchDetails] = useState<VersionMismatchCheck | null>(null);
   const [pendingRecipe, setPendingRecipe] = useState<MapperRecipe | null>(null);
+
+  const [autoMapLoading, setAutoMapLoading] = useState(false);
+  const [semanticStats, setSemanticStats] = useState<{
+    resolved: number;
+    errors: number;
+  } | null>(null);
+
+  const uploadRevision = useRef(0);
+  const mappingRevision = useRef(0);
+
+  // A response belongs to the source, template and row that were selected at submission.
+  useLayoutEffect(() => {
+    mappingRevision.current += 1;
+    setPreviews([]);
+    setChoice('');
+    setDiagnostics([]);
+    setRunning(false);
+    setAutoMapLoading(false);
+  }, [profile, schema, templateName, templateStatus, templateVersion, mappings, mode, groupBy, rowIndex]);
 
   const targetFields = useMemo(
     () => (schema ? flattenTargets(schema.elements) : []),
@@ -117,29 +165,53 @@ export default function SmartMapperPage({
       });
   }, []);
 
-  const handleProfile = useCallback(async () => {
-    if (!file) return;
-    setLoadingProfile(true);
+  const resetProfile = () => {
+    uploadRevision.current += 1;
+    mappingRevision.current += 1;
     setProfileError(null);
     setProfile(null);
+    setLoadingProfile(false);
     setMappings([]);
     setDiagnostics([]);
-    setMappedFormData(null);
+    setPreviews([]);
+    setChoice('');
     setAutoMapped(false);
     setGroupBy([]);
+    setRowIndex(1);
     setRecipeVersionWarning(null);
     setSemanticStats(null);
+    setShowMigrationPrompt(false);
+    setMismatchDetails(null);
+    setPendingRecipe(null);
+  };
 
+  const handleProfile = async () => {
+    if (!file || !validHeader) return;
+    resetProfile();
+    const revision = uploadRevision.current;
+    setLoadingProfile(true);
     try {
-      const result = await profileMapperFile(file, { sampleRows: 200 });
+      const result = await profileMapperFile(file, {
+        ...(hasWorksheets && sheet ? { sheet } : {}),
+        headerRow: header,
+        sampleRows: 200,
+      });
+      if (revision !== uploadRevision.current) return;
+      setAvailableSheets(hasWorksheets ? result.sheets.map(tab => tab.name) : []);
+      if (result.header_row !== header ||
+          (hasWorksheets && sheet && !result.sheets.some(tab => tab.name === sheet))) {
+        setProfileError('Check the worksheet and heading row, then profile the file again.');
+        return;
+      }
       setProfile(result);
     } catch (err: unknown) {
+      if (revision !== uploadRevision.current) return;
       const message = err instanceof Error ? err.message : 'Failed to profile file';
       setProfileError(message);
     } finally {
-      setLoadingProfile(false);
+      if (revision === uploadRevision.current) setLoadingProfile(false);
     }
-  }, [file]);
+  };
 
   const handleMappingChange = useCallback(
     (columnName: string, columnIndex: number, targetId: string | null) => {
@@ -253,14 +325,9 @@ export default function SmartMapperPage({
     []
   );
 
-  const [autoMapLoading, setAutoMapLoading] = useState(false);
-  const [semanticStats, setSemanticStats] = useState<{
-    resolved: number;
-    errors: number;
-  } | null>(null);
-
   const handleAutoMap = useCallback(async () => {
     if (!profile || !templateName) return;
+    const revision = mappingRevision.current;
     setAutoMapLoading(true);
     setSemanticStats(null);
 
@@ -274,6 +341,8 @@ export default function SmartMapperPage({
         use_semantics: true,
         min_confidence: 0.3,
       });
+
+      if (revision !== mappingRevision.current) return;
 
       // Convert suggestions to mappings
       const newMappings: MappingItem[] = response.suggestions.map((suggestion) => {
@@ -301,6 +370,7 @@ export default function SmartMapperPage({
         errors: response.semantic_errors,
       });
     } catch (err) {
+      if (revision !== mappingRevision.current) return;
       // Fallback to client-side matching if server fails
       console.warn('Server auto-suggest failed, using client-side fallback:', err);
       const newMappings: MappingItem[] = [];
@@ -330,7 +400,7 @@ export default function SmartMapperPage({
       setMappings(newMappings);
       setAutoMapped(true);
     } finally {
-      setAutoMapLoading(false);
+      if (revision === mappingRevision.current) setAutoMapLoading(false);
     }
   }, [profile, templateName, templateStatus, templateVersion, targetFields]);
 
@@ -347,7 +417,7 @@ export default function SmartMapperPage({
       },
       source_profile: {
         format: profile.file.name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'csv',
-        sheet: profile.sheets?.[0]?.name ?? null,
+        sheet: selectedSheet,
         header_row: profile.header_row,
         header_fingerprint: fingerprint,
       },
@@ -362,6 +432,7 @@ export default function SmartMapperPage({
     templateName,
     templateVersion,
     templateStatus,
+    selectedSheet,
     recipeName,
     mode,
     groupBy,
@@ -411,27 +482,37 @@ export default function SmartMapperPage({
     (recipe: MapperRecipe) => {
       if (!profile) return;
 
-      setMode(recipe.mode.type);
-      setGroupBy(recipe.mode.group_by ?? []);
-      const columnIndexByName = new Map(
+      const source = recipe.source_profile;
+      if (source.format === 'xlsx' && source.sheet && source.sheet !== selectedSheet) {
+        setRecipeVersionWarning(
+          'Recipe not applied. Profile worksheet “' + source.sheet + '” first.'
+        );
+        return;
+      }
+      const columns = new Map(
         profile.columns.map((col) => [col.name_original, col.index])
       );
-      const applied: MappingItem[] = recipe.mappings
-        .map((mapping) => {
-          const columnIndex = columnIndexByName.get(mapping.source.column_name);
-          if (columnIndex === undefined) return null;
-          return {
-            ...mapping,
-            source: {
-              column_name: mapping.source.column_name,
-              column_index: columnIndex,
-            },
-          };
-        })
-        .filter(Boolean) as MappingItem[];
+      const needed = new Set(recipe.mappings.map((item) => item.source.column_name));
+      if (recipe.mode.type === 'grouped') {
+        for (const name of recipe.mode.group_by) needed.add(name);
+      }
+      const missing = [...needed].filter((name) => !columns.has(name));
+      if (missing.length) {
+        setRecipeVersionWarning(
+          'Recipe not applied. Missing columns: ' + missing.join(', ') +
+            '. Check the headings. Existing mappings are unchanged.'
+        );
+        return;
+      }
+      const applied = recipe.mappings.map((mapping) => ({
+        ...mapping,
+        source: { ...mapping.source, column_index: columns.get(mapping.source.column_name) },
+      }));
+      setMode(recipe.mode.type);
+      setGroupBy(recipe.mode.group_by ?? []);
       setMappings(applied);
     },
-    [profile]
+    [profile, selectedSheet]
   );
 
   const handleApplyRecipe = useCallback(async () => {
@@ -441,6 +522,7 @@ export default function SmartMapperPage({
     const recipe = source.find((r) => r.name === parsed.name);
     if (!recipe || !profile) return;
 
+    const revision = mappingRevision.current;
     // Reset warnings
     setRecipeVersionWarning(null);
     setShowMigrationPrompt(false);
@@ -458,6 +540,7 @@ export default function SmartMapperPage({
           template_status: templateStatus,
         });
 
+        if (revision !== mappingRevision.current) return;
         if (check.has_mismatch) {
           // Show migration prompt dialog
           setMismatchDetails(check);
@@ -466,6 +549,7 @@ export default function SmartMapperPage({
           return; // Don't apply yet - wait for user decision
         }
       } catch (err) {
+        if (revision !== mappingRevision.current) return;
         // If check fails, fall through to version-based warning
         console.warn('Schema digest check failed:', err);
       }
@@ -533,9 +617,11 @@ export default function SmartMapperPage({
       ] as MapperDiagnostic[]);
       return;
     }
+    const revision = mappingRevision.current;
     setRunning(true);
     setDiagnostics([]);
-    setMappedFormData(null);
+    setPreviews([]);
+    setChoice('');
     try {
       const payload: MapperRunRequest = {
         template_name: templateName,
@@ -547,11 +633,23 @@ export default function SmartMapperPage({
         row_index: rowIndex,
       };
       const result = await runMapper(payload);
-      setDiagnostics(result.diagnostics ?? []);
-      if (result.form_data) {
-        setMappedFormData(result.form_data as Record<string, unknown>);
+      if (revision !== mappingRevision.current) return;
+      const issues = result.diagnostics ?? [];
+      if (issues.some((issue) => issue.severity === 'error')) {
+        setDiagnostics(issues);
+        return;
       }
+      const forms = previewForms(result, recipe.mode);
+      if (!forms) {
+        setDiagnostics([...issues, {
+          severity: 'error', message: 'No matching preview returned. Check the file and run the mapping again.',
+        }]);
+        return;
+      }
+      setDiagnostics(issues);
+      setPreviews(forms);
     } catch (err: unknown) {
+      if (revision !== mappingRevision.current) return;
       const message = err instanceof Error ? err.message : 'Mapper run failed';
       setDiagnostics([
         {
@@ -560,7 +658,7 @@ export default function SmartMapperPage({
         },
       ] as MapperDiagnostic[]);
     } finally {
-      setRunning(false);
+      if (revision === mappingRevision.current) setRunning(false);
     }
   }, [
     profile,
@@ -601,20 +699,63 @@ export default function SmartMapperPage({
             id="smart-mapper-file"
             type="file"
             accept=".csv,.xlsx"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            onChange={(event) => {
+              resetProfile();
+              setFile(event.target.files?.[0] ?? null);
+              setSheet('');
+              setAvailableSheets([]);
+              setHeadingRow('1');
+            }}
           />
+          {file && (
+            <div className="smart-mapper-run-controls">
+              {hasWorksheets && (
+                <label>
+                  Worksheet name
+                  <input
+                    type="text"
+                    value={sheet}
+                    placeholder="First worksheet"
+                    list="mapper-sheets"
+                    onChange={(event) => {
+                      resetProfile();
+                      setSheet(event.target.value);
+                    }}
+                  />
+                  <datalist id="mapper-sheets">
+                    {availableSheets.map(name => <option key={name} value={name} />)}
+                  </datalist>
+                </label>
+              )}
+              <label>
+                Heading row
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={headingRow}
+                  aria-invalid={!validHeader}
+                  onChange={(event) => {
+                    resetProfile();
+                    setHeadingRow(event.target.value);
+                  }}
+                />
+              </label>
+            </div>
+          )}
           <button
             type="button"
             className="btn btn-primary"
             onClick={handleProfile}
-            disabled={!file || loadingProfile}
+            disabled={!file || !validHeader || loadingProfile}
           >
             {loadingProfile ? 'Profiling…' : 'Profile file'}
           </button>
           {profileError && <p className="smart-mapper-error">{profileError}</p>}
           {profile && (
             <p className="smart-mapper-meta">
-              {profile.file.name} · {profile.columns.length} columns ·{' '}
+              {profile.file.name} · {selectedSheet && <>{selectedSheet} · </>}
+              heading row {profile.header_row} · {profile.columns.length} columns ·{' '}
               {profile.sample_rows.length} sample rows
             </p>
           )}
@@ -694,7 +835,7 @@ export default function SmartMapperPage({
               <p className="smart-mapper-hint">{serverRecipeError}</p>
             )}
             {recipeVersionWarning && (
-              <div className="smart-mapper-warning">{recipeVersionWarning}</div>
+              <div className="smart-mapper-warning" role="alert">{recipeVersionWarning}</div>
             )}
           </div>
         </div>
@@ -1167,6 +1308,29 @@ export default function SmartMapperPage({
               </div>
             )}
 
+            {mode !== 'single' && previews.length > 0 && (
+              <div className="smart-mapper-run-controls">
+                <label>
+                  {mode === 'grouped' ? 'Group to preview' : 'Row to preview'}
+                  <input
+                    type="number"
+                    min={1}
+                    max={previews.length}
+                    step={1}
+                    value={choice}
+                    aria-describedby="mapper-preview-range"
+                    onChange={(event) => setChoice(event.target.value)}
+                  />
+                </label>
+                <span id="mapper-preview-range" className="smart-mapper-hint">
+                  Choose 1 to {previews.length} in source order. Only the selected result will be applied.
+                </span>
+              </div>
+            )}
+
+            {mappedFormData && !previewEntries.length && (
+              <p role="status">No mapped values to apply for this selection.</p>
+            )}
             {mappedFormData && (
               <PreviewPanel entries={previewEntries} onApply={handleApplyToForm} />
             )}

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import csv
+import io
 import re
+from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
-from typing import Iterable
+from typing import BinaryIO, Iterable
 
 try:
     import openpyxl
@@ -26,22 +28,31 @@ class DatasetReader:
         file_type: str,
         sheet: str | None = None,
         header_row: int = 1,
+        *,
+        contents: bytes | None = None,
     ) -> None:
         self.file_path = file_path
         self.file_type = file_type
         self.sheet = sheet
         self.header_row = header_row
+        self._contents = contents
+
+    def _open(self) -> BinaryIO:
+        """Read the exact upload already examined by the service, if available."""
+        if self._contents is not None:
+            return io.BytesIO(self._contents)
+        return self.file_path.open("rb")
 
     def list_sheets(self) -> list[tuple[str, int | None, int | None]]:
         if self.file_type == "csv":
             return [(self.file_path.name, None, None)]
         if openpyxl is None:
             return []
-        wb = openpyxl.load_workbook(self.file_path, read_only=True, data_only=True)
-        # Chart sheets have no rows. Only wb.worksheets leaves them out.
-        sheets = [(ws.title, ws.max_row, ws.max_column) for ws in wb.worksheets]
-        wb.close()
-        return sheets
+        with self._open() as raw, closing(
+            openpyxl.load_workbook(raw, read_only=True, data_only=True)
+        ) as wb:
+            # Chart sheets have no rows. Only wb.worksheets leaves them out.
+            return [(ws.title, ws.max_row, ws.max_column) for ws in wb.worksheets]
 
     def iter_rows(self) -> Iterable[list[object | None]]:
         if self.file_type == "csv":
@@ -57,26 +68,27 @@ class DatasetReader:
         return rows
 
     def _iter_csv(self) -> Iterable[list[object | None]]:
-        with self.file_path.open("rb") as raw:
+        with self._open() as raw:
             sample = raw.read(8192)
-        try:
-            dialect = csv.Sniffer().sniff(sample.decode("utf-8", errors="ignore"))
-        except csv.Error:
-            dialect = csv.get_dialect("excel")
+            raw.seek(0)
+            try:
+                dialect = csv.Sniffer().sniff(sample.decode("utf-8", errors="ignore"))
+            except csv.Error:
+                dialect = csv.get_dialect("excel")
 
-        with self.file_path.open("r", encoding="utf-8-sig", newline="") as handle:
-            reader = csv.reader(handle, dialect)
-            for row in reader:
-                yield [cell if cell != "" else None for cell in row]
+            with io.TextIOWrapper(raw, encoding="utf-8-sig", newline="") as handle:
+                for row in csv.reader(handle, dialect):
+                    yield [cell if cell != "" else None for cell in row]
 
     def _iter_xlsx(self) -> Iterable[list[object | None]]:
         if openpyxl is None:
             raise RuntimeError("openpyxl is required to parse .xlsx files")
-        wb = openpyxl.load_workbook(self.file_path, read_only=True, data_only=True)
-        ws = wb[self.sheet] if self.sheet else wb.worksheets[0]
-        for row in ws.iter_rows(values_only=True):
-            yield [cell for cell in row]
-        wb.close()
+        with self._open() as raw, closing(
+            openpyxl.load_workbook(raw, read_only=True, data_only=True)
+        ) as wb:
+            ws = wb[self.sheet] if self.sheet else wb.worksheets[0]
+            for row in ws.iter_rows(values_only=True):
+                yield list(row)
 
 
 def infer_value_type(value: object) -> str:
