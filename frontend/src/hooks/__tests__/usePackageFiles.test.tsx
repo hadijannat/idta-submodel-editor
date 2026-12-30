@@ -579,6 +579,27 @@ describe('Classic package files', () => {
     expect(editor.packageFiles.files).toHaveLength(0);
   });
 
+  it.each([true, false])(
+    'checks file transfer on every cached revision (verified %s)',
+    async (verified) => {
+      render(<Editor />);
+      supply(makeFile());
+      acceptReview();
+      const data = editor.form.getValues();
+      const store = editor.packageFiles;
+      const expected = await store.selectedParts();
+      expect(expected).toHaveLength(1);
+      if (verified) {
+        const transfer = await store.verifyTransfer(expected);
+        transfer(template);
+      }
+      await act(async () => editor.activateRevision(template, data));
+      expect(await editor.packageFiles.selectedParts()).toEqual(verified ? expected : []);
+      await act(async () => editor.activateRevision(template, data));
+      expect(editor.packageFiles.files).toHaveLength(0);
+    }
+  );
+
   it('retains a verified selection for one explicit revision switch only', async () => {
     render(<Editor />);
     supply(makeFile());

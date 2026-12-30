@@ -158,7 +158,7 @@ function referencedPaths(data: unknown, found = new Set<string>()) {
 export function usePackageFiles(
   form: UseFormReturn<SubmodelFormData>,
   schema: SubmodelUISchema | null,
-  source: FileSource = {},
+  source: FileSource & { draftActivation?: number } = {},
   onSelectionChange?: () => void
 ) {
   const review = useFileReferenceReview(form, schema, source);
@@ -221,7 +221,7 @@ export function usePackageFiles(
       if (next.length !== active.current.length) update(next);
     });
     return () => subscription.unsubscribe();
-  }, [form, schema, clear, update]);
+  }, [form, schema, source.draftActivation, clear, update]);
 
   const selectedParts = useCallback(async () => {
     const snapshot = active.current;

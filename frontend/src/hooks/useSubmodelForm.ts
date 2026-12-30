@@ -49,6 +49,7 @@ interface UseSubmodelFormReturn {
   packageFiles: PackageFiles;
   /** The UI schema */
   schema: SubmodelUISchema | null;
+  templateExport: boolean;
   /** React Hook Form instance */
   form: UseFormReturn<SubmodelFormData>;
   /** Loading state */
@@ -448,6 +449,11 @@ function withInstanceIdentity(schema: SubmodelUISchema | null, data: SubmodelFor
   };
 }
 
+/** Only a template served with an explicit mode can retain its original ID by default. */
+function isTemplateExport(schema: SubmodelUISchema | null): boolean {
+  return schema?.kind === 'Template' && schema.instanceIdentity === false;
+}
+
 function restoreForm(schema: SubmodelUISchema | null, data: SubmodelFormData): SubmodelFormData {
   const restored = withInstanceIdentity(schema, data);
   if (!schema) return restored;
@@ -467,17 +473,17 @@ function generateDefaultValues(schema: SubmodelUISchema): SubmodelFormData {
     elements[element.idShort] = generateElementDefaults(element);
   }
 
+  const keepTemplate = isTemplateExport(schema);
   return withInstanceIdentity(schema, {
     elements,
     metadata: {
       idShort: schema.idShort ?? '',
-      // The export is an instance of the template, so it gets an identifier
-      // of its own and names the template it was created from.
-      submodelId: newInstanceId(),
+      // A template keeps its own ID until the author explicitly requests a copy.
+      submodelId: keepTemplate ? schema.submodelId : newInstanceId(),
       administration: {
         version: schema.administration?.version ?? '',
         revision: schema.administration?.revision ?? '',
-        templateId: schema.administration?.templateId || schema.submodelId || '',
+        templateId: schema.administration?.templateId || (keepTemplate ? '' : schema.submodelId),
       },
     },
   });
@@ -661,8 +667,11 @@ export function useSubmodelForm(
     setConformanceResult(null);
   }, []);
 
+  // A saved revision can reuse the current schema object. Keep that exact
+  // object for verified file transfers, and reset even when only the data changed.
+  const [draftActivation, setDraftActivation] = useState(0);
   const packageFiles = usePackageFiles(form, schema, {
-    name: templateName, status: templateStatus, version: templateVersion,
+    name: templateName, status: templateStatus, version: templateVersion, draftActivation,
   }, invalidate);
   const { clear: clearFiles, prepare: preparePackage } = packageFiles;
 
@@ -723,6 +732,7 @@ export function useSubmodelForm(
     setError(null);
     setLoading(false);
     setSchema(target);
+    setDraftActivation(value => value + 1);
   }, []);
 
   // Load on mount if templateName provided
@@ -746,7 +756,7 @@ export function useSubmodelForm(
         ? restoreForm(schema, revision.data)
         : generateDefaultValues(schema));
     }
-  }, [schema, form]);
+  }, [schema, form, draftActivation]);
 
   // The package behind a version may change between editing and submitting.
   // Keep the precondition out of saved business values and migration drafts.
@@ -916,6 +926,7 @@ export function useSubmodelForm(
   return {
     packageFiles,
     schema,
+    templateExport: isTemplateExport(schema),
     form,
     loading,
     error,
