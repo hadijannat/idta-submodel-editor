@@ -7,7 +7,7 @@ import { Language } from './locale';
 import { buyerArchive, check, checkBatch } from './api';
 import { download, saveJson } from './downloads';
 import { printReport } from './desktop';
-import type { Draft, Report } from './types';
+import type { Draft, Issue, Report } from './types';
 
 vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
@@ -118,6 +118,82 @@ describe('review actions', () => {
     buyer: vi.fn(),
     definitions: vi.fn(),
     mutate: vi.fn(),
+  });
+
+  describe('unnamed list members', () => {
+    const path = 'submodels[1].submodelElements[0].value[0].value[0].value[1]';
+    const issue: Issue = { group: 'template', severity: 'error', path, message: 'Enter list item.' };
+    const server: Draft = {
+      ...draft,
+      environment: {
+        submodels: [
+          { modelType: 'Submodel', id: 'urn:first', idShort: 'Other' },
+          {
+            modelType: 'Submodel',
+            id: 'urn:second',
+            idShort: 'Server',
+            submodelElements: [
+              {
+                modelType: 'SubmodelElementList',
+                idShort: 'Endpoints',
+                value: [
+                  {
+                    modelType: 'SubmodelElementCollection',
+                    value: [
+                      {
+                        modelType: 'SubmodelElementList',
+                        idShort: 'DiscoveryUrls',
+                        value: [{ modelType: 'Property' }, { modelType: 'Property' }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    it.each([
+      ['en', 'Fix', 'Item'],
+      ['de', 'Ändern', 'Eintrag'],
+    ] as const)('names the exact member in %s and keeps the original fix target', async (lang, fix, item) => {
+      const first = { ...issue, path: path.slice(0, -2) + '0]' };
+      vi.mocked(check).mockResolvedValue({ ...report, ready: false, issues: [first, issue] });
+      const actions = props();
+      render(
+        <Language.Provider value={lang}>
+          <Review draft={server} drafts={[server]} {...actions} />
+        </Language.Provider>
+      );
+      const trail = 'Server / Endpoints / ' + item + ' 1 / DiscoveryUrls / ' + item + ' ';
+      expect(await screen.findByText(trail + '1')).toBeVisible();
+      expect(screen.getByText(trail + '2')).toBeVisible();
+      expect(screen.getByText(path)).toBeVisible();
+      expect(screen.getAllByText(issue.message)).toHaveLength(2);
+      fireEvent.click(screen.getByRole('button', { name: fix, description: trail + '2' }));
+      expect(actions.fix).toHaveBeenCalledOnce();
+      expect(actions.fix.mock.calls[0][0]).toBe(issue);
+    });
+
+    it('does not guess at missing, malformed, unrelated or partial locations', async () => {
+      const issues: Issue[] = [
+        { ...issue, group: 'buyer' },
+        { ...issue, path: path + '.MissingField' },
+        { ...issue, path: path.replace('submodels[1]', 'submodels[0]') },
+        { ...issue, path: path.replace('submodelElements', 'value') },
+        { ...issue, path: path.replace('.value[1]', '.value[9]') },
+        { ...issue, path: path.replace('.value[1]', '.value[0].value[1]') },
+        { ...issue, path: path.replace('.value[1]', '') },
+      ];
+      vi.mocked(check).mockResolvedValue({ ...report, ready: false, issues });
+      render(<Review draft={server} drafts={[server]} {...props()} />);
+      await screen.findByText(path);
+      expect(screen.queryByText(/Server \/ Endpoints/)).toBeNull();
+      expect(screen.getAllByRole('button', { name: 'Fix' })).toHaveLength(issues.length);
+      for (const row of issues) expect(screen.getByText(row.path)).toBeVisible();
+    });
   });
 
   it('shows BaSyx Java only for AASX and starts with the 3-arg check', async () => {
