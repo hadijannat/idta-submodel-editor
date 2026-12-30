@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from io import BytesIO
 from typing import Any
 
@@ -19,6 +19,7 @@ from app.services.instance_identity import KINDS
 from app.services.parser import ParserService, schema_for_submission
 from app.services.template_ops.form_projection import named_children, row_schema
 from app.utils.aasx_reader import SafeAASXReader
+from app.utils.description_lines import PreservedDescriptionNotice
 from app.utils.exact_numbers import exact_number
 from app.utils.xsd_mapping import get_integer_bounds
 
@@ -211,11 +212,18 @@ def readback_issues(
             yield f"{prefix or 'draft'}.{key}"
 
 
+def has_unresolved_issues(issues: Iterable[str] | None) -> bool:
+    """Only trust a preservation notice produced by the in-process reader."""
+    return any(
+        not isinstance(issue, PreservedDescriptionNotice) for issue in issues or ()
+    )
+
+
 def _files(data: bytes) -> dict[str, tuple[bytes, str]]:
     files = aasx.DictSupplementaryFileContainer()
     with SafeAASXReader(BytesIO(data)) as reader:
         reader.read_into(model.DictObjectStore(), files)
-        if reader.read_issues:
+        if reader.incomplete or has_unresolved_issues(reader.read_issues):
             raise ValueError("Incomplete package read")
     return {
         path: (files.get_sha256(path), files.get_content_type(path)) for path in files
@@ -263,7 +271,9 @@ def check_export(
             for name, descriptor in before.items():
                 if after.get(name) != descriptor:
                     issues.append(f"Missing or changed supplementary file {name}.")
-        if reopened.get("readWarnings"):
+        if reopened.get("incompleteSource") or has_unresolved_issues(
+            reopened.get("readWarnings")
+        ):
             issues.append("The exported package has unresolved reader warnings.")
         if target_schema.get("semanticId") != reopened.get("semanticId"):
             issues.append("The exported submodel identity changed.")

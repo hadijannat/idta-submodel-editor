@@ -22,7 +22,13 @@ def report():
             for old, new in pairwise(versions):
                 for profile in PROFILES:
                     reason = REVIEW.get((number, old, new, profile))
-                    warnings = [reason or "changed"] if kind == "major" or reason else []
+                    warnings = (
+                        [reason or "changed"] if kind == "major" or reason else []
+                    )
+                    if reason == "orderRelevant":
+                        warnings = [
+                            "Markings could not be migrated (changed orderRelevant)."
+                        ]
                     if (number, old, new) == ("02003", "2.0", "2.0.1"):
                         warnings = [
                             "A selected package has unresolved reader warnings.",
@@ -36,6 +42,9 @@ def report():
                             "newer": new,
                             "profile": profile,
                             "selectedFiles": 1,
+                            "unmapped": ["Markings"]
+                            if reason == "orderRelevant"
+                            else [],
                             "decision": "review" if warnings else "apply",
                             "warnings": warnings,
                             "exports": {}
@@ -80,5 +89,32 @@ def test_requires_every_pinned_disposition(change):
     original = report()
     check_baseline(original)
     change(original["rows"])
+    with pytest.raises(ValueError):
+        check_baseline(original)
+
+
+@pytest.mark.parametrize("profile", ["required", "expanded"])
+@pytest.mark.parametrize("change", ["apply", "another list", "missing path", "export"])
+def test_nameplate_markings_need_review_in_both_profiles(profile, change):
+    original = report()
+    (row,) = (
+        item
+        for item in original["rows"]
+        if item["number"] == "02006"
+        and item["older"] == "3.0.2"
+        and item["profile"] == profile
+    )
+    assert row["decision"] == "review"
+    check_baseline(original)
+    if change == "apply":
+        row.update(
+            decision="apply", warnings=[], exports=original["rows"][4]["exports"]
+        )
+    elif change == "another list":
+        row.update(warnings=["Other could not be migrated (changed orderRelevant)."])
+    elif change == "missing path":
+        row.update(unmapped=[])
+    else:
+        row.update(exports=original["rows"][4]["exports"])
     with pytest.raises(ValueError):
         check_baseline(original)

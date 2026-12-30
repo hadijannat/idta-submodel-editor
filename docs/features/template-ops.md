@@ -511,12 +511,18 @@ This separate matrix covers ten published patch pairs and three major
 transitions across Technical Data, Digital Nameplate and Carbon Footprint.
 It submits required and expanded synthetic forms with explicit shell, asset
 and submodel identifiers. It checks files where present and reopens every
-offered target in both JSON-based and XML-based AASX. Fourteen patch cases
-reopen in both encodings. Six patch cases require review on the pinned sources.
-Three involve changed supplemental semantic references. One changes the order
-rule for a list of markings. Both Technical Data profiles from 2.0 to 2.0.1
-stop before export because reading those releases drops distinct concept text
-under the same language code. All six major cases also require review.
+offered target in both JSON-based and XML-based AASX. Thirteen patch cases
+reopen in both encodings. Seven patch cases require review on the pinned sources.
+Three involve changed supplemental semantic references. Both Digital Nameplate
+profiles now carry the retained `Markings` row, including its required file.
+Version 3.0.3 changes the ordering rule from the 3.0.2 default. Review the
+markings before switching versions. Both Technical Data profiles from 2.0 to
+2.0.1 stop before export because the reader loses distinct concept text under
+the same language code. All six major cases also require review.
+
+A notice that the reader kept every line of a repeated description stays
+visible in the editor. It allows migration checks to continue. A lost line,
+an unreadable attachment or another unresolved warning still stops the switch.
 
 The check fails if a required scenario disappears, an expected source hold
 changes or a previously verified target becomes unavailable.

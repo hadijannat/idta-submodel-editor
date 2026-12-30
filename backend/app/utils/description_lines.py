@@ -12,6 +12,10 @@ from typing import Any
 from basyx.aas import model
 
 
+class PreservedDescriptionNotice(str):
+    """The reader preserved every note. A plain string never grants this status."""
+
+
 @dataclass
 class Review:
     extra: int = 0
@@ -20,7 +24,7 @@ class Review:
 
     def notices(self) -> Iterator[str]:
         if self.extra:
-            yield (
+            yield PreservedDescriptionNotice(
                 f"Kept {self.extra} additional note(s) in {self.affected} description(s). "
                 "Repeated entries for one language appear on separate lines in source order."
             )
