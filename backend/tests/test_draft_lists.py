@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: MPL-2.0
 """Omitting a list retains the source rows, including their required fields."""
 
+import json
 from copy import deepcopy
 
 import pytest
 from app.dependencies import get_fetcher
 from app.main import app
+from app.services.hydrator import HydratorService
+from app.services.parser import ParserService
 from app.services.validation import validate_form_data
 from basyx.aas import model
 from fastapi.testclient import TestClient
 from scripts.audit_template_coverage import generate_required_form_data
-from tests.test_template_requirements import _build_aasx, _qualifier
+from scripts.classic_readback import field_delta, read_output
+from tests.test_template_requirements import _build_aasx, _qualifier, _ref
 
 
 def value(name="Reading", data=None):
@@ -181,3 +185,115 @@ def test_api_refuses_to_download_incomplete_retained_rows(client, fmt):
         elements["Records"] = {"items": items}
         fixed = client.post(url, json=payload)
         assert fixed.status_code == 200, fixed.text[:250]
+
+
+def optional_list(row_count="OneToMany", list_count="ZeroToOne", row_type="SMT/Cardinality"):
+    prototype = model.Property(
+        None, str, value="Example",
+        qualifier=[] if not row_count else [_qualifier(row_type, row_count)],
+    )
+    return model.SubmodelElementList(
+        "Contacts", model.Property, value=[prototype], value_type_list_element=str,
+        semantic_id=_ref("urn:contacts"),
+        qualifier=[_qualifier("SMT/Cardinality", list_count)],
+    )
+
+
+def clear_contacts(**extra):
+    return {
+        "metadata": {"submodelId": "urn:delivery:contacts"},
+        "elements": {"Contacts": {"items": [], **extra}},
+    }
+
+
+@pytest.mark.parametrize("fmt", ["json", "json-3.1", "aasx", "aasx-json-3.1", "aasx-xml"])
+def test_cleared_optional_list_with_required_rows_is_absent_in_instances(fmt, monkeypatch):
+    source = _build_aasx([
+        model.Property("Left", str, value="first"),
+        optional_list(row_type="SMT/Multiplicity1" if fmt == "json" else "SMT/Cardinality"),
+        model.Property("Right", str, value="last"),
+    ])
+
+    class Source:
+        async def fetch_template_aasx(self, path):
+            return source
+
+    monkeypatch.setitem(app.dependency_overrides, get_fetcher, Source)
+    client = TestClient(app)
+    form = clear_contacts(semanticId="urn:contacts")
+    form["elements"].update(Left={"value": "first"}, Right={"value": "last"})
+    result = client.post(f"/api/export/Release?format={fmt}", json=form)
+    assert result.status_code == 200, result.text[:150]
+    encoding = {"aasx-json-3.1": "aasx", "json-3.1": "json"}.get(fmt, fmt)
+    actual, errors, _ = read_output(result.content, encoding)
+    assert not errors
+    children = actual["submodels"][0]["submodelElements"]
+    assert [row["idShort"] for row in children] == ["Left", "Right"]
+    schema = ParserService().parse_aasx_to_ui_schema(source)
+    assert not field_delta(schema, form, actual)["differences"]
+    children.append({"idShort": "Contacts", "modelType": "SubmodelElementList"})
+    assert field_delta(schema, form, actual)["differences"] == [
+        "model.Contacts (cleared optional list)"
+    ]
+
+
+@pytest.mark.parametrize("count", ["One", "OneToMany", "TwoToMany", "Three"])
+def test_clearing_nested_optional_list_removes_only_its_container(count):
+    row = model.SubmodelElementCollection(None, value=[
+        model.Property("Note", str, value="keep"), optional_list(count)
+    ])
+    source = _build_aasx([model.SubmodelElementList(
+        "Rows", model.SubmodelElementCollection, value=[row]
+    )])
+    form = {"elements": {"Rows": {"items": [{"elements": clear_contacts()["elements"]}]}}}
+    doc = json.loads(HydratorService().hydrate_to_json(source, form))
+    nested = doc["submodels"][0]["submodelElements"][0]["value"][0]["value"]
+    assert [item["idShort"] for item in nested] == ["Note"]
+
+
+@pytest.mark.parametrize("count", [None, "ZeroToOne", "ZeroToMany", "[3..1]"])
+def test_clearing_keeps_a_list_without_an_explicit_member_minimum(count):
+    source = _build_aasx([optional_list(count)])
+    doc = json.loads(HydratorService().hydrate_to_json(source, clear_contacts()))
+    item, = doc["submodels"][0]["submodelElements"]
+    assert item["idShort"] == "Contacts" and not item.get("value")
+    schema = ParserService().parse_aasx_to_ui_schema(source)
+    assert not field_delta(schema, clear_contacts(), doc)["differences"]
+
+
+@pytest.mark.parametrize("edit", ["semanticId", "semanticIdListElement"])
+def test_clearing_an_optional_list_cannot_discard_semantic_edits(edit):
+    source = _build_aasx([optional_list()])
+    with pytest.raises(ValueError, match="changed identifiers"):
+        HydratorService().hydrate_to_json(source, clear_contacts(**{edit: "urn:other"}))
+
+
+def test_keep_existing_model_link_to_empty_optional_list_on_rename():
+    keys = (
+        model.Key(model.KeyTypes.SUBMODEL, "https://example.org/SubmodelTemplate/Test/1/0"),
+        model.Key(model.KeyTypes.SUBMODEL_ELEMENT_LIST, "Contacts"),
+    )
+    target = model.ReferenceElement(
+        "Target", value=model.ModelReference(keys, model.SubmodelElementList)
+    )
+    source = _build_aasx([optional_list(), target])
+    with pytest.raises(ValueError, match="model link targets a cleared optional list"):
+        HydratorService().hydrate_to_json(source, clear_contacts())
+
+
+def test_omitting_the_list_in_the_request_retains_its_row_and_template_mode_keeps_the_list():
+    source = _build_aasx([optional_list()])
+    service = HydratorService()
+    retained = json.loads(service.hydrate_to_json(source, {"elements": {}}))
+    saved = retained["submodels"][0]["submodelElements"][0]
+    assert saved["idShort"] == "Contacts" and saved["value"][0]["value"] == "Example"
+    template = json.loads(service.hydrate_to_json(source, clear_contacts(), output_kind="template"))
+    item, = template["submodels"][0]["submodelElements"]
+    assert item["idShort"] == "Contacts" and not item.get("value")
+
+
+def test_clearing_an_optional_list_in_an_existing_instance_keeps_the_container():
+    source = _build_aasx([optional_list()], kind=model.ModellingKind.INSTANCE)
+    doc = json.loads(HydratorService().hydrate_to_json(source, clear_contacts()))
+    item, = doc["submodels"][0]["submodelElements"]
+    assert item["idShort"] == "Contacts" and not item.get("value")

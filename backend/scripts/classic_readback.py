@@ -19,6 +19,7 @@ from aas_core3 import xmlization as x30
 from aas_core3_1 import jsonization as j31
 from aas_core3_1 import xmlization as x31
 from app.services.occurrences import occurrence_id_shorts
+from app.services.template_constraints import normalize_cardinality, qualifier_family
 from app.utils.aas_verification import v30, v31
 from basyx.aas import model as basyx_model
 from basyx.aas.adapter import aasx
@@ -28,6 +29,25 @@ _NUMERIC = re.compile(
     r"^xs:(?:decimal|float|double|byte|short|int|long|unsigned(?:Byte|Short|Int|Long)"
     r"|integer|(?:positive|negative|nonNegative|nonPositive)Integer)$"
 )
+
+
+def _declared_count(shape: dict) -> str | None:
+    """A default in the UI is insufficient evidence for dropping a list."""
+    counts = {
+        normalize_cardinality(q.get("value"))
+        for q in shape.get("qualifiers") or []
+        if qualifier_family(q.get("type")) in ("cardinality", "multiplicity")
+    }
+    value = shape.get("cardinality")
+    return value if counts == {value} else None
+
+
+def _requires_rows(shape: dict) -> bool:
+    match = re.fullmatch(r"\[([1-9]\d*)(?:\.\.([1-9]\d*|\*))?\]", _declared_count(shape) or "")
+    if not match:
+        return False
+    lower, upper = match.groups()
+    return upper in (None, "*") or int(upper) >= int(lower)
 
 
 def sha(data: bytes) -> str:
@@ -335,6 +355,7 @@ class FieldComparison:
     instance_id: str = ""
     checked: int = 0
     issues: list[str] = field(default_factory=list)
+    creating_instance: bool = False
 
     def compare(
         self, name: str, expected: Any, actual: Any, value_type: str | None = None
@@ -369,6 +390,18 @@ class FieldComparison:
             if key in cleared:
                 continue
             shape = stencils.get(key, {})
+            # Independently check the container and its row declaration.
+            rows = shape.get("items") or []
+            if (
+                self.creating_instance
+                and shape.get("modelType") == "SubmodelElementList"
+                and value.get("items") == []
+                and len(rows) == 1
+                and _declared_count(shape) == "[0..1]"
+                and _requires_rows(rows[0])
+            ):
+                self.compare(f"{path}.{key} (cleared optional list)", False, key in by_name)
+                continue
             more = value.get("occurrences") or []
             names = [key, *occurrence_id_shorts(key, len(more), reserved)]
             reserved.update(names)
@@ -560,7 +593,13 @@ def _check_description_lines(comparison: FieldComparison, source: dict, output: 
 def field_delta(schema: dict, form: dict, doc: dict, *, source: dict | None = None) -> dict:
     target = form["metadata"]["submodelId"]
     sm = next((sm for sm in doc.get("submodels", []) if sm.get("id") == target), {})
-    comparison = FieldComparison(schema.get("submodelId", ""), target)
+    comparison = FieldComparison(
+        schema.get("submodelId", ""),
+        target,
+        creating_instance=(
+            schema.get("kind") == "Template" and sm.get("kind", "Instance") == "Instance"
+        ),
+    )
     comparison.named(
         "model", schema["elements"], form["elements"], sm.get("submodelElements") or []
     )

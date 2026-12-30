@@ -27,7 +27,12 @@ from basyx.aas.adapter import aasx
 from basyx.aas.adapter import json as aas_json
 
 from app.config import get_settings
-from app.services.classic_alternatives import original_choices, select_instance_choices
+from app.services.classic_alternatives import (
+    omit_cleared_list,
+    original_choices,
+    remove_unreferenced,
+    select_instance_choices,
+)
 from app.services.classic_declarations import apply_declaration
 from app.services.classic_files import (
     PackageFileError,
@@ -150,6 +155,7 @@ class HydratorService:
     """
 
     _code_source: model.DictObjectStore | None = None
+    _cleared_lists: list[model.SubmodelElement] | None = None
     _disputed_codes: dict[tuple[str, str], set[str]] | None = None
 
     def hydrate_submodel(
@@ -265,6 +271,7 @@ class HydratorService:
         # dictionary on a private copy for all nested rows and occurrences.
         editor = copy.copy(self)
         editor._code_source = object_store
+        editor._cleared_lists = [] if creating else None
         editor._disputed_codes = disputed_values(
             object_store, iterate_all_elements(submodel.submodel_element)
         )
@@ -289,6 +296,12 @@ class HydratorService:
 
         if output_kind != "template":
             self._finalize_instance(object_store, submodel, template_submodel_id)
+            # Finish list reordering and reference renames before checking
+            # incoming links, including links from other submodels.
+            if editor._cleared_lists:
+                remove_unreferenced(
+                    object_store, editor._cleared_lists, "a cleared optional list"
+                )
 
         inventory.apply(
             object_store, (metadata or {}).get("conceptSelections"), exporting=True
@@ -562,7 +575,16 @@ class HydratorService:
             if occurrences:
                 pristine = self._clone_element(element)
 
-            self._hydrate_single_element(element, value_data)
+            if self._cleared_lists is not None and omit_cleared_list(element, value_data):
+                previous = element.semantic_id, element.semantic_id_list_element
+                self._hydrate_single_element(element, value_data)
+                if previous != (element.semantic_id, element.semantic_id_list_element):
+                    raise ValueError(
+                        f"Review the changed identifiers before clearing list {id_short}."
+                    )
+                self._cleared_lists.append(element)
+            else:
+                self._hydrate_single_element(element, value_data)
 
             if pristine is None:
                 continue

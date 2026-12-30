@@ -1,16 +1,40 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Keep one SMT/EitherOr alternative per sibling group when making an instance."""
+"""Resolve template alternatives and protect links when omitting instance elements."""
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 
 from basyx.aas import model
 from basyx.aas.adapter import json as aas_json
 
 from app.services.submodel_elements import iterate_all_elements
-from app.services.template_constraints import normalize_cardinality, qualifier_family
+from app.services.template_constraints import normalize_cardinality, parse_cardinality, qualifier_family
+
+
+def _explicit_count(item: model.SubmodelElement) -> str | None:
+    counts = {
+        normalize_cardinality(q.value)
+        for q in item.qualifier
+        if qualifier_family(q.type) in ("cardinality", "multiplicity")
+    }
+    return counts.pop() if len(counts) == 1 else None
+
+
+def omit_cleared_list(item: model.SubmodelElement, data: dict) -> bool:
+    """An optional list may be absent even when its single prototype requires rows."""
+    if not isinstance(item, model.SubmodelElementList) or data.get("items") != []:
+        return False
+    if len(item.value) != 1 or _explicit_count(item) != "[0..1]":
+        return False
+    count = _explicit_count(next(iter(item.value)))
+    # A missing qualifier is not evidence that an empty list is forbidden.
+    if not count or not re.fullmatch(r"\[[1-9]\d*(?:\.\.(?:[1-9]\d*|\*))?\]", count):
+        return False
+    low, high = parse_cardinality(count)
+    return high is None or high >= low
 
 
 def _groups(submodel: model.Submodel) -> Iterator[list[model.SubmodelElement]]:
@@ -136,8 +160,17 @@ def select_instance_choices(
         if (before != current if before is not None else current not in original.values()):
             raise ValueError("An unselected alternative contains an edit. Review its metadata.")
 
-    # Inspect the complete environment, including sibling submodels, extensions,
-    # annotations and references to descendants of an unselected collection.
+    remove_unreferenced(store, remove, "an unselected alternative")
+
+
+def remove_unreferenced(
+    store: model.DictIdentifiableStore[model.Identifiable],
+    remove: list[model.SubmodelElement],
+    reason: str,
+) -> None:
+    """Protect links anywhere in the environment, including links to descendants."""
+    if not remove:
+        return
     paths = {
         tuple(key.value for key in model.ModelReference.from_referable(item).key)
         for item in remove
@@ -145,7 +178,7 @@ def select_instance_choices(
     environment = json.loads(aas_json.object_store_to_json(store), parse_int=str, parse_float=str)
     for link in _model_links(environment):
         if any(link[:end] in paths for end in range(2, len(link) + 1)):
-            raise ValueError("An existing model link targets an unselected alternative.")
+            raise ValueError(f"An existing model link targets {reason}.")
 
     for member in remove:
         owner = member.parent
@@ -156,4 +189,4 @@ def select_instance_choices(
         elif isinstance(owner, model.Entity):
             owner.statement.remove(member)
         else:
-            raise ValueError("Review SMT/EitherOr alternatives in this container before export.")
+            raise ValueError(f"Review {reason} in this container before export.")
