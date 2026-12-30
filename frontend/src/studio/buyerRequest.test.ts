@@ -163,6 +163,70 @@ describe('request and report agreement', () => {
     for (const [, init] of fetch.mock.calls)
       expect(JSON.parse(init.body)).toMatchObject({ writerProfile });
   });
+  it('binds an explicit instance review and archive to the same buyer format and writer', async () => {
+    const writerProfile = 'aasx-json-explicit-instance' as const;
+    const item = {
+      ...draft('1'),
+      buyer: profile(),
+      environment: {
+        submodels: [
+          { id: 'urn:example:one', modelType: 'Submodel' as const },
+          { id: 'urn:example:two', modelType: 'Submodel' as const, kind: 'Instance' },
+        ],
+      },
+    };
+    const report: Report = { ...reviewed(), writerProfile, explicitInstanceDefaults: 1 };
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(report))
+      .mockResolvedValueOnce(
+        Response.json({ sha256: payloadDigest, fileSha256: report.sha256, data: 'e30=' })
+      );
+    vi.stubGlobal('fetch', fetch);
+    const result = await check(item, [item], undefined, writerProfile);
+    await buyerArchive(item, [item], result.sha256!, undefined, result.buyerSha256, writerProfile);
+    for (const [, init] of fetch.mock.calls) {
+      expect(JSON.parse(init.body)).toMatchObject({ writerProfile, environment: item.environment });
+    }
+  });
+
+  it('blocks stale, partial or contradictory instance counts, including unsolicited defaults', async () => {
+    const writerProfile = 'aasx-json-explicit-instance' as const;
+    const item = {
+      ...draft('1'),
+      buyer: profile(),
+      environment: { submodels: [{ id: 'urn:example:one', modelType: 'Submodel' as const }] },
+    };
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const changed = { ...reviewed(), writerProfile, explicitInstanceDefaults: 1 };
+    for (const diff of [
+      { writerProfile: undefined },
+      { writerProfile: 'basyx-java-explicit-order', explicitOrderDefaults: 0 },
+      { explicitOrderDefaults: 0 },
+      { explicitInstanceDefaults: undefined },
+      { explicitInstanceDefaults: null },
+      { explicitInstanceDefaults: false },
+      { explicitInstanceDefaults: '1' },
+      { explicitInstanceDefaults: 0 },
+      { explicitInstanceDefaults: 2 },
+      { format: 'aasx-xml' },
+      { target: '3.0' },
+    ]) {
+      fetch.mockResolvedValueOnce(Response.json({ ...changed, ...diff }));
+      await expect(check(item, [item], undefined, writerProfile)).rejects.toThrow(
+        'Writer profile mismatch'
+      );
+    }
+    fetch.mockResolvedValueOnce(Response.json({ ...reviewed(), explicitInstanceDefaults: 0 }));
+    await expect(check(item, [item])).rejects.toThrow('Writer profile mismatch');
+    const order = 'basyx-java-explicit-order' as const;
+    fetch.mockResolvedValueOnce(
+      Response.json({ ...changed, writerProfile: order, explicitOrderDefaults: 0 })
+    );
+    await expect(check(item, [item], undefined, order)).rejects.toThrow('Writer profile mismatch');
+  });
+
   it('rejects a ready review without the profile echo or a valid explicitOrderDefaults count', async () => {
     const writerProfile: NonNullable<Report['writerProfile']> = 'basyx-java-explicit-order';
     const item = { ...draft('1'), buyer: profile() },

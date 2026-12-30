@@ -67,16 +67,27 @@ export default function Review({
   }>();
   const [error, setError] = useState('');
   const [run, setRun] = useState(0);
-  const [explicitOrder, setExplicitOrder] = useState<{ draft: Draft; on: boolean }>();
-  const explicit = explicitOrder?.draft === draft && explicitOrder.on;
+  const [writer, setWriter] = useState<{
+    draft: Draft;
+    profile: NonNullable<Report['writerProfile']>;
+  }>();
+  function chooseWriter(profile: Report['writerProfile']) {
+    setWriter(profile ? { draft, profile } : undefined);
+    setRun((r) => r + 1);
+  }
   const report =
     checked?.draft === draft && checked.drafts === drafts && checked.run === run
       ? checked.report
       : undefined;
   const target = draft.buyer?.target ?? draft.target;
   const fmt = draft.buyer?.format ?? draft.format;
+  const canSetKind = target === '3.1' && fmt === 'aasx-json';
   const profile =
-    explicit && fmt.startsWith('aasx-') ? ('basyx-java-explicit-order' as const) : undefined;
+    writer?.draft === draft &&
+    fmt.startsWith('aasx-') &&
+    (writer.profile === 'basyx-java-explicit-order' || canSetKind)
+      ? writer.profile
+      : undefined;
   const changes = useMemo(
     () => (draft.baseline ? diff(draft.baseline.fields, snapshot(draft)) : []),
     [draft]
@@ -247,20 +258,43 @@ export default function Review({
             : t('Buyer rules', 'Kundenregeln')}
         </button>
       </div>
+      {canSetKind && (
+        <small className="writerOption">
+          {t(
+            'Choose at most one export option. Clear the current option to switch.',
+            'Wählen Sie höchstens eine Exportoption. Zum Wechseln die aktuelle Auswahl aufheben.'
+          )}
+        </small>
+      )}
       {fmt.startsWith('aasx-') && (
         <label className="check writerOption">
           <input
             type="checkbox"
-            checked={explicit}
-            disabled={saving}
-            onChange={(e) => {
-              setExplicitOrder({ draft, on: e.target.checked });
-              setRun((r) => r + 1);
-            }}
+            checked={profile === 'basyx-java-explicit-order'}
+            disabled={saving || profile === 'aasx-json-explicit-instance'}
+            onChange={(e) =>
+              chooseWriter(e.target.checked ? 'basyx-java-explicit-order' : undefined)
+            }
           />
           {t(
             'BaSyx Java · Set omitted list order flags to true',
             'BaSyx Java · Fehlende Angaben zur Listenreihenfolge auf „true“ setzen'
+          )}
+        </label>
+      )}
+      {canSetKind && (
+        <label className="check writerOption">
+          <input
+            type="checkbox"
+            checked={profile === 'aasx-json-explicit-instance'}
+            disabled={saving || profile === 'basyx-java-explicit-order'}
+            onChange={(e) =>
+              chooseWriter(e.target.checked ? 'aasx-json-explicit-instance' : undefined)
+            }
+          />
+          {t(
+            'Write the default instance kind for submodels that omit it',
+            'Fehlende Instanzart bei Teilmodellen als „Instance“ ausgeben'
           )}
         </label>
       )}
@@ -408,7 +442,13 @@ export default function Review({
                       : t('file parts', 'Dateiteile')}
                   </small>
                 )}
-                {report.writerProfile && (
+                {report.writerProfile === 'aasx-json-explicit-instance' && (
+                  <small>
+                    {t('Instance kinds made explicit', 'Explizite Instanzarten')} ·{' '}
+                    {report.explicitInstanceDefaults}
+                  </small>
+                )}
+                {report.writerProfile === 'basyx-java-explicit-order' && (
                   <small>
                     BaSyx Java ·{' '}
                     {t('Order flags made explicit', 'Explizit gesetzte Reihenfolge-Flags')} ·{' '}
