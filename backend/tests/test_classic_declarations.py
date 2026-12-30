@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from io import BytesIO
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
@@ -20,7 +21,8 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx
 from fastapi.testclient import TestClient
 from scripts.classic_profiles import FullProfile
-from scripts.classic_readback import FieldComparison
+from scripts.classic_readback import FieldComparison, read_output, strict_reopen
+from tests.test_template_requirements import _build_aasx
 
 
 def package(*, locked=False):
@@ -301,3 +303,92 @@ def test_invalid_declarations_never_offer_a_download(client, fmt, change):
     assert result.status_code == 422
     assert "content-disposition" not in result.headers
     assert "declaration" in result.text
+
+
+@pytest.fixture
+def operation_package():
+    return _build_aasx([
+        model.Operation(
+            "Read",
+            input_variable=[
+                model.Range("Window", int),
+                model.Property("Method", str),
+                model.Property("Count", int, value=0),
+            ],
+            output_variable=[
+                model.SubmodelElementCollection(
+                    "Result", value=[model.Property("Record", str, value="sample")]
+                )
+            ],
+            in_output_variable=[model.Property("Next", bool, value=False)],
+        )
+    ])
+
+
+def test_operation_variables_are_elements_before_their_values(operation_package):
+    schema = ParserService().parse_aasx_to_ui_schema(operation_package)
+    operation, = schema["elements"]
+    assert [v["idShort"] for v in operation["inputVariables"]] == ["Window", "Method", "Count"]
+    result, = operation["outputVariables"]
+    assert result["idShort"] == "Result"
+    assert result["elements"][0]["idShort"] == "Record"
+    assert operation["inoutputVariables"][0]["idShort"] == "Next"
+
+
+def test_wrapped_operation_variable_keeps_the_element_and_rejects_an_invalid_wrapper():
+    parser = ParserService()
+    store = model.DictObjectStore()
+    variable = SimpleNamespace(value=model.Property("Method", str))
+    assert parser._operation_variable_schema(variable, store, None)["idShort"] == "Method"
+    assert parser._operation_variable_schema(SimpleNamespace(value=False), store, None) is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"inputVariables": []},
+        {"outputVariables": [{"value": {"idShort": "Overwrite"}}]},
+        {"inoutputVariables": None},
+        {"inOutputVariables": []},
+        {"value": False},
+    ],
+)
+def test_operation_variable_edits_cannot_disappear(operation_package, change, monkeypatch):
+    form = {"metadata": {"submodelId": "urn:test:read"}, "elements": {"Read": change}}
+    errors, _ = validate_form_data(
+        ParserService().parse_aasx_to_ui_schema(operation_package), form
+    )
+    assert any(err.code == "declaration" and err.field.endswith("Read") for err in errors)
+    with pytest.raises(ValueError, match="operation|Operation"):
+        HydratorService().hydrate_submodel(operation_package, form)
+
+    class Source:
+        async def fetch_template_aasx(self, path):
+            return operation_package
+
+    monkeypatch.setitem(app.dependency_overrides, get_fetcher, Source)
+    response = TestClient(app).post("/api/export/Release?format=aasx", json=form)
+    assert response.status_code == 422
+    assert "content-disposition" not in response.headers
+
+
+@pytest.mark.parametrize("fmt", ["json-3.1", "aasx-json-3.1", "aasx-xml"])
+def test_operation_values_round_trip_without_invoking_them(operation_package, fmt, monkeypatch):
+    class Source:
+        async def fetch_template_aasx(self, path):
+            return operation_package
+
+    monkeypatch.setitem(app.dependency_overrides, get_fetcher, Source)
+    form = {"metadata": {"submodelId": "urn:test:read"}, "elements": {"Read": {}}}
+    response = TestClient(app).post(f"/api/export/Release?format={fmt}", json=form)
+    assert response.status_code == 200, response.text[:120]
+    encoding = {"json-3.1": "json", "aasx-json-3.1": "aasx"}.get(fmt, fmt)
+    result, errors, package = read_output(response.content, encoding)
+    assert not errors and (not package or not strict_reopen(package, result))
+    operation, = result["submodels"][0]["submodelElements"]
+    inputs = [v["value"] for v in operation["inputVariables"]]
+    assert [v["idShort"] for v in inputs] == ["Window", "Method", "Count"]
+    assert inputs[2]["value"] == "0" and "value" not in inputs[1]
+    assert operation["inoutputVariables"][0]["value"]["value"] == "false"
+    result = operation["outputVariables"][0]["value"]
+    assert result["idShort"] == "Result" and result["value"][0]["value"] == "sample"

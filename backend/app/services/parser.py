@@ -877,26 +877,19 @@ class ParserService:
         object_store: model.DictObjectStore,
         semantic_index: SemanticIndex | None = None,
     ) -> dict[str, Any] | None:
-        """Generate schema for Operation variable."""
-        if hasattr(variable, "value"):
-            value = getattr(variable, "value", None)
-            if value is None:
-                logger.warning("Skipping operation variable without value")
-                return None
-            if not isinstance(value, model.SubmodelElement):
-                logger.warning(
-                    "Skipping operation variable with non-element value: %s",
-                    type(value).__name__,
-                )
-                return None
-            return self._element_to_schema(value, object_store, semantic_index)  # type: ignore[arg-type]
-        if not isinstance(variable, model.SubmodelElement):
-            logger.warning(
-                "Skipping operation variable that is not a submodel element: %s",
-                type(variable).__name__,
-            )
-            return None
-        return self._element_to_schema(variable, object_store, semantic_index)
+        """Describe direct SDK elements and wrapped operation variables."""
+        # BaSyx stores the element itself. Its value may be an unfilled
+        # property, a scalar or the children of a collection.
+        if isinstance(variable, model.SubmodelElement):
+            return self._element_to_schema(variable, object_store, semantic_index)
+        wrapped = getattr(variable, "value", None)
+        if isinstance(wrapped, model.SubmodelElement):
+            return self._element_to_schema(wrapped, object_store, semantic_index)
+        logger.warning(
+            "Skipping operation variable without a submodel element: %s",
+            type(variable).__name__,
+        )
+        return None
 
     def _capability_schema(self, element: model.Capability) -> dict[str, Any]:
         """Generate schema for Capability element."""

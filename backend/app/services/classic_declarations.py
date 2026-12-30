@@ -15,6 +15,10 @@ _KINDS = {"Capability": "capability", "BasicEventElement": "event"}
 _TEXTS = {"displayName": "display_name", "description": "description"}
 _EVENT = {"direction", "state", "messageTopic", "minInterval", "maxInterval"}
 _READ_ONLY = {"observed", "messageBroker", "lastUpdate"}
+_OPERATION_VARIABLES = {
+    "inputVariables", "outputVariables", "inoutputVariables", "inOutputVariables"
+}
+_DECLARATIONS = _OPERATION_VARIABLES | {"event", "capability"}
 
 
 def capability_values(element: model.Capability) -> dict:
@@ -153,6 +157,10 @@ def _event_changes(schema: dict, patch: dict) -> dict:
 
 def declaration_changes(schema: dict, submitted: dict) -> dict[str, Any]:
     """Shared by the form validator and direct hydration. Never drop misplaced edits."""
+    if not _OPERATION_VARIABLES.isdisjoint(submitted):
+        raise ValueError("Operation variables are read-only. Keep the source declarations.")
+    if schema.get("modelType") == "Operation" and submitted.get("value") not in (None, ""):
+        raise ValueError("An operation has no editable scalar value.")
     kind = _KINDS.get(schema.get("modelType"))
     if ("event" in submitted and kind != "event") or (
         "capability" in submitted and kind != "capability"
@@ -192,7 +200,7 @@ def apply_declaration(element: model.SubmodelElement, submitted: dict) -> None:
         schema["capabilityMetadata"] = capability_values(element)
     elif isinstance(element, model.BasicEventElement):
         schema.update(event_values(element))
-    elif "event" not in submitted and "capability" not in submitted:
+    elif not isinstance(element, model.Operation) and _DECLARATIONS.isdisjoint(submitted):
         return
     if element.qualifier:
         qualifiers = [{"type": q.type, "value": q.value} for q in element.qualifier]

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { FormProvider, useForm } from 'react-hook-form';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ElementFormData } from '../../../types/aas-elements';
@@ -157,5 +157,42 @@ describe('Classic declarations', () => {
       valueId: null,
       semanticIdListElement: null,
     });
+  });
+});
+
+
+describe('read-only operations', () => {
+  const operation: UIElementSchema = {
+    ...base,
+    idShort: 'Read',
+    modelType: 'Operation',
+    inputVariables: [
+      { ...base, idShort: 'Window', modelType: 'Range', valueType: 'xs:dateTime' },
+      { ...base, idShort: 'Method', modelType: 'Property', valueType: 'xs:string' },
+    ],
+    outputVariables: [{ ...base, idShort: 'Result', modelType: 'SubmodelElementCollection' }],
+    inoutputVariables: [{ ...base, idShort: 'Next', modelType: 'Property', valueType: 'xs:boolean' }],
+  };
+
+  it('shows each variable in its direction and keeps the submission untouched', () => {
+    const save = setup(operation);
+    const input = screen.getByRole('list', { name: 'Inputs for Read' });
+    expect(within(input).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Window · Range · xs:dateTime',
+      'Method · Property · xs:string',
+    ]);
+    const output = screen.getByRole('list', { name: 'Outputs for Read' });
+    expect(within(output).getByRole('listitem').textContent).toBe('Result · SubmodelElementCollection');
+    const both = screen.getByRole('list', { name: 'Inputs and outputs for Read' });
+    expect(within(both).getByRole('listitem').textContent).toBe('Next · Property · xs:boolean');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /invoke/i })).toBeNull();
+    expect(save()).toEqual({});
+  });
+
+  it('omits empty directions when a source only declares outputs', () => {
+    setup({ ...operation, inputVariables: [], inoutputVariables: undefined });
+    expect(screen.getAllByRole('list')).toHaveLength(1);
+    expect(screen.getByRole('list', { name: 'Outputs for Read' })).toBeTruthy();
   });
 });
