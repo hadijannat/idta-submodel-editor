@@ -10,6 +10,7 @@ from .package import archive
 from .received import SCOPE, unwrap_delivery
 from .received import Delivery as Delivery
 from .safety import MAX_TOTAL, MIB, StudioError, b64, digest, read_zip
+from .writer_profiles import EXPLICIT_INSTANCE
 
 
 def deliver(payload: dict, peers: set[str]) -> dict:
@@ -47,7 +48,15 @@ def deliver(payload: dict, peers: set[str]) -> dict:
         "",
         SCOPE,
     ]
-    if "writerProfile" in report:
+    if report.get("writerProfile") == EXPLICIT_INSTANCE:
+        summary.extend(
+            [
+                "",
+                f"AAS 3.1   ·   {report['writerProfile']}",
+                f"  Instance kinds made explicit   ·   {report['explicitInstanceDefaults']}",
+            ]
+        )
+    elif "writerProfile" in report:
         summary.extend(
             [
                 "",

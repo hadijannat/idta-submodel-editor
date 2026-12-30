@@ -389,6 +389,14 @@ Through the API, add `"writerProfile": "basyx-java-explicit-order"` to a product
 
 [IDTA 01001 v3.1.2](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html) gives `orderRelevant` a default of True, so writing `true` keeps each list's meaning. The profile covers list order flags alone. Other receiver differences remain, so confirm receipt in each system independently. A raw upload of the unticked file can still import differently in BaSyx Java.
 
+### Write the default submodel kind in AASX JSON
+
+For an AAS 3.1 buyer who requires explicit submodel kinds, choose **Write the default instance kind for submodels that omit it** in the Review dialog. This option starts off. It applies only to AASX with JSON, and you can choose one writer option at a time. Review runs again and displays how many submodels changed. A new review is also required after editing the draft.
+
+The writer adds `"kind": "Instance"` to each submodel that omits it, following the [AAS 3.1 HasKind default](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1/spec-metamodel/common.html). It preserves the draft, explicit kinds, list flags and attached files. When the writer adds a value the product bytes and SHA-256 change. Review those bytes before delivery and retain the new receipt. Confirm file references and list ordering with the intended receiver separately.
+
+For the API, use `"writerProfile": "aasx-json-explicit-instance"` on the product or individual batch row. A ready review reports `explicitInstanceDefaults`. Send the same writer profile, reviewed SHA-256 and applicable buyer request digest with the delivery request. A receiver must check the actual package against its own requirements.
+
 ### Verified local BaSyx recovery
 
 When a reviewed package has to come back from a local BaSyx Java receiver, run `studio_readback`. It reads the package back from the receiver, rebuilds the AASX and checks it against the buyer terms the package was originally reviewed under. For the steps, see [Recover a reviewed AASX from local BaSyx Java](../reference/benchmarks-interoperability.md#recover-a-reviewed-aasx-from-local-basyx-java).

@@ -348,6 +348,27 @@ async function checkRequest(buyer: BuyerRequest, report: Report) {
     );
 }
 
+function matchesWriter(draft: Draft, report: Report, profile: Report['writerProfile']) {
+  if (report.writerProfile !== profile) return false;
+  const order = report.explicitOrderDefaults;
+  const instances = report.explicitInstanceDefaults;
+  if (profile === 'aasx-json-explicit-instance') {
+    const expected = draft.environment.submodels?.filter((sm) => sm.kind === undefined).length ?? 0;
+    return (
+      order === undefined &&
+      instances === expected &&
+      (draft.buyer?.target ?? draft.target) === '3.1' &&
+      (draft.buyer?.format ?? draft.format) === 'aasx-json' &&
+      report.target === '3.1' &&
+      report.format === 'aasx-json'
+    );
+  }
+  if (instances !== undefined) return false;
+  if (profile === 'basyx-java-explicit-order')
+    return typeof order === 'number' && Number.isInteger(order) && order >= 0;
+  return profile === undefined && order === undefined;
+}
+
 export async function check(
   d: Draft,
   others: Draft[],
@@ -364,18 +385,8 @@ export async function check(
     }),
     signal,
   });
-  if (report.ready) {
-    const count = report.explicitOrderDefaults;
-    const matches =
-      writerProfile !== undefined
-        ? report.writerProfile === writerProfile &&
-          typeof count === 'number' &&
-          Number.isInteger(count) &&
-          count >= 0
-        : report.writerProfile === undefined && count === undefined;
-    if (!matches)
-      throw new Error('Writer profile mismatch. Older review services need an upgrade.');
-  }
+  if (report.ready && !matchesWriter(d, report, writerProfile))
+    throw new Error('Writer profile mismatch. Older review services need an upgrade.');
   if (d.buyer?.schemaVersion === 2) await checkRequest(d.buyer, report);
   if (report.ready && (!report.data || (await hash(bytes(report.data))) !== report.sha256)) {
     throw new Error('The downloaded bytes differ from the checked file. Run the checks again.');

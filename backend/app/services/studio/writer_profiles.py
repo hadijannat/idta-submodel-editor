@@ -9,7 +9,8 @@ from .model_data import compact
 from .safety import MAX_MODEL, StudioError
 
 BASYX_JAVA = "basyx-java-explicit-order"
-_FORMATS = {BASYX_JAVA: ("aasx-json", "aasx-xml")}
+EXPLICIT_INSTANCE = "aasx-json-explicit-instance"
+_FORMATS = {BASYX_JAVA: ("aasx-json", "aasx-xml"), EXPLICIT_INSTANCE: ("aasx-json",)}
 _FLAG = "orderRelevant"
 # Compact bytes added per default: ',"orderRelevant":true' (the dict is never empty).
 _GROWTH = len(compact({_FLAG: True})) - 1
@@ -70,7 +71,25 @@ def _delta(original: Any, derived: Any) -> int:
     return 0
 
 
-def prepare_for_writer(obj: dict, profile: object, fmt: str) -> tuple[dict, int]:
+def _instance_kinds(obj: dict) -> tuple[dict, int]:
+    """Only submodels directly in the environment can receive this default."""
+    submodels = obj.get("submodels", [])
+    if not isinstance(submodels, list) or not all(
+        type(sm) is dict and sm.get("modelType") == "Submodel" for sm in submodels
+    ):
+        raise StudioError("The writer profile requires valid submodels.")
+    added = sum("kind" not in sm for sm in submodels)
+    if not added:
+        return obj, 0
+    values = [
+        sm if "kind" in sm else {**sm, "kind": "Instance"} for sm in submodels
+    ]
+    return {**obj, "submodels": values}, added
+
+
+def prepare_for_writer(
+    obj: dict, profile: object, fmt: str, *, target: str | None = None
+) -> tuple[dict, int]:
     """Return a writer-ready copy and the number of defaults made explicit."""
     if profile is None:
         return obj, 0
@@ -80,13 +99,20 @@ def prepare_for_writer(obj: dict, profile: object, fmt: str) -> tuple[dict, int]
         raise StudioError("The writer profile does not support this format.")
     if type(obj) is not dict:
         raise StudioError("The writer profile needs a model object.")
-    derived, added = _explicit(obj)
-    if _delta(obj, derived) != added:
-        raise StudioError(
-            "The writer profile count did not match. Download was blocked."
-        )
+    if profile == EXPLICIT_INSTANCE:
+        if target != "3.1":
+            raise StudioError("Explicit instance kinds require AAS 3.1.")
+        derived, added = _instance_kinds(obj)
+        growth = len(compact({"kind": "Instance"})) - 1
+    else:
+        derived, added = _explicit(obj)
+        if _delta(obj, derived) != added:
+            raise StudioError(
+                "The writer profile count did not match. Download was blocked."
+            )
+        growth = _GROWTH
     size = len(compact(derived))
-    if added and size != len(compact(obj)) + added * _GROWTH:
+    if added and size != len(compact(obj)) + added * growth:
         raise StudioError(
             "The writer profile size did not match. Download was blocked."
         )
