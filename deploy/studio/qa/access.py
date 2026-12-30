@@ -15,7 +15,7 @@ from zipfile import ZipFile
 
 from database_lab import POSTGRES, DatabaseLab
 from lab import KEYCLOAK, ROLES
-from rehearse import FRONTEND, ROOT, audit, image_id, lab_config
+from rehearse import FRONTEND, ROOT, audit, image_id, is_sign_in_step, lab_config
 
 ACCESS = Path(__file__).resolve().parents[1] / "access.json"
 ACCOUNTS = ("anonymous", "denied", *ROLES, "full")
@@ -189,6 +189,41 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+_STAGES = {
+    "openPage",
+    "signInButton",
+    "login",
+    "sessionStatus",
+    "catalogueReady",
+    "startupTrace",
+    "closePage",
+    "requestTrace",
+}
+
+
+def _browser_failure(errors: str, actions: list[dict]) -> str:
+    """Report one known operation or startup phase, without raw browser output."""
+    operations = {item["id"] for item in actions}
+    stage, detail, phase = "Access setup", "", ""
+    for line in errors.splitlines():
+        if line.startswith(("Access ", "Check ")):
+            words = line.split(" ")
+            if len(words) != 3 or words[1] not in ACCOUNTS:
+                continue
+            prefix, account, step = words
+            if prefix == "Access" and step in _STAGES:
+                stage, detail, phase = line, "", step
+            elif prefix == "Check" and step in operations:
+                stage, detail, phase = line, "", ""
+        elif phase == "login" and is_sign_in_step(line):
+            detail = " " + line + "."
+        elif phase == "signInButton" and re.fullmatch(
+            r"Session config (?:missing|multiple|[1-5][0-9]{2})", line
+        ):
+            detail = " " + line + "."
+    return stage + " failed." + detail
+
+
 def measure(image):
     app = image_id(image)
     data = fixtures()
@@ -204,13 +239,7 @@ def measure(image):
             check=False,
         )
         if run.returncode:
-            # Only predeclared operation names can reach a CI log.
-            safe = [
-                line
-                for line in run.stderr.splitlines()
-                if re.fullmatch(r"Check [a-z]+ [A-Za-z]+", line)
-            ]
-            raise RuntimeError((safe[-1] if safe else "Access setup") + " failed.")
+            raise RuntimeError(_browser_failure(run.stderr, data["actions"]))
         result = json.loads(run.stdout)
         checks = reconcile(result["checks"], result["witness"])
         trace = audit(site, result["witness"])

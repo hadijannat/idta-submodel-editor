@@ -2,6 +2,7 @@
 """Only known rehearsal stages, numeric statuses and local line numbers may escape."""
 
 import io
+import os
 import re
 import subprocess
 import unittest
@@ -146,6 +147,100 @@ class IssuerFormTests(unittest.TestCase):
             ):
                 rehearse.require_login_form(self.lab)
             get.assert_called_once()
+
+
+class BrowserNetworkTests(unittest.TestCase):
+    def test_only_pending_virtual_addresses_are_relevant(self):
+        for flags, device, expected in (
+            (b"80", b"veth0011abc", False),
+            (b"c0", b"veth0011abc", True),
+            (b"40", b"br-000011112222", True),
+            (b"40", b"eth0", False),
+            (b"40", b"lo", False),
+            (b"08", b"veth0011abc", False),
+            (b"??", b"veth0011abc", False),
+        ):
+            row = b"0" * 32 + b" 02 40 20 " + flags + b" " + device
+            with (
+                self.subTest(flags=flags, device=device),
+                patch.object(Path, "read_bytes", return_value=b"short\n" + row),
+            ):
+                self.assertIs(rehearse._pending_docker_address(), expected)
+
+    def test_missing_ipv6_table_never_replaces_browser_checks(self):
+        with patch.object(Path, "read_bytes", side_effect=OSError("private")):
+            self.assertFalse(rehearse._pending_docker_address())
+
+    def test_no_host_probe_outside_hosted_linux(self):
+        for host, platform in (
+            ("", ""),
+            ("self-hosted", "Linux"),
+            ("github-hosted", "macOS"),
+        ):
+            with (
+                self.subTest(host=host, platform=platform),
+                patch.dict(os.environ, RUNNER_ENVIRONMENT=host, RUNNER_OS=platform),
+                patch.object(rehearse, "_pending_docker_address") as pending,
+            ):
+                rehearse._wait_for_browser_network()
+                pending.assert_not_called()
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="Linux")
+    def test_waits_only_during_a_transition_and_keeps_details_private(self):
+        pending = b"private 02 40 20 c0 vethprivate\n"
+        for rows, sleeps in (([b""], 0), ([pending, pending, b""], 2)):
+            with (
+                self.subTest(sleeps=sleeps),
+                patch.object(Path, "read_bytes", side_effect=rows),
+                patch.object(rehearse.time, "sleep") as pause,
+                patch("sys.stdout", new_callable=io.StringIO) as output,
+            ):
+                rehearse._wait_for_browser_network()
+                self.assertEqual(pause.call_count, sleeps)
+                self.assertNotIn("private", output.getvalue())
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="Linux")
+    def test_a_persistent_transition_is_bounded_and_still_probes_the_issuer(self):
+        with (
+            patch.object(rehearse, "_pending_docker_address", return_value=True),
+            patch.object(rehearse.time, "monotonic", side_effect=[2, 4.95, 5]),
+            patch.object(rehearse.time, "sleep") as pause,
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+            patch.object(
+                rehearse, "require_login_form", side_effect=RuntimeError("issuer")
+            ) as form,
+            patch.object(subprocess, "Popen") as process,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "^issuer$"):
+                rehearse.browser(Mock())
+            pause.assert_called_once()
+            self.assertAlmostEqual(pause.call_args.args[0], 0.05)
+            self.assertIn("reached its limit", output.getvalue())
+            form.assert_called_once()
+            process.assert_not_called()
+
+    def test_guard_applies_before_local_chromium_only(self):
+        for engine in ("chromium", "firefox", "webkit"):
+            events = []
+
+            def probe(_lab):
+                events.append("issuer")
+                raise RuntimeError("issuer")
+
+            with (
+                self.subTest(engine=engine),
+                patch.object(
+                    rehearse,
+                    "_wait_for_browser_network",
+                    side_effect=lambda: events.append("network"),
+                ),
+                patch.object(rehearse, "require_login_form", side_effect=probe),
+                self.assertRaisesRegex(RuntimeError, "^issuer$"),
+            ):
+                rehearse.browser(Mock(client="c" * 64), engine=engine)
+            self.assertEqual(
+                events, ["network", "issuer"] if engine == "chromium" else ["issuer"]
+            )
 
 
 class BrowserFailureTests(unittest.TestCase):

@@ -160,7 +160,22 @@ def can_identifier(value: str) -> bool:
     )
 
 
-def matches_spec(spec: dict, row: dict) -> bool:
+def matches_spec(spec: dict, row: dict, *, parent: dict | None = None) -> bool:
+    # AASd-115 applies only to a direct list member that omits its semantic ID.
+    # Compare against the submitted list, never a guide default or a grandparent.
+    if "semanticId" in spec and "semanticId" not in row:
+        if (
+            parent is None
+            or parent.get("modelType") != LIST
+            or parent.get("typeValueListElement") != row.get("modelType")
+        ):
+            return False
+        if row.get("modelType") in ("Property", "Range") and (
+            "valueType" not in row
+            or row["valueType"] != parent.get("valueTypeListElement")
+        ):
+            return False
+        row = {**row, "semanticId": parent.get("semanticIdListElement")}
     return all(
         key not in spec or spec[key] == row.get(key)
         for key in (
@@ -287,7 +302,7 @@ def check_fields(
                 yield f"Choose a supported list item type for {name}.", here
                 continue
             spec = bound["element"]
-            if not matches_spec(spec, row):
+            if not matches_spec(spec, row, parent=current):
                 yield f"Check the type and semantic reference for {name}.", here
             elif child.get("protocol") and (
                 not protocol_matches(child, row)
