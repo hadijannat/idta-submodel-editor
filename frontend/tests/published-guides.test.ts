@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getPlan, rejectedSourceGuide, upload } from '../src/studio/api';
 import embedded from '../src/studio/embeddedSources.json';
+import { bindings } from '../src/studio/guideBindings';
 import { caption, ensureSlot, guideTree, previewValue, targetSlot } from '../src/studio/guideTree';
 import {
   addField,
@@ -145,6 +146,61 @@ describe('installed guides', () => {
     await expect(getPlan(index[runs], signal)).resolves.toEqual(guide(runs).plan);
     expect(() => instanceOf(index[runs])).toThrow(/Load/);
   });
+  it('recognizes Classic counters without regrouping or changing the submitted elements', () => {
+    const selected = guide(runs);
+    const { plan } = selected;
+    const sm = instanceOf(selected);
+    const first = children(sm)[0];
+    first.idShort = 'Run__00__';
+    const names = ['Run__01__', 'Run__100__', 'Run__1__', 'Run__001__', 'Run__00____01__', 'Run02'];
+    const copies = names.map((idShort) => ({ ...structuredClone(first), idShort }));
+    sm.submodelElements = [...copies, first];
+    const before = structuredClone(sm);
+    const tree = guideTree(plan.root, sm, 0);
+    const runsFound = tree.all.filter((s) => s.field.element.idShort === 'Run__00__');
+    expect(runsFound.map((row) => row.index)).toEqual([0, 1, 5, 6]);
+    expect(runsFound.map((row) => row.item?.idShort)).toEqual([
+      'Run__01__',
+      'Run__100__',
+      'Run02',
+      'Run__00__',
+    ]);
+    for (const slot of runsFound) expect(ensureSlot(sm, slot)).toBe(slot.item);
+    expect(sm).toEqual(before);
+  });
+
+  it('checks nested Classic counters under a plain collection name', () => {
+    const selected = guide('02020@1.0.3');
+    const { plan } = selected;
+    const sm = instanceOf(selected);
+    const extra = structuredClone(children(sm)[0]);
+    extra.idShort = 'CapabilitySet__01__';
+    const repeated = structuredClone(children(extra)[0]);
+    repeated.idShort = 'CapabilityContainer__01__';
+    repeated.value = [];
+    extra.value = [...children(extra), repeated];
+    sm.submodelElements = [...children(sm), extra];
+    const before = structuredClone(sm);
+    const tree = guideTree(plan.root, sm, 0);
+    const slot = tree.all.find((s) => s.item === repeated);
+    expect(slot?.index).toBe(1);
+    expect(slot?.parent?.item).toBe(extra);
+    expect(tree.missing.some((s) => s.parent === slot && s.field.element.idShort === 'Capability')).toBe(true);
+    expect(sm).toEqual(before);
+  });
+
+  it('leaves list extensions separate from the named list and its own items', () => {
+    const selected = guide('02047@1.0.3');
+    const spec = selected.plan.root;
+    const sm = instanceOf(selected);
+    const names = ['SpecificDescriptions', 'SpecificDescriptions__01__', 'SpecificDescriptions_02'];
+    sm.submodelElements = names.map((idShort) => ({ modelType: 'SubmodelElementList', idShort }));
+    const index = spec.children?.findIndex((f) => f.element.idShort === names[0]) ?? -1;
+    const { indices, unknown } = bindings(spec, sm);
+    expect(indices[index]).toEqual([0, 2]);
+    expect(unknown).toEqual([1]);
+  });
+
   it('keeps required descendants of optional groups dormant until entry', () => {
     const selected = guide(dpp);
     const sm = instanceOf(selected);

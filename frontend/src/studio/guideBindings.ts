@@ -70,6 +70,31 @@ export function incompleteProtocol(plan: GuideField, item: Element) {
   );
 }
 
+// Classic keeps the first idShort, then appends or increments a two-digit counter.
+function classicRepeat(
+  id: string,
+  names: Map<string | undefined, number>,
+  fields: GuideField[]
+) {
+  if (!id.endsWith('__')) return undefined;
+  const match = /^(.+)__(?:0[1-9]|[1-9][0-9]+)__$/.exec(id);
+  if (!match || match[1].endsWith('__00__')) return undefined;
+  for (const key of [match[1], match[1] + '__00__']) {
+    const i = names.get(key);
+    if (i !== undefined) {
+      const field = fields[i];
+      // Classic adds list items without duplicating their container.
+      if (
+        field.stem !== undefined &&
+        !field.numbered &&
+        field.maximum !== 1 &&
+        field.element.modelType !== 'SubmodelElementList'
+      ) return i;
+    }
+  }
+  return undefined;
+}
+
 export function bindings(spec: GuideField, item?: Element) {
   const fields = spec.children ?? [];
   const rows = item ? children(item) : [];
@@ -117,6 +142,7 @@ export function bindings(spec: GuideField, item?: Element) {
             repeated.find(
               ({ stem }) => id.startsWith(stem) && /^[0-9]+$/.test(id.slice(stem.length))
             )?.i ??
+            classicRepeat(id, names, fields) ??
             namedByRole.find(({ ref }) => sameTarget(ref, el.semanticId))?.i);
       if (pos === undefined) unknown.push(i);
       else indices[pos].push(i);

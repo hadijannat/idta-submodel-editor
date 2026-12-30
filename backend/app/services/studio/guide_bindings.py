@@ -50,6 +50,32 @@ def incomplete_protocol(plan: dict, row: dict) -> bool:
     )
 
 
+def _classic_repeat(
+    name: str, exact: dict[str, int], children: list[dict]
+) -> int | None:
+    """Recognize the two-digit counters emitted by Classic, including overflow."""
+    # The first member keeps its source name (e.g. Run__00__ or CapabilitySet).
+    # Classic repeats items within a list, never the list container itself.
+    if not name.endswith("__"):
+        return None
+    match = re.fullmatch(r"(.+)__(?:0[1-9]|[1-9][0-9]+)__", name)
+    if not match or match[1].endswith("__00__"):
+        return None
+    base = match[1]
+    for key in (base, base + "__00__"):
+        i = exact.get(key)
+        if i is not None:
+            field = children[i]
+            if (
+                "stem" in field
+                and not field.get("numbered")
+                and field.get("maximum") != 1
+                and field["element"].get("modelType") != LIST
+            ):
+                return i
+    return None
+
+
 def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
     """Bind each member once. The plan determines how a member is identified."""
     exact = {child["element"]["idShort"]: i for i, child in enumerate(plan["children"])}
@@ -90,6 +116,8 @@ def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
                 index = concepts.get(keys[0]["value"])
         if index is None:
             index = next((i for i, regex in repeated if regex.fullmatch(name)), None)
+        if index is None:
+            index = _classic_repeat(name, exact, plan["children"])
         if index is None:
             index = next(
                 (
