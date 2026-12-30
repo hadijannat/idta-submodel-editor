@@ -22,7 +22,9 @@ export function ClassicRecovery({ info, save, restore, discard, download }: Prop
           : timestamp ? 'Draft saved in this browser · ' + when : 'Check local draft storage.'}
       </p>
       {pending && timestamp && !compatible && (
-        <p>This draft has a different or unverified source. You can download its values for review.</p>
+        <p>{info.modeMismatch
+          ? 'This draft uses a different export mode. Reopen it in the original mode or download its values for review.'
+          : 'This draft has a different or unverified source. You can download its values for review.'}</p>
       )}
       <p>Browser drafts expire after seven days. Reselect any attached files after restoring.</p>
       <div className="classic-recovery-actions">

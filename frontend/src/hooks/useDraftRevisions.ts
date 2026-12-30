@@ -9,6 +9,7 @@ import type { CheckedAttachment, FormDataMigrationResult } from '../services/tem
 import { getTemplateSchema } from '../services/api';
 import { newInstanceId } from '../utils/instance-id';
 import { getDraftKey } from './useDraftAutoSave';
+import { draftMode, modeMismatch, type DraftMode } from '../utils/draftMode';
 
 interface MigrationReview {
   from: string;
@@ -20,6 +21,7 @@ interface MigrationReview {
 }
 
 interface Revision {
+  exportMode?: DraftMode;
   review?: MigrationReview;
   key: string;
   version: string;
@@ -91,16 +93,21 @@ export function useDraftRevisions(
       throw new Error('The target release changed. Preview the migration again.');
     }
 
+    const exportMode = draftMode(schema);
+    if (draftMode(target) !== exportMode || modeMismatch(exportMode, { data })) {
+      throw new Error('The export mode changed. Reopen the original mode before switching releases.');
+    }
+
     // Keep an independent revision. A regular, mutable auto-save is never our rollback copy.
     const written: string[] = [];
     const save = async (revision: Omit<Revision, 'key' | 'timestamp'>) => {
       if ('attachments' in revision.data) throw new Error('Remove file contents before saving a revision.');
       const key = prefix + newInstanceId();
-      await localforage.setItem(key, { ...revision, key, timestamp: Date.now() });
+      await localforage.setItem(key, { ...revision, exportMode, key, timestamp: Date.now() });
       written.push(key);
       guard();
     };
-    const previous = await localforage.getItem<{ data: SubmodelFormData; templateSha256?: string }>(
+    const previous = await localforage.getItem<{ data: SubmodelFormData; templateSha256?: string; exportMode?: DraftMode }>(
       getDraftKey(source.name, version)
     );
     guard();
@@ -108,6 +115,9 @@ export function useDraftRevisions(
       if (previous?.data && version !== source.version) {
         if (previous.templateSha256 !== sha256) {
           throw new Error('An existing draft for this release has a different or unknown source. Review it before switching.');
+        }
+        if (modeMismatch(exportMode, previous)) {
+          throw new Error('The existing draft uses a different export mode. Review it before switching.');
         }
         await save({ version, sha256, data: previous.data });
       }
@@ -154,6 +164,9 @@ export function useDraftRevisions(
     setBusy(true);
     setError('');
     try {
+      if (modeMismatch(draftMode(schema), revision)) {
+        throw new Error('This saved revision uses a different export mode. Reopen it in the original mode.');
+      }
       const inSession = files?.files.length ? revision.review : undefined;
       await open(revision.version, revision.sha256, revision.data, JSON.stringify(form.getValues()),
         undefined, inSession);

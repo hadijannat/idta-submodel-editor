@@ -6,6 +6,7 @@ import { useFormState, type UseFormReturn } from 'react-hook-form';
 import localforage from 'localforage';
 import type { SubmodelFormData } from '../types/aas-elements';
 import { newInstanceId } from '../utils/instance-id';
+import { modeMismatch, type DraftMode } from '../utils/draftMode';
 
 const INTERVAL = 30_000;
 const LIFETIME = 7 * 24 * 60 * 60 * 1000;
@@ -14,6 +15,7 @@ interface Source {
   templateName: string;
   templateVersion?: string | null;
   templateSha256?: string | null;
+  exportMode?: DraftMode;
 }
 
 interface DraftData extends Source {
@@ -30,6 +32,7 @@ interface Options extends Source {
 export interface DraftInfo {
   pending: boolean;
   compatible: boolean;
+  modeMismatch?: boolean;
   timestamp?: number;
   message?: string;
   busy: boolean;
@@ -59,7 +62,7 @@ function valuesOnly(values: SubmodelFormData): SubmodelFormData {
 }
 
 function compatible(draft: DraftData | null, source: Source) {
-  return !!draft && !!draft.data?.elements && typeof draft.data.elements === 'object' &&
+  return !!draft && !modeMismatch(source.exportMode, draft) && !!draft.data?.elements && typeof draft.data.elements === 'object' &&
     !Array.isArray(draft.data.elements) && draft.templateName === source.templateName &&
     (draft.templateVersion ?? null) === (source.templateVersion ?? null) &&
     !!source.templateSha256 && draft.templateSha256 === source.templateSha256;
@@ -77,9 +80,9 @@ async function exclusive<T>(key: string, run: () => Promise<T>): Promise<T> {
 }
 
 export function useDraftAutoSave(form: UseFormReturn<SubmodelFormData>, options: Options) {
-  const { templateName, templateVersion, templateSha256, enabled, onRecover } = options;
+  const { templateName, templateVersion, templateSha256, exportMode, enabled, onRecover } = options;
   const key = getDraftKey(templateName, templateVersion);
-  const scope = JSON.stringify([key, templateSha256, enabled]);
+  const scope = JSON.stringify([key, templateSha256, exportMode, enabled]);
   const active = useRef<Session | null>(null);
   const [view, setView] = useState<(DraftInfo & { scope: string }) | null>(null);
   // Subscribe during render. Reading an unsubscribed formState from a later
@@ -92,12 +95,13 @@ export function useDraftAutoSave(form: UseFormReturn<SubmodelFormData>, options:
       scope: session.scope,
       pending: session.pending,
       timestamp: session.saved?.timestamp,
-      compatible: compatible(session.saved, { templateName, templateVersion, templateSha256 }),
+      compatible: compatible(session.saved, { templateName, templateVersion, templateSha256, exportMode }),
+      modeMismatch: modeMismatch(exportMode, session.saved),
       busy: session.busy,
       dirty: session.edits !== session.persisted,
       message,
     });
-  }, [templateName, templateVersion, templateSha256]);
+  }, [templateName, templateVersion, templateSha256, exportMode]);
 
   const perform = useCallback(async (action: 'open' | 'save' | 'recover' | 'discard') => {
     const session = active.current;
@@ -135,7 +139,7 @@ export function useDraftAutoSave(form: UseFormReturn<SubmodelFormData>, options:
           return true;
         }
         if (action === 'recover') {
-          if (!saved || !compatible(saved, { templateName, templateVersion, templateSha256 })) {
+          if (!saved || !compatible(saved, { templateName, templateVersion, templateSha256, exportMode })) {
             message = 'Choose the exact source template before restoring this copy.';
             return false;
           }
@@ -151,7 +155,7 @@ export function useDraftAutoSave(form: UseFormReturn<SubmodelFormData>, options:
         }
         const edited = session.edits;
         const next: DraftData = {
-          templateName, templateVersion, templateSha256, timestamp: Date.now(),
+          templateName, templateVersion, templateSha256, exportMode, timestamp: Date.now(),
           revision: newInstanceId(), data: valuesOnly(form.getValues()),
         };
         await localforage.setItem(key, next);
@@ -166,7 +170,7 @@ export function useDraftAutoSave(form: UseFormReturn<SubmodelFormData>, options:
       session.busy = false;
       show(session, message);
     }
-  }, [scope, key, form, templateName, templateVersion, templateSha256, onRecover, show]);
+  }, [scope, key, form, templateName, templateVersion, templateSha256, exportMode, onRecover, show]);
 
   useEffect(() => {
     if (!enabled) return;

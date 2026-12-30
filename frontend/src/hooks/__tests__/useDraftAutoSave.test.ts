@@ -26,9 +26,9 @@ function saved() {
   };
 }
 
-async function start() {
+async function start(initialSchema = formSource) {
   const view = renderHook(() => useSubmodelForm({
-    templateName: 'Item', templateVersion: '1.0', initialSchema: formSource,
+    templateName: 'Item', templateVersion: '1.0', initialSchema,
   }));
   await act(async () => {});
   return view;
@@ -56,6 +56,49 @@ afterEach(() => {
 });
 
 describe('Classic recovery', () => {
+  it.each([true, false])('keeps a saved draft in its original export mode (%s)', async sourceInstance => {
+    const source = { ...formSource, kind: 'Template' as const, instanceIdentity: sourceInstance };
+    const first = await start(source);
+    edit(first.result, 'precision');
+    await act(async () => { expect(await first.result.current.saveDraft()).toBe(true); });
+    const copy = structuredClone(storage.get(key));
+    first.unmount();
+
+    const second = await start({ ...source, instanceIdentity: !sourceInstance });
+    expect(second.result.current.draftInfo).toMatchObject({ compatible: false, pending: true });
+    const before = structuredClone(second.result.current.form.getValues());
+    await act(async () => { expect(await second.result.current.recoverDraft()).toBe(false); });
+    expect(second.result.current.form.getValues()).toEqual(before);
+    edit(second.result, 'other');
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(storage.get(key)).toEqual(copy);
+    second.unmount();
+
+    const third = await start(source);
+    expect(third.result.current.draftInfo?.compatible).toBe(true);
+    await act(async () => { expect(await third.result.current.recoverDraft()).toBe(true); });
+    expect(third.result.current.form.getValues('elements.Title.value')).toBe('precision');
+  });
+
+  it.each(['aasId', 'globalAssetId', 'assetKind'])(
+    'keeps a legacy instance draft with %s out of a template form', async field => {
+      const copy = saved();
+      storage.set(key, { ...copy, data: { ...copy.data, metadata: { [field]: 'existing' } } });
+      const { result } = await start({ ...formSource, kind: 'Template', instanceIdentity: false });
+      expect(result.current.draftInfo?.compatible).toBe(false);
+      await act(async () => { expect(await result.current.recoverDraft()).toBe(false); });
+      expect(storage.has(key)).toBe(true);
+    }
+  );
+
+  it('still opens an unmarked draft without instance identifiers in template mode', async () => {
+    storage.set(key, saved());
+    const { result } = await start({ ...formSource, kind: 'Template', instanceIdentity: false });
+    expect(result.current.draftInfo?.compatible).toBe(true);
+    await act(async () => { expect(await result.current.recoverDraft()).toBe(true); });
+    expect(result.current.form.getValues('elements.Title.value')).toBe('stored');
+  });
+
   it('saves the first edit on time, skips clean intervals and restores without deleting the backup', async () => {
     const { result, unmount } = await start();
     edit(result, 'precision');

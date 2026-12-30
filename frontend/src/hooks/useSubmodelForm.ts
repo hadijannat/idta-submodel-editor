@@ -25,6 +25,7 @@ import { alternativeGroups, entered, selection } from '../utils/alternatives';
 import { inheritDraftLists } from '../utils/draftLists';
 import { booleanAnswer } from '../utils/booleanField';
 import { newInstanceId } from '../utils/instance-id';
+import { draftMode } from '../utils/draftMode';
 import { usePackageFiles, type PackageFiles } from './usePackageFiles';
 import { useDraftAutoSave, type DraftInfo } from './useDraftAutoSave';
 import { limitError, requirementError } from '../utils/fieldRequirements';
@@ -449,11 +450,6 @@ function withInstanceIdentity(schema: SubmodelUISchema | null, data: SubmodelFor
   };
 }
 
-/** Only a template served with an explicit mode can retain its original ID by default. */
-function isTemplateExport(schema: SubmodelUISchema | null): boolean {
-  return schema?.kind === 'Template' && schema.instanceIdentity === false;
-}
-
 function restoreForm(schema: SubmodelUISchema | null, data: SubmodelFormData): SubmodelFormData {
   const restored = withInstanceIdentity(schema, data);
   if (!schema) return restored;
@@ -473,7 +469,7 @@ function generateDefaultValues(schema: SubmodelUISchema): SubmodelFormData {
     elements[element.idShort] = generateElementDefaults(element);
   }
 
-  const keepTemplate = isTemplateExport(schema);
+  const keepTemplate = draftMode(schema) === 'template';
   return withInstanceIdentity(schema, {
     elements,
     metadata: {
@@ -686,6 +682,7 @@ export function useSubmodelForm(
     templateName: templateName ?? '',
     templateVersion,
     templateSha256: schema?.templateSha256,
+    exportMode: draftMode(schema),
     enabled: !!templateName && !!schema && !loading && !error,
     onRecover: restoreDraft,
   });
@@ -926,7 +923,7 @@ export function useSubmodelForm(
   return {
     packageFiles,
     schema,
-    templateExport: isTemplateExport(schema),
+    templateExport: draftMode(schema) === 'template',
     form,
     loading,
     error,
