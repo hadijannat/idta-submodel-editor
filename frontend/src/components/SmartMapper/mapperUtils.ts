@@ -112,8 +112,12 @@ export function flattenTargets(
   return targets;
 }
 
+function hasMappedValue(value: unknown): boolean {
+  return value !== null && value !== undefined && value !== '';
+}
+
 /**
- * Deep merge form elements, with patch overriding base
+ * Apply populated cells to the existing form. Lists replace their entire sequence.
  */
 export function mergeElements(
   base: Record<string, unknown>,
@@ -121,6 +125,7 @@ export function mergeElements(
 ): Record<string, unknown> {
   const result: Record<string, unknown> = { ...base };
   Object.entries(patch).forEach(([key, value]) => {
+    if (!hasMappedValue(value)) return;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       const nextBase = (base[key] as Record<string, unknown>) ?? {};
       result[key] = mergeElements(nextBase, value as Record<string, unknown>);
@@ -161,10 +166,11 @@ export function extractPreviewEntries(
       const value = node.value;
       if (record(value)) {
         const text = Object.entries(value)
+          .filter(([, entry]) => hasMappedValue(entry))
           .map(([lang, entry]) => `${lang}: ${entry}`)
           .join(', ');
-        entries.push({ path, value: text, type: 'MLP' });
-      } else if (value !== null && value !== undefined) {
+        if (text) entries.push({ path, value: text, type: 'MLP' });
+      } else if (hasMappedValue(value)) {
         entries.push({ path, value: String(value), type: 'Property' });
       }
       return;

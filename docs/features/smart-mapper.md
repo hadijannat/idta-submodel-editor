@@ -26,6 +26,12 @@ Smart Mapper lets you upload a spreadsheet, map columns to template fields, and 
 5. Preview mapped values
 6. Apply to form or export directly
 
+## Apply a partial row to an existing form
+
+**Apply to form** keeps an existing property, language or range endpoint when its mapped cell is blank and has no default. A supplied zero or false still replaces the old value. To clear an existing value, edit the field in the form. Mapped lists replace the whole list, so check the row order before applying.
+
+A direct spreadsheet export starts from the mapping alone. It does not carry over edits from the open form.
+
 ## Check numeric values before export
 
 Use text cells for identifiers, long integers and precise decimal readings. The mapper can preserve the digits in the uploaded file. It cannot restore digits that the spreadsheet application already rounded. Decimal and thousands separators apply to text cells. Choose different separators and use groups of three digits for thousands. Numeric cells in Excel already have a value and need no separator conversion.

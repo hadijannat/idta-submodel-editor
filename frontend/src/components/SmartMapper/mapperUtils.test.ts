@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UIElementSchema } from '../../types/ui-schema';
-import { extractPreviewEntries, flattenTargets } from './mapperUtils';
+import { extractPreviewEntries, flattenTargets, mergeElements } from './mapperUtils';
 
 function field(
   idShort: string,
@@ -19,6 +19,58 @@ function field(
     ...extra,
   };
 }
+
+describe('Applying mapped cells to an existing form', () => {
+  it('keeps the existing opposite bound when the source supplies only zero', () => {
+    const current = { Limits: { min: -10, max: 35, semanticId: 'urn:limits' } };
+    expect(mergeElements(current, { Limits: { min: null, max: 0 } })).toEqual({
+      Limits: { min: -10, max: 0, semanticId: 'urn:limits' },
+    });
+    expect(mergeElements(current, { Limits: { min: 0, max: '' } })).toEqual({
+      Limits: { min: 0, max: 35, semanticId: 'urn:limits' },
+    });
+    expect(current.Limits).toEqual({ min: -10, max: 35, semanticId: 'urn:limits' });
+  });
+
+  it('leaves blank properties untouched while applying false and exact digit strings', () => {
+    const current = { Label: { value: 'Pump' }, Active: { value: true } };
+    const cells = { Label: { value: null }, Active: { value: false }, Id: { value: '9007199254740993' } };
+    expect(mergeElements(current, cells)).toEqual({
+      Label: { value: 'Pump' },
+      Active: { value: false },
+      Id: { value: '9007199254740993' },
+    });
+    expect(extractPreviewEntries({ elements: cells }).map(entry => entry.value)).toEqual([
+      'false', '9007199254740993',
+    ]);
+  });
+
+  it('shows and updates only the supplied languages in a nested property', () => {
+    const current = { Label: { value: { en: 'Old', de: 'Pumpe' } } };
+    const cells = { Label: { value: { en: 'Pump', de: null } } };
+    const patch = { Device: { elements: cells } };
+    expect(extractPreviewEntries({ elements: patch })).toEqual([
+      { path: 'Device.Label', type: 'MLP', value: 'en: Pump' },
+    ]);
+    expect(mergeElements({ Device: { elements: current } }, patch)).toEqual({
+      Device: { elements: { Label: { value: { en: 'Pump', de: 'Pumpe' } } } },
+    });
+  });
+
+  it('offers no values for empty text, blank language cells or missing bounds', () => {
+    expect(extractPreviewEntries({
+      elements: { Name: { value: '' }, Label: { value: { en: null, de: '' } }, Span: { max: null } },
+    })).toEqual([]);
+  });
+
+  it('still replaces a mapped list as a whole, keeping blank row positions', () => {
+    const cells = { Codes: { items: [{ value: null }, { value: 'Y' }] } };
+    expect(mergeElements({ Codes: { items: [{ value: 'Old' }] } }, cells)).toEqual(cells);
+    expect(extractPreviewEntries({ elements: cells })).toEqual([
+      { path: 'Codes[1]', value: 'Y', type: 'Property' },
+    ]);
+  });
+});
 
 describe('Smart Mapper list fields', () => {
   it('uses the same paths as submitted rows with no template name wrapper', () => {
