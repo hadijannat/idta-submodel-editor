@@ -76,19 +76,35 @@ Use the approved inventory digest in `$BUYER_INVENTORY`. Mount the verified
 transfer read-only in a dedicated location. Protect the trusted checkout,
 signers file and interpreter from other writers.
 
+Set `VERIFIER` to an unused absolute directory path below a private parent.
+Two builds can share a version. If an earlier build is already installed,
+pip can leave its files in place. Keep that environment for rollback.
+
 ```sh
-python3 -m venv "$VERIFIER"
+(
+set -eu
+case "$VERIFIER" in
+  /*) ;;
+  *) echo 'Choose an absolute path for the new environment.' >&2; exit 1 ;;
+esac
+mkdir -m 700 "$VERIFIER"
+python3 -I -m venv "$VERIFIER"
 buyer="$VERIFIER/bin/python"
-"$buyer" deploy/studio/buyer_kit.py verify "$KIT" \
+"$buyer" deploy/studio/buyer_kit.py verify "$KIT" --before-install \
   --inventory-sha256 "$BUYER_INVENTORY" \
   --version "$VERSION" --commit "$COMMIT" --image-platform "$PLATFORM" \
   --signers "$APPROVED_SIGNERS" --identity "$APPROVED_PRINCIPAL"
+)
 ```
 
-Stop on any nonzero exit. The command checks the original signature,
+Stop on any nonzero exit. If setup failed, investigate the failure and
+use a new path when retrying. The command checks the original signature,
 the expected release, the local platform, every transfer file and a
 [pip dry run](https://pip.pypa.io/en/stable/cli/pip_install/). It compares
-every selected name and hash. An extra file, including a hidden one, must
+every selected name and hash. The `--before-install` option requires a virtual
+environment and stops if pip would skip any selected wheel. Look for
+`installationPlan` in the result. Omit the option for a transfer audit that
+ignores installed packages. An extra file, including a hidden one, must
 be investigated before use. This check installs nothing. It does not cover
 the server image or source archive omitted from the kit. Their verification
 belongs to the release lead.
@@ -101,7 +117,8 @@ unnecessary.
 Choose a known delivery and the original request retained independently by
 the buyer. Set `ORIGINAL` to the absolute path of that request JSON. Set
 `DELIVERY` to the corresponding buyer ZIP or bare AASX. Use the same pair
-for the verified installation and rollback. Never substitute a request
+for the verified installation and rollback. Repeat the pre-install check just
+before installing so an intervening install stops the procedure. Never substitute a request
 extracted from the received ZIP. This check compares the delivery to the
 retained request. Run the separate agreed-quantity check when required.
 
@@ -117,7 +134,13 @@ do
     exit 1
   fi
 done
-PIP_CONFIG_FILE=/dev/null "$buyer" -I -m pip --disable-pip-version-check \
+buyer="$VERIFIER/bin/python"
+"$buyer" deploy/studio/buyer_kit.py verify "$KIT" --before-install \
+  --inventory-sha256 "$BUYER_INVENTORY" \
+  --version "$VERSION" --commit "$COMMIT" --image-platform "$PLATFORM" \
+  --signers "$APPROVED_SIGNERS" --identity "$APPROVED_PRINCIPAL"
+PIP_CONFIG_FILE=/dev/null "$buyer" -I -m pip --isolated --require-virtualenv \
+  --disable-pip-version-check \
   --no-input --no-cache-dir install --no-index --only-binary=:all: \
   --require-hashes --find-links "$KIT/wheels" -r "$KIT/install.lock"
 "$buyer" -I -m pip check
