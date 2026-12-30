@@ -6,7 +6,8 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
-from app.dependencies import get_fetcher
+from app.dependencies import get_fetcher, get_pdf_service
+from app.routers import export
 from app.main import app
 from fastapi.testclient import TestClient
 
@@ -48,6 +49,7 @@ def replace_package(source):
 def held(response):
     assert response.status_code == 422
     assert "source package changed" in response.text.lower()
+    assert "Classic-Form-Version" not in response.headers
     assert "content-disposition" not in response.headers
 
 
@@ -55,8 +57,11 @@ def held(response):
 def test_same_version_cannot_replace_the_reviewed_package(reviewed, fmt):
     client, source, form = reviewed
     url = f"/api/export/Drive?version=1.0&format={fmt}"
-    accepted = client.post(url, json=form)
+    accepted = client.post(url, json=form, headers={"Origin": "http://localhost:5173"})
     assert accepted.status_code == 200, accepted.text[:250]
+    assert accepted.headers.get("Classic-Form-Version") == "1"
+    exposed = accepted.headers["Access-Control-Expose-Headers"].lower().split(",")
+    assert "classic-form-version" in {key.strip() for key in exposed}
     assert form["templateSha256"].encode() not in accepted.content
     replace_package(source)
     held(client.post(url, json=form))
@@ -95,6 +100,31 @@ def test_invalid_source_digest_stops_submission(reviewed, bad):
     result = client.post("/api/export/Drive?version=1.0", json={**form, "templateSha256": bad})
     assert result.status_code == 422
     assert "content-disposition" not in result.headers
+
+
+@pytest.mark.parametrize("operation", ["validation", "conformance", "batch", "pdf"])
+def test_each_successful_form_result_confirms_the_same_contract(reviewed, operation, monkeypatch):
+    client, _, form = reviewed
+    request = item(format="aasx-xml", form_data=form)
+    if operation == "validation":
+        result = client.post("/api/editor/validate/Drive?version=1.0", json=form)
+    elif operation == "conformance":
+        result = client.post(
+            "/api/conformance/check/form",
+            json={**request, "template_version": "1.0", "format_name": "aasx-xml"},
+        )
+    elif operation == "batch":
+        result = client.post("/api/export/batch?version=1.0", json=[request])
+    else:
+        class Report:
+            def generate_pdf_from_form(self, template, data, **options):
+                return b"%PDF-checked"
+
+        monkeypatch.setitem(app.dependency_overrides, get_pdf_service, Report)
+        monkeypatch.setattr(export.get_settings(), "pdf_enabled", True)
+        result = client.post("/api/export/Drive?version=1.0&format=pdf", json=form)
+    assert result.status_code == 200, result.text[:250]
+    assert result.headers.get("Classic-Form-Version") == "1"
 
 
 def test_an_existing_client_can_still_send_an_unpinned_form(reviewed):

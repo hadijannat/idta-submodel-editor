@@ -43,7 +43,8 @@ export class ApiError extends Error {
  */
 export async function apiFetch<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  checkResponse?: (response: Response) => void
 ): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
 
@@ -69,6 +70,8 @@ export async function apiFetch<T>(
     );
   }
 
+  checkResponse?.(response);
+
   // Handle empty responses
   const contentType = response.headers.get('content-type');
   if (contentType?.includes('application/json')) {
@@ -76,6 +79,20 @@ export async function apiFetch<T>(
   }
 
   return response as unknown as T;
+}
+
+// A legacy service can return HTTP 200 after ignoring edits it does not
+// understand. Check the service that answered this request, even if an
+// earlier validation went to a compatible service.
+function requireClassicForm(response: Response, assertCurrent?: () => void): void {
+  if (response.headers.get('Classic-Form-Version') === '1') return;
+  void response.body?.cancel().catch(() => undefined);
+  assertCurrent?.();
+  throw new ApiError(
+    'The service could not confirm support for this form. Save the draft, refresh the editor, ' +
+      'and check that the web app and API are on compatible versions.',
+    response.status
+  );
 }
 
 /**
@@ -110,6 +127,7 @@ async function downloadFile(
     throw new ApiError(message || `Download failed: ${response.statusText}`, response.status, details);
   }
 
+  requireClassicForm(response, assertCurrent);
   const blob = await response.blob();
   // The form may change while the body is arriving. Check before creating a URL.
   assertCurrent?.();
@@ -305,7 +323,8 @@ export async function validateFormData(
     {
       method: 'POST',
       body: JSON.stringify(formData),
-    }
+    },
+    requireClassicForm
   );
 }
 
@@ -453,6 +472,7 @@ export async function verifyExport(
     );
   }
 
+  requireClassicForm(response);
   return response.blob();
 }
 
@@ -532,6 +552,7 @@ export async function checkConformanceForTemplate(
     throw new ApiError('Conformance check failed', response.status, details);
   }
 
+  requireClassicForm(response);
   return response.json();
 }
 

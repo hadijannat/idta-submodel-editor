@@ -82,7 +82,7 @@ beforeEach(() => {
         ok: true,
         status: 200,
         statusText: 'OK',
-        headers: new Headers(),
+        headers: new Headers({ 'Classic-Form-Version': '1' }),
         blob: async () => new Blob(['package']),
         json: async () => ({ format: 'aasx-xml', passed: true, errors: [], warnings: [] }),
       } as unknown as Response;

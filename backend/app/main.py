@@ -33,6 +33,7 @@ from app.middleware.correlation import CorrelationIdMiddleware, get_correlation_
 from app.routers import editor, exchange, knowledge, studio, templates, tools
 from app.routers import conformance
 from app.routers import settings as settings_router
+from app.routers.classic_forms import FORM_VERSION_HEADER
 from app.services import settings_service
 from app.services.tools.registry import initialize_registry, shutdown_registry, ToolRegistry
 
@@ -146,7 +147,7 @@ def create_application() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["Content-Disposition", "X-Correlation-ID"],
+        expose_headers=["Content-Disposition", "X-Correlation-ID", FORM_VERSION_HEADER],
     )
 
     # Security headers

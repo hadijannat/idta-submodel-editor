@@ -686,7 +686,10 @@ describe('late Classic downloads', () => {
     const blob = vi.fn(async () => { await wait; return new Blob(['fixture']); });
     const json = vi.fn(async () => { await wait; return { message: 'Previous draft failed' }; });
     vi.stubGlobal('fetch', vi.fn(async () => ({
-      ok, status: ok ? 200 : 422, headers: new Headers({ 'Content-Type': 'application/json' }),
+      ok, status: ok ? 200 : 422, headers: new Headers({
+        'Content-Type': 'application/json',
+        ...(ok ? { 'Classic-Form-Version': '1' } : {}),
+      }),
       blob, json,
     })));
     const create = vi.fn(() => 'blob:example');
