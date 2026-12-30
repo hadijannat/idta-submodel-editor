@@ -173,3 +173,35 @@ def test_nested_lists_and_reversed_columns_use_the_same_source_row():
         assert items[0]["elements"]["Parts"]["items"] == [
             {"elements": {"Name": {"value": "Valve"}, "Count": {"value": 2}}}
         ]
+
+
+def test_grouped_translations_survive_in_either_column_order():
+    columns = [
+        _list_column(0, "Name", kind="MultiLanguageProperty", language="de"),
+        _list_column(1, "Name", kind="MultiLanguageProperty", language="en"),
+    ]
+    for mappings in (columns, list(reversed(columns))):
+        form = {"elements": {}}
+        for row in (1, 2):
+            diagnostics = apply_mapping_into(
+                form, ["Pumpe", "Pump"], mappings, {}, row, preserve_existing=True
+            )
+            assert not diagnostics
+        assert form["elements"]["Name"]["value"] == {"de": "Pumpe", "en": "Pump"}
+
+
+def test_grouped_conflicts_are_limited_to_the_same_language():
+    form = {"elements": {}}
+    implicit = _list_column(0, "Name", kind="MultiLanguageProperty")
+    explicit = _list_column(0, "Name", kind="MultiLanguageProperty", language="en")
+    translated = _list_column(1, "Name", kind="MultiLanguageProperty", language="de")
+    assert not apply_mapping_into(
+        form, ["Pump"], [implicit], {}, 1, preserve_existing=True
+    )
+    diagnostics = apply_mapping_into(
+        form, ["Valve", "Pumpe"], [explicit, translated], {}, 2, preserve_existing=True
+    )
+    assert [(d.code, d.row_index, d.source_column) for d in diagnostics] == [
+        ("group_conflict", 2, "0")
+    ]
+    assert form["elements"]["Name"]["value"] == {"en": "Pump", "de": "Pumpe"}

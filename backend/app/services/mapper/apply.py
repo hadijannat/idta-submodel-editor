@@ -136,9 +136,12 @@ def _path_has_list(path: list[str]) -> bool:
     return any(segment.endswith("[]") for segment in path)
 
 
-def _target_key(path: list[str], mapping: MappingItem) -> str:
-    field = mapping.target.field or "value"
-    return f"{'.'.join(path)}:{field}"
+def _target_key(path: list[str], mapping: MappingItem) -> tuple[str, str, str | None]:
+    target = mapping.target
+    if target.element_type == "MultiLanguageProperty":
+        # Match the language slot written by set_form_value, including its default.
+        return ".".join(path), "value", target.language or "en"
+    return ".".join(path), target.field or "value", None
 
 
 def set_form_value(
