@@ -8,6 +8,15 @@ from graphlib import CycleError, TopologicalSorter
 
 LIST = "SubmodelElementList"
 COLLECTION = "SubmodelElementCollection"
+_PCN_MANUFACTURER = {
+    "type": "ExternalReference",
+    "keys": [
+        {
+            "type": "GlobalReference",
+            "value": "0173-1#02-ABI295#003/0173-1#01-AHE584#003",
+        }
+    ],
+}
 
 
 def same_target(actual: dict | None, expected: dict) -> bool:
@@ -79,6 +88,16 @@ def _classic_repeat(
 def _named_children(plan: dict, rows: list) -> Iterator[tuple[dict, list[int]]]:
     """Bind each member once. The plan determines how a member is identified."""
     exact = {child["element"]["idShort"]: i for i, child in enumerate(plan["children"])}
+    # The 02036 guide shortens two fixed names from the published template.
+    # Bind the original spellings too, preserving the submitted names and indices.
+    parent = plan["element"]
+    if parent.get("idShort") == "Manufacturer" and same_target(
+        parent.get("semanticId"), _PCN_MANUFACTURER
+    ):
+        for suffix in ("0", "1"):
+            name = f"PhysicalAddress{suffix}"
+            if name in exact:
+                exact.setdefault(f"PhysicalAddress__{suffix}__", exact[name])
     matches: list[list[int]] = [[] for _ in plan["children"]]
     repeated = [
         (i, re.compile(re.escape(child["stem"]) + r"[0-9]+"))

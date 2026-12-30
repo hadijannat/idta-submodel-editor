@@ -1,6 +1,11 @@
 import { children, lookup, semantic, textOf } from './model';
 import type { Element, GuideField, Reference } from './types';
 
+const pcnManufacturer: Reference = {
+  type: 'ExternalReference',
+  keys: [{ type: 'GlobalReference', value: '0173-1#02-ABI295#003/0173-1#01-AHE584#003' }],
+};
+
 export type Slot = {
   field: GuideField;
   item?: Element;
@@ -117,6 +122,17 @@ export function bindings(spec: GuideField, item?: Element) {
     rows.forEach((_, i) => indices[0].push(i));
   } else {
     const names = new Map(fields.map(({ element }, i) => [element.idShort, i]));
+    // The 02036 guide shortens two fixed names in the source. Keep imported rows intact.
+    if (
+      spec.element.idShort === 'Manufacturer' &&
+      sameTarget(spec.element.semanticId, pcnManufacturer)
+    ) {
+      for (const suffix of ['0', '1']) {
+        const index = names.get('PhysicalAddress' + suffix);
+        const source = 'PhysicalAddress__' + suffix + '__';
+        if (index !== undefined && !names.has(source)) names.set(source, index);
+      }
+    }
     const repeated = fields.flatMap((f, i) => (f.stem === undefined ? [] : [{ stem: f.stem, i }]));
     const concepts = new Map(
       fields.flatMap((f, i) => (f.matchConcepts ?? []).map((iri) => [iri, i] as const))
