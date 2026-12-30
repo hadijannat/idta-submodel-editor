@@ -270,16 +270,33 @@ class ManagedBrowserFailureTest(unittest.TestCase):
     def failure(self, message):
         with (
             patch("managed_pilot.lab_config", return_value={}),
-            patch("managed_pilot.subprocess.run") as process,
+            patch("rehearse._wait_for_browser_network") as ready,
+            patch("rehearse.subprocess.run") as process,
         ):
             process.return_value.returncode = 1
             process.return_value.stderr = message
             with self.assertRaises(RuntimeError) as failure:
                 pilot.run_browser(None, [])
+            ready.assert_called_once_with()
             process.assert_called_once()
+            self.assertEqual(
+                process.call_args.args[0],
+                ["node", str(pilot.FRONTEND / "scripts/managed-pilot.mjs")],
+            )
             self.assertEqual(process.call_args.kwargs["timeout"], 360)
             self.assertTrue(process.call_args.kwargs["capture_output"])
             return str(failure.exception)
+
+    def test_network_change_during_authorization_fails_without_a_retry(self):
+        message = (
+            "Checking pilot denied sign-in\n"
+            "Sign-in step authorization network-changed\n"
+            "https://example.invalid/callback?code=private\n"
+        )
+        self.assertEqual(
+            self.failure(message),
+            "Checking pilot denied sign-in failed. Sign-in step authorization network-changed.",
+        )
 
     def test_denied_sign_in_before_any_case(self):
         message = (

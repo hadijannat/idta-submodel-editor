@@ -8,14 +8,20 @@ import base64
 import hashlib
 import json
 import re
-import subprocess
 from collections import Counter
 from pathlib import Path
 from zipfile import ZipFile
 
 from database_lab import POSTGRES, DatabaseLab
 from lab import KEYCLOAK, ROLES
-from rehearse import FRONTEND, ROOT, audit, image_id, is_sign_in_step, lab_config
+from rehearse import (
+    FRONTEND,
+    audit,
+    image_id,
+    is_sign_in_step,
+    lab_config,
+    run_chromium,
+)
 
 ACCESS = Path(__file__).resolve().parents[1] / "access.json"
 ACCOUNTS = ("anonymous", "denied", *ROLES, "full")
@@ -229,14 +235,10 @@ def measure(image):
     data = fixtures()
     with DatabaseLab() as site:
         site.start_web(app)
-        run = subprocess.run(
-            ["node", FRONTEND / "scripts/studio-access.mjs"],
-            cwd=ROOT,
-            input=json.dumps({**lab_config(site), **data}) + "\n",
-            text=True,
-            capture_output=True,
+        run = run_chromium(
+            FRONTEND / "scripts/studio-access.mjs",
+            json.dumps({**lab_config(site), **data}) + "\n",
             timeout=240,
-            check=False,
         )
         if run.returncode:
             raise RuntimeError(_browser_failure(run.stderr, data["actions"]))
