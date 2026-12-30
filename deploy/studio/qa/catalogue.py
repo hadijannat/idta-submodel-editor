@@ -14,7 +14,7 @@ from pathlib import Path
 
 from catalogue_buyer import digest, require
 from lab import KEYCLOAK, Lab
-from rehearse import AXE, FRONTEND, ROOT, image_id, lab_config
+from rehearse import AXE, FRONTEND, image_id, lab_config, run_chromium
 
 ASSETS = FRONTEND / "public/studio-assets"
 
@@ -122,13 +122,9 @@ def exercise(image: str, verifier: Path):
             sheets=[sheet for sheet, _ in cases],
             updateSheets=update_sheets(),
         )
-        result = subprocess.run(
-            ["node", str(FRONTEND / "scripts/catalogue-studio-web.mjs")],
-            cwd=ROOT,
-            check=False,
-            input=json.dumps(request),
-            text=True,
-            capture_output=True,
+        result = run_chromium(
+            FRONTEND / "scripts/catalogue-studio-web.mjs",
+            json.dumps(request),
             timeout=240,
         )
         if result.returncode:

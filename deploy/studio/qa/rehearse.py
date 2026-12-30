@@ -198,6 +198,22 @@ def _wait_for_browser_network() -> None:
     print("Address check reached its limit. Running the browser checks.", flush=True)
 
 
+def run_chromium(
+    script: Path, payload: str, *, timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Start a one-shot Studio script after the same check as the interactive lab."""
+    _wait_for_browser_network()
+    return subprocess.run(
+        ["node", str(script)],
+        cwd=ROOT,
+        input=payload,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def browser(
     lab: Lab,
     *,
