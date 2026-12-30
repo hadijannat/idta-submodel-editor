@@ -138,7 +138,7 @@ test.describe('CSV Import', () => {
       const result = await api.applyMapperMappings({
         ...source(dataset),
         output_format: 'form',
-        row_index: 0,
+        row_index: 1,
         recipe: {
           name: 'Nameplate CSV example',
           schema_version: '1.0.0',
