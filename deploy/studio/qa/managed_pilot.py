@@ -14,7 +14,15 @@ from pathlib import Path
 
 from database_lab import POSTGRES, DatabaseLab
 from lab import KEYCLOAK
-from rehearse import AXE, FRONTEND, ROOT, audit, image_id, is_sign_in_step, lab_config
+from rehearse import (
+    AXE,
+    FRONTEND,
+    audit,
+    image_id,
+    is_sign_in_step,
+    lab_config,
+    run_chromium,
+)
 
 
 def digest(data):
@@ -121,13 +129,9 @@ def _browser_failure(errors: str) -> str:
 
 
 def run_browser(lab, inputs):
-    p = subprocess.run(
-        ["node", str(FRONTEND / "scripts/managed-pilot.mjs")],
-        cwd=ROOT,
-        input=json.dumps(dict(lab_config(lab), cases=inputs, axe=str(AXE))) + "\n",
-        text=True,
-        capture_output=True,
-        check=False,
+    p = run_chromium(
+        FRONTEND / "scripts/managed-pilot.mjs",
+        json.dumps(dict(lab_config(lab), cases=inputs, axe=str(AXE))) + "\n",
         timeout=360,
     )
     if p.returncode:

@@ -219,6 +219,36 @@ class BrowserNetworkTests(unittest.TestCase):
             form.assert_called_once()
             process.assert_not_called()
 
+    def test_one_shot_chromium_checks_the_network_once_before_launch(self):
+        events = []
+        script = rehearse.FRONTEND / "scripts/studio-access.mjs"
+        failure = subprocess.CompletedProcess([], 1, "", "private")
+
+        def launch(*args, **kwargs):
+            events.append("launch")
+            return failure
+
+        with (
+            patch.object(
+                rehearse,
+                "_wait_for_browser_network",
+                side_effect=lambda: events.append("network"),
+            ),
+            patch.object(subprocess, "run", side_effect=launch) as process,
+        ):
+            result = rehearse.run_chromium(script, "{}\n", timeout=240)
+        self.assertIs(result, failure)
+        self.assertEqual(events, ["network", "launch"])
+        process.assert_called_once_with(
+            ["node", str(script)],
+            cwd=rehearse.ROOT,
+            input="{}\n",
+            text=True,
+            capture_output=True,
+            timeout=240,
+            check=False,
+        )
+
     def test_guard_applies_before_local_chromium_only(self):
         for engine in ("chromium", "firefox", "webkit"):
             events = []
