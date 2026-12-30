@@ -188,6 +188,19 @@ Send `application/json` to `POST /api/studio/review`. Use the `kind` query param
 
 A buyer request sets the target and format when supplied. Otherwise choose `3.0` or `3.1` (default) and `aasx-json` (default), `aasx-xml`, `json` or `xml`. HTTP success alone does not establish readiness. See [how to read the checks](../features/supplier-studio.md#how-to-read-the-checks).
 
+Keep the original request body with the report in the trial's restricted
+record. A single-product report with `ready: false` includes
+`reviewInputSha256`, the SHA-256 digest of the submitted HTTP body, including
+whitespace. This identifies the exact attempted review. A malformed request
+can fail before a review report exists.
+
+To reproduce a delivery, preserve the order of keys in the reviewed model.
+Sorting a JSON object can leave the values unchanged while changing the bytes
+of the JSON inside the AASX. For a ready report, retain the exact delivered
+file and verify its `sha256`. Compare the buyer request separately with
+`buyerSha256` when present. Keep the original result and record a new review
+if the file changes.
+
 #### Evaluate a v2 request
 
 A product review applies the package terms and field rules alongside the usual model, template, identity, attachment, round-trip and independent reader checks. Every selected guide needs a matching submodel. Studio resolves fields in their declared groups and checks the value type and semantic target before comparing values. For a populated group with a field plan, at least one declared member must have content. A manufacturing variable in 02066 needs its `currentValue`. A fixed key, a comment or an unrelated custom field cannot supply that measurement.
@@ -248,6 +261,115 @@ Security note: these endpoints should be treated as operational surfaces, not pu
 | `POST /api/editor/templates/local` | Upload local template |
 | `DELETE /api/editor/templates/local/{template_name}` | Delete local template |
 
+### Submit the reviewed revision
+
+Classic returns the SHA-256 digest of the actual AASX as
+`templateSha256` in the schema. Pass the same lowercase 64-character
+digest alongside `elements` and `metadata` in the form. It binds the
+submission to the reviewed bytes even when another AASX uses the same
+version label. A mismatch returns HTTP 422. Save the draft separately,
+reload the intended release and review the differences before trying again.
+An older client may omit the field. Its request has no general revision
+check. Specific decisions and file inspections still require their own
+source digest.
+
+Editing a field or adding, removing or replacing an attachment invalidates
+earlier validation. Classic only displays
+the result for the most recent request on the current draft. A validation
+service error leaves the fields available for correction. Save the draft
+and retry after checking the cause. The editor also checks the draft after
+the response body arrives. If the draft changed during download, review
+the current values and export again.
+
+### Operation declarations
+
+Classic shows the input, output and combined input/output variables of
+an `Operation`. Keep these declarations out of edits. Submitting
+`inputVariables`, `outputVariables`, `inoutputVariables` or
+`inOutputVariables`, even as empty arrays, fails form validation. Export
+preserves the original variables. Saving a form never invokes an operation.
+
+### Compatibility during an upgrade
+
+A successful Classic JSON form request carries `Classic-Form-Version: 1`.
+This covers form validation, conformance checks on a form, single and
+batch exports, and hydration. This number identifies how a service reads
+form edits, independently of the AAS version. A compatible response
+does not certify field values or receiver acceptance.
+
+Check the header on each successful response before consuming its body.
+A load balancer can direct validation and export to different servers.
+Keep the header intact through proxies and expose it to allowed browser
+origins. Never add it at a proxy to a response from an earlier
+service. If the header is missing or unknown, keep the edited form, check
+the deployed versions and retry. For unsuccessful requests, use the HTTP
+status and validation details, which do not require this header.
+
+### Migrate earlier forms
+
+Omitting an optional list can retain rows from the template. Validation
+checks the required fields of those rows as they will appear after export.
+To clear an optional list, send `{"items": []}`. Keep the selected source
+row when editing or reordering. Classic honours explicit removals and
+reports missing data without inventing supplier values.
+
+In a repeated field, the main entry counts as the first occurrence.
+For `[2..*]`, send that entry plus at least one entry in `occurrences`.
+For a list, check both its own cardinality and its item template. A
+populated orientation list with `[3]` on its item needs three `items`.
+A shorter non-empty array produces `min_items`. Four rows produce
+`max_items`.
+
+An explicit empty array and an omitted field have different effects. A
+new instance omits a cleared `[0..1]` list when its single row prototype
+explicitly requires one or more members. For example, an empty orientation
+cannot represent three vectors. A reference to the removed list or its
+children, or a change to its semantic identifiers, requires review.
+If the prototype permits zero rows or declares no minimum, the empty
+container stays. Editing a template or an existing instance also keeps
+the container. Omit the field from the request to retain its source rows.
+
+Omit a field's `semanticId` to preserve the existing reference. When
+`supplementalSemanticIds` is populated, clearing the primary ID with
+`null`, an empty string or whitespace produces `required_semantic_id` at
+the field's `semanticId` path. See
+[AASd-118](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/common.html).
+
+An eligible coded string property exposes `valueIdPairs`, a list of
+`{value, valueId}` entries from its embedded dictionary. These options
+require a one-to-one mapping and an existing identifier in that list.
+For a change such as `PcnType` in `02036@1.0.1`, send the new text in
+`value` and its matching `valueId` together. The server checks the
+dictionary in the source package. Matching is exact and case sensitive.
+An omitted ID retains the original reference. An explicit `null` or
+empty ID removes it. A conflicting pair produces `value_id_mismatch`
+at the property's `valueId` path. A replacement uses the global reference
+from the dictionary. An unchanged pair keeps its original reference type.
+Where one source label has two conflicting identifiers, the field
+includes `sourceValueIdConflict: true`. Classic flags an attempt to reuse
+the disputed ID with a different value as `disputed_value_id`, including
+when the request omits the ID on a copied row. To keep an edited label,
+send `valueId: null` for an explicit removal or supply a different ID
+verified by the publisher. A different ID is an operator assertion. The
+service cannot verify its meaning from the disputed list.
+
+This check covers the available dictionary evidence for
+[AASd-007](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html).
+Other source warnings can still require publisher review.
+
+A semantic ID change on one field preserves its position among the siblings.
+Send updates to relationship annotations in their original order. Keep
+earlier entries with their unchanged values when editing a later position.
+Reordering the annotations would direct an answer to another field.
+More entries than the source contains produce a `max_items` error on
+the relationship's `annotations` field.
+
+Read the schema warnings before export. Where a submodel element description
+has multiple notes for the same language, Classic keeps the text on separate
+lines in source order. The combined entry must fit the 1,023-character limit.
+Ambiguous case variants and oversized groups hold the export. This rule
+does not merge property values or concept definitions.
+
 ## Export
 
 | Endpoint | Description |
@@ -283,6 +405,15 @@ An external file URL remains a reference. This process never fetches its content
 Use the same value as `format_name` in `POST /api/conformance/check/form`.
 This endpoint rebuilds the model. Check the returned `passed` flag even on
 HTTP 200. The upload endpoint `/check` uses the AAS 3.0 engine.
+
+Classic shows the original diagnostics from `aas-test-engines` 1.0.3.
+If that tool cannot read the 3.1 namespace, confirm the receiver's AAS
+version and use the matching reader. For a missing content type or
+relationship endpoint, verify the intended file or the two targets.
+For an invalid identifier or an incompatible contact field, consult the
+publisher before editing names, translations or codes. Guidance leaves
+the reported result unchanged.
+
 Preserve the downloaded bytes for a separate buyer comparison of the agreed
 business values and the records returned by a receiving system.
 
@@ -313,19 +444,34 @@ you are authorised to send. Correct a conflicting type or unsupported path in
 the form or the source. Use **Verify** after edits.
 
 A Module Type Package and a Process Equipment Assembly template can share a
-missing `MTPFile`. If Classic offers **Shared MTP file**, first set the primary
-file to a plain HTTPS address ending in `.mtp` and keep `application/mtp`.
-Confirm with **Use this link in both submodels** only after reviewing the
-assembly ID and the intended public location. The export contains the URL.
-Classic does not fetch it or include its bytes. Obtain a corrected source for
-self-contained delivery. Check the remaining references separately.
+missing `MTPFile`. If Classic offers **Shared MTP file**, review the assembly ID and
+confirm that both fields should use the same content. Check the other references
+separately. There are two delivery options.
 
-The equivalent API decision is `metadata.sharedMtpLink`. Send exactly
-`templateSha256` from the schema, `companionId` from `sharedMtpFile` and
-`href` matching the edited `elements.MTPFile.value`. Use a simple DNS hostname
-and path without credentials, parameters or fragments. The service rechecks
-the original pair and the submitted change. Remove a stale decision before
-reviewing again. Omitting it leaves the assembly reference unchanged.
+- **Embedded package**. Choose **Use an embedded MTP for both submodels**,
+  then **Check current references** and select the approved `.mtp`. Classic
+  accepts one root `Manifest.aml` or `manifest.aml` in a single-file ZIP
+  using stored or deflated data. The ZIP and expanded manifest must each
+  fit the 8 MiB limit. Use an ordinary single-volume archive without extra
+  fields, comments, data descriptors or extra entries. The service checks
+  the container and the AutomationML document and retains the original
+  package bytes. Device behaviour needs a separate review. For a different
+  MTP layout, obtain an approved complete AASX from the publisher.
+- **Link by agreement**. If the receiver accepts a link in place of the
+  embedded file, enter a plain HTTPS address ending in `.mtp` in `MTPFile`.
+  Keep `application/mtp` and choose **Use this link in both submodels**.
+  The service includes the address in the model without requesting its
+  contents. A linked file does not fulfil an embedded delivery requirement.
+
+Both options use `metadata.sharedMtpLink`. Send exactly `templateSha256`
+from the schema, `companionId` from `sharedMtpFile` and `href` matching
+`elements.MTPFile.value`. For embedded delivery use
+`/aasx/mtp/package.mtp` in both places and submit an attachment under that
+path with type `application/mtp` for AASX. Standalone JSON only carries
+the reference. For a link, use a simple DNS hostname and path without
+credentials, parameters or fragments. The service rechecks the original
+pair and the submitted change. Remove a stale decision before reviewing
+again. Omitting it leaves the assembly reference unchanged.
 
 Drafts and revisions retain paths only. Reselect files after a reload, reset,
 revision switch or recovery. Classic reads the selected bytes for AASX verification
@@ -344,7 +490,8 @@ four fields for each selected part.
 | `dataBase64` | Standard padded base64 without a data URL prefix or whitespace. |
 
 Classic accepts new PNG, JPEG, PDF, UTF-8 TXT, CSV, JSON, XML and AutomationML
-files. The XML checks reject document type declarations. Format checks do not
+files. The reviewed MTP part above is the only supported new archive
+attachment. The XML checks reject document type declarations. Format checks do not
 establish the safety or business meaning of a document. Apply the site's file
 review and scanning policy before sharing or opening it. Each selected file is
 non-empty and at most 8 MiB. The total is at most 20 MiB and 256 files per
@@ -362,11 +509,19 @@ JSON file may still reference another file that must be supplied separately.
 ### Review conflicting concept definitions
 
 When different concept descriptions use the same ID, the initial form has
-no preferred definition for that ID. In **Configure Instance**, compare the
+no preferred definition for that ID. On the configuration step, compare the
 differing attributes or open a full definition. Choose the definition agreed
 with the buyer for every affected ID. Server validation and export use those
 exact choices. Stop if none of the definitions fits the buyer's request.
 Clear the choices and review again after changing the template.
+
+For a complete read, a conflict group can include `valueListUses`. Each
+match names the parent `conceptId` and its `definitionSha256`. Both
+`specification` within the parent and `positions` within its value list
+start at 1. Only a single matching global key in an external reference
+without a referred semantic ID is listed. Inspect the package for other
+kinds of reference. These positions provide context for the reviewer.
+Omit them from selections and receipts.
 
 For API clients, the schema's `conceptChoices` holds an array of groups.
 Map each group's `key` to an option's `sha256` in
@@ -559,9 +714,20 @@ submodel **instance** of the template:
   your own `metadata.submodelId` when the identifier has to be stable.
 - `administration.templateId` names the template, unless the request sets it.
 
-Set `EXPORT_SUBMODEL_KIND=template` to get the previous behaviour: the
-template itself, with `kind`, qualifiers and identifier unchanged and the
-values filled in.
+With `EXPORT_SUBMODEL_KIND=template`, a template retains its kind,
+qualifiers and identifier unless you request a rename. For a schema
+with `kind` set to `Template` and `instanceIdentity` explicitly false,
+the browser proposes the source submodel ID and keeps the original
+`administration.templateId` if present. A template without a parent
+starts with this field blank. Review identifiers saved by earlier clients
+before exporting. An explicit `metadata.submodelId` can name a copy.
+Use the instance configuration for shell and asset ID assignments.
+
+A new identifier needs 1 to 2,048 printable characters without outer
+spaces. Classic rejects an ambiguous rename if another object already
+uses that ID with leading or trailing spaces. It preserves the exact
+spelling of retained source IDs. An empty submodel field in the older
+submodel-only form leaves the source ID in place before mode conversion.
 
 Only the edited submodel is converted to an instance. Both JSON and AASX
 include the full set of loaded submodels and concept descriptions. AASX

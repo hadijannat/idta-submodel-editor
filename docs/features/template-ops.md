@@ -16,7 +16,192 @@ before switching.
 
 ![Handover Documentation 2.0.3 stays selected when the catalogue only lists 2.0.4.](template-version.png)
 
+## Resolve a source-dependent Classic export
+
+Match the exact version and source digest before reusing a decision.
+The [Classic export matrix](../reference/conformance.md) tests required and
+expanded forms against the [pinned IDTA catalogue](https://github.com/admin-shell-io/submodel-templates/tree/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd).
+A different repository or patch can have different files, IDs and rules.
+
+### Check the referenced files
+
+Choose **Check current references** after editing. A reference can belong to
+a different submodel or to a thumbnail. Ask for the authorised content and
+confirm whether the buyer requires a self-contained package. Follow the
+[attachment review](../reference/api-endpoints.md#attach-files-in-classic)
+before replacing any path or changing its declared file type.
+
+| Release | What needs a decision |
+| --- | --- |
+| `02001@1.0.3` | The module requires an embedded MTP. Check whether the assembly uses the same package. Obtain the approved `.mtp` and the seven documentation files. A linked alternative needs a separate agreement. |
+| `02005@1.1.2` | Review all seven simulation references. Recheck the attachment list after replacing the model, parameters or supporting files. |
+| `02009@1.0.2` | Obtain the intended version of `Opc.Ua.Di.NodeSet2.xml` from the supplier. Check that the NodeSet matches the product. |
+| `02012@1.0.2` | The drawing has an SVG path and a PDF declaration. Confirm the intended format and the companion XML. Renaming a file does not convert it. |
+| `02027@1.0.2` | Request the missing PAC4200 JPEG. A result for `02027@2.0.1` does not apply to this earlier release. |
+| `02029-1@1.0.2` | The package declares PNG for an existing JPEG thumbnail. Review the image and confirm a type correction only if the stored bytes are the intended image. |
+| `02035-4@1.0.2` | Obtain the intended Technical Data cover PNG or a corrected source package. |
+
+Studio checks the whole package before a buyer handoff. Its current limit is
+128 supplementary parts. In the full synthetic case for `02062@1.0`,
+Classic included 250 files and Studio stopped both AASX formats. The
+required-only sample carried no files. Count the parts in your own package
+and agree the delivery scope with the buyer before exporting. Keep every
+required file and its reference together.
+
+### Review a simulation handoff
+
+For `02005@1.1.2`, keep the provider’s exact model file or an agreed link
+to it. The example uses a CSV path and `text/plain` for `QualityMetricFile`.
+The field notes and the [quality table](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Provision%20of%20Simulation%20Models/1/1/IDTA%2002005_Template_ProvisionOfSimulationModel.pdf#page=29)
+describe an AutomationML evaluation. Ask the provider for the correct
+document and media type. Changing the extension cannot convert the data.
+
+The `InitStateMethod` example combines two suggestions.
+[Table 26](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Provision%20of%20Simulation%20Models/1/1/IDTA%2002005_Template_ProvisionOfSimulationModel.pdf#page=32)
+distinguishes a model with no states from a model initialized through a user
+interface. Enter the actual method. Check whether each initialization,
+parameter and documentation file is needed before clearing its path.
+The editor keeps the source suggestion and reports both discrepancies
+when it finds them in a version 1.1 template.
+
+### Review a saved example
+
+The example can contain data even when a saved form omits a field.
+Reopen retained list items before exporting. In `02036@1.0.1`, for example,
+the recommended item may retain four technical data sections and a
+conformity declaration. Complete the required value in each retained section.
+In `02048@1.0.1`, each retained pre-alert needs a duration. Remove a row only
+when it is unnecessary and the list allows removal.
+
+In Handover Documentation (`02004@2.0.4`), a list of document references
+can be optional even though a present list needs at least one entry.
+See [Table 14](https://industrialdigitaltwin.org/en/wp-content/uploads/sites/2/2025/07/IDTA-02004-2-0_Submodel_Handover-Documentation.pdf#page=16).
+If you clear the last row, a new instance leaves out the list. Check for
+links to the list or its entries first. If you skip the field, its
+example rows can remain. Review the saved language and its identifier
+separately before delivery.
+
+In `02020@1.0.3`, check each composition separately. Add a second
+`CapabilityComposedOf` link if an older draft has only one. Supply both
+ends of every link and confirm that each target is the intended capability.
+In `02026@1.0.3`, check the coordinate system both on the geometry and in
+its bounding box. A populated orientation list needs three vectors. Verify
+the direction and order with the model supplier. The editor cannot infer
+them from one example row.
+
+If the steel specification in `02032@1.0.1` is used, choose one product
+shape. Clear other shapes before exporting. An instance includes the chosen
+shape. An unfilled alternative with an edited reference or an incoming model
+link requires review before it can be dropped.
+
+### Resolve the meaning of a shared identifier
+
+One selected definition will apply to all uses of its ID. Compare the field
+paths in the form and check the full source for additional uses. When the
+same option occurs more than once in an IEC value list, the form can offer
+one menu item. Check each source entry shown under the definition. Count
+entries from 1. Compare the parent definition's SHA-256 if two value lists
+have the same concept ID. Ask the publisher for separate identifiers if
+different fields need different meanings.
+Keep the [review receipt](../reference/api-endpoints.md#review-conflicting-concept-definitions)
+with the source and delivery. Keep the buyer's approval separately.
+
+| Release | What to compare |
+| --- | --- |
+| `02048@1.0.1` | The remaining-life condition and the definition named `ConditionName` share an ID. Check the distinct semantic ID on the child property. |
+| `02049@1.0.2` | Entries 14 and 18 of 21 in `GPS_Type` use the same ID for `Concentricity`. The German text differs between the two available definitions. Confirm which meaning fits both entries. |
+| `02050@1.0.1` | Ten disputed IDs affect 21 fields. Compare the allowed codes, data types and requirements at order, line item and partial delivery level. Account for 19 identical repeats separately. |
+| `02060@1.0.2` | Check the hyperparameter collection and its example property. Review the additional ID shared by a concept and the source submodel. One other concept ID ends in a space. Keep the published spelling and choose a distinct ID for a copy. |
+
+### Ask for a corrected source
+
+For `02026@1.0.3` and `02045@1.0.2`, the single-letter coordinate names
+occur both on properties and in concept descriptions. AAS 3.1 applies
+[AASd-002](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/common.html).
+Agree on the target version with the receiver. For 3.1, request names and
+references that meet the rule and test the receiving application. The 3D model
+in `02026` also needs its cover PNG.
+
+For `02035-5@1.0.2`, confirm the state-of-charge unit or unit ID and the
+empty symbol with the publisher. For `02035-6@1.0.2`, request a nonempty
+preferred name and a resolution for the shared shell and concept ID.
+Also review each battery material and hazardous substance location.
+Where a choice applies, use either a component name or a component ID.
+The example can contain both. Choose the correct one for the product.
+Do not infer missing data from a previous version.
+
+In the older drive template `02021@1.0`, four measures lack both a unit
+and a unit ID. Review `MassInertiaRatio`, `OperatingDaysPerYear`,
+`FrictionCoefficient` and `Efficiency` with the publisher. A symbol alone
+does not satisfy [AASc-3a-009](https://industrialdigitaltwin.io/aas-specifications/IDTA-01003-a/v3.1.1/changelog.html).
+If a later release is acceptable, check each definition and type before
+migrating. Do not copy a unit across releases based on an identifier alone.
+
+After a replacement, reopen the exact source, review the saved choices and
+[check the requested format](../reference/api-endpoints.md#choose-the-encoding-inside-aasx).
+Verify the downloaded bytes with the intended receiver. A local comparison
+alone cannot confirm that the buyer accepts the result.
+
+### Inspect a Time Series operation
+
+The optional Time Series Data 1.1.3 packages with operations declare eight
+variables across `DeriveSegment`, `ReadSegments` and `ReadRecords`. Open the
+operation and check the variable names, directions and declared types.
+Classic preserves the source declarations. It cannot run an operation or
+edit its variables. An expanded example still reports this limitation.
+
+### Review source references
+
+A model can reopen while a reference still points to the wrong type or uses
+a different spelling. Review these source warnings separately from format
+validation. They leave the source keys and values unchanged.
+
+- In `02036@1.0.1`, two value IDs name a Submodel where the local objects
+  with those IDs are ConceptDescriptions. Confirm the intended key types.
+  The same check applies to a submodel's semantic ID in `02006@4.0`.
+- Check each affected relationship against its own collection. In
+  `02075@1.0.2`, three final keys start with lowercase letters while the
+  property names start with uppercase letters. Confirm each target with
+  the publisher. Keep the parent path and zero-based list index intact.
+- In `02004@2.0.4` and `02035-2@1.0.2`, the property example and the
+  embedded dictionary both say `en` but use different value identifiers.
+  Check the note below the property and ask for an authoritative pair.
+  This check compares only identical text with an unambiguous single-key
+  reference. It makes no assumptions about external dictionaries.
+
+See the [AAS reference model](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/referencing.html)
+for key types. The editor does not fetch remote targets to perform these checks.
+
+### Change a code and its value ID together
+
+In `02036@1.0.1`, changing the notification type from `PCN` to `PDN`
+leaves the previous value ID in the draft until you decide what to do.
+Choose **Use template value ID** to attach the dictionary entry for
+`PDN`. Check the milestone classification independently. If your trading
+partner allows a value without an ID, choose **Remove value ID**. Save
+the draft, reopen it and validate before export.
+
+The editor offers a replacement only for an exact match in a single,
+unambiguous source list. It keeps existing identifiers on unchanged
+fields, including the references that need publisher review. When the
+concept has changed or the displayed value is absent from the list,
+confirm the correct meaning with the publisher.
+
+In the handover documentation templates `02004@2.0.4` and
+`02035-2@1.0.2`, the property and its embedded list give two different
+identifiers for `en`. The original pair stays available for inspection.
+If you change the language, remove the old value ID when the receiving
+profile permits that. Returning to the original text lets you choose
+**Restore source value ID**. The editor cannot determine a replacement
+from the conflicting list. Confirm the intended code with the publisher
+before delivery.
+
 ## Identify the product instance
+
+Record the catalogue status, template name, version and package SHA-256
+together. For example, the published IEC 81346 extension and the deprecated
+base template both have a release labelled `02011@1.0`. Use the source
+folder and the checksum to distinguish those two packages.
 
 For a package with several submodels, check the name shown in the form before
 editing. The classic editor uses the first shell's links to choose a submodel.
@@ -32,11 +217,32 @@ resources, so keep any custom report layout self-contained.
 It includes asset details from the first shell that links to that model.
 When no shell links to it, those details are omitted.
 
-For a JSON or AASX instance export, use a unique submodel ID for your product.
-If you keep the template ID, the exporter generates a new instance ID and
-updates the shell links and local references to the edited submodel. If
-another object already owns the requested ID, choose a different one and
-export again. Repair a missing or malformed shell link in the source package.
+If the server is set to export templates, **Configure Template** opens with
+the original submodel ID. A template with no parent starts with an empty
+template ID. For an approved copy, supply a new unique submodel ID and
+review its shell links. Reopening a draft retains your saved identifiers.
+Check them before exporting. A full reset restores the source defaults.
+
+New browser saves and migration copies record the export mode when the
+server declares it. If the server switches modes, reopen the saved copy
+in its original mode. You can still download the saved form values for
+review. A legacy draft with shell or asset fields needs instance mode.
+Keep the original file and its attachments with the draft.
+Changing the ID leaves any disagreement about the meaning unresolved.
+On a revision switch, only a verified file selection transfers. Check the
+paths and the content after each switch. Reopening the same template
+again can require selecting the files again.
+
+For a JSON or AASX instance export, **Configure Instance** proposes
+different IDs for the shell, asset and submodel. Use distinct IDs from
+your own namespace. Reusing the template's submodel ID with explicit
+shell or asset fields blocks export. Review any specific asset IDs that
+the product will inherit.
+
+Older API clients can omit all shell and asset fields. On that path,
+the exporter assigns a new ID if the submodel still has its original ID.
+The shell links and local model references follow the edited submodel.
+Repair ambiguous or malformed ownership links before exporting.
 
 **Review the whole package before sharing.** The form shows one submodel.
 Both JSON and AASX include the other loaded submodels and concept
@@ -44,9 +250,25 @@ descriptions, even those outside the shell links. The AASX can also contain
 their referenced files. Use the original package to check any read warnings,
 including shortened names. Run conformance checks for the buyer's AAS version.
 
-When deploying this change, update the web app before or alongside the API.
-An older open tab can miss the package notices. Save a copy of any edits,
-refresh the tab, and reopen the source package before exporting.
+### Upgrade a running editor
+
+1. Ask authors to save their drafts and retain the original source and
+   attachment files. Finish outstanding downloads and close old tabs.
+2. Update the API and web app together. Keep the two versions paired on
+   every server during deployment and rollback. An earlier API can return
+   a successful download while silently keeping the original event settings.
+3. Refresh the browser and reopen the intended source release. Check the
+   saved values before you export. If the editor cannot confirm that the
+   service understands the form, keep the draft. Check the web app, API
+   and proxy configuration before retrying.
+4. Review earlier submissions that now return HTTP 422. Supply missing
+   answers for retained rows or intentionally clear optional rows. Review
+   repeated links, orientation vectors, coded values and competing shapes
+   with the author. Work from a copy and keep the original answers.
+
+A refresh cannot repair earlier downloads. Compare the direction, state,
+topic and intervals of notification events to the saved answers. Also check
+the selected steel shape and any long descriptions before delivery.
 
 ## Overview
 

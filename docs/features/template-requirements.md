@@ -6,11 +6,14 @@ that IDTA publishes for every template release:
 | Source | What the editor takes from it |
 |---|---|
 | **AASX package** | Structure of the submodel, value types, qualifiers, ConceptDescriptions |
-| **JSON serialization** | Same content as the package; offered for download next to it |
+| **JSON serialization** | Companion download that can differ in structure or example values from the package |
 | **Specification PDF** | Notes, constraints written in prose, example values and the page where each element is specified |
 
-The package is the source of truth for structure and for everything that is
-enforced. The PDF adds guidance for the person filling in the form.
+The editor derives the form structure from the selected AASX. It also checks
+the requested output profile and the supplied data. The PDF provides
+guidance for the person filling in the form. Match the filename and digest
+before reusing a review. For example, companion files in the same release
+can differ in operation variables or omit example values.
 
 ## Which release is used
 
@@ -24,6 +27,10 @@ repository layout once and resolves, for every template:
   samples and over the variant for AAS metamodel V3.1,
 - the JSON and the specification PDF that belong to it. Patch releases often
   ship no PDF; the PDF of the same `major.minor` line is used then.
+
+Keep the template number and release together when selecting a source.
+For example, the pinned catalogue publishes both `02006@3.0.3` and
+`02006@4.0`. Selecting by number alone does not distinguish the two lines.
 
 Multi-part templates such as *Digital Battery Passport* are listed with one
 entry per part. Their names join template and part with `~`, for example
@@ -45,18 +52,47 @@ Types are matched by family.
 
 | Qualifier | Effect in the form | Validation |
 |---|---|---|
-| `SMT/Cardinality`, `Cardinality`, `Multiplicity` | Required marker, optional hint | Error when a required value is missing |
+| `SMT/Cardinality`, `Cardinality`, `Multiplicity` | Required marker, list and repetition counts | Error for a missing value or a count outside its bounds |
 | `SMT/AllowedValue` (enumeration such as `pass;fail`) | Dropdown | Error when the value is not listed |
 | `SMT/AllowedValue` (regular expression) | Pattern shown as constraint | Error when the value does not match |
 | `SMT/AllowedRange` | `min`/`max` on the input | Error when out of range. An integer or an `xs:decimal` value is compared with the limits digit for digit, any other value as a double. See [Exact numbers](#exact-numbers) |
 | `SMT/RequiredLang` | Required languages listed first | Error when a required translation is missing |
-| `SMT/EitherOr` | Constraint shown on each alternative | Error when none of the alternatives is provided |
+| `SMT/EitherOr` | Group of alternatives with active entries marked | Provide exactly one alternative within each submitted group of siblings |
 | `SMT/ExampleValue`, `ExampleValue` | Placeholder and example line | Warning while the example is still in the field |
 | `SMT/DefaultValue`, `SMT/InitialValue` | Shown as constraint | — |
 | `SMT/AccessMode` (read only) | Read-only input | — |
 | `FormChoices`, `enumeration` | Suggestions (free text stays possible) | Warning when the value is not listed |
 | `FormInfo`, `Note`, `Comment`, `Constraint` | Shown as notes | — |
 | `unit` | Unit next to the label | — |
+
+Two published spellings also occur outside the four common values in
+[the writing guide, table 9](https://industrialdigitaltwin.org/wp-content/uploads/2025/06/IDTA_How-to-write-a-SMT-v1.1.pdf#page=38).
+Classic normalizes the form bounds and keeps the qualifiers in the output.
+
+- [Capability Description, page 28](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Capability%20Description/1/0/3/IDTA%2002020_Submodel_Capability_Description.pdf#page=28)
+  uses `TwoToMany` for `CapabilityComposedOf`. Each populated composition
+  needs at least two links, each with a first and second endpoint.
+- Provision of 3D Models uses `Three` on the item in an optional orientation
+  list in [table 83](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Provision%20of%203D%20Models/1/0/IDTA_02026-1-0_Submodel_ProvisionOf3DModels.pdf#page=86)
+  and [table 96](https://github.com/admin-shell-io/submodel-templates/blob/e629f8ecfa05253b0e3b3e9aa1e2307404855bdd/published/Provision%20of%203D%20Models/1/0/IDTA_02026-1-0_Submodel_ProvisionOf3DModels.pdf#page=98).
+  Supply three rows of X, Y and Z values or explicitly clear the optional
+  list. A count check alone cannot establish that the vectors describe
+  the correct coordinate system.
+
+For an optional list with one prototype, distinguish the container's
+cardinality from the minimum row count. When the prototype explicitly
+requires rows, clearing the list removes the container from a new
+instance. A zero minimum or a missing declaration keeps an empty list.
+An omitted field retains its existing values. Check links to the list
+and to its members before clearing it.
+
+The [IDTA guide to writing templates, page 39](https://industrialdigitaltwin.org/wp-content/uploads/2025/06/IDTA_How-to-write-a-SMT-v1.1.pdf#page=39)
+defines the choice within a group of siblings. A lone qualifier has no
+competing sibling. Check each list row separately. Zero and false are
+answers. Empty controls in other alternatives do not require child values.
+When creating an instance, Classic removes unused placeholders only after
+checking edits and incoming model references. Rewriting the template keeps
+its alternatives.
 
 ### ConceptDescriptions (IEC 61360)
 

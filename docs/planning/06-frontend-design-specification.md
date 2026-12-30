@@ -153,7 +153,7 @@ needs the test of requirement VAL-2.
 | Qualifier | Interface behaviour |
 |---|---|
 | `SMT/Cardinality` (One, ZeroToOne, ZeroToMany, OneToMany) | Required marker, "add another", minimum count on lists |
-| `SMT/EitherOr` | The alternatives are shown as one group with the rule stated; filling one satisfies the group |
+| `SMT/EitherOr` | Show active alternatives together. Each submitted group requires exactly one choice. Flag conflicts without clearing user input. |
 | `SMT/AllowedValue` | Select for an enumeration; pattern check with the pattern shown for a regular expression |
 | `SMT/AllowedRange` | Minimum and maximum on the input, stated in the hint |
 | `SMT/AllowedIdShort` | Constrains the idShort editor of a free element |
