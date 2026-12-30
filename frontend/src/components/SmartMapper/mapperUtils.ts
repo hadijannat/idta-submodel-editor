@@ -150,6 +150,13 @@ export function extractPreviewEntries(
       node.items.forEach((item, index) => visit(item, `${path}[${index}]`));
       return;
     }
+    // Ranges store their endpoints separately. Preserve zero and exact decimal text.
+    for (const bound of ['min', 'max']) {
+      const endpoint = node[bound];
+      if (typeof endpoint === 'number' || (typeof endpoint === 'string' && endpoint !== '')) {
+        entries.push({ path: `${path}.${bound}`, value: String(endpoint), type: 'Range' });
+      }
+    }
     if ('value' in node) {
       const value = node.value;
       if (record(value)) {

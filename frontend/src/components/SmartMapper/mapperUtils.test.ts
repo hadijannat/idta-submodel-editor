@@ -64,6 +64,42 @@ describe('Smart Mapper list fields', () => {
     ]);
   });
 
+  it('previews both range endpoints when they are the only mapped values', () => {
+    const interval = { min: 0, max: '0.123456789012345678901' };
+    expect(extractPreviewEntries({ elements: { Interval: interval } })).toEqual([
+      { path: 'Interval.min', value: '0', type: 'Range' },
+      { path: 'Interval.max', value: '0.123456789012345678901', type: 'Range' },
+    ]);
+  });
+
+  it('keeps one-sided ranges and the positions of nested items next to properties', () => {
+    const entries = extractPreviewEntries({
+      elements: {
+        Label: { value: 'A' },
+        Samples: {
+          items: [
+            { elements: { Limits: { min: null, max: '' } } },
+            { elements: { Limits: { min: -4.25 } } },
+            { elements: { Limits: { max: 0 } } },
+          ],
+        },
+      },
+    });
+    expect(entries).toEqual([
+      { path: 'Label', value: 'A', type: 'Property' },
+      { path: 'Samples[1].Limits.min', value: '-4.25', type: 'Range' },
+      { path: 'Samples[2].Limits.max', value: '0', type: 'Range' },
+    ]);
+  });
+
+  it('treats a child named min or max as a field when it contains an element', () => {
+    const values = { min: { value: 1 }, max: { value: 2 } };
+    expect(extractPreviewEntries({ elements: { Stats: values } })).toEqual([
+      { path: 'Stats.min', value: '1', type: 'Property' },
+      { path: 'Stats.max', value: '2', type: 'Property' },
+    ]);
+  });
+
   it('hides the internal elements wrapper in a collection', () => {
     expect(
       extractPreviewEntries({ elements: { Address: { elements: { City: { value: 'Bonn' } } } } })
