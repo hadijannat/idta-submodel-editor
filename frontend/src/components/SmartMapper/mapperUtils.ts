@@ -82,18 +82,14 @@ export function flattenTargets(
 
       if (template) {
         if (isLeaf(template)) {
-          const leafPath = [
-            ...listPath,
-            template.idShort ? template.idShort : 'value',
-          ];
-          pushLeaf(template, leafPath, listRequired);
+          pushLeaf(template, [...listPath, 'value'], listRequired);
         } else {
-          const basePath = template.idShort ? [...listPath, template.idShort] : listPath;
+          // The form stores the item's fields directly under each list entry.
           if (template.elements && template.elements.length) {
-            targets.push(...flattenTargets(template.elements, basePath));
+            targets.push(...flattenTargets(template.elements, listPath));
           }
           if (template.statements && template.statements.length) {
-            targets.push(...flattenTargets(template.statements, basePath));
+            targets.push(...flattenTargets(template.statements, listPath));
           }
         }
       }
@@ -116,8 +112,12 @@ export function flattenTargets(
   return targets;
 }
 
+function hasMappedValue(value: unknown): boolean {
+  return value !== null && value !== undefined && value !== '';
+}
+
 /**
- * Deep merge form elements, with patch overriding base
+ * Apply populated cells to the existing form. Lists replace their entire sequence.
  */
 export function mergeElements(
   base: Record<string, unknown>,
@@ -125,6 +125,7 @@ export function mergeElements(
 ): Record<string, unknown> {
   const result: Record<string, unknown> = { ...base };
   Object.entries(patch).forEach(([key, value]) => {
+    if (!hasMappedValue(value)) return;
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       const nextBase = (base[key] as Record<string, unknown>) ?? {};
       result[key] = mergeElements(nextBase, value as Record<string, unknown>);
@@ -145,34 +146,39 @@ export function extractPreviewEntries(
   const entries: PreviewEntry[] = [];
   const elements = (mappedFormData.elements ?? {}) as Record<string, unknown>;
 
-  const extractValues = (
-    obj: Record<string, unknown>,
-    prefix: string
-  ): void => {
-    Object.entries(obj).forEach(([key, val]) => {
-      const path = prefix ? `${prefix}.${key}` : key;
-      if (val && typeof val === 'object' && !Array.isArray(val)) {
-        const valObj = val as Record<string, unknown>;
-        // Check if this is a leaf element with 'value' key
-        if ('value' in valObj) {
-          const rawValue = valObj.value;
-          if (rawValue && typeof rawValue === 'object' && !Array.isArray(rawValue)) {
-            // MultiLanguageProperty: { en: "...", de: "..." }
-            const langValues = Object.entries(rawValue as Record<string, string>)
-              .map(([lang, text]) => `${lang}: ${text}`)
-              .join(', ');
-            entries.push({ path, value: langValues, type: 'MLP' });
-          } else if (rawValue !== null && rawValue !== undefined) {
-            entries.push({ path, value: String(rawValue), type: 'Property' });
-          }
-        } else {
-          // Recurse into nested objects (SMC, etc.)
-          extractValues(valObj, path);
-        }
+  const record = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+
+  const visit = (node: unknown, path: string): void => {
+    if (!record(node)) return;
+    if (Array.isArray(node.items)) {
+      node.items.forEach((item, index) => visit(item, `${path}[${index}]`));
+      return;
+    }
+    // Ranges store their endpoints separately. Preserve zero and exact decimal text.
+    for (const bound of ['min', 'max']) {
+      const endpoint = node[bound];
+      if (typeof endpoint === 'number' || (typeof endpoint === 'string' && endpoint !== '')) {
+        entries.push({ path: `${path}.${bound}`, value: String(endpoint), type: 'Range' });
       }
-    });
+    }
+    if ('value' in node) {
+      const value = node.value;
+      if (record(value)) {
+        const text = Object.entries(value)
+          .filter(([, entry]) => hasMappedValue(entry))
+          .map(([lang, entry]) => `${lang}: ${entry}`)
+          .join(', ');
+        if (text) entries.push({ path, value: text, type: 'MLP' });
+      } else if (hasMappedValue(value)) {
+        entries.push({ path, value: String(value), type: 'Property' });
+      }
+      return;
+    }
+    const children = record(node.elements) ? node.elements : node;
+    Object.entries(children).forEach(([key, child]) => visit(child, `${path}.${key}`));
   };
 
-  extractValues(elements, '');
+  Object.entries(elements).forEach(([key, node]) => visit(node, key));
   return entries;
 }
