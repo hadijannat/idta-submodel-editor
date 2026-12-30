@@ -9,6 +9,159 @@ Use this file to record prioritized review findings and remediation status for e
 - Include file paths, impact, and verification evidence.
 - Mark findings as resolved only after tests and docs updates are complete.
 
+### Classic template exports and draft recovery · 2026-12-29
+
+The [version matrix](docs/reference/conformance.md) covers the pinned public
+catalogue and synthetic values. The [operator guide](docs/features/template-ops.md)
+keeps the cases that need supplier decisions separate. A passed matrix row
+does not establish the meaning of a code or acceptance by another receiver.
+
+- **P1 · Mixed deployments.** A previous service accepted event changes
+  and returned the original direction and state without the submitted
+  topic or intervals. Check `Classic-Form-Version` on each successful
+  form response before using it. Block missing, unknown or ambiguous
+  versions and preserve validation errors. The service exposes the header
+  to permitted browser origins. Upgrade browser and API together. Old tabs
+  and clients that ignore the header still require an operator check.
+- **P1 · Field preservation.** An omitted optional list could hide required
+  fields on rows restored from the source. `backend/app/services/draft_lists.py`
+  and the validation service now follow the same source positions as hydration.
+  Explicit removal stays distinct from omission. In `classic_alternatives.py`,
+  reject competing steel shapes and refuse to remove a branch with changed
+  metadata or an incoming model link. Preserve false and numeric zero in
+  typed metadata. Keep repeated description text in the published order.
+  In `backend/app/services/hydrator.py`, use the original annotation positions
+  even if editing a semantic ID moves a member in the SDK. Preserve the order
+  of fields when a user clears a competing shape and restores a saved draft.
+  Reject a request to clear a primary semantic ID when supplemental IDs
+  require it. Keep omitted edits distinct from explicit nulls.
+- **P1 · Coded properties.** The previous export could retain the ID for
+  `PCN` after a change to `PDN`. For a property with a verified one-to-one
+  dictionary, check the effective ID in both validation and hydration.
+  Require a matching ID or a deliberate removal when changing the code.
+  In two documentation templates, changing `en` to `de` carried a
+  disputed identifier into JSON and both packages. Retain the original
+  pair for review and block reuse of that ID on changed text, including
+  new rows. An operator must decide how to resolve the conflict.
+- **P2 · Translation comparison.** The checker treated blank language
+  controls as lost text after a browser edit. Compare every populated
+  translation exactly and check the output for repeated or extra languages.
+  Preserve the type of existing references and use the dictionary type for
+  replacements. The source warnings for unchanged key types still apply.
+- **P1 · Published counts.** The former fallback treated `TwoToMany` as one
+  and accepted an incomplete orientation list. Check the relationship
+  minimum per composition and the exact row count per populated vector
+  list in the editor and API. Omit a cleared optional container from a
+  new instance when its prototype requires rows. Keep empty containers
+  with no such requirement. Check outgoing semantic edits and incoming
+  model links before removal. Compare descriptions at the positions of
+  the submitted rows. An omitted row should leave no description to check,
+  while a moved or duplicated row keeps its original description.
+  A structural check cannot confirm the engineering intent of a link or
+  the direction of a vector.
+- **P1 · Incomplete measurements.** Reject a measure that requires a unit
+  but supplies neither a unit nor a unit ID. Keep the four incomplete
+  definitions in `02021@1.0` visible as a source issue. That older release
+  previously exported and reopened even though its model failed validation.
+  Require a reviewed replacement before restoring that export.
+- **P2 · Simulation evidence.** The quality file example conflicts with its
+  AML description. Two initial-state options appear as one suggestion.
+  Report these conflicts only on the matching 1.1 template and field
+  references. Keep the original declarations and all submitted values.
+- **P1 · Input changes during export.** Check the source digest on submissions
+  from the editor. `frontend/src/hooks/useSubmodelForm.ts` ignores stale
+  validation and conformance results. `frontend/src/services/api.ts` checks
+  freshness again after receiving file bytes. Invalidate prior checks as
+  soon as an attachment changes, including while a response is pending.
+  A prior client can omit the
+  digest, so this check does not provide universal version pinning.
+- **P1 · Package contents and declarations.** Exercise the actual JSON and
+  XML writers with absent Blob values, editable Capability and BasicEventElement
+  declarations, attachments and thumbnail types. Check that the Time
+  Series operation variables stay visible and read-only. Replaying a
+  form with replacement variables must fail. `classic_mtp_package.py`
+  supports one bounded, reviewed transport layout. The inline and linked
+  choices have separate tests. A receiver must agree to a linked delivery.
+- **P2 · Template identity.** The configuration step proposed a fresh
+  identifier in template mode and could list a parentless template as
+  its own parent. Activating a second draft with the same schema could
+  leave old values or file handles in the form. Recheck transfers on
+  every activation and consume the verified selection once.
+  Respect explicit template mode when opening and
+  resetting a form. Reopen saved IDs for review without replacing them.
+  Check the export mode on browser saves and migration copies. Keep
+  instance-only identifiers out of template forms and retain the saved
+  values when the mode changes. In `02060`, a requested ID can equal a
+  concept ID that ends in a space. The earlier submodel-only path silently
+  removed that space. Reject ambiguous renames, and preserve a source ID
+  verbatim when retaining it.
+- **P2 · Value lists.** A single menu option hid a repeated reference
+  in `02049`. Show entries 14 and 18 in the source value list beside
+  the two disputed definitions. Keep both entries when exporting and
+  leave the selection to the operator.
+- **P2 · Row controls.** Use the labelled move and remove buttons with a
+  keyboard. Check focus, boundaries and contrast at narrow widths. Test
+  both list members and repeated named elements.
+- **P2 · Source decisions.** Check concept selections against the exact
+  source. `backend/scripts/review_classic_choices.py` compares the delivered
+  definitions and detects mismatched receipts. The receipt is unsigned.
+  Unit gaps, code inconsistencies and local reference conflicts still require
+  publisher review. The separate AAS 3.0 results stay visible.
+
+**Local verification.** The Classic audit ran three profiles in three
+formats on 75 published and nine deprecated versions. Python 3.11 and
+3.14 agreed on 756 outcomes, including the 461 comparable model digests.
+For the published required and expanded forms, 380 of 450 checks passed.
+All 54 previously complete versions still passed and six more completed
+all six checks. Requesting the explicit 3.1 checks stopped 16 additional
+outputs, including ten on deprecated versions. No previously clean
+combination failed under that option.
+
+On the revised examples, restoring lists in 252 forms caused no further
+refusals. A separate comparison sent the same 90 sample requests to the
+earlier and revised services. The revised service rejected 34 of the 45
+earlier requests, including all 26 with missing retained answers. The
+earlier service rejected two revised requests. Five of the 54 accepted
+pairs changed content, including the notification with five missed edits.
+
+A browser trial sent one edited notification to the earlier service with
+the common JSON option. The service returned success without applying
+five edits. The editor stopped this response and a simulated unknown
+version before download. Three retries with the matching service kept
+all five edits. The service contract checks passed 222 tests on each
+Python version and 212 in the editor.
+
+With the optional container fix, 263 checks passed on each Python version.
+In a separate local Studio exercise, keeping the disputed language ID held
+all 32 documentation cases. Removing it on synthetic copies allowed all
+32 deliveries, up from two. The 12 technical data and nameplate controls
+still reopened with the same model and files. Source approval stays open.
+
+All 45 saved inputs retained their validation results. On synthetic copies
+of 26 of them, clearing 125 lists changed 13 of the 25 successful models.
+Removing exactly 53 empty optional containers from the earlier versions
+reproduced the revised models. The disputed language identifier still
+blocked the remaining request. The description checks passed 284 tests
+on each Python version, including retained rows in different positions.
+
+The two Time Series variants with operations now show all eight declared
+variables, up from three. The 12 comparison downloads stayed byte-identical.
+All 18 requests to change the read-only variables failed. No operation ran.
+
+A further 52 template requests exercised shared IDs and source decisions.
+The revised service blocked all four previously silent ID rewrites and
+four attempts to reuse a padded ID without the space. Eight fresh copies
+retained the original concepts and their shell links. The 312 focused
+identity and export tests passed on each Python version.
+
+The count checks reopened 20 exports and refused 85 requests
+on each Python version. Across 22 synthetic pilot choices, 66 downloads
+reopened and 30 requests missing a required answer failed. These checks
+cover local behavior. External acceptance and source decisions remain open.
+
+Keep the published template inputs unchanged. Recheck the intended receiver
+and local reference warnings before using these examples in an exchange.
+
 ### Classic batch export · 2026-12-26
 
 `POST /api/export/batch` matched the single-template handler before it reached the ZIP route. The static route now comes first. The single and batch paths share validation and rendering. Filenames are preflighted as a set, output has a byte budget and the first failed row cancels the archive. PDF availability is checked explicitly. The response never omits a requested format. Studio continues to use its separate manifest and partial-success contract.

@@ -6,6 +6,7 @@ import React, { useId } from 'react';
 import { useFormContext, Controller, useWatch } from 'react-hook-form';
 import type { UIElementSchema } from '../../types/ui-schema';
 import FieldGuidance from './FieldGuidance';
+import ValueIdReview from './ValueIdReview';
 import FieldLabel from './FieldLabel';
 import { useFormOptions } from './FormOptionsContext';
 import SemanticField from '../semantic/SemanticField';
@@ -18,6 +19,7 @@ import {
   requirementError,
 } from '../../utils/fieldRequirements';
 import { numberForForm } from '../../utils/exactNumbers';
+import { booleanAnswer, booleanChoice } from '../../utils/booleanField';
 
 interface PropertyFieldProps {
   /** Form path for the value */
@@ -104,41 +106,6 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
     />
   );
 
-  // Handle checkbox (boolean) type
-  if (inputType === 'checkbox') {
-    return (
-      <div className="aas-field aas-field-checkbox">
-        {semanticControls}
-        <Controller
-          name={path}
-          control={control}
-          defaultValue={schema.value ?? false}
-          render={({ field, fieldState }) => (
-            <label className="aas-checkbox-label">
-              <input
-                {...field}
-                type="checkbox"
-                checked={field.value === true || field.value === 'true'}
-                disabled={readOnly}
-                onChange={(e) => field.onChange(e.target.checked)}
-                className={fieldState.error ? 'aas-input-error' : ''}
-              />
-              <span>{label}</span>
-              {required && <span className="aas-required">*</span>}
-              {schema.idShort !== label && (
-                <code className="aas-id-short">{schema.idShort}</code>
-              )}
-              {fieldState.error && (
-                <span className="aas-error-message">{fieldState.error.message}</span>
-              )}
-            </label>
-          )}
-        />
-        <FieldGuidance schema={schema} path={basePath} hideExample />
-      </div>
-    );
-  }
-
   const multiline = !strictEnumeration && isLongText(schema);
 
   return (
@@ -168,7 +135,25 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
           const invalidClass = fieldState.error ? 'aas-input-error' : '';
           return (
             <>
-              {strictEnumeration ? (
+              {inputType === 'checkbox' ? (
+                <select
+                  {...field}
+                  id={path}
+                  className={['aas-input', 'aas-select', invalidClass].join(' ')}
+                  disabled={readOnly}
+                  aria-required={required}
+                  aria-invalid={fieldState.error ? 'true' : undefined}
+                  value={booleanChoice(field.value)}
+                  onChange={event => field.onChange(booleanAnswer(event.target.value))}
+                >
+                  <option value="">{required ? 'Select an answer…' : 'Not specified'}</option>
+                  <option value="true">Yes (true)</option>
+                  <option value="false">No (false)</option>
+                  {booleanChoice(field.value) === 'unrecognized' && (
+                    <option disabled value="unrecognized">Review the saved value</option>
+                  )}
+                </select>
+              ) : strictEnumeration ? (
                 <select
                   {...field}
                   id={path}
@@ -269,6 +254,9 @@ export const PropertyField: React.FC<PropertyFieldProps> = ({
         }}
       />
 
+      {(schema.sourceValueIdConflict || Boolean(schema.valueIdPairs?.length)) && (
+        <ValueIdReview path={basePath} schema={schema} value={currentValue} label={label} />
+      )}
       <FieldGuidance schema={schema} path={basePath} hideExample={holdsExample} />
     </div>
   );

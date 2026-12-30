@@ -12,6 +12,7 @@ import { getListItemBounds } from '../../types/aas-elements';
 import SemanticField from '../semantic/SemanticField';
 import { VirtualizedList } from './VirtualizedList';
 import { createDefaultItem } from './elementDefaults';
+import { RowActionIcon } from './RowActionIcon';
 import FieldGuidance from './FieldGuidance';
 import { useFormOptions } from './FormOptionsContext';
 import { sourceOf } from '../../utils/listItems';
@@ -58,6 +59,7 @@ export const ListField: React.FC<ListFieldProps> = ({
   const itemTemplate = schema.itemTemplate;
   const itemLabel = itemTemplate ? elementLabel(itemTemplate) : 'Item';
   const { min: minItems, max: maxItems } = getListItemBounds(schema);
+  const requiredRows = getListItemBounds(schema, fields.length > 0).min;
   const canRemove = fields.length > minItems;
   const canAdd = maxItems === undefined || fields.length < maxItems;
 
@@ -166,7 +168,7 @@ export const ListField: React.FC<ListFieldProps> = ({
                     aria-label="Move up"
                     title="Move up"
                   >
-                    ↑
+                    <RowActionIcon action="up" />
                   </button>
                   <button
                     type="button"
@@ -176,7 +178,7 @@ export const ListField: React.FC<ListFieldProps> = ({
                     aria-label="Move down"
                     title="Move down"
                   >
-                    ↓
+                    <RowActionIcon action="down" />
                   </button>
                 </>
               )}
@@ -188,7 +190,7 @@ export const ListField: React.FC<ListFieldProps> = ({
                 aria-label="Remove item"
                 title="Remove item"
               >
-                ×
+                <RowActionIcon action="remove" />
               </button>
             </div>
           </div>
@@ -257,6 +259,11 @@ export const ListField: React.FC<ListFieldProps> = ({
 
       <FieldGuidance schema={schema} path={path} hideExample />
 
+      {fields.length < requiredRows && requiredRows > 1 && (
+        <p role="status">
+          Supply {requiredRows === maxItems ? '' : 'at least '}{requiredRows} items{minItems ? '.' : ' or clear this list.'}
+        </p>
+      )}
       <div className="aas-list-items">
         {fields.length === 0 ? (
           <div className="aas-list-empty">

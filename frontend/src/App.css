@@ -364,6 +364,27 @@ body {
   font-weight: 600;
 }
 
+.concept-references {
+  margin-block: var(--spacing-sm);
+  padding: var(--spacing-sm);
+  border-inline-start: 3px solid var(--color-primary);
+}
+
+.concept-references ul {
+  margin: var(--spacing-xs) 0 0;
+  padding-inline-start: var(--spacing-lg);
+}
+
+.concept-references li {
+  padding-block: var(--spacing-xs);
+  overflow-wrap: anywhere;
+}
+
+.concept-references span {
+  display: block;
+  font-size: 0.875rem;
+}
+
 .concept-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
@@ -885,6 +906,89 @@ body {
 /* ============================================================================
    AAS Field Styles
    ============================================================================ */
+
+/* Nested collections already show depth. Keep space for labels, values
+   and controls even when several lists occur inside one another. */
+.aas-renderer {
+  --color-text-light: #475b73;
+  --color-text-muted: #475b73;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.aas-renderer :is(.aas-collection-header, .aas-list-header,
+  .aas-list-item-header, .aas-list-item-actions, .aas-occurrence-header) {
+  flex-wrap: wrap;
+  row-gap: var(--spacing-xs);
+}
+
+.aas-renderer :is(.aas-id-short, .aas-standard-chip) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.aas-renderer :is(.aas-btn, .aas-link-button) {
+  min-block-size: 2rem;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.aas-renderer .aas-btn-icon {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 2rem;
+  padding: var(--spacing-xs);
+  color: var(--color-text);
+  background-color: var(--color-bg-alt);
+  border: 1px solid var(--color-text-light);
+  border-radius: var(--radius-sm);
+}
+
+.aas-renderer .aas-btn-icon.aas-btn-danger {
+  color: #9c2828;
+}
+
+.aas-renderer .aas-btn-icon:enabled:hover {
+  background-color: #edf2f7;
+  border-color: currentColor;
+  cursor: pointer;
+}
+
+.aas-renderer .aas-btn-icon:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.aas-renderer .aas-btn-icon:disabled {
+  color: #64748b;
+  border-color: #cbd5e1;
+  background-color: #edf2f7;
+  cursor: not-allowed;
+}
+
+@media (max-width: 900px) {
+  .aas-renderer :is(.aas-collection-content, .aas-list-items, .aas-list-item-content) {
+    padding-inline: var(--spacing-xs);
+  }
+
+  .aas-renderer :is(.aas-collection-header, .aas-list-header, .aas-list-item-header,
+    .aas-collection > .aas-guidance, .aas-list > .aas-guidance) {
+    padding-inline: var(--spacing-sm);
+  }
+
+  .aas-renderer .aas-id-short {
+    display: inline-block;
+    max-inline-size: 100%;
+    margin-left: 0;
+  }
+
+  .aas-renderer .aas-link-button {
+    display: block;
+    margin-left: 0;
+    text-align: start;
+  }
+}
 
 .aas-field {
   margin-bottom: var(--spacing-md);
@@ -1429,6 +1533,24 @@ body {
    Export Panel Styles
    ============================================================================ */
 
+.export-panel {
+  --color-text-light: #475b73;
+  --color-success: #16603d;
+  --color-warning: #794000;
+  --color-danger: #9c2828;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.export-panel :is(button, input, select):focus-visible {
+  outline: 3px solid #215ab1;
+  outline-offset: 2px;
+}
+
+.export-panel :is(button, input, select) {
+  min-height: 2.625rem;
+}
+
 .export-panel h3 {
   margin: 0 0 var(--spacing-md);
   font-size: 1rem;
@@ -1474,21 +1596,18 @@ body {
 
 .export-utilities {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--spacing-sm);
   padding-top: var(--spacing-md);
   border-top: 1px solid var(--color-border);
 }
 
-.btn-validate {
-  flex: 1;
-}
-
-.btn-verify {
-  flex: 1;
+.export-utilities .btn {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 
 .btn-reset {
-  flex: 1;
   color: var(--color-danger);
 }
 
@@ -2709,6 +2828,10 @@ body {
   padding: var(--spacing-sm);
   border: 1px solid var(--color-border);
   border-radius: 6px;
+}
+
+.classic-file-picker .aas-sublabel {
+  color: var(--color-text);
 }
 
 .classic-file-picker input {

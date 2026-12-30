@@ -24,13 +24,16 @@ from typing import Any
 
 from basyx.aas import model
 
+from app.services.draft_lists import generate_element_defaults, json_safe_value as json_safe_value
 from app.services.fetcher import TemplateFetcherService
+from app.services.format_rules import ISO_3166_ALPHA2
 from app.services.hydrator import (
     HydratorService,
     is_template_only_qualifier,
     iterate_all_elements,
 )
 from app.services.parser import ParserService
+from app.services.template_constraints import list_item_bounds, parse_cardinality
 from app.services.validation import validate_form_data
 from app.utils.exact_numbers import exact_number, plain_number
 
@@ -47,13 +50,13 @@ EDITABLE_MODEL_TYPES = {
     "Entity",
     "RelationshipElement",
     "AnnotatedRelationshipElement",
+    "Capability",
+    "BasicEventElement",
 }
 
 READ_ONLY_MODEL_TYPES = {
     "SubmodelElement",
     "Operation",
-    "Capability",
-    "BasicEventElement",
 }
 
 KNOWN_MODEL_TYPES = EDITABLE_MODEL_TYPES | READ_ONLY_MODEL_TYPES
@@ -96,7 +99,7 @@ TYPE_REQUIRED_KEYS: dict[str, tuple[str, ...]] = {
     "RelationshipElement": ("first", "second"),
     "AnnotatedRelationshipElement": ("first", "second", "annotations"),
     "Operation": ("inputVariables", "outputVariables", "inoutputVariables"),
-    "Capability": (),
+    "Capability": ("capabilityMetadata",),
     "BasicEventElement": (
         "observed",
         "direction",
@@ -398,136 +401,6 @@ def generate_default_form_data(schema: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def generate_element_defaults(element: dict[str, Any]) -> dict[str, Any]:
-    def with_semantic_defaults(defaults: dict[str, Any]) -> dict[str, Any]:
-        return {
-            **defaults,
-            "semanticId": element.get("semanticId"),
-            "valueId": element.get("valueId"),
-            "semanticIdListElement": element.get("semanticIdListElement"),
-        }
-
-    model_type = element.get("modelType")
-
-    if model_type == "Property":
-        return with_semantic_defaults(
-            {"value": json_safe_value(element.get("value")) if element.get("value") is not None else ""}
-        )
-
-    if model_type == "MultiLanguageProperty":
-        value = element.get("value")
-        return with_semantic_defaults({"value": value if isinstance(value, dict) else {}})
-
-    if model_type == "SubmodelElementCollection":
-        return with_semantic_defaults(
-            {
-                "elements": {
-                    str(child.get("idShort")): generate_element_defaults(child)
-                    for child in element.get("elements", []) or []
-                    if isinstance(child, dict)
-                }
-            }
-        )
-
-    if model_type == "SubmodelElementList":
-        return with_semantic_defaults(
-            {
-                "items": [
-                    generate_element_defaults(item)
-                    for item in element.get("items", []) or []
-                    if isinstance(item, dict)
-                ],
-                "semanticIdListElement": element.get("semanticIdListElement"),
-            }
-        )
-
-    if model_type == "File":
-        return with_semantic_defaults(
-            {
-                "value": json_safe_value(element.get("value")) if element.get("value") is not None else "",
-                "contentType": element.get("contentType") or "",
-            }
-        )
-
-    if model_type == "Blob":
-        return with_semantic_defaults(
-            {
-                "value": json_safe_value(element.get("value")) if element.get("value") is not None else "",
-                "contentType": element.get("contentType") or "application/octet-stream",
-                "valueEncoding": element.get("valueEncoding") or "utf-8",
-            }
-        )
-
-    if model_type == "Range":
-        return with_semantic_defaults(
-            {
-                "min": json_safe_value(element.get("min")) if element.get("min") is not None else "",
-                "max": json_safe_value(element.get("max")) if element.get("max") is not None else "",
-            }
-        )
-
-    if model_type == "ReferenceElement":
-        return with_semantic_defaults(
-            {"value": element.get("value") if element.get("value") is not None else ""}
-        )
-
-    if model_type == "Entity":
-        return with_semantic_defaults(
-            {
-                "globalAssetId": element.get("globalAssetId") or "",
-                "statements": {
-                    str(statement.get("idShort")): generate_element_defaults(statement)
-                    for statement in element.get("statements", []) or []
-                    if isinstance(statement, dict)
-                },
-            }
-        )
-
-    if model_type == "RelationshipElement":
-        return with_semantic_defaults(
-            {
-                "first": element.get("first") if element.get("first") is not None else "",
-                "second": element.get("second")
-                if element.get("second") is not None
-                else "",
-            }
-        )
-
-    if model_type == "AnnotatedRelationshipElement":
-        return with_semantic_defaults(
-            {
-                "first": element.get("first") if element.get("first") is not None else "",
-                "second": element.get("second")
-                if element.get("second") is not None
-                else "",
-                "annotations": [
-                    generate_element_defaults(annotation)
-                    for annotation in element.get("annotations", []) or []
-                    if isinstance(annotation, dict)
-                ],
-            }
-        )
-
-    return with_semantic_defaults(
-        {"value": json_safe_value(element.get("value")) if element.get("value") is not None else ""}
-    )
-
-
-def json_safe_value(value: Any) -> Any:
-    """Approximate the value shape that the React frontend receives over JSON."""
-    if value is None or type(value) in (str, int, float, bool):
-        return value
-    if isinstance(value, dict):
-        return {str(key): json_safe_value(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple, set)):
-        return [json_safe_value(item) for item in value]
-    if hasattr(value, "year"):
-        return str(value.year)
-    if hasattr(value, "isoformat"):
-        return value.isoformat()
-    return str(value)
-
-
 def dump_validation_results(results: list[Any]) -> list[dict[str, Any]]:
     """Bound validation details so large audits do not duplicate huge payloads."""
     dumped = [result.model_dump() for result in results[:MAX_VALIDATION_DETAILS]]
@@ -543,35 +416,11 @@ def dump_validation_results(results: list[Any]) -> list[dict[str, Any]]:
     return dumped
 
 
-def parse_cardinality(cardinality: str | None) -> tuple[int, int | None]:
-    value = str(cardinality or "").strip()
-    if not value:
-        return 1, 1
-    mapping = {
-        "ZeroToOne": "[0..1]",
-        "ZeroToMany": "[0..*]",
-        "OneToMany": "[1..*]",
-        "One": "[1]",
-        "Zero": "[0]",
-    }
-    value = mapping.get(value, value)
-    if ".." in value and not value.startswith("["):
-        value = f"[{value}]"
-    if value.isdigit():
-        value = f"[{value}]"
-
-    import re
-
-    match = re.match(r"^\[(\d+)(?:\.\.(\d+|\*))?\]$", value)
-    if not match:
-        return 1, 1
-    min_items = int(match.group(1))
-    max_group = match.group(2)
-    if max_group is None:
-        return min_items, min_items
-    if max_group == "*":
-        return min_items, None
-    return min_items, int(max_group)
+def sample_count(minimum: int) -> int:
+    """Exercise the two- and three-entry minima found in the pinned catalogue."""
+    # Do not let an arbitrary integer in a qualifier allocate a huge sample.
+    # A larger minimum stays visible as a validation failure for that audit.
+    return minimum if minimum in (2, 3) else 1
 
 
 def sample_value(value_type: str | None, *, high: bool = False) -> Any:
@@ -614,6 +463,21 @@ def sample_property_value(element: dict[str, Any]) -> Any:
         return first.strip().lower() == "true" if is_bool else first
 
     pattern = element.get("pattern")
+    # Prefer the source's own textual code when the list is advisory. Do not
+    # infer a new choice, constrain a supplier's form or copy free text.
+    source = element.get("value")
+    if (
+        element.get("allowedValuesStrict") is False
+        and value_type in ("xs:string", "string")
+        and isinstance(source, str)
+        and source.strip()
+        and source in allowed
+        and not pattern
+        and not element.get("allowedRange")
+        and not any(v is not None for v in (element.get("constraints") or {}).values())
+    ):
+        return source
+
     if pattern:
         candidates = [element.get("value"), *(element.get("exampleValues") or [])]
         for candidate in candidates:
@@ -624,6 +488,33 @@ def sample_property_value(element: dict[str, Any]) -> Any:
                     return candidate
             except re.error:
                 break
+
+    # Use the template's own codes in a synthetic exercise. Never supply a
+    # country on an actual order or invent a new code for a retained value ID.
+    if (
+        value_type in ("xs:string", "string")
+        and not pattern
+        and not allowed
+        and not element.get("allowedRange")
+        and not any(v is not None for v in (element.get("constraints") or {}).values())
+    ):
+        examples = element.get("exampleValues") or []
+        hint = element.get("formatHint") or {}
+        if hint.get("id") == "iso3166-1-alpha2":
+            for code in examples:
+                if (
+                    isinstance(code, str) and code in ISO_3166_ALPHA2
+                    and (not element.get("valueId") or code == element.get("value"))
+                ):
+                    return code
+        elif not hint and element.get("valueId"):
+            current = element.get("value")
+            if (
+                isinstance(current, str)
+                and current in examples
+                and current and not any(ch.isspace() for ch in current)
+            ):
+                return current
 
     value = sample_value(value_type)
     bounds = element.get("allowedRange") or element.get("constraints") or {}
@@ -651,22 +542,28 @@ def _sample_at_limit(limit: Decimal, sample: int | float) -> Any:
 
 def build_required_children(children: list[dict[str, Any]]) -> dict[str, Any]:
     """Build required data for sibling elements, honouring SMT/EitherOr groups."""
+    # Use the same deterministic branch as the full synthetic profile. Building
+    # every optional collection first can populate each one's mandatory children.
+    groups = Counter(child.get("eitherOr") for child in children if child.get("eitherOr"))
+    selected: set[str] = set()
     data: dict[str, Any] = {}
     for child in children:
-        child_data = build_required_element(child)
-        if child_data is not None:
-            data[str(child.get("idShort"))] = child_data
-
-    groups: dict[str, list[dict[str, Any]]] = {}
-    for child in children:
-        if child.get("eitherOr"):
-            groups.setdefault(str(child["eitherOr"]), []).append(child)
-    for members in groups.values():
-        if len(members) < 2 or any(str(m.get("idShort")) in data for m in members):
+        group = child.get("eitherOr")
+        alternative = bool(group and groups[group] > 1)
+        if alternative and group in selected:
             continue
-        forced = build_required_element(members[0], force=True)
-        if forced is not None:
-            data[str(members[0].get("idShort"))] = forced
+        child_data = build_required_element(child, force=alternative)
+        if child_data is not None:
+            if child.get("repeatable"):
+                minimum, _ = parse_cardinality(child.get("cardinality"))
+                if minimum > 1:
+                    child_data["occurrences"] = [
+                        build_required_element(child, force=True) or {}
+                        for _ in range(1, sample_count(minimum))
+                    ]
+            data[str(child.get("idShort"))] = child_data
+            if alternative:
+                selected.add(group)
     return data
 
 
@@ -681,6 +578,50 @@ def _sample_reference(element: dict[str, Any], key: str, fallback: str) -> str:
     return fallback
 
 
+def _required_retained_list(element: dict[str, Any]) -> dict[str, Any] | None:
+    """Supply examples only for required fields left blank in retained source rows."""
+    name = str(element["idShort"])
+    errors, _ = validate_form_data({"elements": [element]}, {"elements": {}})
+    missing = {
+        issue.field for issue in errors if issue.code in {"required_value", "required_translation"}
+    }
+    partial = {issue.field for issue in errors if issue.code == "min_items"}
+    if not missing and not partial:
+        return None
+
+    def fill(shape: dict[str, Any], node: dict[str, Any], path: str) -> None:
+        kind = shape.get("modelType")
+        if path in missing and kind in {
+            "Property", "MultiLanguageProperty", "ReferenceElement", "Range", "File"
+        }:
+            sample = build_required_element(shape, force=True) or {}
+            # A range may already have one valid endpoint, including zero.
+            # Keep it and use the same endpoint for a valid synthetic interval.
+            if kind == "Range":
+                for bound in ("min", "max"):
+                    existing = node.get(bound)
+                    if existing is not None and str(existing).strip():
+                        sample = {"min": existing, "max": existing}
+                        break
+            node.update(sample)
+        elif kind == "SubmodelElementList":
+            for index, row in enumerate(shape.get("items") or []):
+                fill(row, node["items"][index], f"{path}[{index}]")
+            if path in partial and shape.get("itemTemplate"):
+                minimum, _ = list_item_bounds(shape, populated=True)
+                for _ in range(len(node["items"]), sample_count(minimum)):
+                    node["items"].append(build_required_element(shape["itemTemplate"], force=True) or {})
+        elif kind in {"SubmodelElementCollection", "Entity"}:
+            key = "elements" if kind == "SubmodelElementCollection" else "statements"
+            for child in shape.get(key) or []:
+                short = child["idShort"]
+                fill(child, node[key][short], f"{path}.{short}")
+
+    values = generate_element_defaults(element)
+    fill(element, values, name)
+    return values
+
+
 def build_required_element(
     element: dict[str, Any], *, force: bool = False
 ) -> dict[str, Any] | None:
@@ -693,10 +634,14 @@ def build_required_element(
         return {"elements": elements} if required or elements else None
 
     if model_type == "SubmodelElementList":
+        if not required and element.get("items"):
+            return _required_retained_list(element)
         item_template = element.get("itemTemplate")
         items = []
         if min_items >= 1 and isinstance(item_template, dict):
-            items.append(build_required_element(item_template) or {})
+            minimum, _ = list_item_bounds(element, populated=True)
+            for _ in range(sample_count(minimum)):
+                items.append(build_required_element(item_template) or {})
         return {"items": items} if required or items else None
 
     if model_type == "Property":

@@ -22,7 +22,7 @@ from typing import Any, Iterable
 
 OCCURRENCES_KEY = "occurrences"
 
-# A list repeats through its items; the other three are read-only in the editor.
+# Lists repeat through their items. Keep the source count of operations and declarations.
 _NOT_REPEATABLE_MODEL_TYPES = frozenset(
     {"SubmodelElementList", "Operation", "Capability", "BasicEventElement"}
 )

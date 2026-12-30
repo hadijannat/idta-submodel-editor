@@ -46,12 +46,14 @@ IDENTITY = {
     "assetKind": "Instance",
 }
 FORMATS = ("aasx", "aasx-xml")
-# On the pinned catalogue these four submissions cross changed element semantics.
+# The required form also fills the retained Markings row. Both profiles now
+# cross the change in orderRelevant, so neither row can move automatically.
 # Any change in either direction requires an explicit look at the release files.
 REVIEW = {
     ("02003", "2.0.1", "2.0.2", "required"): "supplementalSemanticIds",
     ("02003", "2.0.1", "2.0.2", "expanded"): "supplementalSemanticIds",
     ("02006", "3.0", "3.0.1", "expanded"): "supplementalSemanticIds",
+    ("02006", "3.0.2", "3.0.3", "required"): "orderRelevant",
     ("02006", "3.0.2", "3.0.3", "expanded"): "orderRelevant",
 }
 
@@ -331,12 +333,20 @@ def check_baseline(report: dict):
             ):
                 raise ValueError(f"Expected a source integrity hold at {key}")
         elif key in REVIEW:
-            if row["decision"] != "review" or not any(
-                REVIEW[key] in w for w in row["warnings"]
+            if (
+                row["decision"] != "review"
+                or row.get("exports")
+                or not any(REVIEW[key] in w for w in row["warnings"])
             ):
                 raise ValueError(
                     f"Expected a documented semantic or list change at {key}"
                 )
+            if REVIEW[key] == "orderRelevant" and (
+                "Markings" not in row.get("unmapped", [])
+                or "Markings could not be migrated (changed orderRelevant)."
+                not in row["warnings"]
+            ):
+                raise ValueError(f"Expected a review of the Markings list at {key}")
         elif row["decision"] != "apply" or any(
             row["exports"].get(fmt)
             != {

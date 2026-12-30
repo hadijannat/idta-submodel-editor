@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
 
+from app.schemas.ui_schema import PackageFileIssue
+
 
 class ElementFormData(BaseModel):
     """
@@ -43,6 +45,10 @@ class ElementFormData(BaseModel):
     contentType: str | None = None
     valueEncoding: str | None = None
 
+    # Sparse declarative edits. An empty string explicitly clears an optional field.
+    capability: dict[str, dict[str, str]] | None = None
+    event: dict[str, str] | None = None
+
     # For Relationship
     first: str | None = None
     second: str | None = None
@@ -62,13 +68,14 @@ ElementFormData.model_rebuild()
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 MAX_ATTACHMENT_TOTAL = 20 * 1024 * 1024
 MAX_ATTACHMENTS = 256
+MAX_ATTACHMENT_PATH = 512
 
 
 class PackageAttachment(BaseModel):
     """Bytes for one referenced part of a Classic AASX. Never persisted as a draft."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    path: str = Field(min_length=2, max_length=512)
+    path: str = Field(min_length=2, max_length=MAX_ATTACHMENT_PATH)
     contentType: str = Field(min_length=3, max_length=100)
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     dataBase64: str = Field(
@@ -85,6 +92,10 @@ class SubmodelFormData(BaseModel):
 
     elements: dict[str, ElementFormData] = Field(default_factory=dict)
     metadata: dict[str, Any] | None = None
+    # Request precondition only. The digest is never written to the AAS.
+    templateSha256: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", strict=True, exclude_if=lambda value: value is None
+    )
     attachments: list[PackageAttachment] = Field(
         default_factory=list,
         max_length=MAX_ATTACHMENTS,
@@ -105,7 +116,8 @@ class SubmodelFormData(BaseModel):
         return v
 
 
-ExportFormat = Literal["aasx", "aasx-xml", "json", "pdf"]
+ModelFormat = Literal["aasx", "aasx-xml", "json", "aasx-json-3.1", "json-3.1"]
+ExportFormat = Literal[ModelFormat, "pdf"]
 
 
 class ExportRequest(BaseModel):
@@ -146,12 +158,20 @@ class ValidationError(BaseModel):
     code: str | None = None
 
 
+class FileReferenceReview(BaseModel):
+    """Missing or inconsistent parts before adding any user-selected files."""
+
+    templateSha256: str
+    issues: list[PackageFileIssue]
+
+
 class ValidationResult(BaseModel):
     """Result of form validation."""
 
     valid: bool
     errors: list[ValidationError] = Field(default_factory=list)
     warnings: list[ValidationError] = Field(default_factory=list)
+    fileReview: FileReferenceReview | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class LocalTemplateInfo(BaseModel):

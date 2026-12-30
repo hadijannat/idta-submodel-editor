@@ -453,7 +453,9 @@ def test_merge_results_aggregates_pipeline_failures_and_preservation():
 def test_renderer_classification():
     assert classify_renderer("Property") == "editable"
     assert classify_renderer("SubmodelElement") == "readOnly"
-    assert classify_renderer("BasicEventElement") == "readOnly"
+    assert classify_renderer("BasicEventElement") == "editable"
+    assert classify_renderer("Capability") == "editable"
+    assert classify_renderer("Operation") == "readOnly"
     assert classify_renderer("FutureElement") == "unknown"
 
 
@@ -758,3 +760,47 @@ async def test_run_audit_uses_scoped_cache_and_disables_local_templates(
     assert captured["include_local"] is False
     assert report["requestedConcurrency"] == 99
     assert report["concurrency"] == 8
+
+
+def test_exercise_keeps_the_suggested_code_in_the_source():
+    item = property_schema(
+        "Contact",
+        value="0173-1#07-AAS931#001",
+        constraints={"min": None, "max": None},
+        allowedValues=[{"value": "0173-1#07-AAS927#001"}, {"value": "0173-1#07-AAS931#001"}],
+        allowedValuesStrict=False,
+    )
+    assert sample_property_value(item) == "0173-1#07-AAS931#001"
+    assert build_required_element(item, force=True)["value"] == item["value"]
+    assert sample_property_value({**item, "allowedValuesStrict": True}) == "0173-1#07-AAS927#001"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"value": None},
+        {"value": "unreviewed free text"},
+        {"value": "", "allowedValues": [{"value": ""}]},
+        {"value": "   ", "allowedValues": [{"value": "   "}]},
+        {"pattern": "^Example$"},
+        {"allowedValues": []},
+        {"allowedValuesStrict": None},
+    ],
+)
+def test_advisory_choices_do_not_supply_a_different_sample(change):
+    item = property_schema(
+        "ExampleCode", value="X", allowedValues=[{"value": "X"}], allowedValuesStrict=False
+    )
+    assert sample_property_value({**item, **change}) == "Example"
+
+
+def test_advisory_code_does_not_override_numeric_samples():
+    item = property_schema(
+        "Pressure",
+        valueType="xs:int",
+        value="10",
+        allowedValues=[{"value": "10"}],
+        allowedValuesStrict=False,
+        allowedRange={"min": 20},
+    )
+    assert sample_property_value(item) == 20

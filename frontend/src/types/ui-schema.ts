@@ -112,6 +112,9 @@ export interface UIElementSchema {
   initialValue?: string | null;
   allowedValues?: AllowedValueSchema[] | null;
   allowedValuesStrict?: boolean | null;
+  /** Unambiguous local codes for a property that already has a value ID. */
+  valueIdPairs?: AllowedValueSchema[] | null;
+  sourceValueIdConflict?: boolean | null;
   pattern?: string | null;
   allowedRange?: AllowedRangeSchema | null;
   requiredLanguages?: string[] | null;
@@ -187,7 +190,11 @@ export interface UIElementSchema {
   outputVariables?: UIElementSchema[];
   inoutputVariables?: UIElementSchema[];
 
+  // Translations owned by this capability, without dictionary fallback text.
+  capabilityMetadata?: Partial<Record<'displayName' | 'description', Record<string, string>>> | null;
+
   // Event-specific
+  eventReferencePaths?: Partial<Record<'observed' | 'messageBroker', string[]>> | null;
   observed?: string | null;
   direction?: string;
   state?: string;
@@ -273,6 +280,13 @@ export interface SpecificationNotes {
 export interface ConceptChoice {
   id: string;
   key: string;
+  /** One-based source locations before matching menu options are grouped. */
+  valueListUses?: Array<{
+    conceptId: string;
+    definitionSha256: string;
+    specification: number;
+    positions: number[];
+  }>;
   options: Array<{ sha256: string; definition: Record<string, unknown> }>;
 }
 
@@ -295,6 +309,8 @@ export interface SubmodelUISchema {
   templateName?: string | null;
   templatePath?: string | null;
   templateSha256?: string | null;
+  /** Count in the loaded source. The chosen export still checks the final model. */
+  singleLetterIdShorts?: number;
   /** Server-resolved primary AASX identity. Some releases have identical bytes. */
   validationProfile?: { number: string; versions: string[]; sha256: string } | null;
   template?: TemplateSource | null;
@@ -309,8 +325,24 @@ export interface SubmodelUISchema {
   administration: AdministrationSchema | null;
   elements: UIElementSchema[];
   supplementaryFiles: string[];
+  /** Matching MTP references in two templates, both missing the same file. */
+  sharedMtpFile?: { path: string; companionId: string } | null;
+  thumbnailProposal?: {
+    path: string;
+    expectedType: string;
+    storedType: string;
+    sha256: string;
+    bytes: number;
+  } | null;
   /** Source references with no local bytes or a conflicting content type. */
-  fileIssues?: Array<{ path: string; expectedTypes: string[]; storedType: string | null }>;
+  fileIssues?: Array<{
+    path: string;
+    expectedTypes: string[];
+    storedType: string | null;
+    fromEditedSubmodel?: boolean;
+    referenceCount?: number;
+    uploadBlock?: 'path' | 'alias' | 'conflict' | 'extension' | 'media' | null;
+  }>;
   pcfActivityListInjected?: boolean | null;
   /** Read issues and notices about other submodels included in the export. */
   readWarnings?: string[];
@@ -374,4 +406,5 @@ export interface ValidationResult {
   valid: boolean;
   errors: ValidationError[];
   warnings: ValidationError[];
+  fileReview?: { templateSha256: string; issues: NonNullable<SubmodelUISchema['fileIssues']> };
 }

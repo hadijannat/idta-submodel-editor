@@ -17,10 +17,15 @@ import {
   checkConformanceForTemplate,
   type ConformanceCheckResult,
   type AasxExportFormat,
+  type JsonExportFormat,
 } from '../services/api';
-import { getListItemBounds, isRequired } from '../types/aas-elements';
+import { getListItemBounds, isRequired, parseCardinality } from '../types/aas-elements';
 import { sourceOf } from '../utils/listItems';
+import { alternativeGroups, entered, selection } from '../utils/alternatives';
+import { inheritDraftLists } from '../utils/draftLists';
+import { booleanAnswer } from '../utils/booleanField';
 import { newInstanceId } from '../utils/instance-id';
+import { draftMode } from '../utils/draftMode';
 import { usePackageFiles, type PackageFiles } from './usePackageFiles';
 import { useDraftAutoSave, type DraftInfo } from './useDraftAutoSave';
 import { limitError, requirementError } from '../utils/fieldRequirements';
@@ -45,6 +50,7 @@ interface UseSubmodelFormReturn {
   packageFiles: PackageFiles;
   /** The UI schema */
   schema: SubmodelUISchema | null;
+  templateExport: boolean;
   /** React Hook Form instance */
   form: UseFormReturn<SubmodelFormData>;
   /** Loading state */
@@ -70,7 +76,7 @@ interface UseSubmodelFormReturn {
   /** Export as AASX */
   exportAasx: (filename?: string, format?: AasxExportFormat) => Promise<void>;
   /** Export as JSON */
-  exportJson: (filename?: string) => Promise<void>;
+  exportJson: (filename?: string, format?: JsonExportFormat) => Promise<void>;
   /** Export as PDF */
   exportPdf: (filename?: string) => Promise<void>;
   /** Verify export without downloading */
@@ -123,8 +129,52 @@ function generateZodSchema(element: UIElementSchema): z.ZodTypeAny {
   if (!element.repeatable || !(elementSchema instanceof z.ZodObject)) {
     return elementSchema;
   }
+  const { min, max } = parseCardinality(element.cardinality);
+  let more = z.array(elementSchema);
+  if (max !== undefined) more = more.max(Math.max(0, max - 1));
   return elementSchema.extend({
-    occurrences: z.array(elementSchema).optional(),
+    occurrences: min > 1
+      ? more.min(min - 1, `Provide at least ${min} entries in total.`)
+      : more.optional(),
+  });
+}
+
+/** Validate choices among siblings, also for each collection inside a list. */
+function siblingSchema(siblings: UIElementSchema[]) {
+  const groups = alternativeGroups(siblings);
+  const fields: Record<string, z.ZodTypeAny> = {};
+  for (const item of siblings) {
+    const field = generateZodSchema(item);
+    if (!item.eitherOr || !groups.has(item.eitherOr)) {
+      fields[item.idShort] = field;
+      continue;
+    }
+    // Preserve explicit clears. Removing an empty object here could restore
+    // a source example when the service hydrates a sparse draft.
+    const empty = z.custom<ElementFormData>(data =>
+      !!data && typeof data === 'object' && !Array.isArray(data) &&
+      !entered(item, data as ElementFormData)
+    );
+    const once = z.unknown().refine(
+      data => !(data as ElementFormData | undefined)?.occurrences?.length,
+      'Only one occurrence is allowed in this group.'
+    );
+    fields[item.idShort] = once.pipe(z.union([empty, field])).optional();
+  }
+
+  const shape = z.object(fields);
+  if (!groups.size) return shape;
+  return shape.superRefine((children, ctx) => {
+    for (const members of groups.values()) {
+      const { active, valid } = selection(members, children as Record<string, ElementFormData>);
+      if (!valid) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [(active[0] ?? members[0]).idShort],
+          message: `Provide exactly one alternative from this group (${members.map(m => m.idShort).join(', ')}).`,
+        });
+      }
+    }
   });
 }
 
@@ -154,7 +204,10 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
       ) {
         propSchema = z.coerce.number();
       } else if (valueType.includes('bool')) {
-        propSchema = z.boolean();
+        propSchema = z.preprocess(
+          input => input === '' && !required ? undefined : booleanAnswer(input),
+          required ? z.boolean() : z.boolean().optional()
+        );
       } else {
         propSchema = z.string();
       }
@@ -167,6 +220,11 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
       // Requirements the template declares for the value (enumeration,
       // pattern, range) are checked on the raw input before type coercion.
       const requirements = z.unknown().superRefine((raw, ctx) => {
+        // A blank number must not become a supplied zero during coercion.
+        if (required && (raw == null || (typeof raw === 'string' && !raw.trim()))) {
+          ctx.addIssue({ code: 'custom', message: 'This field is required by the template' });
+          return;
+        }
         const message = requirementError(element, raw);
         if (message) {
           ctx.addIssue({ code: 'custom', message });
@@ -225,13 +283,9 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
     }
 
     case 'SubmodelElementCollection': {
-      const elementsSchema: Record<string, z.ZodTypeAny> = {};
-      for (const child of element.elements || []) {
-        elementsSchema[child.idShort] = generateZodSchema(child);
-      }
       return withSemanticFields(
         z.object({
-          elements: z.object(elementsSchema),
+          elements: siblingSchema(element.elements ?? []),
         })
       );
     }
@@ -244,6 +298,13 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
         sourceItem: z.union([z.number().int().nonnegative(), z.literal('new')]).optional(),
       })).min(minItems);
       const itemsSchema = (maxItems ? rows.max(maxItems) : rows).superRefine((items, ctx) => {
+        const filledMinimum = getListItemBounds(element, true).min;
+        if (minItems === 0 && items.length > 0 && items.length < filledMinimum) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `Provide at least ${filledMinimum} items or clear this list.`,
+          });
+        }
         const used = new Set<number>();
         items.forEach((item, index) => {
           const source = sourceOf(item, index, originals.length);
@@ -313,14 +374,10 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
     }
 
     case 'Entity': {
-      const statementsSchema: Record<string, z.ZodTypeAny> = {};
-      for (const stmt of element.statements || []) {
-        statementsSchema[stmt.idShort] = generateZodSchema(stmt);
-      }
       return withSemanticFields(
         z.object({
           globalAssetId: z.string().optional(),
-          statements: z.object(statementsSchema),
+          statements: siblingSchema(element.statements ?? []),
         })
       );
     }
@@ -343,6 +400,31 @@ function generateSingleElementSchema(element: UIElementSchema): z.ZodTypeAny {
         })
       );
     }
+
+    case 'Capability':
+      return withSemanticFields(
+        z.object({
+          capability: z.strictObject({
+            displayName: z.record(z.string(), z.string()).optional(),
+            description: z.record(z.string(), z.string()).optional(),
+          }).optional(),
+          value: z.literal('').nullish(),
+        })
+      );
+
+    case 'BasicEventElement':
+      return withSemanticFields(
+        z.object({
+          event: z.strictObject({
+            direction: z.enum(['input', 'output']).optional(),
+            state: z.enum(['on', 'off']).optional(),
+            messageTopic: z.string().optional(),
+            minInterval: z.string().optional(),
+            maxInterval: z.string().optional(),
+          }).optional(),
+          value: z.literal('').nullish(),
+        })
+      );
 
     default:
       return withSemanticFields(z.object({ value: z.any().optional() }));
@@ -368,6 +450,15 @@ function withInstanceIdentity(schema: SubmodelUISchema | null, data: SubmodelFor
   };
 }
 
+function restoreForm(schema: SubmodelUISchema | null, data: SubmodelFormData): SubmodelFormData {
+  const restored = withInstanceIdentity(schema, data);
+  if (!schema) return restored;
+  return {
+    ...restored,
+    elements: inheritDraftLists(schema.elements, restored.elements, generateElementDefaults),
+  };
+}
+
 /**
  * Generate default values from UI schema.
  */
@@ -378,17 +469,17 @@ function generateDefaultValues(schema: SubmodelUISchema): SubmodelFormData {
     elements[element.idShort] = generateElementDefaults(element);
   }
 
+  const keepTemplate = draftMode(schema) === 'template';
   return withInstanceIdentity(schema, {
     elements,
     metadata: {
       idShort: schema.idShort ?? '',
-      // The export is an instance of the template, so it gets an identifier
-      // of its own and names the template it was created from.
-      submodelId: newInstanceId(),
+      // A template keeps its own ID until the author explicitly requests a copy.
+      submodelId: keepTemplate ? schema.submodelId : newInstanceId(),
       administration: {
         version: schema.administration?.version ?? '',
         revision: schema.administration?.revision ?? '',
-        templateId: schema.administration?.templateId || schema.submodelId || '',
+        templateId: schema.administration?.templateId || (keepTemplate ? '' : schema.submodelId),
       },
     },
   });
@@ -481,6 +572,10 @@ function generateElementDefaults(element: UIElementSchema): ElementFormData {
         ),
       });
 
+    case 'Capability':
+    case 'BasicEventElement':
+      return withSemanticDefaults({});
+
     default:
       return withSemanticDefaults({ value: element.value ?? '' });
   }
@@ -515,13 +610,8 @@ export function useSubmodelForm(
   const zodSchema = useMemo(() => {
     if (!schema) return z.object({ elements: z.record(z.string(), z.any()) });
 
-    const elementsSchema: Record<string, z.ZodTypeAny> = {};
-    for (const element of schema.elements) {
-      elementsSchema[element.idShort] = generateZodSchema(element);
-    }
-
     return z.object({
-      elements: z.object(elementsSchema),
+      elements: siblingSchema(schema.elements),
       metadata: z
         .object({
           idShort: z.string().optional(),
@@ -532,6 +622,12 @@ export function useSubmodelForm(
           confirmSpecificAssetIds: z.boolean().optional(),
           conceptSelections: z.record(z.string(), z.string()).optional(),
           acceptTextListsFor: z.string().optional(),
+          acceptThumbnailTypeFor: z.string().optional(),
+          sharedMtpLink: z.strictObject({
+            templateSha256: z.string(),
+            companionId: z.string(),
+            href: z.string(),
+          }).optional(),
           administration: z
             .object({
               version: z.string().optional(),
@@ -560,13 +656,24 @@ export function useSubmodelForm(
     mode: 'onBlur',
   });
 
-  const packageFiles = usePackageFiles(form, schema);
-  const { clear: clearFiles, prepare: preparePackage, files } = packageFiles;
   const revision = useRef(0);
+  const invalidate = useCallback(() => {
+    revision.current++;
+    setValidationResult(null);
+    setConformanceResult(null);
+  }, []);
+
+  // A saved revision can reuse the current schema object. Keep that exact
+  // object for verified file transfers, and reset even when only the data changed.
+  const [draftActivation, setDraftActivation] = useState(0);
+  const packageFiles = usePackageFiles(form, schema, {
+    name: templateName, status: templateStatus, version: templateVersion, draftActivation,
+  }, invalidate);
+  const { clear: clearFiles, prepare: preparePackage } = packageFiles;
 
   const restoreDraft = useCallback((data: SubmodelFormData) => {
     clearFiles();
-    form.reset(withInstanceIdentity(schema, data), { keepDirty: false });
+    form.reset(restoreForm(schema, data), { keepDirty: false });
     setValidationResult(null);
     setConformanceResult(null);
   }, [form, schema, clearFiles]);
@@ -575,6 +682,7 @@ export function useSubmodelForm(
     templateName: templateName ?? '',
     templateVersion,
     templateSha256: schema?.templateSha256,
+    exportMode: draftMode(schema),
     enabled: !!templateName && !!schema && !loading && !error,
     onRecover: restoreDraft,
   });
@@ -621,6 +729,7 @@ export function useSubmodelForm(
     setError(null);
     setLoading(false);
     setSchema(target);
+    setDraftActivation(value => value + 1);
   }, []);
 
   // Load on mount if templateName provided
@@ -641,18 +750,36 @@ export function useSubmodelForm(
       setConformanceResult(null);
       setValidationResult(null);
       form.reset(revision?.target === schema
-        ? withInstanceIdentity(schema, revision.data)
+        ? restoreForm(schema, revision.data)
         : generateDefaultValues(schema));
     }
-  }, [schema, form]);
+  }, [schema, form, draftActivation]);
 
-  // Validate form against backend
+  // The package behind a version may change between editing and submitting.
+  // Keep the precondition out of saved business values and migration drafts.
+  const submission = useCallback((): SubmodelFormData => {
+    const data = form.getValues();
+    const digest = schema?.templateSha256;
+    if (data.templateSha256 !== undefined && data.templateSha256 !== digest) {
+      throw new Error('This draft belongs to a different source package. Reopen its template.');
+    }
+    return digest ? { ...data, templateSha256: digest } : data;
+  }, [form, schema]);
+
+  // Only the latest check of the current draft may authorize a download.
+  const validationRequest = useRef(0);
   const validate = useCallback(async (): Promise<boolean> => {
     if (!schema || !templateName) return false;
 
+    const request = ++validationRequest.current;
+    const checkedRevision = revision.current;
+    const sourceRequest = schemaRequest.current;
+    const current = () => request === validationRequest.current
+      && checkedRevision === revision.current && sourceRequest === schemaRequest.current;
     setValidating(true);
+    setValidationResult(null);
     try {
-      const formData = form.getValues();
+      const formData = submission();
       const result = await validateFormData(
         templateName,
         formData,
@@ -660,6 +787,7 @@ export function useSubmodelForm(
         templateVersion
       );
 
+      if (!current()) return false;
       setValidationResult({
         valid: result.valid,
         errors: result.errors.map((e) => `${e.field}: ${e.message}`),
@@ -668,85 +796,105 @@ export function useSubmodelForm(
 
       return result.valid;
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Validation failed';
-      setError(message);
+      // A refused request must leave editing and local draft recovery available.
+      if (current()) {
+        const message = err instanceof Error ? err.message : 'Validation failed';
+        setValidationResult({ valid: false, errors: [message], warnings: [] });
+      }
       return false;
     } finally {
-      setValidating(false);
+      if (request === validationRequest.current) setValidating(false);
     }
-  }, [schema, templateName, form, templateStatus, templateVersion]);
+  }, [schema, templateName, submission, templateStatus, templateVersion]);
 
-  // Export functions
+  // A download must still belong to this draft after the entire response arrives.
+  const guardDownload = useCallback(() => {
+    const checkedRevision = revision.current;
+    const sourceRequest = schemaRequest.current;
+    return () => {
+      if (checkedRevision !== revision.current || sourceRequest !== schemaRequest.current) {
+        throw new Error('The form changed. Review it before downloading.');
+      }
+    };
+  }, []);
+
   const handleExportAasx = useCallback(
     async (filename?: string, format: AasxExportFormat = 'aasx') => {
       if (!templateName) throw new Error('No template loaded');
-      const requestedRevision = revision.current;
-      const formData = await preparePackage(form.getValues());
-      if (requestedRevision !== revision.current) {
-        throw new Error('The form changed. Review it before downloading.');
-      }
+      const assertCurrent = guardDownload();
+      const formData = await preparePackage(submission());
+      assertCurrent();
       await exportAsAasx(
         templateName,
         formData,
         filename,
         templateStatus,
         templateVersion,
-        format
+        format,
+        assertCurrent
       );
     },
-    [templateName, form, templateStatus, templateVersion, preparePackage]
+    [templateName, submission, templateStatus, templateVersion, preparePackage, guardDownload]
   );
 
   const handleExportJson = useCallback(
-    async (filename?: string) => {
+    async (filename?: string, format: JsonExportFormat = 'json') => {
       if (!templateName) throw new Error('No template loaded');
-      const formData = form.getValues();
+      const formData = submission();
       await exportAsJson(
         templateName,
         formData,
         filename,
         templateStatus,
-        templateVersion
+        templateVersion,
+        format,
+        guardDownload()
       );
     },
-    [templateName, form, templateStatus, templateVersion]
+    [templateName, submission, templateStatus, templateVersion, guardDownload]
   );
 
   const handleExportPdf = useCallback(
     async (filename?: string) => {
       if (!templateName) throw new Error('No template loaded');
-      const formData = form.getValues();
+      const formData = submission();
       await exportAsPdf(
         templateName,
         formData,
         filename,
         templateStatus,
-        templateVersion
+        templateVersion,
+        guardDownload()
       );
     },
-    [templateName, form, templateStatus, templateVersion]
+    [templateName, submission, templateStatus, templateVersion, guardDownload]
   );
 
   // A result belongs to one exact revision, even if a response arrives
   // after another edit, a reset or a new template selection.
   useEffect(() => {
-    revision.current++;
-    setConformanceResult(null);
-    const subscription = form.watch(() => {
-      revision.current++;
-      setConformanceResult(null);
-    });
-    return () => subscription.unsubscribe();
-  }, [form, schema, files]);
+    const draftRevision = revision;
+    invalidate();
+    const subscription = form.watch(invalidate);
+    return () => {
+      subscription.unsubscribe();
+      draftRevision.current++;
+    };
+  }, [form, schema, invalidate]);
 
+  const conformanceRequest = useRef(0);
   const handleVerifyExport = useCallback(async (format: AasxExportFormat = 'aasx') => {
-    const checkedRevision = revision.current;
     if (!templateName) throw new Error('No template loaded');
+    const request = ++conformanceRequest.current;
+    const checkedRevision = revision.current;
+    const sourceRequest = schemaRequest.current;
+    const current = () => request === conformanceRequest.current
+      && checkedRevision === revision.current && sourceRequest === schemaRequest.current;
     setConformanceChecking(true);
     setConformanceResult(null);
     try {
-      const formData = await preparePackage(form.getValues());
-      if (checkedRevision !== revision.current) return;
+      const formData = await preparePackage(submission());
+      if (!current()) return;
       const result = await checkConformanceForTemplate(
         templateName,
         formData,
@@ -754,14 +902,13 @@ export function useSubmodelForm(
         templateStatus,
         templateVersion
       );
-      if (checkedRevision === revision.current) setConformanceResult(result);
+      if (current()) setConformanceResult(result);
     } catch (err) {
-      setConformanceResult(null);
-      throw err;
+      if (current()) throw err;
     } finally {
-      setConformanceChecking(false);
+      if (request === conformanceRequest.current) setConformanceChecking(false);
     }
-  }, [templateName, form, templateStatus, templateVersion, preparePackage]);
+  }, [templateName, submission, templateStatus, templateVersion, preparePackage]);
 
   // Reset form
   const resetForm = useCallback(() => {
@@ -776,6 +923,7 @@ export function useSubmodelForm(
   return {
     packageFiles,
     schema,
+    templateExport: draftMode(schema) === 'template',
     form,
     loading,
     error,

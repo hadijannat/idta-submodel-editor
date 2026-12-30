@@ -31,7 +31,7 @@ from app.schemas.template_ops import (
 )
 from app.services.template_ops.draft_review import ReviewFindings, crosses_major
 from app.services.template_ops.form_projection import project
-from app.services.template_ops.migration_check import check_export
+from app.services.template_ops.migration_check import check_export, has_unresolved_issues
 
 
 class MigrationService:
@@ -282,7 +282,10 @@ class MigrationService:
             warnings.append("There are no draft elements to migrate.")
         if source_schema.get("semanticId") != target_schema.get("semanticId"):
             warnings.append("The submodel semantic identifier changed.")
-        if source_schema.get("readWarnings") or target_schema.get("readWarnings"):
+        if any(
+            schema.get("incompleteSource") or has_unresolved_issues(schema.get("readWarnings"))
+            for schema in (source_schema, target_schema)
+        ):
             warnings.append("A selected package has unresolved reader warnings.")
         if (
             request.source_template != request.target_template

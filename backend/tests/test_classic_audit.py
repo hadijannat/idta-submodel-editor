@@ -6,10 +6,9 @@ import json
 from zipfile import ZipFile
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.dependencies import get_fetcher
 from app.main import create_application
+from fastapi.testclient import TestClient
 from scripts.audit_classic import (
     Source,
     classify_cli,
@@ -27,6 +26,7 @@ from scripts.classic_readback import (
     sha,
 )
 from scripts.classic_table import cell, outcome
+
 from tests.test_aasx_reader_templates import CARDINALITY_ONE, _environment_xml, _package
 
 
@@ -58,9 +58,18 @@ def test_three_profiles_call_real_http_and_reopen_the_downloads():
     app.dependency_overrides[get_fetcher] = lambda: fetcher
     client = TestClient(app)
     try:
-        row = line_report(client, fetcher, data, entry, PROFILES, cli=False)
+        packages = {}
+        row = line_report(client, fetcher, data, entry, PROFILES, cli=False, packages=packages)
     finally:
         client.close()
+    expected = {
+        result["artifactSha256"]
+        for profile in row["profiles"]
+        for fmt, result in profile["exports"].items()
+        if fmt != "json" and result["http"] == 200
+    }
+    assert packages and set(packages) == expected
+    assert all(sha(data) == digest for digest, data in packages.items())
     assert row["source"]["nodeCount"] == 2
     assert {r["profile"] for r in row["profiles"]} == set(PROFILES)
     assert len({r["fixtureSha256"] for r in row["profiles"]}) == 3
@@ -102,7 +111,8 @@ def test_deterministic_full_fixture_respects_alternatives_and_read_only_elements
                 "repeatable": True,
             },
             {"idShort": "B", "modelType": "Property", "eitherOr": "choice"},
-            {"idShort": "C", "modelType": "Capability"},
+            {"idShort": "C", "modelType": "Capability", "readOnly": True},
+            {"idShort": "D", "modelType": "Capability"},
             {"idShort": "Report", "modelType": "File"},
         ]
     }
@@ -110,6 +120,8 @@ def test_deterministic_full_fixture_respects_alternatives_and_read_only_elements
     assert build_profile(schema, "90000@1.2", "full") == (form, details)
     assert details["exclusiveAlternatives"] == ["B"] and "B" not in form["elements"]
     assert details["unsupported"] == ["C (read-only Capability)"]
+    assert not form["elements"]["C"]
+    assert form["elements"]["D"]["capability"]["displayName"]["en"]
     assert len(form["elements"]["A"]["occurrences"]) == 1
     assert leaf_count({"v": 0, "flag": False, "empty": ["", None]}) == 2
 
@@ -219,28 +231,25 @@ def test_cli_comparison_never_calls_an_unknown_failure_an_upstream_defect():
     )
 
 
-def test_published_table_requires_all_profiles_and_hashes_the_substantive_results(
-    monkeypatch,
-):
-    from copy import deepcopy
-
+@pytest.fixture(scope="module")
+def published_report():
     from scripts import audit_classic
-    from scripts.classic_table import gate, render, validate
 
     data, entry = synthetic()
     fetcher = Source()
     app = create_application()
     app.dependency_overrides[get_fetcher] = lambda: fetcher
-    monkeypatch.setattr(
-        audit_classic,
-        "engine",
-        lambda *args: {"http": 200, "passed": True, "errors": [], "warnings": []},
-    )
-    client = TestClient(app)
-    try:
-        row = line_report(client, fetcher, data, entry, PROFILES, cli=True)
-    finally:
-        client.close()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            audit_classic,
+            "engine",
+            lambda *args: {"http": 200, "passed": True, "errors": [], "warnings": []},
+        )
+        client = TestClient(app)
+        try:
+            row = line_report(client, fetcher, data, entry, PROFILES, cli=True)
+        finally:
+            client.close()
     corpus = {"entries": [entry], "commit": audit_classic.UPSTREAM}
     report = {
         "profiles": list(PROFILES),
@@ -251,8 +260,22 @@ def test_published_table_requires_all_profiles_and_hashes_the_substantive_result
         "rows": [row],
         "summary": summary([row]),
     }
+    return report, corpus
+
+
+def test_published_table_requires_all_profiles_and_hashes_the_substantive_results(
+    published_report,
+):
+    from copy import deepcopy
+
+    from scripts.classic_table import gate, render, validate
+
+    report, corpus = deepcopy(published_report)
+    row = report["rows"][0]
     validate(report, corpus)
     assert "90000@1.0" in render(report)
+    assert "--checked-json" in render(report)
+    validate({**report, "checkedJson": False}, corpus)
     frozen = gate([row])
     rerun = deepcopy(row)
     result = rerun["profiles"][1]["exports"]["aasx"]
@@ -263,6 +286,8 @@ def test_published_table_requires_all_profiles_and_hashes_the_substantive_result
     assert gate([rerun]) != frozen
     for changes in (
         {"legacyCLI": False},
+        {"checkedJson": True},
+        {"checkedJson": "false"},
         {"uncommittedApplicationOrScripts": True},
         {"summary": []},
         {"rows": []},
@@ -274,6 +299,82 @@ def test_published_table_requires_all_profiles_and_hashes_the_substantive_result
     with pytest.raises(ValueError, match="CLI"):
         validate(report, corpus)
 
+
+@pytest.mark.parametrize(
+    ("section", "path", "replacement"),
+    [
+        ("case", "exports.aasx", {"http": 422, "issues": []}),
+        ("export", "sdk31", ["invalid"]),
+        ("export", "engine30.classification", "namespace-limit"),
+        ("export", "engine30.errors", ["unexpected issue"]),
+        ("export", "strictReader", ["could not reopen"]),
+        ("export", "strictReader", None),
+        ("export", "files", None),
+        ("export", "files.issues", ["missing part"]),
+        ("export", "fields.differences", ["different value"]),
+        ("export", "identity", ["stale identifier"]),
+        ("export", "concepts.changed", ["different definition"]),
+        ("case", "unsupported", ["read-only"]),
+        ("source", "readWarnings", ["Element missing from the form"]),
+        ("export", "modelSha256", "0" * 64),
+        ("case", "validation.errors", [{"code": "required"}]),
+    ],
+)
+def test_inconsistent_verdict_fails_even_with_recomputed_totals(
+    published_report, section, path, replacement
+):
+    from copy import deepcopy
+
+    from scripts.classic_table import validate
+
+    report, corpus = deepcopy(published_report)
+    row = report["rows"][0]
+    case = row["profiles"][1]
+    result = case["exports"]["aasx"]
+    assert result["issues"] == []
+    target = {"case": case, "source": row["source"], "export": result}[section]
+    *parents, key = path.split(".")
+    for parent in parents:
+        target = target[parent]
+    if replacement is None:
+        del target[key]
+    else:
+        target[key] = replacement
+    report["summary"] = summary(report["rows"])
+    with pytest.raises(ValueError, match="disagree|Missing package"):
+        validate(report, corpus)
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_refused_download_never_displays_as_ok(status):
+    record = {"http": status, "issues": []}
+    case = {"validation": {"valid": True}, "exports": {"json": record}}
+    assert outcome(case, "json") == "Hold"
+
+
+def test_readme_and_guide_count_only_six_clean_published_checks():
+    import csv
+    from collections import defaultdict
+
+    from scripts.classic_table import LOCK, PAGE, ROOT
+
+    profiles = defaultdict(dict)
+    with LOCK.open(encoding="utf-8", newline="") as stream:
+        for item in csv.DictReader(stream):
+            if item["Status"] == "published":
+                line = profiles[item["Line"]]
+                assert item["Profile"] not in line
+                line[item["Profile"]] = all(
+                    item[k] == "OK" for k in ("Standalone", "JSON package", "XML package")
+                )
+    assert profiles and all(set(row) == set(PROFILES) for row in profiles.values())
+    passed = sum(row["required"] and row["full"] for row in profiles.values())
+    count = f"{passed} of {len(profiles)}"
+    assert f"**{count} published lines**" in PAGE.read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"**{count}** passed all six" in readme
+
+
 @pytest.mark.parametrize("fmt", FORMATS)
 def test_a_source_hold_is_distinct_from_an_invalid_form(fmt):
     validation = {"valid": False, "errors": [{"code": "required"}]}
@@ -281,3 +382,26 @@ def test_a_source_hold_is_distinct_from_an_invalid_form(fmt):
     assert outcome(case, fmt) == cell(case) == "Form"
     validation["errors"].append({"code": "source_incomplete"})
     assert outcome(case, fmt) == cell(case) == "Source"
+
+
+def test_checked_json_trial_uses_versioned_routes_and_preserves_output_names():
+    data, entry = synthetic()
+    fetcher = Source()
+    app = create_application()
+    app.dependency_overrides[get_fetcher] = lambda: fetcher
+    requests = []
+    client = TestClient(app)
+    client.event_hooks["request"].append(
+        lambda request: requests.append(request.url.params.get("format"))
+        if request.url.path == "/api/export/pinned" else None
+    )
+    try:
+        row = line_report(
+            client, fetcher, data, entry, ["required"], cli=False, checked_json=True
+        )
+    finally:
+        client.close()
+    assert set(requests) == {"json-3.1", "aasx-json-3.1", "aasx-xml"}
+    exports = row["profiles"][0]["exports"]
+    assert set(exports) == {"json", "aasx", "aasx-xml"}
+    assert all(r["http"] == 200 and not r["sdk31"] for r in exports.values())

@@ -9,12 +9,13 @@ the UI didn't render.
 """
 
 import base64
-import hashlib
 import copy
+import hashlib
 import json
 import logging
 import re
 import uuid
+from collections.abc import MutableSet, Sequence
 from decimal import Decimal
 from importlib import import_module
 from io import BytesIO
@@ -26,13 +27,25 @@ from basyx.aas.adapter import aasx
 from basyx.aas.adapter import json as aas_json
 
 from app.config import get_settings
+from app.services.classic_alternatives import (
+    omit_cleared_list,
+    original_choices,
+    remove_unreferenced,
+    select_instance_choices,
+)
+from app.services.classic_declarations import apply_declaration
 from app.services.classic_files import (
     PackageFileError,
     check_package_files,
     local_parts,
     require_local_files,
 )
+from app.services.classic_json import check_json_output, check_json_package
+from app.services.classic_mtp import apply_mtp_link, pending_mtp_link
+from app.services.classic_mtp_package import MTP_PART
+from app.services.classic_thumbnail import apply_thumbnail_review
 from app.services.classic_uploads import add_attachments
+from app.services.classic_value_codes import apply_value_id, disputed_values
 from app.services.classic_xml import XmlExportError, check_xml_output
 from app.services.instance_identity import apply_instance_identity
 from app.services.instance_identity import requested as identity_requested
@@ -45,6 +58,7 @@ from app.services.occurrences import (
 )
 from app.services.parser import ParserService
 from app.services.pcf.activity_list import ensure_activity_list_in_submodel
+from app.services.reference_fields import PRIMARY_SEMANTIC_REQUIRED
 from app.services.submodel_elements import iterate_all_elements
 from app.services.submodel_identity import (
     check_list_targets,
@@ -55,6 +69,7 @@ from app.services.submodel_identity import (
 )
 from app.services.template_profiles import identify_template
 from app.utils.aas_json_output import NormalizingAASXWriter, normalize_aas_json
+from app.utils.aas_metadata_output import zero_metadata
 from app.utils.aasx_reader import SafeAASXReader, specialize_text_list
 from app.utils.aasx_writer import ConformantAASXWriter
 from app.utils.concept_inventory import ConceptInventory
@@ -69,9 +84,8 @@ class _ExportAASXWriter(ConformantAASXWriter, NormalizingAASXWriter):
     """
     AASX writer for exported packages.
 
-    Combines the two corrections an export needs to pass conformance checks:
-    relationships name supplementary files as they are stored, and JSON parts
-    contain no empty arrays.
+    Relationships preserve stored part names. The model omits empty JSON
+    arrays and absent XML Blob values. Attached files remain byte-exact.
     """
 
 
@@ -140,6 +154,10 @@ class HydratorService:
     then the template itself with values filled in.
     """
 
+    _code_source: model.DictObjectStore | None = None
+    _cleared_lists: list[model.SubmodelElement] | None = None
+    _disputed_codes: dict[tuple[str, str], set[str]] | None = None
+
     def hydrate_submodel(
         self,
         template_aasx_bytes: bytes,
@@ -147,6 +165,7 @@ class HydratorService:
         output_kind: OutputKind | None = None,
         *,
         write_json: bool = True,
+        verify_json: bool = False,
     ) -> bytes:
         """
         Hydrate a submodel template with form data.
@@ -157,6 +176,7 @@ class HydratorService:
             output_kind: ``"instance"`` or ``"template"``; defaults to the
                 ``EXPORT_SUBMODEL_KIND`` setting
             write_json: Select JSON (default) or checked AAS 3.1 XML inside AASX.
+            verify_json: Require independent AAS 3.1 JSON and package read-back.
 
         Returns:
             Hydrated AASX file as bytes
@@ -168,6 +188,7 @@ class HydratorService:
             object_store,
             file_store,
             write_json=write_json,
+            verify_json=verify_json,
             template=(output_kind or getattr(get_settings(), "export_submodel_kind", "instance"))
             == "template",
         )
@@ -216,6 +237,13 @@ class HydratorService:
                 )
             inventory = ConceptInventory(reader.original_concepts, object_store)
 
+        apply_thumbnail_review(
+            object_store,
+            file_store,
+            template_aasx_bytes,
+            (form_data.get("metadata") or {}).get("acceptThumbnailTypeFor"),
+        )
+
         # Find the submodel
         aas_obj = first_shell(object_store)
         submodel = primary_submodel(object_store, aas_obj)
@@ -231,12 +259,27 @@ class HydratorService:
         # Hydrate the submodel elements
         elements_data = form_data.get("elements", {})
         original_targets = list_targets(object_store, submodel)
-        self._hydrate_elements(submodel.submodel_element, elements_data)
-        check_list_targets(original_targets, object_store, submodel)
-
+        pending = pending_mtp_link(
+            object_store, file_store, submodel, template_aasx_bytes, form_data
+        )
         settings = get_settings()
         if output_kind is None:
             output_kind = getattr(settings, "export_submodel_kind", "instance")
+        creating = output_kind != "template" and submodel.kind == model.ModellingKind.TEMPLATE
+        choices = original_choices(submodel) if creating else {}
+        # A service may be shared by concurrent requests. Keep this document's
+        # dictionary on a private copy for all nested rows and occurrences.
+        editor = copy.copy(self)
+        editor._code_source = object_store
+        editor._cleared_lists = [] if creating else None
+        editor._disputed_codes = disputed_values(
+            object_store, iterate_all_elements(submodel.submodel_element)
+        )
+        editor._hydrate_elements(submodel.submodel_element, elements_data)
+        apply_mtp_link(pending)
+        select_instance_choices(object_store, submodel, choices)
+        check_list_targets(original_targets, object_store, submodel)
+
         metadata = form_data.get("metadata")
         if metadata and identity_requested(metadata):
             if output_kind == "template":
@@ -253,6 +296,12 @@ class HydratorService:
 
         if output_kind != "template":
             self._finalize_instance(object_store, submodel, template_submodel_id)
+            # Finish list reordering and reference renames before checking
+            # incoming links, including links from other submodels.
+            if editor._cleared_lists:
+                remove_unreferenced(
+                    object_store, editor._cleared_lists, "a cleared optional list"
+                )
 
         inventory.apply(
             object_store, (metadata or {}).get("conceptSelections"), exporting=True
@@ -262,7 +311,10 @@ class HydratorService:
             self._embed_concept_descriptions(object_store, submodel)
 
         if form_data.get("attachments"):
-            add_attachments(object_store, file_store, form_data["attachments"])
+            add_attachments(
+                object_store, file_store, form_data["attachments"],
+                reviewed_mtp=pending is not None and pending[1] == MTP_PART,
+            )
 
         return object_store, file_store, submodel
 
@@ -316,14 +368,17 @@ class HydratorService:
         *,
         write_json: bool = True,
         template: bool = False,
+        verify_json: bool = False,
     ) -> bytes:
         """Serialize hydrated stores to AASX bytes."""
+        if verify_json and not write_json:
+            raise ValueError("Select one model encoding.")
         require_local_files(object_store, file_store)
         # write_aas follows shell links and can drop other submodels and
         # concept descriptions. Serialize the same complete store as JSON.
         output = BytesIO()
         try:
-            with _ExportAASXWriter(output) as writer:
+            with _ExportAASXWriter(output, metadata=zero_metadata(object_store)) as writer:
                 writer.write_all_aas_objects(
                     "/aasx/data.json" if write_json else "/aasx/data.xml",
                     object_store,
@@ -341,6 +396,10 @@ class HydratorService:
             check_xml_output(
                 result, self.serialize_stores_to_json(object_store), object_store, file_store
             )
+        elif verify_json:
+            check_json_package(
+                result, self.serialize_stores_to_json(object_store), object_store, file_store
+            )
         elif local_parts(object_store):
             check_package_files(result, object_store, file_store, template=template)
         return result
@@ -352,13 +411,15 @@ class HydratorService:
         """Serialize hydrated stores to JSON."""
         output = BytesIO()
         aas_json.write_aas_json_file(output, object_store)
-        return normalize_aas_json(output.getvalue().decode("utf-8"))
+        return normalize_aas_json(output.getvalue().decode("utf-8"), zero_metadata(object_store))
 
     def hydrate_to_json(
         self,
         template_aasx_bytes: bytes,
         form_data: dict[str, Any],
         output_kind: OutputKind | None = None,
+        *,
+        verify_json: bool = False,
     ) -> str:
         """
         Hydrate a submodel and return as JSON.
@@ -377,7 +438,10 @@ class HydratorService:
         object_store, _ = self.hydrate_to_stores(
             template_aasx_bytes, form_data, output_kind
         )
-        return self.serialize_stores_to_json(object_store)
+        text = self.serialize_stores_to_json(object_store)
+        if verify_json:
+            check_json_output(text)
+        return text
 
     def _apply_metadata_with_reference_updates(
         self,
@@ -390,7 +454,7 @@ class HydratorService:
         def normalize_text(value: Any) -> str | None:
             return (value.strip() or None) if isinstance(value, str) else None
 
-        requested_id = normalize_text(metadata.get("submodelId")) if metadata else None
+        requested_id = metadata.get("submodelId") if metadata else None
         set_submodel_id(object_store, submodel, requested_id)
         if not metadata:
             return
@@ -511,7 +575,16 @@ class HydratorService:
             if occurrences:
                 pristine = self._clone_element(element)
 
-            self._hydrate_single_element(element, value_data)
+            if self._cleared_lists is not None and omit_cleared_list(element, value_data):
+                previous = element.semantic_id, element.semantic_id_list_element
+                self._hydrate_single_element(element, value_data)
+                if previous != (element.semantic_id, element.semantic_id_list_element):
+                    raise ValueError(
+                        f"Review the changed identifiers before clearing list {id_short}."
+                    )
+                self._cleared_lists.append(element)
+            else:
+                self._hydrate_single_element(element, value_data)
 
             if pristine is None:
                 continue
@@ -524,11 +597,20 @@ class HydratorService:
                 ordered.append(occurrence)
                 added = True
 
-        if added:
-            # Keep each occurrence next to the element it repeats.
-            elements.clear()
-            for element in ordered:
-                elements.add(element)
+        if added or isinstance(elements, MutableSet):
+            self._restore_order(elements, ordered)
+
+    @staticmethod
+    def _restore_order(elements: MutableSet, ordered: Sequence) -> None:
+        # Assigning a semantic ID detaches and re-adds a member in BaSyx.
+        # Keep the original positions and put new occurrences next to their source.
+        if len(elements) == len(ordered) and all(
+            current is expected for current, expected in zip(elements, ordered)
+        ):
+            return
+        elements.clear()
+        for element in ordered:
+            elements.add(element)
 
     def _occurrences_to_add(
         self,
@@ -570,6 +652,11 @@ class HydratorService:
 
         Handles each element type appropriately.
         """
+        apply_declaration(element, value_data)
+        if isinstance(element, model.Property) and self._code_source is not None:
+            value_data = apply_value_id(
+                self._code_source, element, value_data, self._disputed_codes or {}
+            )
         self._apply_semantic_fields(element, value_data)
 
         if isinstance(element, model.Property):
@@ -627,15 +714,14 @@ class HydratorService:
         if "semanticId" in value_data:
             semantic_id = normalize(value_data.get("semanticId"))
             if semantic_id is None:
-                # AASd-118: Can't remove semantic_id if supplemental_semantic_id exists
-                supplemental = getattr(element, "supplemental_semantic_id", None)
-                if not supplemental or len(supplemental) == 0:
+                if getattr(element, "supplemental_semantic_id", None):
+                    raise ValueError(PRIMARY_SEMANTIC_REQUIRED)
+                if element.semantic_id is not None:
                     element.semantic_id = None
-                # else: keep existing semantic_id to maintain validity
             else:
-                element.semantic_id = self._build_reference(
-                    semantic_id, getattr(element, "semantic_id", None)
-                )
+                updated = self._build_reference(semantic_id, element.semantic_id)
+                if updated != element.semantic_id:
+                    element.semantic_id = updated
 
         if "valueId" in value_data and hasattr(element, "value_id"):
             value_id = normalize(value_data.get("valueId"))
@@ -969,13 +1055,18 @@ class HydratorService:
         value_data: dict[str, Any],
     ) -> None:
         """Hydrate an AnnotatedRelationshipElement."""
+        updates = value_data.get("annotations")
+        if updates is not None and (
+            not isinstance(updates, list) or len(updates) > len(element.annotation)
+        ):
+            raise ValueError("Check the annotation positions against the source relationship.")
         self._hydrate_relationship(element, value_data)
-        if "annotations" in value_data and element.annotation:
-            for idx, annot_data in enumerate(value_data["annotations"]):
-                if idx < len(element.annotation):
-                    self._hydrate_single_element(
-                        list(element.annotation)[idx], annot_data
-                    )
+        if updates:
+            # Resolve positions once, before an edit can move a sibling.
+            annotations = list(element.annotation)
+            for annotation, data in zip(annotations, updates):
+                self._hydrate_single_element(annotation, data)
+            self._restore_order(element.annotation, annotations)
 
     def _coerce_value(self, value: Any, value_type) -> Any:
         """

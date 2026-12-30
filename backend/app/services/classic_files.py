@@ -24,7 +24,7 @@ class PackageFileError(ValueError):
     """The package would lose or misrepresent a local file."""
 
 
-def _resources(objects: model.DictObjectStore) -> Iterator[tuple[str, str | None]]:
+def package_references(objects: model.DictObjectStore) -> Iterator[tuple[str, str | None]]:
     for obj in objects:
         if isinstance(obj, model.AssetAdministrationShell):
             image = obj.asset_information.default_thumbnail
@@ -39,7 +39,7 @@ def _resources(objects: model.DictObjectStore) -> Iterator[tuple[str, str | None
 def local_parts(objects: model.DictObjectStore) -> dict[str, set[str]]:
     """Include every declared type so conflicting uses of one path cannot pass."""
     paths: dict[str, set[str]] = {}
-    for path, media in _resources(objects):
+    for path, media in package_references(objects):
         if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", path):
             continue
         kinds = paths.setdefault(path, set())

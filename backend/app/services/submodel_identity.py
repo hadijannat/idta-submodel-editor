@@ -188,6 +188,16 @@ def _local_link_changes(
                 yield owner, field, link, _retarget(link, new_id)
 
 
+def valid_new_identifier(value: object) -> bool:
+    """Apply the same lexical checks to an instance ID and a standalone rename."""
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= 2048
+        and value.isprintable()
+        and value == value.strip()
+    )
+
+
 def set_submodel_id(
     store: model.DictIdentifiableStore[model.Identifiable],
     submodel: model.Submodel,
@@ -199,13 +209,22 @@ def set_submodel_id(
     time, so remove and reinsert through the public store API on a rename.
     """
     old_id = submodel.id
-    new_id = requested_id or old_id
+    new_id = old_id if requested_id is None or requested_id == "" else requested_id
     if submodel not in store:
         raise ValueError("Submodel is missing from the package")
-    if new_id != old_id and new_id in store:
-        raise ValueError(
-            "This identifier is already in use in this package. Choose a unique submodel ID."
-        )
+    if new_id != old_id:
+        # Some published concept IDs have trailing spaces. Treat an ambiguous
+        # rename as a conflict without normalizing any identifier in the source.
+        if isinstance(new_id, str) and any(
+            obj is not submodel and obj.id.strip() == new_id.strip() for obj in store
+        ):
+            raise ValueError(
+                "This identifier is already in use in this package. Choose a unique submodel ID."
+            )
+        if not valid_new_identifier(new_id):
+            raise ValueError(
+                "Submodel identifier must be 1–2048 printable characters without outer spaces."
+            )
 
     replacements = []
     for shell in store:

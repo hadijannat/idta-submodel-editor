@@ -33,6 +33,11 @@ CARDINALITY_VALUES = {
     "zerotoone": "[0..1]",
     "zerotomany": "[0..*]",
     "onetomany": "[1..*]",
+    # Published extensions. Capability Description (table on p. 28)
+    # requires two or more links. 3D Models tables 83 and 96 specify
+    # three orientation vectors. Preserve each original qualifier on disk.
+    "twotomany": "[2..*]",
+    "three": "[3]",
     "one": "[1]",
     "zero": "[0]",
 }
@@ -87,6 +92,33 @@ def normalize_cardinality(value: Any) -> str | None:
     if ".." in compact or compact.isdigit():
         return f"[{compact}]"
     return text
+
+
+def parse_cardinality(value: str | None) -> tuple[int, int | None]:
+    """Return lower and upper bounds. An asterisk has no upper bound."""
+    normalized = normalize_cardinality(value) or "[1]"
+    match = re.fullmatch(r"\[(\d+)(?:\.\.(\d+|\*))?\]", normalized)
+    if not match:
+        return 1, 1
+    minimum = int(match.group(1))
+    maximum = match.group(2)
+    if maximum is None:
+        return minimum, minimum
+    return minimum, None if maximum == "*" else int(maximum)
+
+
+def list_item_bounds(schema: dict[str, Any], *, populated: bool) -> tuple[int, int | None]:
+    """Distinguish the cardinality of a list from the bound on its rows."""
+    low, high = parse_cardinality(schema.get("cardinality"))
+    if high is None or high > 1:
+        return low, high
+    # A list that occurs once may contain many rows. An optional list
+    # can be explicitly cleared even when a filled list needs three rows.
+    item = schema.get("itemTemplate") or {}
+    row_low, row_high = parse_cardinality(item.get("cardinality"))
+    if (low or populated) and row_low > 1:
+        low = max(low, row_low)
+    return low, row_high if row_high is not None and row_high > 1 else None
 
 
 def _split_choices(value: str, separators: str) -> list[str]:

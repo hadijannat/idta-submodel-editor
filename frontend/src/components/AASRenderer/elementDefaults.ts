@@ -94,6 +94,10 @@ export function createDefaultItem(template: UIElementSchema | null): ElementForm
         ),
       }, template);
 
+    case 'Capability':
+    case 'BasicEventElement':
+      return withSemanticDefaults({}, template);
+
     default:
       return withSemanticDefaults({ value: '' }, template);
   }

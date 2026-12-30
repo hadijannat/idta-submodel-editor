@@ -14,6 +14,10 @@ from functools import lru_cache
 from typing import Any
 
 from app.schemas.form_data import ValidationError
+from app.services import classic_value_codes
+from app.services.classic_declarations import declaration_changes
+from app.services.classic_mtp import reviewed_link
+from app.services.draft_lists import retained_rows
 from app.services.format_rules import check_format
 from app.services.instance_identity import form_identity_errors
 from app.services.list_items import check_item_shape, list_sources
@@ -23,8 +27,12 @@ from app.services.occurrences import (
     is_repeatable,
     max_occurrences,
 )
-from app.services.reference_fields import reference_issue
-from app.services.template_constraints import normalize_cardinality
+from app.services.reference_fields import PRIMARY_SEMANTIC_REQUIRED, reference_issue
+from app.services.template_constraints import (
+    list_item_bounds,
+    normalize_cardinality,
+    parse_cardinality as _parse_cardinality,
+)
 from app.utils.concept_inventory import selection_errors
 from app.utils.exact_numbers import MAX_DIGITS, exact_number, is_whole
 from app.utils.xsd_mapping import get_integer_bounds
@@ -89,6 +97,26 @@ def validate_form_data(
                 message="Review the text type proposed for the empty Property lists in this source.",
             )
         )
+    try:
+        reviewed_link(schema.get("sharedMtpFile"), schema.get("templateSha256"), form_data)
+    except ValueError as exc:
+        errors.append(
+            ValidationError(
+                field="metadata.sharedMtpLink", code="shared_mtp_link", message=str(exc)
+            )
+        )
+    thumbnail = (form_data.get("metadata") or {}).get("acceptThumbnailTypeFor")
+    if thumbnail is not None and (
+        not schema.get("thumbnailProposal")
+        or not schema.get("templateSha256")
+        or thumbnail != schema["templateSha256"]
+    ):
+        errors.append(
+            ValidationError(
+                field="metadata.acceptThumbnailTypeFor", code="thumbnail_type",
+                message="Clear the old thumbnail decision and review the current source.",
+            )
+        )
     selections = (form_data.get("metadata") or {}).get("conceptSelections")
     for key, message in selection_errors(schema.get("conceptChoices") or [], selections).items():
         field = "metadata.conceptSelections" + (f".{key}" if key else "")
@@ -97,9 +125,11 @@ def validate_form_data(
 
     # The limits read for this call are kept until it returns, see ``_limit``.
     with limits_kept():
+        definitions = schema.get("elements") or []
+        values = form_data.get("elements") or {}
         _validate_elements(
-            schema.get("elements", []),
-            form_data.get("elements", {}),
+            definitions,
+            retained_rows(definitions, values) if isinstance(values, dict) else {},
             errors,
             warnings,
             "",
@@ -140,14 +170,16 @@ def _validate_elements(
     if not isinstance(form_elements, dict):
         form_elements = {}
 
+    inactive = _validate_either_or_groups(schema_elements, form_elements, errors, path)
     for schema_elem in schema_elements:
         id_short = schema_elem["idShort"]
+        # Empty controls in the other branches must not require their children.
+        if id_short in inactive:
+            continue
         elem_path = f"{path}.{id_short}" if path else id_short
         form_elem = form_elements.get(id_short)
         _validate_element(schema_elem, form_elem, errors, warnings, elem_path)
         _validate_occurrences(schema_elem, form_elem, errors, warnings, elem_path)
-
-    _validate_either_or_groups(schema_elements, form_elements, errors, path)
 
 
 def _validate_occurrences(
@@ -158,12 +190,24 @@ def _validate_occurrences(
     elem_path: str,
 ) -> None:
     """Validate the further occurrences of an element against the element's schema."""
+    if form_elem is None:
+        return  # A missing mandatory element already has a required-field error.
     occurrences = additional_occurrences(form_elem)
+    cardinality = _normalize_cardinality_value(schema_elem.get("cardinality")) or "[1]"
+    repeatable = is_repeatable(schema_elem.get("modelType"), cardinality)
+    if repeatable:
+        minimum, _ = _parse_cardinality(cardinality)
+        if 1 + len(occurrences) < minimum:
+            errors.append(
+                ValidationError(
+                    field=f"{elem_path}.{OCCURRENCES_KEY}",
+                    message=f"At least {minimum} occurrences are required, got {1 + len(occurrences)}",
+                    code="min_items",
+                )
+            )
     if not occurrences:
         return
-
-    cardinality = _normalize_cardinality_value(schema_elem.get("cardinality")) or "[1]"
-    if not is_repeatable(schema_elem.get("modelType"), cardinality):
+    if not repeatable:
         errors.append(
             ValidationError(
                 field=f"{elem_path}.{OCCURRENCES_KEY}",
@@ -212,53 +256,61 @@ def _validate_either_or_groups(
     form_elements: dict[str, Any],
     errors: list[ValidationError],
     path: str,
-) -> None:
-    """
-    Enforce SMT/EitherOr: of the sibling elements sharing a group, at least
-    one has to be provided.
-    """
+) -> set[str]:
+    """Validate sibling choices and return the names of inactive branches."""
     groups: dict[str, list[dict[str, Any]]] = {}
     for schema_elem in schema_elements:
         group = schema_elem.get("eitherOr")
         if group:
             groups.setdefault(str(group), []).append(schema_elem)
 
-    for group, members in groups.items():
+    inactive: set[str] = set()
+    for members in groups.values():
         if len(members) < 2:
             continue
-        if any(
-            _has_content(member, form_elements.get(member["idShort"]))
-            for member in members
-        ):
+        selected = []
+        for member in members:
+            name = member["idShort"]
+            value = form_elements.get(name)
+            if _has_content(member, value):
+                selected.append(name)
+            else:
+                inactive.add(name)
+        if len(selected) == 1 and not additional_occurrences(form_elements.get(selected[0])):
             continue
         names = ", ".join(member["idShort"] for member in members)
-        first_path = (
-            f"{path}.{members[0]['idShort']}" if path else members[0]["idShort"]
-        )
+        first = selected[0] if selected else members[0]["idShort"]
         errors.append(
             ValidationError(
-                field=first_path,
-                message=f"At least one of these alternatives is required: {names}",
+                field=f"{path}.{first}" if path else first,
+                message=f"Provide exactly one alternative from this group ({names}).",
                 code="either_or",
             )
         )
+    return inactive
 
 
 def _has_content(schema_elem: dict[str, Any], form_elem: Any) -> bool:
     """Whether the user provided any value for an element (recursively)."""
     if not isinstance(form_elem, dict):
         return False
+    if additional_occurrences(form_elem):
+        return True
     model_type = schema_elem.get("modelType")
+    if model_type in ("Capability", "BasicEventElement"):
+        return bool(form_elem.get("capability") or form_elem.get("event"))
 
     if model_type == "SubmodelElementCollection":
         nested = form_elem.get("elements") or {}
-        return any(
+        return isinstance(nested, dict) and any(
             _has_content(child, nested.get(child["idShort"]))
             for child in schema_elem.get("elements") or []
         )
     if model_type == "Entity":
+        if not _is_blank_value(form_elem.get("globalAssetId")):
+            return True
         nested = form_elem.get("statements") or {}
-        return any(
+        return isinstance(nested, dict) and any(
             _has_content(child, nested.get(child["idShort"]))
             for child in schema_elem.get("statements") or []
         )
@@ -306,7 +358,25 @@ def _validate_element(
     if form_elem is None:
         return
 
+    if (
+        schema_elem.get("supplementalSemanticIds")
+        and "semanticId" in form_elem
+        and _is_blank_value(form_elem["semanticId"])
+    ):
+        errors.append(
+            ValidationError(
+                field=f"{elem_path}.semanticId",
+                message=PRIMARY_SEMANTIC_REQUIRED,
+                code="required_semantic_id",
+            )
+        )
+
     model_type = schema_elem.get("modelType")
+    try:
+        declaration_changes(schema_elem, form_elem)
+    except ValueError as exc:
+        errors.append(ValidationError(field=elem_path, message=str(exc), code="declaration"))
+        return
 
     if model_type == "SubmodelElementCollection":
         nested_schema = schema_elem.get("elements", [])
@@ -317,21 +387,16 @@ def _validate_element(
         items_raw = form_elem.get("items")
         items = items_raw if isinstance(items_raw, list) else []
 
-        # The cardinality of a list states how often the list occurs, not how
-        # many items it holds: a list that occurs once may hold any number of
-        # items unless its item declares a bound.
-        if max_items is not None and max_items <= 1:
-            item_schema = schema_elem.get("itemTemplate") or {}
-            _, item_max = _parse_cardinality(item_schema.get("cardinality", "[1]"))
-            max_items = (
-                item_max if item_schema and item_max is not None and item_max > 1 else None
-            )
-
-        if min_items >= 1 and len(items) == 0:
+        min_items, max_items = list_item_bounds(schema_elem, populated=bool(items))
+        if len(items) < min_items:
             errors.append(
                 ValidationError(
                     field=elem_path,
-                    message="At least one item is required",
+                    message=(
+                        "At least one item is required"
+                        if min_items == 1
+                        else f"At least {min_items} items are required, got {len(items)}"
+                    ),
                     code="min_items",
                 )
             )
@@ -369,6 +434,30 @@ def _validate_element(
 
     elif model_type == "Property":
         value = form_elem.get("value") if form_elem else None
+        if schema_elem.get("sourceValueIdConflict") and classic_value_codes.retains_disputed_id(
+            schema_elem.get("value"), schema_elem.get("valueId"), form_elem,
+        ):
+            errors.append(
+                ValidationError(
+                    field=f"{elem_path}.valueId",
+                    message=classic_value_codes.CONFLICT_MESSAGE,
+                    code="disputed_value_id",
+                )
+            )
+        elif classic_value_codes.mismatched(
+            schema_elem.get("valueIdPairs") or [],
+            schema_elem.get("value"),
+            schema_elem.get("valueId"),
+            schema_elem.get("semanticId"),
+            form_elem,
+        ):
+            errors.append(
+                ValidationError(
+                    field=f"{elem_path}.valueId",
+                    message=classic_value_codes.MESSAGE,
+                    code="value_id_mismatch",
+                )
+            )
         if min_items >= 1 and _is_blank_value(value):
             errors.append(
                 ValidationError(
@@ -568,6 +657,15 @@ def _validate_element(
             annotations_form = (
                 annotations_form_raw if isinstance(annotations_form_raw, list) else []
             )
+            if len(annotations_form) > len(annotations_schema):
+                errors.append(
+                    ValidationError(
+                        field=f"{elem_path}.annotations",
+                        message="This relationship has fewer annotations than the form.",
+                        code="max_items",
+                    )
+                )
+                return
             for idx, annotation_schema in enumerate(annotations_schema):
                 if idx >= len(annotations_form):
                     continue
@@ -1061,21 +1159,6 @@ def _as_text(value: Any, longest: int) -> str | None:
     if isinstance(value, int) and (value.bit_length() - 1) * 1000 >= 3322 * longest:
         return None
     return str(value).strip()
-
-
-def _parse_cardinality(cardinality: str) -> tuple[int, int | None]:
-    normalized = _normalize_cardinality_value(cardinality) or "[1]"
-    match = re.match(r"^\[(\d+)(?:\.\.(\d+|\*))?\]$", normalized)
-    if not match:
-        return (1, 1)
-
-    min_items = int(match.group(1))
-    max_group = match.group(2)
-    if max_group is None:
-        return (min_items, min_items)
-    if max_group == "*":
-        return (min_items, None)
-    return (min_items, int(max_group))
 
 
 def _value_matches_type(value: Any, value_type: str | None) -> bool:

@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 
-from scripts.audit_classic import PINS, summary
+from scripts.audit_classic import PINS, classify_cli, expected_issues, summary
 from scripts.build_studio_catalogue import OUTPUT, UPSTREAM
 from scripts.classic_profiles import FORMATS, PROFILES
 from scripts.classic_readback import canonical, sha
@@ -42,6 +42,7 @@ PROFILES_LABEL = {"required": "Required", "full": "Expanded", "examples": "Examp
 def validate(report: dict, catalogue: dict) -> None:
     if (
         not report.get("legacyCLI")
+        or report.get("checkedJson", False) is not False
         or report["upstream"] != catalogue["commit"]
         or report["upstream"] != UPSTREAM
         or report["profiles"] != list(PROFILES)
@@ -49,7 +50,8 @@ def validate(report: dict, catalogue: dict) -> None:
         or report["uncommittedApplicationOrScripts"]
     ):
         raise ValueError(
-            "Run all profiles with a clean application, audit scripts and the pinned readers."
+            "Run all profiles with the default JSON routes, a clean application, "
+            "audit scripts and the pinned readers."
         )
     expected = [
         (e["status"], e["number"] + "@" + e["releases"][0]["version"])
@@ -72,21 +74,42 @@ def validate(report: dict, catalogue: dict) -> None:
         if companion in hashes:
             proofs.append(source["json30"])
         for case in record["profiles"]:
-            wanted = set(FORMATS) if case["validation"]["valid"] else set()
+            valid = case["validation"]["valid"]
+            if not isinstance(valid, bool) or valid == bool(case["validation"]["errors"]):
+                raise ValueError("Form verdict and validation errors disagree")
+            wanted = set(FORMATS) if valid else set()
             if set(case["exports"]) != wanted:
                 raise ValueError("Missing export checks")
-            for check in case["exports"].values():
+            for fmt, check in case["exports"].items():
                 if check["http"] == 200:
-                    proofs.append(check["engine30"])
+                    cli = check["engine30"]
+                    companion = source.get("json30" if fmt == "json" else "aasx30")
+                    if cli["classification"] != classify_cli(cli, companion):
+                        raise ValueError("CLI classification and diagnostics disagree")
+                    proofs.append(cli)
                     if not check.get("modelSha256") or not check.get("artifactSha256"):
                         raise ValueError("Missing read-back digest")
+                    if fmt != "json" and (
+                        not isinstance(check.get("strictReader"), list)
+                        or not isinstance(check.get("files", {}).get("issues"), list)
+                    ):
+                        raise ValueError("Missing package read-back checks")
                 elif check["http"] not in (400, 422):
                     raise ValueError(f"Unexpected export status for {record['line']}")
+                if check["issues"] != expected_issues(check, case, source):
+                    raise ValueError(
+                        f"Export verdict disagrees with evidence for {record['line']} ({fmt})"
+                    )
                 if set(check["issues"]) - set(KEYS):
                     raise ValueError("Unrecognised issue class")
         for proof in proofs:
-            if proof["http"] != 200 or (not proof["passed"] and not proof["errors"]):
-                raise ValueError(f"Missing CLI evidence for {record['line']}")
+            if (
+                proof["http"] != 200
+                or not isinstance(proof["passed"], bool)
+                or not isinstance(proof["errors"], list)
+                or proof["passed"] == bool(proof["errors"])
+            ):
+                raise ValueError(f"CLI verdict and diagnostics disagree for {record['line']}")
     if report["summary"] != summary(report["rows"]):
         raise ValueError("The totals do not match the evidence")
 
@@ -96,7 +119,10 @@ def outcome(case: dict, fmt: str) -> str:
         if any(e.get("code") == "source_incomplete" for e in case["validation"]["errors"]):
             return "Source"
         return "Form"
-    issues = case["exports"][fmt]["issues"]
+    check = case["exports"][fmt]
+    if check["http"] != 200:
+        return KEYS["export-refused"]
+    issues = check["issues"]
     return "+".join(KEYS[item] for item in issues) if issues else "OK"
 
 
@@ -209,7 +235,8 @@ def render(report: dict) -> str:
         (
             "- **Expanded** also populates optional fields, exercises repetitions and sends a small text attachment "
             "for each selected File. A mutually exclusive group uses its first alternative. "
-            "Read-only elements count as partial coverage."
+            "Capabilities receive translated names and descriptions. Events receive a direction, state, "
+            "topic and intervals. These changes apply to the model only. Read-only elements count as partial coverage."
         ),
         "- **Examples** keeps the original example field values. Many templates intentionally leave mandatory fields empty.",
         (
@@ -311,6 +338,13 @@ def render(report: dict) -> str:
         [
             "",
             "## Repeat this check",
+            "",
+            "The table uses the default JSON routes and checked XML. For a separate trial",
+            "with the [checked JSON formats](api-endpoints.md#choose-the-encoding-inside-aasx),",
+            "add `--checked-json` to the audit command and use a separate output file.",
+            "The resulting report marks `checkedJson` as true. Keep the approved baseline",
+            "on the default routes so a refused download cannot be mistaken for an improvement",
+            "in the checked file count.",
             "",
             (
                 "Run the following commands at the repository root in an isolated Python 3.11 environment. "

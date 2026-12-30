@@ -1,0 +1,34 @@
+.aas-alternatives {
+  margin-block: var(--spacing-md);
+  padding: var(--spacing-md);
+  border-inline-start: 3px solid var(--color-primary);
+  background: var(--color-bg-alt);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.aas-alternatives[data-conflict='true'] {
+  border-inline-start-color: var(--color-danger);
+}
+
+.aas-alternatives ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  margin: var(--spacing-sm) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aas-alternatives li {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  font-size: 0.875rem;
+}
+
+.aas-alternatives li[data-active='true'] {
+  font-weight: 600;
+  border-color: currentColor;
+}

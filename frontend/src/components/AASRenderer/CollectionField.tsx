@@ -7,6 +7,7 @@ import type { UIElementSchema } from '../../types/ui-schema';
 import { isRequired } from '../../types/aas-elements';
 import { elementLabel } from '../../utils/fieldRequirements';
 import FieldGuidance from './FieldGuidance';
+import { AlternativeSummary } from './AlternativeSummary';
 
 interface CollectionFieldProps {
   /** Form path for the collection */
@@ -81,7 +82,15 @@ export const CollectionField: React.FC<CollectionFieldProps> = ({
         className={`aas-collection-content ${isExpanded ? 'expanded' : 'collapsed'}`}
         aria-hidden={!isExpanded}
       >
-        {isExpanded && children}
+        {isExpanded && (
+          <>
+            <AlternativeSummary
+              siblings={schema.modelType === 'Entity' ? schema.statements : schema.elements}
+              path={`${path}.${schema.modelType === 'Entity' ? 'statements' : 'elements'}`}
+            />
+            {children}
+          </>
+        )}
       </div>
     </div>
   );

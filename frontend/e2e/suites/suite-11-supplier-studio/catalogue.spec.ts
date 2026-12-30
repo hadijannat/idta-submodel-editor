@@ -37,10 +37,10 @@ test('loads on demand, compares both inventories, exports only results and recov
     ['blocked', 1],
     // e629f8ecfa · current published releases. The independent ZIP check
     // also reopens three lines that require a Classic editor review.
-    ['classic', 46],
-    ['attention', 29],
-    ['zip', 21],
-    ['both', 18],
+    ['classic', 49],
+    ['attention', 26],
+    ['zip', 30],
+    ['both', 27],
     // One guided release has a position that a buyer request cannot require.
     ['limits', 1],
     // Both 02001 templates share a release row. Both 02004 patches have their own row.
@@ -48,6 +48,17 @@ test('loads on demand, compares both inventories, exports only results and recov
   ] as const) {
     await coverage.selectOption(code);
     await expect(rows).toHaveCount(n);
+    if (code === 'both') {
+      await expect(rows.getByRole('button', { name: /^IDTA 02078-[123] · v/ })).toHaveCount(3);
+    }
+    if (code === 'zip' || code === 'both') {
+      // 02011 v1.1.4 passes both probes. Its v1.0.3 release only passes the ZIP check.
+      const zipOnly = rows.getByRole('button', {
+        name: /^IDTA (02011 · v1\.0\.3|02031-1 · v1\.0|02059 · v1\.0\.2) /,
+      });
+      await expect(rows.getByRole('button', { name: /^IDTA 02011 · v1\.1\.4 / })).toHaveCount(1);
+      await expect(zipOnly).toHaveCount(code === 'zip' ? 3 : 0);
+    }
   }
   await search.fill('IDTA02034 MaterialNumber');
   await expect(rows).toHaveCount(1);

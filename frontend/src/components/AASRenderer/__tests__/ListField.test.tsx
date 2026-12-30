@@ -78,6 +78,18 @@ const renderList = () => {
 };
 
 describe('ListField', () => {
+  it('names each row action once and disables moves at list boundaries', async () => {
+    renderList();
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+
+    for (const name of ['Move up', 'Move down', 'Remove item']) {
+      const action = await screen.findByRole('button', { name });
+      expect(action.querySelector('svg[aria-hidden="true"][focusable="false"]')).toBeTruthy();
+      if (name.startsWith('Move')) expect(action).toBeDisabled();
+      else expect(action).toBeEnabled();
+    }
+  });
+
   it('adds blob list items with the template shape', async () => {
     renderList();
 

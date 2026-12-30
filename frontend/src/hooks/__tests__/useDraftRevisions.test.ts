@@ -140,3 +140,58 @@ describe('useDraftRevisions.apply', () => {
     expect(activate).not.toHaveBeenCalled();
   });
 });
+
+describe('Migration draft export mode', () => {
+  function editor(instance: boolean) {
+    const activate = vi.fn();
+    const form = { getValues: () => values } as unknown as UseFormReturn<SubmodelFormData>;
+    const active = { ...schema, kind: 'Template', instanceIdentity: instance };
+    const { result } = renderHook(() => useDraftRevisions(form, active, activate));
+    return { result, activate };
+  }
+
+  it.each([true, false])('checks saved revision mode even for a matching file (%s)', async instance => {
+    const { result, activate } = editor(instance);
+    getSchema.mockResolvedValue({ ...target, kind: 'Template', instanceIdentity: instance });
+    const rollback = {
+      key: 'other', version: '2.0', sha256: 'tgt', timestamp: Date.now(),
+      exportMode: instance ? 'template' as const : 'instance' as const, data: values,
+    };
+    await act(async () => { await result.current.restore(rollback); });
+    expect(activate).not.toHaveBeenCalled();
+    expect(lf.setItem).not.toHaveBeenCalled();
+    expect(result.current.error).toMatch(/export mode/);
+  });
+
+  it('cancels a preview when the target switches export mode during review', async () => {
+    const { result, activate } = editor(true);
+    getSchema.mockResolvedValue({ ...target, kind: 'Template', instanceIdentity: false });
+    await expect(result.current.apply(preview, JSON.stringify(values), new AbortController().signal))
+      .rejects.toThrow(/export mode/);
+    expect(lf.setItem).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('keeps an existing destination draft in its own mode without copying it to history', async () => {
+    const { result, activate } = editor(false);
+    getSchema.mockResolvedValue({ ...target, kind: 'Template', instanceIdentity: false });
+    lf.getItem.mockResolvedValue({ templateSha256: 'tgt', exportMode: 'instance', data: values });
+    await expect(result.current.apply(preview, JSON.stringify(values), new AbortController().signal))
+      .rejects.toThrow(/export mode/);
+    expect(lf.setItem).not.toHaveBeenCalled();
+    expect(lf.removeItem).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('records the mode on each verified migration copy (%s)', async instance => {
+    const { result, activate } = editor(instance);
+    getSchema.mockResolvedValue({ ...target, kind: 'Template', instanceIdentity: instance });
+    lf.getItem.mockResolvedValue({ templateSha256: 'tgt', data: values });
+    await act(() => result.current.apply(preview, JSON.stringify(values), new AbortController().signal));
+    expect(activate).toHaveBeenCalledOnce();
+    expect(lf.setItem).toHaveBeenCalledTimes(3);
+    for (const [, copy] of lf.setItem.mock.calls) {
+      expect(copy).toMatchObject({ exportMode: instance ? 'instance' : 'template' });
+    }
+  });
+});

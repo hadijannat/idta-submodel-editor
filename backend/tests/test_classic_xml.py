@@ -14,6 +14,8 @@ from app.main import app
 from app.services.classic_xml import XmlExportError, check_xml_output
 from app.services.hydrator import HydratorService
 from app.utils.aas_verification import v31
+from basyx.aas import model
+from basyx.aas.adapter import aasx
 from fastapi.testclient import TestClient
 
 from tests.test_export_batch import example, item
@@ -163,3 +165,73 @@ def test_unreadable_xml_is_never_an_approved_package(client, monkeypatch):
     batch = client.post("/api/export/batch", json=[item(), item(2, format="aasx-xml")])
     assert batch.status_code == 422
     assert batch.json()["detail"]["row"] == 2
+
+
+def _blob_stores(payload: bytes | None):
+    files = aasx.DictSupplementaryFileContainer()
+    path = "/aasx/files/Source.xml"
+    # The attachment resembles the generated model. It must remain byte-exact.
+    content = b'<blob xmlns="https://admin-shell.io/aas/3/1"><value/></blob>'
+    files.add_file(path, BytesIO(content), "application/xml")
+    group = model.SubmodelElementCollection(
+        id_short="Readings",
+        value=(
+            model.Blob(id_short="Optional", content_type="application/json", value=payload),
+            model.Blob(id_short="Bytes", content_type="application/octet-stream", value=b"\0\xff"),
+            model.File(id_short="Original", content_type="application/xml", value=path),
+        ),
+    )
+    sm = model.Submodel(id_="urn:test:binary", id_short="Binary", submodel_element=(group,))
+    return model.DictObjectStore([sm]), files, path, content
+
+
+def test_xml_omits_only_an_absent_blob_value_and_keeps_the_xml_attachment():
+    objects, files, path, content = _blob_stores(None)
+    service = HydratorService()
+    expected = json.loads(service.serialize_stores_to_json(objects))
+    expected["submodels"][0].setdefault("kind", "Instance")
+    data = service.serialize_stores_to_aasx(objects, files, write_json=False)
+    actual = _environment(data)
+    assert actual == expected
+    items = actual["submodels"][0]["submodelElements"][0]["value"]
+    assert "value" not in items[0] and items[0]["contentType"] == "application/json"
+    assert items[1]["value"] == "AP8="
+    with ZipFile(BytesIO(data)) as archive:
+        assert archive.read(path[1:]) == content
+    # The standard JSON package must still contain the original JSON model.
+    with ZipFile(BytesIO(service.serialize_stores_to_aasx(objects, files))) as archive:
+        assert archive.read(path[1:]) == content
+        assert json.loads(archive.read("aasx/data.json")) == json.loads(
+            service.serialize_stores_to_json(objects)
+        )
+
+
+def test_xml_never_silently_converts_a_zero_byte_blob_into_an_absent_value():
+    objects, files, _, _ = _blob_stores(b"")
+    service = HydratorService()
+    obj = json.loads(service.serialize_stores_to_json(objects))
+    assert obj["submodels"][0]["submodelElements"][0]["value"][0]["value"] == ""
+    with pytest.raises(XmlExportError):
+        service.serialize_stores_to_aasx(objects, files, write_json=False)
+
+
+def test_xml_correction_is_scoped_to_empty_values_of_aas_blobs():
+    from app.utils.aas_xml_output import omit_absent_blob_values
+
+    prefix = b'<environment xmlns="https://admin-shell.io/aas/3/1">'
+    suffix = b"</environment>"
+    untouched = (
+        b"<property><value/></property>"
+        b"<blob><value>IA==</value></blob>"
+        b"<blob><value> </value></blob>"
+        b'<blob><value flag="keep"/></blob>'
+        b'<blob xmlns="urn:external"><value/></blob>'
+        b"<blob><value><entry/></value></blob>"
+    )
+    before = prefix + untouched + suffix
+    assert omit_absent_blob_values(before) == before
+    empty = b"<blob><value/><contentType>text/plain</contentType></blob>"
+    corrected = omit_absent_blob_values(prefix + empty + untouched + suffix)
+    assert b"<blob><contentType>text/plain</contentType></blob>" in corrected
+    assert untouched in corrected
+    assert omit_absent_blob_values(corrected) == corrected

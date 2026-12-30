@@ -19,6 +19,7 @@ from aas_core3 import xmlization as x30
 from aas_core3_1 import jsonization as j31
 from aas_core3_1 import xmlization as x31
 from app.services.occurrences import occurrence_id_shorts
+from app.services.template_constraints import normalize_cardinality, qualifier_family
 from app.utils.aas_verification import v30, v31
 from basyx.aas import model as basyx_model
 from basyx.aas.adapter import aasx
@@ -28,6 +29,25 @@ _NUMERIC = re.compile(
     r"^xs:(?:decimal|float|double|byte|short|int|long|unsigned(?:Byte|Short|Int|Long)"
     r"|integer|(?:positive|negative|nonNegative|nonPositive)Integer)$"
 )
+
+
+def _declared_count(shape: dict) -> str | None:
+    """A default in the UI is insufficient evidence for dropping a list."""
+    counts = {
+        normalize_cardinality(q.get("value"))
+        for q in shape.get("qualifiers") or []
+        if qualifier_family(q.get("type")) in ("cardinality", "multiplicity")
+    }
+    value = shape.get("cardinality")
+    return value if counts == {value} else None
+
+
+def _requires_rows(shape: dict) -> bool:
+    match = re.fullmatch(r"\[([1-9]\d*)(?:\.\.([1-9]\d*|\*))?\]", _declared_count(shape) or "")
+    if not match:
+        return False
+    lower, upper = match.groups()
+    return upper in (None, "*") or int(upper) >= int(lower)
 
 
 def sha(data: bytes) -> str:
@@ -310,6 +330,50 @@ def _equivalent(expected: Any, actual: Any, value_type: str | None) -> bool:
     return expected == actual
 
 
+def _has_answer(data: Any) -> bool:
+    """Distinguish an explicit clear from an answer, independently of the editor."""
+    if not isinstance(data, dict):
+        return False
+    if data.get("items") or data.get("occurrences") or data.get("event") or data.get("capability"):
+        return True
+    for key in ("elements", "statements"):
+        if any(_has_answer(child) for child in (data.get(key) or {}).values()):
+            return True
+    for key in ("value", "min", "max", "first", "second", "globalAssetId"):
+        value = data.get(key)
+        parts = value.values() if isinstance(value, dict) else [value]
+        if any(part is not None and str(part).strip() for part in parts):
+            return True
+    return False
+
+
+@dataclass
+class DescriptionPlan:
+    """Map source notes to requested output paths without consulting the download."""
+
+    omitted: set[str] = field(default_factory=set)
+    copies: dict[str, list[str]] = field(default_factory=dict)
+    origins: dict[str, list[int]] = field(default_factory=dict)
+
+    def members(self, elements: list, parent: str, positional: bool):
+        if positional:
+            positions = self.origins.get(parent, range(len(elements)))
+            for index, source in enumerate(positions):
+                # New list rows use the first source row as their prototype.
+                if elements:
+                    yield (
+                        f"{parent}[{index}]",
+                        elements[source if 0 <= source < len(elements) else 0],
+                    )
+            return
+        for item in elements:
+            path = f"{parent}.{item.get('idShort')}"
+            if path not in self.omitted:
+                yield path, item
+                for extra in self.copies.get(path, []):
+                    yield extra, item
+
+
 @dataclass
 class FieldComparison:
     """Walk the submitted shape, comparing every addressed field in the exported model."""
@@ -318,6 +382,8 @@ class FieldComparison:
     instance_id: str = ""
     checked: int = 0
     issues: list[str] = field(default_factory=list)
+    creating_instance: bool = False
+    descriptions: DescriptionPlan = field(default_factory=DescriptionPlan)
 
     def compare(
         self, name: str, expected: Any, actual: Any, value_type: str | None = None
@@ -331,12 +397,53 @@ class FieldComparison:
         by_name = {item.get("idShort"): item for item in output}
         if len(by_name) != len(output):
             self.issues.append(path + " (duplicate idShort)")
+        groups: dict[str, list[str]] = {}
+        for shape in schema:
+            if shape.get("eitherOr"):
+                groups.setdefault(shape["eitherOr"], []).append(shape["idShort"])
+        cleared = set()
+        for group, members in groups.items():
+            if len(members) < 2:
+                continue
+            # Also check unsubmitted siblings. An untouched placeholder in
+            # the download violates exclusivity even when every value matches.
+            selected = [name for name in members if _has_answer(values.get(name))]
+            actual = [name for name in members if name in by_name]
+            self.checked += 1
+            if len(selected) != 1 or actual != selected:
+                self.issues.append(f"{path} (SMT/EitherOr {group})")
+            cleared.update(set(members).difference(selected, actual))
+            if self.creating_instance and len(selected) == 1:
+                self.descriptions.omitted.update(
+                    f"{path}.{key}" for key in members if key not in selected
+                )
         reserved = set(stencils)
         for key, value in values.items():
+            if key in cleared:
+                continue
             shape = stencils.get(key, {})
+            # Independently check the container and its row declaration.
+            rows = shape.get("items") or []
+            if (
+                self.creating_instance
+                and shape.get("modelType") == "SubmodelElementList"
+                and value.get("items") == []
+                and len(rows) == 1
+                and _declared_count(shape) == "[0..1]"
+                and _requires_rows(rows[0])
+            ):
+                self.descriptions.omitted.add(f"{path}.{key}")
+                self.compare(
+                    f"{path}.{key} (cleared optional list)", False, key in by_name
+                )
+                continue
             more = value.get("occurrences") or []
             names = [key, *occurrence_id_shorts(key, len(more), reserved)]
             reserved.update(names)
+            if more:
+                self.descriptions.copies[f"{path}.{key}"] = [
+                    f"{path}.{name}" for name in names[1:]
+                ]
             for name, submitted in zip(names, [value, *more], strict=True):
                 self.element(f"{path}.{name}", shape, submitted, by_name.get(name))
 
@@ -352,7 +459,24 @@ class FieldComparison:
                 self.compare(
                     path + "." + key, [submitted[key]], _keys(node.get(key))[-1:]
                 )
-        if kind in {"SubmodelElementCollection", "Entity"}:
+        if kind == "Capability":
+            originals = shape.get("capabilityMetadata") or {}
+            for key, edits in (submitted.get("capability") or {}).items():
+                expected = dict(originals.get(key, {}))
+                for language, text in edits.items():
+                    if text:
+                        expected[language] = text
+                    else:
+                        expected.pop(language, None)
+                translations = node.get(key) or []
+                actual = {v["language"]: v["text"] for v in translations}
+                if len(actual) != len(translations):
+                    self.issues.append(path + "." + key + " (repeated language)")
+                self.compare(path + "." + key, expected, actual)
+        elif kind == "BasicEventElement":
+            for key, text in (submitted.get("event") or {}).items():
+                self.compare(path + "." + key, text or None, node.get(key))
+        elif kind in {"SubmodelElementCollection", "Entity"}:
             group = "elements" if kind == "SubmodelElementCollection" else "statements"
             children = "value" if group == "elements" else group
             if submitted.get("globalAssetId"):
@@ -368,9 +492,15 @@ class FieldComparison:
                 node.get(children) or [],
             )
         elif kind == "SubmodelElementList":
-            items, actual = submitted.get("items") or [], node.get("value") or []
-            self.compare(path + ".count", len(items), len(actual))
+            actual = node.get("value") or []
             examples = shape.get("items") or []
+            if not isinstance(submitted.get("items"), list):
+                self.compare(path + ".count", len(examples), len(actual))
+                return
+            items = submitted["items"]
+            self.compare(path + ".count", len(items), len(actual))
+            origins: list[int] = []
+            self.descriptions.origins[path] = origins
             if (
                 not examples
                 and items
@@ -389,6 +519,7 @@ class FieldComparison:
                 )
             for n, value in enumerate(items):
                 position = value.get("sourceItem", n)
+                origins.append(position if type(position) is int else 0)
                 self.element(
                     f"{path}[{n}]",
                     examples[position]
@@ -398,8 +529,18 @@ class FieldComparison:
                     actual[n] if n < len(actual) else None,
                 )
         elif kind == "MultiLanguageProperty":
-            actual = {v["language"]: v["text"] for v in node.get("value") or []}
-            self.compare(path + ".value", submitted.get("value") or {}, actual)
+            # Browser forms carry empty controls for unfilled languages.
+            # Only the input can have placeholders. Inspect every output row.
+            translations = node.get("value") or []
+            actual = {v["language"]: v["text"] for v in translations}
+            if len({tag.casefold() for tag in actual}) != len(translations):
+                self.issues.append(path + ".value (repeated language)")
+            expected = {
+                tag: text
+                for tag, text in (submitted.get("value") or {}).items()
+                if text is not None and str(text).strip()
+            }
+            self.compare(path + ".value", expected, actual)
         elif kind in {
             "RelationshipElement",
             "AnnotatedRelationshipElement",
@@ -459,11 +600,75 @@ class FieldComparison:
                     )
 
 
-def field_delta(schema: dict, form: dict, doc: dict) -> dict:
+def _description_positions(
+    elements: list,
+    plan: DescriptionPlan,
+    parent: str = "model",
+    *,
+    positional: bool = False,
+):
+    for path, item in plan.members(elements, parent, positional):
+        if notes := item.get("description"):
+            yield path, notes
+        kind = item.get("modelType")
+        if kind in {"SubmodelElementCollection", "SubmodelElementList"}:
+            yield from _description_positions(
+                item.get("value") or [],
+                plan,
+                path,
+                positional=kind == "SubmodelElementList",
+            )
+        elif kind == "Entity":
+            yield from _description_positions(item.get("statements") or [], plan, path)
+
+
+def _check_description_lines(
+    comparison: FieldComparison, source: dict, output: dict
+) -> None:
+    """Compare notes against the raw source before a reader can collapse languages."""
+    delivered = None
+    for path, notes in _description_positions(
+        source.get("submodelElements") or [], comparison.descriptions
+    ):
+        languages = [note["language"] for note in notes]
+        if len(set(languages)) == len(languages):
+            continue
+        if delivered is None:
+            delivered = dict(
+                _description_positions(
+                    output.get("submodelElements") or [], DescriptionPlan()
+                )
+            )
+        expected: dict[str, list[str]] = {}
+        for note in notes:
+            expected.setdefault(note["language"], []).append(note["text"])
+        observed = delivered.get(path, [])
+        actual = {note["language"]: note["text"] for note in observed}
+        comparison.checked += len(notes)
+        if len(observed) != len(actual) or actual != {
+            lang: "\n".join(lines) for lang, lines in expected.items()
+        }:
+            comparison.issues.append(path + " (source description lines)")
+
+
+def field_delta(
+    schema: dict, form: dict, doc: dict, *, source: dict | None = None
+) -> dict:
     target = form["metadata"]["submodelId"]
     sm = next((sm for sm in doc.get("submodels", []) if sm.get("id") == target), {})
-    comparison = FieldComparison(schema.get("submodelId", ""), target)
+    comparison = FieldComparison(
+        schema.get("submodelId", ""),
+        target,
+        creating_instance=(
+            schema.get("kind") == "Template"
+            and sm.get("kind", "Instance") == "Instance"
+        ),
+    )
     comparison.named(
         "model", schema["elements"], form["elements"], sm.get("submodelElements") or []
     )
+    if source:
+        for original in source.get("submodels") or []:
+            if original.get("id") == schema.get("submodelId"):
+                _check_description_lines(comparison, original, sm)
     return {"checked": comparison.checked, "differences": comparison.issues}

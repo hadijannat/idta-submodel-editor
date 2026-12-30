@@ -144,6 +144,24 @@ def _comparison_labels(check: dict) -> list:
     return labels
 
 
+def expected_issues(check: dict, case: dict, source: dict) -> list[str]:
+    """Derive the result from the evidence, including cross-format checks."""
+    if check["http"] != 200:
+        return ["export-refused"]
+    issues = _comparison_labels(check)
+    if case["unsupported"]:
+        issues.append("profile-limited")
+    if any(
+        "missing from the form" in warning or "reader shortened" in warning
+        for warning in source.get("readWarnings") or []
+    ):
+        issues.append("source-read")
+    baseline = case["exports"]["json"].get("modelSha256")
+    if baseline and check["modelSha256"] != baseline:
+        issues.append("encoding-difference")
+    return issues
+
+
 def export_check(
     client: TestClient,
     fmt: str,
@@ -155,11 +173,16 @@ def export_check(
     upstream: dict,
     *,
     cli: bool,
+    packages: dict[str, bytes] | None = None,
+    checked_json: bool = False,
 ) -> dict:
     started = perf_counter()
     body = {k: v for k, v in form.items() if k != "attachments" or fmt != "json"}
+    wire_format = fmt
+    if checked_json:
+        wire_format = {"json": "json-3.1", "aasx": "aasx-json-3.1"}.get(fmt, fmt)
     response = client.post(
-        "/api/export/pinned", params={**params, "format": fmt}, json=body
+        "/api/export/pinned", params={**params, "format": wire_format}, json=body
     )
     check = {
         "http": response.status_code,
@@ -173,7 +196,7 @@ def export_check(
     doc, sdk, package = read_output(data, fmt)
     check.update(
         identity=identity_issues(original, doc, form["metadata"]),
-        fields=field_delta(schema, form, doc),
+        fields=field_delta(schema, form, doc, source=original),
         concepts=concept_delta(original, doc),
         modelSha256=sha(canonical(doc)),
         artifactSha256=sha(data),
@@ -181,6 +204,9 @@ def export_check(
         bytes=len(data),
     )
     if package is not None:
+        if packages is not None:
+            # Keep the actual HTTP body only when the local receiver exercise requests it.
+            packages[check["artifactSha256"]] = data
         check["files"] = file_delta(package, source_files, form, fmt, doc)
         check["strictReader"] = strict_reopen(package, doc)
     check["issues"] = _comparison_labels(check)
@@ -216,6 +242,8 @@ def exercise(
     upstream: dict,
     *,
     cli: bool,
+    packages: dict[str, bytes] | None = None,
+    checked_json: bool = False,
 ) -> dict:
     form, coverage = build_profile(schema, line, profile)
     values = {k: v for k, v in form.items() if k != "attachments"}
@@ -272,21 +300,20 @@ def exercise(
         return result
     for fmt in FORMATS:
         result["exports"][fmt] = export_check(
-            client, fmt, params, schema, form, original, files, upstream, cli=cli
+            client,
+            fmt,
+            params,
+            schema,
+            form,
+            original,
+            files,
+            upstream,
+            cli=cli,
+            packages=packages,
+            checked_json=checked_json,
         )
     for record in result["exports"].values():
-        if record["http"] == 200 and coverage["unsupported"]:
-            record["issues"].append("profile-limited")
-        if record["http"] == 200 and any(
-            "missing from the form" in warning or "reader shortened" in warning
-            for warning in schema.get("readWarnings") or []
-        ):
-            record["issues"].append("source-read")
-    baseline = result["exports"]["json"].get("modelSha256")
-    if baseline:
-        for record in result["exports"].values():
-            if record.get("modelSha256") and record["modelSha256"] != baseline:
-                record["issues"].append("encoding-difference")
+        record["issues"] = expected_issues(record, result, schema)
     return result
 
 
@@ -298,6 +325,8 @@ def line_report(
     profiles: list[str],
     *,
     cli: bool,
+    packages: dict[str, bytes] | None = None,
+    checked_json: bool = False,
 ) -> dict:
     release = entry["releases"][0]
     primary = release["primary"]
@@ -342,7 +371,17 @@ def line_report(
         "source": upstream,
         "profiles": [
             exercise(
-                client, p, line, params, schema, original, parts, upstream, cli=cli
+                client,
+                p,
+                line,
+                params,
+                schema,
+                original,
+                parts,
+                upstream,
+                cli=cli,
+                packages=packages,
+                checked_json=checked_json,
             )
             for p in profiles
         ],
@@ -389,7 +428,15 @@ def summary(rows: list) -> list[dict]:
     return counts
 
 
-def audit(checkout: Path, profiles: list[str], lines: list[str], *, cli: bool) -> dict:
+def audit(
+    checkout: Path,
+    profiles: list[str],
+    lines: list[str],
+    *,
+    cli: bool,
+    packages: dict[str, bytes] | None = None,
+    checked_json: bool = False,
+) -> dict:
     pin = json.loads(OUTPUT.read_bytes())
     if pin["commit"] != UPSTREAM:
         raise ValueError("Regenerate the Studio catalogue for this upstream commit")
@@ -440,7 +487,10 @@ def audit(checkout: Path, profiles: list[str], lines: list[str], *, cli: bool) -
     client = TestClient(app)
     try:
         for n, entry in enumerate(entries, start=1):
-            row = line_report(client, fetcher, files, entry, profiles, cli=cli)
+            row = line_report(
+                client, fetcher, files, entry, profiles, cli=cli, packages=packages,
+                checked_json=checked_json,
+            )
             rows.append(row)
             print(f"{n}/{len(entries)} {entry['status']} {row['line']}", flush=True)
     finally:
@@ -451,6 +501,7 @@ def audit(checkout: Path, profiles: list[str], lines: list[str], *, cli: bool) -
         "upstream": UPSTREAM,
         "tools": versions,
         "legacyCLI": cli,
+        "checkedJson": checked_json,
         "profiles": profiles,
         "generatedUTC": datetime.now(UTC).isoformat(timespec="seconds"),
         "summary": summary(rows),
@@ -471,6 +522,11 @@ def main():
         action="store_true",
         help="Development only. Skip HTTP AAS 3.0 engine checks.",
     )
+    parser.add_argument(
+        "--checked-json",
+        action="store_true",
+        help="Exercise AAS 3.1 JSON checks before both forms of JSON download.",
+    )
     args = parser.parse_args()
     logging.disable(logging.WARNING)
     report = audit(
@@ -478,6 +534,7 @@ def main():
         list(dict.fromkeys(args.profile or PROFILES)),
         args.line or [],
         cli=not args.skip_cli,
+        checked_json=args.checked_json,
     )
     destination = args.output.resolve()
     destination.parent.mkdir(exist_ok=True, parents=True)

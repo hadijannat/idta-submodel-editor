@@ -11,6 +11,7 @@ import {
   createNameplateMarking,
   createNameplateWithoutManufacturer,
   createMinimalNameplateFormData,
+  createFootprintListForm,
   createProductCarbonFootprint,
 } from '../../helpers/test-data-factory';
 
@@ -87,7 +88,7 @@ test.describe('Server-Side Validation', () => {
 
   test.describe('Cardinality Validation', () => {
     test('validates minimum cardinality', async () => {
-      const result = await validate({ ManufacturerName: { en: 'Test' } });
+      const result = await validate({ ManufacturerName: { en: 'Test' }, Markings: [] });
       expect(result).toMatchObject({
         valid: false,
         errors: [{ field: 'AddressInformation', code: 'required' }],
@@ -113,7 +114,7 @@ test.describe('Server-Side Validation', () => {
     test('validates enum values against allowed set', async () => {
       const checkUnit = (unit: string) => api.validateFormData(
         'Carbon Footprint',
-        { ProductCarbonFootprints: [createProductCarbonFootprint(unit)] },
+        createFootprintListForm([createProductCarbonFootprint(unit)]),
         CARBON_FOOTPRINT
       );
       expect(await checkUnit('kg')).toMatchObject({ valid: true, errors: [], warnings: [] });

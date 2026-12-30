@@ -121,6 +121,13 @@ class ElementSchema(BaseModel):
     initialValue: str | None = None
     allowedValues: list[AllowedValueSchema] | None = None
     allowedValuesStrict: bool | None = None
+    # Confirmed local text and ID pairs on a property with an existing code.
+    sourceValueIdConflict: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    valueIdPairs: list[AllowedValueSchema] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     pattern: str | None = None
     allowedRange: AllowedRangeSchema | None = None
     requiredLanguages: list[str] | None = None
@@ -196,7 +203,11 @@ class ElementSchema(BaseModel):
     outputVariables: list["ElementSchema"] | None = None
     inoutputVariables: list["ElementSchema"] | None = None
 
+    # The capability’s own language maps, without concept dictionary fallback
+    capabilityMetadata: dict[str, dict[str, str]] | None = None
+
     # Event-specific fields
+    eventReferencePaths: dict[str, list[str]] | None = None
     observed: str | None = None
     direction: str | None = None
     state: str | None = None
@@ -321,6 +332,28 @@ class PackageFileIssue(BaseModel):
     path: str
     expectedTypes: list[str]
     storedType: str | None
+    fromEditedSubmodel: bool = False
+    referenceCount: int = Field(default=1, ge=1)
+    uploadBlock: Literal["path", "alias", "conflict", "extension", "media"] | None = (
+        None
+    )
+
+
+class SharedMtpFile(BaseModel):
+    """Two top-level MTP files share one missing reference in this exact source."""
+
+    path: str
+    companionId: str
+
+
+class ThumbnailProposal(BaseModel):
+    """The stored thumbnail bytes passed validation for a different image type."""
+
+    path: str
+    expectedType: str
+    storedType: str
+    sha256: str
+    bytes: int
 
 
 class SubmodelUISchema(BaseModel):
@@ -353,6 +386,9 @@ class SubmodelUISchema(BaseModel):
     elements: list[ElementSchema]
     supplementaryFiles: list[str] = Field(default_factory=list)
     fileIssues: list[PackageFileIssue] = Field(default_factory=list)
+    singleLetterIdShorts: int = Field(default=0, ge=0)
+    sharedMtpFile: SharedMtpFile | None = None
+    thumbnailProposal: ThumbnailProposal | None = None
     pcfActivityListInjected: bool | None = None
     readWarnings: list[str] = Field(
         default_factory=list,

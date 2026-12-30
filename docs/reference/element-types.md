@@ -16,8 +16,8 @@ The editor supports the following AAS SubmodelElement types:
 | RelationshipElement | Full (first/second reference editing) |
 | AnnotatedRelationshipElement | Partial (first/second + annotation value editing) |
 | Operation | Read-only |
-| Capability | Read-only |
-| BasicEventElement | Read-only |
+| Capability | Display name and description in multiple languages |
+| BasicEventElement | Direction, state, message topic and intervals |
 
 ## Element Type Details
 
@@ -60,6 +60,45 @@ Editable relationship references plus annotation value editing for available ann
 Rendered as read-only metadata because invocation is runtime-dependent and not part of template value hydration.
 
 
+### Capability
+
+A capability declares an ability. It has no scalar value. Edit its own display
+name and description by language. The editor keeps definitions in the concept
+dictionary separate. An empty string removes one translation, while an omitted
+language stays unchanged. Use the existing spelling of each language tag.
+The editor accepts up to 128 characters in a name and 1023 in a description.
+
+### BasicEventElement
+
+The [AAS 3.1.2 event model](https://industrialdigitaltwin.io/aas-specifications/IDTA-01001/v3.1.2/spec-metamodel/submodel-elements.html)
+is experimental. Classic edits the declaration saved in the file. It never
+publishes an event, activates a device or contacts a broker. The observed target,
+message broker and last update remain read-only. Renaming the enclosing submodel
+still updates references pointing to it.
+
+An input event cannot have a maximum interval. Clear any existing maximum
+explicitly before exporting it as an input. An empty string also clears an
+optional message topic or minimum interval. The editor accepts non-negative
+durations that the SDK can preserve exactly, such as `P0D`, `PT1M30S` or
+`PT0.5S`. Use at most six fractional digits. If setting both intervals,
+order the calendar months and fixed time components independently. The editor
+does not assume a month has a fixed number of days.
+
+The following partial form changes the German name of one capability and
+makes one event an input. Other translations and optional fields survive.
+
+```json
+{
+  "elements": {
+    "Pick": { "capability": { "displayName": { "de": "Greifen" } } },
+    "Signal": { "event": { "direction": "input", "maxInterval": "" } }
+  }
+}
+```
+
+The same checks run before validation and when generating the model. A template
+can mark a declaration read-only. The editor then preserves the source.
+
 ## Repeatable Elements
 
 Many templates let an element occur several times without using a list: the
@@ -69,8 +108,8 @@ is a sibling with an idShort of its own. In the form such an element has an
 The first occurrence is the element itself and cannot be removed.
 
 This applies to elements directly inside the submodel, a collection or an
-entity. Items of a `SubmodelElementList` repeat through their list, and
-`Operation`, `Capability` and `BasicEventElement` are read-only.
+entity. Items of a `SubmodelElementList` repeat through their list. The editor
+keeps the original number of operations, capabilities and basic events.
 
 In form data the further occurrences are listed on the element:
 

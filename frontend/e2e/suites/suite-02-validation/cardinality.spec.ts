@@ -11,6 +11,7 @@ import {
   createMinimalNameplateFormData,
   createNameplateMarking,
   createNameplateWithoutManufacturer,
+  createFootprintListForm,
   createProductCarbonFootprint,
 } from '../../helpers/test-data-factory';
 
@@ -60,6 +61,23 @@ test.describe('Cardinality Validation', () => {
   });
 
   test.describe('Optional Markings list', () => {
+    test('omitting the list keeps both required fields on the source marking', async () => {
+      const data = createMinimalNameplateFormData();
+      delete data.Markings;
+      const result = await validate(data);
+      expect(result.valid).toBe(false);
+      expect(result.errors).toHaveLength(2);
+      expect(result.errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ field: 'Markings[0].MarkingFile', code: 'required_value' }),
+          expect.objectContaining({
+            field: 'Markings[0].TypeOfConformityRegulation',
+            code: 'required_value',
+          }),
+        ])
+      );
+    });
+
     test('empty optional list passes validation', async () => {
       const result = await validate({ ...createMinimalNameplateFormData(), Markings: [] });
       expect(result).toMatchObject({ valid: true, errors: [] });
@@ -76,9 +94,34 @@ test.describe('Cardinality Validation', () => {
 
   // ProductCarbonFootprints is a required list. Nameplate's only list is optional.
   test.describe('At least one item required', () => {
+    test('omitting the optional footprint list keeps its five required answers', async () => {
+      const result = await api.validateFormData(
+        'Carbon Footprint',
+        { ProductCarbonFootprints: [createProductCarbonFootprint()] },
+        CARBON_FOOTPRINT
+      );
+      const retained = [
+        'PcfCalculationMethods[0]',
+        'ProductOrSectorSpecificRule.PcfRuleOperator',
+        'ProductOrSectorSpecificRule.PcfRuleName',
+        'ExternalPcfApi.PcfApiEndpoint',
+        'ExternalPcfApi.PcfApiQuery',
+      ];
+      expect(result.valid).toBe(false);
+      expect(result.errors).toHaveLength(retained.length);
+      for (const field of retained) {
+        expect(result.errors).toContainEqual(
+          expect.objectContaining({
+            field: `ProductOrSectorSpecificCarbonFootprints[0].${field}`,
+            code: 'required_value',
+          })
+        );
+      }
+    });
+
     test('empty required list fails validation', async () => {
       const result = await api.validateFormData(
-        'Carbon Footprint', { ProductCarbonFootprints: [] }, CARBON_FOOTPRINT
+        'Carbon Footprint', createFootprintListForm([]), CARBON_FOOTPRINT
       );
       expect(result).toMatchObject({
         valid: false,
@@ -88,7 +131,7 @@ test.describe('Cardinality Validation', () => {
 
     test('list with one item passes validation', async () => {
       const result = await api.validateFormData(
-        'Carbon Footprint', { ProductCarbonFootprints: [createProductCarbonFootprint()] }, CARBON_FOOTPRINT
+        'Carbon Footprint', createFootprintListForm([createProductCarbonFootprint()]), CARBON_FOOTPRINT
       );
       expect(result).toMatchObject({ valid: true, errors: [] });
     });
@@ -155,7 +198,7 @@ test.describe('Cardinality Validation', () => {
     test('nested list cardinality is enforced', async () => {
       const item = { ...createProductCarbonFootprint(), LifeCyclePhases: [] };
       const result = await api.validateFormData(
-        'Carbon Footprint', { ProductCarbonFootprints: [item] }, CARBON_FOOTPRINT
+        'Carbon Footprint', createFootprintListForm([item]), CARBON_FOOTPRINT
       );
       expect(result).toMatchObject({
         valid: false,

@@ -9,17 +9,19 @@ import { FormProvider, useWatch } from 'react-hook-form';
 import { useDraftRevisions } from './hooks/useDraftRevisions';
 import type { SpecificationNote, TemplateInfo, SubmodelUISchema } from './types/ui-schema';
 import type { SubmodelFormData } from './types/aas-elements';
-import { PackageFilesContext } from './hooks/usePackageFiles';
+import { MTP_PART, PackageFilesContext } from './hooks/usePackageFiles';
 import { reviewedDefinitions } from './utils/reviewedDefinitions';
 import { ConceptReview } from './components/ConceptReview';
 import { ClassicRecovery } from './components/ClassicRecovery';
 import { PackageFilesPanel } from './components/PackageFiles';
+import { SharedMtpReview } from './components/SharedMtpReview';
 import { useSubmodelForm } from './hooks/useSubmodelForm';
 import { useTemplateSelection } from './hooks/useTemplateSelection';
 import { useDataspaceSwitch } from './hooks/useDataspaceSwitch';
 import TemplateSelector from './components/TemplateSelector';
 import VersionPicker from './components/TemplateSelector/VersionPicker';
 import AASRenderer from './components/AASRenderer';
+import { AlternativeSummary } from './components/AASRenderer/AlternativeSummary';
 import ExportPanel from './components/ExportPanel';
 import PCFPanel from './components/PCFPanel';
 import { isPCFTemplate } from './components/PCFPanel/pcfUtils';
@@ -86,6 +88,7 @@ function App() {
 
   const {
     schema,
+    templateExport,
     form,
     loading,
     error,
@@ -154,6 +157,7 @@ function App() {
   }, [showSemantic]);
 
   const templateSource = schema?.template ?? null;
+  const configurationTitle = templateExport ? 'Configure Template' : 'Configure Instance';
   const hasSpecification = Boolean(templateSource?.documents?.specification);
   const specificationUrl =
     selectedTemplate && hasSpecification
@@ -494,8 +498,10 @@ function App() {
       return (
         <div className="wizard-panel">
           <div className="wizard-panel-header">
-            <h2>Configure Instance</h2>
-            <p>Review identifiers and choose the template version you want to instantiate.</p>
+            <h2>{configurationTitle}</h2>
+            <p>{templateExport
+              ? 'Review the source identifiers and values before exporting this template.'
+              : 'Review identifiers and choose the template version you want to instantiate.'}</p>
           </div>
 
           {packageNotices}
@@ -604,9 +610,13 @@ function App() {
               </section>
             )}
             {(Boolean(schema?.conceptChoices?.length) || !conceptsReady) && (
-              <ConceptReview choices={schema?.conceptChoices ?? []} />
+              <ConceptReview
+                choices={schema?.conceptChoices ?? []}
+                elements={schema?.elements}
+                templateSha256={schema?.templateSha256}
+              />
             )}
-            <h3>Instance metadata</h3>
+            <h3>{templateExport ? 'Template metadata' : 'Instance metadata'}</h3>
             {schema?.instanceIdentity && (
               <>
                 <p className="instance-guide">
@@ -665,8 +675,9 @@ function App() {
                   {...form.register('metadata.submodelId')}
                 />
                 <small>
-                  Identifier of this instance. Replace the generated one with an
-                  ID from your own namespace if you have one.
+                  {templateExport
+                    ? 'Keep the source ID for this template. For an approved copy, enter a unique ID from your own namespace. Check the ID when reopening a saved draft.'
+                    : 'Identifier of this instance. Replace the generated one with an ID from your own namespace if you have one.'}
                 </small>
               </label>
               <label className="form-field">
@@ -693,8 +704,9 @@ function App() {
                   {...form.register('metadata.administration.templateId')}
                 />
                 <small>
-                  The template this instance was created from. Copied into
-                  Administration.templateId on export.
+                  {templateExport
+                    ? 'The template this one is based on, if specified. Leave blank to keep the source setting.'
+                    : 'The template this instance was created from. Copied into Administration.templateId on export.'}
                 </small>
               </label>
             </div>
@@ -817,6 +829,7 @@ function App() {
 
           <PassportView schema={schema} formData={watchedValues}>
             <div className="submodel-elements">
+              <AlternativeSummary path="elements" siblings={schema.elements} />
               {schema.elements.map((element) => (
                 <AASRenderer
                   key={element.idShort}
@@ -1055,7 +1068,9 @@ function App() {
                   >
                     <span className="wizard-step-index">{step.id}</span>
                     <span className="wizard-step-text">
-                      <span className="wizard-step-title">{step.title}</span>
+                      <span className="wizard-step-title">
+                        {step.id === 2 && templateExport ? configurationTitle : step.title}
+                      </span>
                       <span className="wizard-step-desc">{step.description}</span>
                       {step.id === 5 && schema && (
                         <span className="wizard-step-meta">
@@ -1227,16 +1242,39 @@ function App() {
 
         {selectedTemplate && canEdit && schema && (
           <aside className="app-export-sidebar">
-            {packageFiles && <PackageFilesPanel schema={schema} store={packageFiles} />}
+            <SharedMtpReview
+              proposal={schema.sharedMtpFile}
+              templateSha256={schema.templateSha256}
+              current={watchedValues?.elements?.MTPFile}
+              stored={watchedValues?.metadata?.sharedMtpLink}
+              onChange={decision => {
+                if (decision?.href === MTP_PART) {
+                  form.setValue('elements.MTPFile.value', MTP_PART, { shouldDirty: true });
+                  form.setValue('elements.MTPFile.contentType', 'application/mtp', { shouldDirty: true });
+                }
+                form.setValue('metadata.sharedMtpLink', decision, { shouldDirty: true });
+              }}
+            />
+            {packageFiles && (
+              <PackageFilesPanel
+                schema={schema}
+                store={packageFiles}
+                thumbnailDecision={watchedValues?.metadata?.acceptThumbnailTypeFor}
+                onThumbnailChange={digest => form.setValue(
+                  'metadata.acceptThumbnailTypeFor', digest, { shouldDirty: true }
+                )}
+              />
+            )}
             {!reviewed || schema.incompleteSource ? (
               <div className="instance-guide" role="status">
                 <strong>Export on hold</strong>
                 <p>{schema.incompleteSource
                   ? 'Repair the source to keep every element, name and concept definition.'
-                  : 'Review source choices in Configure Instance to enable export.'}</p>
+                  : `Review source choices in ${configurationTitle} to enable export.`}</p>
               </div>
             ) : <ExportPanel
               templateName={selectedTemplate.name}
+              singleLetterIdShorts={schema?.singleLetterIdShorts}
               onExportAasx={exportAasx}
               onExportJson={exportJson}
               onExportPdf={exportPdf}

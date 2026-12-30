@@ -139,7 +139,9 @@ parser and interface (requirement API-3).
 | Repeatable element outside a list | "Add another" with numbered idShorts on export | Audit (present since #390) |
 | Free element (arbitrary idShort) | Editor for idShort, display name, model type, value type, unit, semantic identifier | TPL-2, ADR-002 |
 | Referenced template (drop-in) | Fields of the resolved template; if unresolved, a blocking notice | TPL-1, ADR-002 |
-| Operation, Capability, BasicEventElement | Read-only summary | Audit: classed read-only |
+| Operation | Read-only summary | Invocation requires a runtime |
+| Capability | Display name and description by language | Preserves other translations |
+| BasicEventElement | Event declaration | Preserves references and last update |
 
 ### 3.4 Template qualifiers in the interface
 
@@ -151,7 +153,7 @@ needs the test of requirement VAL-2.
 | Qualifier | Interface behaviour |
 |---|---|
 | `SMT/Cardinality` (One, ZeroToOne, ZeroToMany, OneToMany) | Required marker, "add another", minimum count on lists |
-| `SMT/EitherOr` | The alternatives are shown as one group with the rule stated; filling one satisfies the group |
+| `SMT/EitherOr` | Show active alternatives together. Each submitted group requires exactly one choice. Flag conflicts without clearing user input. |
 | `SMT/AllowedValue` | Select for an enumeration; pattern check with the pattern shown for a regular expression |
 | `SMT/AllowedRange` | Minimum and maximum on the input, stated in the hint |
 | `SMT/AllowedIdShort` | Constrains the idShort editor of a free element |

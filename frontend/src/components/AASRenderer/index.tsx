@@ -18,6 +18,36 @@ import BlobField from './BlobField';
 import RangeField from './RangeField';
 import ReferenceField from './ReferenceField';
 import ElementOccurrences from './ElementOccurrences';
+import DeclarationField from './DeclarationField';
+
+function OperationVariables({ schema }: { schema: UIElementSchema }) {
+  const groups = [
+    ['Inputs', schema.inputVariables],
+    ['Outputs', schema.outputVariables],
+    ['Inputs and outputs', schema.inoutputVariables],
+  ] as const;
+
+  return (
+    <div className="aas-help-text" style={{ overflowWrap: 'anywhere' }}>
+      {groups.map(([label, fields]) =>
+        fields?.length ? (
+          <div key={label}>
+            <strong>{label}</strong>
+            <ul aria-label={`${label} for ${schema.idShort}`}>
+              {fields.map((field) => (
+                <li key={field.idShort}>
+                  <code>{field.idShort}</code> · {field.modelType}
+                  {field.valueType && ` · ${field.valueType}`}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null
+      )}
+      <p>Use your AAS server or execution environment to invoke this operation.</p>
+    </div>
+  );
+}
 
 interface AASRendererProps {
   /** Element schema to render */
@@ -184,7 +214,7 @@ export const AASRenderer: React.FC<AASRendererProps> = ({
 
       case 'RelationshipElement':
         return (
-          <div className="aas-element aas-relationship" style={{ marginLeft: depth * 16 }}>
+          <div className="aas-element aas-relationship">
             <label className="aas-label">{getLabel()}</label>
             <div className="aas-relationship-fields">
               <ReferenceField
@@ -207,7 +237,7 @@ export const AASRenderer: React.FC<AASRendererProps> = ({
 
       case 'AnnotatedRelationshipElement':
         return (
-          <div className="aas-element aas-relationship" style={{ marginLeft: depth * 16 }}>
+          <div className="aas-element aas-relationship">
             <label className="aas-label">{getLabel()}</label>
             <div className="aas-relationship-fields">
               <ReferenceField
@@ -241,28 +271,25 @@ export const AASRenderer: React.FC<AASRendererProps> = ({
           </div>
         );
 
-      case 'SubmodelElement':
-      case 'Operation':
       case 'Capability':
       case 'BasicEventElement':
+        return <DeclarationField path={path} schema={schema} label={getLabel()} />;
+
+      case 'SubmodelElement':
+      case 'Operation':
         return (
-          <div className="aas-element aas-readonly" style={{ marginLeft: depth * 16 }}>
-            <label className="aas-label">{getLabel()}</label>
+          <div className="aas-element aas-readonly">
+            <span className="aas-label">{getLabel()}</span>
             <span className="aas-unsupported">
               {schema.modelType} is read-only
             </span>
-            {schema.modelType === 'Operation' && (
-              <p className="aas-help-text">
-                Operation invocation is runtime-dependent. Configure invocation in
-                your target AAS server or execution environment.
-              </p>
-            )}
+            {schema.modelType === 'Operation' && <OperationVariables schema={schema} />}
           </div>
         );
 
       default:
         return (
-          <div className="aas-element aas-unknown" style={{ marginLeft: depth * 16 }}>
+          <div className="aas-element aas-unknown">
             <label className="aas-label">{getLabel()}</label>
             <span className="aas-warning">
               Unsupported element type: {schema.modelType}

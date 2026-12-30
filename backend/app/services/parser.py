@@ -18,14 +18,25 @@ from basyx.aas import model
 from basyx.aas.adapter import aasx
 
 from app.config import get_settings
-from app.services.classic_files import file_issues
+from app.errors import APIError, ErrorCode
+from app.services.classic_declarations import capability_values, event_values
+from app.services.classic_mtp import shared_mtp
+from app.services.classic_simulation import simulation_notices
+from app.services.classic_thumbnail import reviewed_thumbnail
+from app.services.classic_uploads import source_file_issues
+from app.services.classic_value_codes import (
+    add_value_list_uses,
+    existing_pairs,
+    source_code_disagrees,
+)
 from app.services.format_rules import (
     detect_format_hint,
     find_irdi_enumeration,
     find_referenced_standards,
 )
 from app.services.occurrences import is_repeatable
-from app.services.reference_fields import reference_targets
+from app.services.reference_fields import reference_targets, source_link_notices
+from app.services.submodel_elements import iterate_all_elements
 from app.services.submodel_identity import (
     first_shell,
     inspect_shell_links,
@@ -39,7 +50,7 @@ from app.services.template_constraints import (
 from app.services.template_profiles import identify_template
 from app.utils.aasx_reader import SafeAASXReader
 from app.utils.exact_numbers import json_integer
-from app.utils.concept_inventory import ConceptInventory
+from app.utils.concept_inventory import ConceptInventory, required_unit_issue
 from app.utils.semantic_index import SemanticIndex
 from app.utils.semantic_resolver import (
     _resolve_concept_description,
@@ -61,6 +72,26 @@ logger = logging.getLogger(__name__)
 _GENERATED_ID_SHORT_PREFIX = "generated_submodel_list_hack_"
 
 _COUNTER_SUFFIX_RE = re.compile(r"(__\d+__|\{\d+\}|__\d+)$")
+
+
+def single_letter_ids(objects: model.DictObjectStore) -> int:
+    """Count source names that cannot survive AASd-002 in a 3.1 model.
+
+    Check the full delivered store, including concepts and other submodels.
+    BaSyx gives direct list members internal names that neither writer emits.
+    """
+    count = 0
+    for obj in objects:
+        if re.fullmatch(r"[A-Za-z]", obj.id_short or ""):
+            count += 1
+        if isinstance(obj, model.Submodel):
+            count += sum(
+                1
+                for child in iterate_all_elements(obj.submodel_element)
+                if not isinstance(child.parent, model.SubmodelElementList)
+                and re.fullmatch(r"[A-Za-z]", child.id_short or "")
+            )
+    return count
 
 
 def xsd_type_name(value_type: Any) -> str | None:
@@ -148,6 +179,9 @@ class ParserService:
             inventory = ConceptInventory(reader.original_concepts, object_store)
             inventory.apply(object_store, concept_selections, exporting=False)
             read_warnings = [*reader.read_issues, *inventory.notices()]
+            unit_issue = required_unit_issue(object_store) if not reader.incomplete else None
+            if unit_issue:
+                read_warnings.append(unit_issue)
 
         # Find the AAS and submodel
         aas = first_shell(object_store)
@@ -156,13 +190,25 @@ class ParserService:
             raise ValueError("No Submodel found in AASX file")
 
         schema = self.schema_for_submodel(object_store, file_store, submodel, read_warnings)
-        if reader.incomplete:
+        incomplete = reader.incomplete or bool(unit_issue)
+        if incomplete:
             schema["incompleteSource"] = True
         if reader.text_proposals:
             schema["textListProposals"] = dict(reader.text_proposals)
             schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
+        if not incomplete and any(i["storedType"] for i in schema["fileIssues"]):
+            if correction := reviewed_thumbnail(object_store, file_store):
+                schema["thumbnailProposal"] = correction[1].model_dump()
+                schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
+        if not incomplete and (
+            pair := shared_mtp(object_store, file_store, submodel, aasx_bytes)
+        ):
+            schema["sharedMtpFile"] = pair.proposal()
+            schema["templateSha256"] = hashlib.sha256(aasx_bytes).hexdigest()
         if inventory.conflicts:
             schema["conceptChoices"] = inventory.choices()
+            if not reader.incomplete:
+                add_value_list_uses(schema["conceptChoices"], reader.original_concepts)
         if profile := identify_template(aasx_bytes):
             schema["validationProfile"] = profile
         return schema
@@ -204,7 +250,11 @@ class ParserService:
         schema = self._build_submodel_schema(
             aas_metadata, submodel, object_store, semantic_index, file_store
         )
+        warnings.extend(source_link_notices(submodel, object_store))
+        warnings.extend(simulation_notices(submodel))
         schema["readWarnings"] = warnings
+        if short_names := single_letter_ids(object_store):
+            schema["singleLetterIdShorts"] = short_names
         if schema.get("kind") == "Template":
             schema["instanceIdentity"] = get_settings().export_submodel_kind == "instance"
             # Values in a template are illustrations from the specification,
@@ -260,7 +310,7 @@ class ParserService:
                 for e in submodel.submodel_element
             ],
             "supplementaryFiles": list(file_store),
-            "fileIssues": file_issues(object_store, file_store),
+            "fileIssues": source_file_issues(object_store, file_store, editable=submodel),
             **self._submodel_form_metadata(submodel),
         }
 
@@ -499,6 +549,16 @@ class ParserService:
             base_schema["unit"] = qualifier_unit
 
         self._apply_text_requirements(base_schema)
+        if iec61360.get("valueIdPairs"):
+            base_schema["valueIdPairs"] = iec61360["valueIdPairs"]
+        if iec61360.get("codeDisagreement"):
+            # The two IDs do not identify a trustworthy replacement dictionary.
+            base_schema["sourceValueIdConflict"] = True
+            base_schema.setdefault("notes", []).append(
+                "The source property and its embedded value list use different "
+                "value identifiers for the same text. Ask the publisher which "
+                "identifier to use before handing over this data."
+            )
         return base_schema
 
     def _display_label(
@@ -554,6 +614,10 @@ class ParserService:
             value_list.sort(key=lambda pair: str(pair["value"]))
             return {
                 "valueList": value_list,
+                "valueIdPairs": existing_pairs(element, concept_description),
+                "codeDisagreement": source_code_disagrees(
+                    element, concept_description, content
+                ),
                 "valueFormat": content.value_format,
                 "sourceOfDefinition": content.source_of_definition,
             }
@@ -813,42 +877,39 @@ class ParserService:
         object_store: model.DictObjectStore,
         semantic_index: SemanticIndex | None = None,
     ) -> dict[str, Any] | None:
-        """Generate schema for Operation variable."""
-        if hasattr(variable, "value"):
-            value = getattr(variable, "value", None)
-            if value is None:
-                logger.warning("Skipping operation variable without value")
-                return None
-            if not isinstance(value, model.SubmodelElement):
-                logger.warning(
-                    "Skipping operation variable with non-element value: %s",
-                    type(value).__name__,
-                )
-                return None
-            return self._element_to_schema(value, object_store, semantic_index)  # type: ignore[arg-type]
-        if not isinstance(variable, model.SubmodelElement):
-            logger.warning(
-                "Skipping operation variable that is not a submodel element: %s",
-                type(variable).__name__,
-            )
-            return None
-        return self._element_to_schema(variable, object_store, semantic_index)
+        """Describe direct SDK elements and wrapped operation variables."""
+        # BaSyx stores the element itself. Its value may be an unfilled
+        # property, a scalar or the children of a collection.
+        if isinstance(variable, model.SubmodelElement):
+            return self._element_to_schema(variable, object_store, semantic_index)
+        wrapped = getattr(variable, "value", None)
+        if isinstance(wrapped, model.SubmodelElement):
+            return self._element_to_schema(wrapped, object_store, semantic_index)
+        logger.warning(
+            "Skipping operation variable without a submodel element: %s",
+            type(variable).__name__,
+        )
+        return None
 
     def _capability_schema(self, element: model.Capability) -> dict[str, Any]:
         """Generate schema for Capability element."""
-        return {}  # Capability has no additional properties beyond base
+        return {"capabilityMetadata": capability_values(element)}
 
     def _event_schema(self, element: model.BasicEventElement) -> dict[str, Any]:
         """Generate schema for BasicEventElement."""
         return {
             "observed": self._serialize_reference(element.observed),
-            "direction": str(element.direction),
-            "state": str(element.state),
-            "messageTopic": element.message_topic,
+            "eventReferencePaths": {
+                name: [key.value for key in ref.key]
+                for name, ref in (
+                    ("observed", element.observed),
+                    ("messageBroker", element.message_broker),
+                )
+                if ref is not None
+            },
+            **event_values(element),
             "messageBroker": self._serialize_reference(element.message_broker),
             "lastUpdate": serialize_xsd_value(element.last_update),
-            "minInterval": serialize_xsd_value(element.min_interval),
-            "maxInterval": serialize_xsd_value(element.max_interval),
         }
 
     def _extract_cardinality(self, element: model.SubmodelElement) -> str:
@@ -1056,7 +1117,14 @@ def iterate_elements(
 
 
 def schema_for_submission(parser: ParserService, source: bytes, data: dict) -> dict:
-    """Apply the exact reviewed definitions when deriving server constraints."""
+    """Bind the submitted values and choices to the bytes the editor reviewed."""
+    expected = data.get("templateSha256")
+    if expected is not None and expected != hashlib.sha256(source).hexdigest():
+        raise APIError(
+            ErrorCode.VALIDATION_FAILED,
+            "The source package changed. Save a copy of your draft and reopen the template "
+            "before reviewing your choices and exporting again.",
+        )
     selections = (data.get("metadata") or {}).get("conceptSelections")
     if selections is None:
         return parser.parse_aasx_to_ui_schema(source)
