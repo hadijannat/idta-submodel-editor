@@ -348,6 +348,33 @@ def _has_answer(data: Any) -> bool:
 
 
 @dataclass
+class DescriptionPlan:
+    """Map source notes to requested output paths without consulting the download."""
+
+    omitted: set[str] = field(default_factory=set)
+    copies: dict[str, list[str]] = field(default_factory=dict)
+    origins: dict[str, list[int]] = field(default_factory=dict)
+
+    def members(self, elements: list, parent: str, positional: bool):
+        if positional:
+            positions = self.origins.get(parent, range(len(elements)))
+            for index, source in enumerate(positions):
+                # New list rows use the first source row as their prototype.
+                if elements:
+                    yield (
+                        f"{parent}[{index}]",
+                        elements[source if 0 <= source < len(elements) else 0],
+                    )
+            return
+        for item in elements:
+            path = f"{parent}.{item.get('idShort')}"
+            if path not in self.omitted:
+                yield path, item
+                for extra in self.copies.get(path, []):
+                    yield extra, item
+
+
+@dataclass
 class FieldComparison:
     """Walk the submitted shape, comparing every addressed field in the exported model."""
 
@@ -356,6 +383,7 @@ class FieldComparison:
     checked: int = 0
     issues: list[str] = field(default_factory=list)
     creating_instance: bool = False
+    descriptions: DescriptionPlan = field(default_factory=DescriptionPlan)
 
     def compare(
         self, name: str, expected: Any, actual: Any, value_type: str | None = None
@@ -385,6 +413,10 @@ class FieldComparison:
             if len(selected) != 1 or actual != selected:
                 self.issues.append(f"{path} (SMT/EitherOr {group})")
             cleared.update(set(members).difference(selected, actual))
+            if self.creating_instance and len(selected) == 1:
+                self.descriptions.omitted.update(
+                    f"{path}.{key}" for key in members if key not in selected
+                )
         reserved = set(stencils)
         for key, value in values.items():
             if key in cleared:
@@ -400,11 +432,18 @@ class FieldComparison:
                 and _declared_count(shape) == "[0..1]"
                 and _requires_rows(rows[0])
             ):
-                self.compare(f"{path}.{key} (cleared optional list)", False, key in by_name)
+                self.descriptions.omitted.add(f"{path}.{key}")
+                self.compare(
+                    f"{path}.{key} (cleared optional list)", False, key in by_name
+                )
                 continue
             more = value.get("occurrences") or []
             names = [key, *occurrence_id_shorts(key, len(more), reserved)]
             reserved.update(names)
+            if more:
+                self.descriptions.copies[f"{path}.{key}"] = [
+                    f"{path}.{name}" for name in names[1:]
+                ]
             for name, submitted in zip(names, [value, *more], strict=True):
                 self.element(f"{path}.{name}", shape, submitted, by_name.get(name))
 
@@ -453,9 +492,15 @@ class FieldComparison:
                 node.get(children) or [],
             )
         elif kind == "SubmodelElementList":
-            items, actual = submitted.get("items") or [], node.get("value") or []
-            self.compare(path + ".count", len(items), len(actual))
+            actual = node.get("value") or []
             examples = shape.get("items") or []
+            if not isinstance(submitted.get("items"), list):
+                self.compare(path + ".count", len(examples), len(actual))
+                return
+            items = submitted["items"]
+            self.compare(path + ".count", len(items), len(actual))
+            origins: list[int] = []
+            self.descriptions.origins[path] = origins
             if (
                 not examples
                 and items
@@ -474,6 +519,7 @@ class FieldComparison:
                 )
             for n, value in enumerate(items):
                 position = value.get("sourceItem", n)
+                origins.append(position if type(position) is int else 0)
                 self.element(
                     f"{path}[{n}]",
                     examples[position]
@@ -554,30 +600,45 @@ class FieldComparison:
                     )
 
 
-def _description_positions(elements: list, parent: str = "model", *, positional: bool = False):
-    for index, item in enumerate(elements):
-        suffix = f"[{index}]" if positional else "." + str(item.get("idShort"))
-        path = parent + suffix
+def _description_positions(
+    elements: list,
+    plan: DescriptionPlan,
+    parent: str = "model",
+    *,
+    positional: bool = False,
+):
+    for path, item in plan.members(elements, parent, positional):
         if notes := item.get("description"):
             yield path, notes
         kind = item.get("modelType")
         if kind in {"SubmodelElementCollection", "SubmodelElementList"}:
             yield from _description_positions(
-                item.get("value") or [], path, positional=kind == "SubmodelElementList"
+                item.get("value") or [],
+                plan,
+                path,
+                positional=kind == "SubmodelElementList",
             )
         elif kind == "Entity":
-            yield from _description_positions(item.get("statements") or [], path)
+            yield from _description_positions(item.get("statements") or [], plan, path)
 
 
-def _check_description_lines(comparison: FieldComparison, source: dict, output: dict) -> None:
+def _check_description_lines(
+    comparison: FieldComparison, source: dict, output: dict
+) -> None:
     """Compare notes against the raw source before a reader can collapse languages."""
     delivered = None
-    for path, notes in _description_positions(source.get("submodelElements") or []):
+    for path, notes in _description_positions(
+        source.get("submodelElements") or [], comparison.descriptions
+    ):
         languages = [note["language"] for note in notes]
         if len(set(languages)) == len(languages):
             continue
         if delivered is None:
-            delivered = dict(_description_positions(output.get("submodelElements") or []))
+            delivered = dict(
+                _description_positions(
+                    output.get("submodelElements") or [], DescriptionPlan()
+                )
+            )
         expected: dict[str, list[str]] = {}
         for note in notes:
             expected.setdefault(note["language"], []).append(note["text"])
@@ -590,14 +651,17 @@ def _check_description_lines(comparison: FieldComparison, source: dict, output: 
             comparison.issues.append(path + " (source description lines)")
 
 
-def field_delta(schema: dict, form: dict, doc: dict, *, source: dict | None = None) -> dict:
+def field_delta(
+    schema: dict, form: dict, doc: dict, *, source: dict | None = None
+) -> dict:
     target = form["metadata"]["submodelId"]
     sm = next((sm for sm in doc.get("submodels", []) if sm.get("id") == target), {})
     comparison = FieldComparison(
         schema.get("submodelId", ""),
         target,
         creating_instance=(
-            schema.get("kind") == "Template" and sm.get("kind", "Instance") == "Instance"
+            schema.get("kind") == "Template"
+            and sm.get("kind", "Instance") == "Instance"
         ),
     )
     comparison.named(
