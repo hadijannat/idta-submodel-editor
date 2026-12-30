@@ -1027,6 +1027,85 @@ def test_buyer_zip_contains_only_the_checked_model_and_shareable_review(client, 
         assert upload(client, "unit-delivery.zip", bad, "delivery").status_code == 422
 
 
+def _review_findings(monkeypatch, count, *, blocking=False):
+    warnings = [
+        delivery.issue("template", f"Warning {i}", warning=True) for i in range(count)
+    ]
+    findings = warnings + (
+        [delivery.issue("template", "Last error")] if blocking else []
+    )
+    evaluate = delivery.evaluate_product
+
+    def replacement(*args):
+        evaluate(*args)
+        return findings.copy()
+
+    monkeypatch.setattr(delivery, "evaluate_product", replacement)
+    return findings
+
+
+@pytest.mark.parametrize("count", [149, 150, 151, 218])
+def test_report_limit_counts_only_omitted_warnings(client, monkeypatch, count):
+    payload = {**unit(), "format": "json"}
+    before = submit(client, payload)
+    findings = _review_findings(monkeypatch, count)
+    report = submit(client, payload)
+    assert report["ready"] and report["data"] == before["data"]
+    assert report["issues"] == findings[:150]
+    if count <= 150:
+        assert "omittedIssues" not in report
+    else:
+        assert report["omittedIssues"] == count - 150
+
+
+def test_report_limit_preserves_late_errors_in_review_batch_and_source(
+    client, monkeypatch
+):
+    payload = {**unit(), "format": "json"}
+    raw = base64.b64decode(submit(client, payload)["data"])
+    findings = _review_findings(monkeypatch, 151, blocking=True)
+    monkeypatch.setattr(delivery, "package_issues", lambda *args: findings.copy())
+    source = upload(client, "product.json", raw).json()["source"]
+    single = submit(client, payload)
+    batch = client.post(REVIEW + "?kind=batch", json={"rows": [payload]}).json()
+    assert not batch["count"] and not single["ready"] and "data" not in single
+    for report in [source, single, batch["products"][0]["report"]]:
+        assert report["issues"] == [findings[-1], *findings[:149]]
+        assert report["omittedIssues"] == 2
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_report_limit_keeps_reader_outcome_in_the_last_slot(
+    client, monkeypatch, strict
+):
+    data = unit()
+    if strict:
+        data["buyer"] = buyer("reader")
+    findings = _review_findings(monkeypatch, 150)
+    check = delivery.read_back
+    monkeypatch.setattr(delivery, "read_back", lambda *args: check(*args, probe=None))
+    report = submit(client, data)
+    assert report["ready"] is not strict
+    assert report["reader"]["status"] == "unreadable"
+    assert report["issues"][:-1] == findings[:149]
+    assert report["issues"][-1]["severity"] == ("error" if strict else "warning")
+    assert report["issues"][-1]["path"] == "reader"
+    assert report["omittedIssues"] == 1
+    if strict:
+        assert "data" not in report
+        return
+    record = client.post(
+        REVIEW + "?kind=delivery", json={**data, "expectedSha256": report["sha256"]}
+    ).json()
+    with ZipFile(io.BytesIO(base64.b64decode(record["data"]))) as z:
+        saved = json.loads(z.read("checks.json"))["report"]
+        assert saved["omittedIssues"] == 1 and saved["issues"] == report["issues"]
+        assert (
+            "Additional warnings omitted from this report · 1"
+            in z.read("Review.txt").decode()
+        )
+
+
 def test_delivery_zip_requires_an_unchanged_review_and_rechecks_ids(client):
     data = unit()
     expected = submit(client, data)

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Review from './Review';
 import { BatchDialog } from './BatchDialog';
+import { InputReport } from './InputReport';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
 import { Language } from './locale';
 import { buyerArchive, check, checkBatch } from './api';
@@ -118,6 +119,54 @@ describe('review actions', () => {
     buyer: vi.fn(),
     definitions: vi.fn(),
     mutate: vi.fn(),
+  });
+
+  it('discloses omitted findings on an individual report', async () => {
+    vi.mocked(check).mockResolvedValueOnce({ ...report, omittedIssues: 68 });
+    render(<Review draft={draft} drafts={[draft]} {...props()} />);
+    expect(await screen.findByText(/68 additional findings omitted/)).toBeVisible();
+  });
+
+  it('labels omitted findings on each affected batch result', async () => {
+    vi.mocked(checkBatch).mockResolvedValueOnce({
+      count: 0,
+      sha256: 'catalogue digest',
+      data: 'e30=',
+      products: [
+        { index: 1, label: draft.label, report: { ...report, ready: false, omittedIssues: 1 } },
+      ],
+    });
+    render(
+      <BatchDialog
+        drafts={[draft]}
+        verifyCatalogue={vi.fn(async () => {})}
+        close={vi.fn()}
+        open={vi.fn()}
+      />
+    );
+    fireEvent.click(await button('Run checks'));
+    expect(await screen.findByText(/1 additional finding omitted/)).toBeVisible();
+  });
+
+  it('localizes omitted findings on import and hides the notice on older reports', () => {
+    const source = { ...report, size: 2, sha256: 'digest' };
+    const dialog = (count?: number) => (
+      <Language.Provider value="de">
+        <InputReport
+          candidate={draft}
+          source={{ ...source, omittedIssues: count }}
+          onChoose={vi.fn()}
+        />
+      </Language.Provider>
+    );
+    const view = render(dialog(64));
+    expect(screen.getByText(/64 weitere Befunde ausgeblendet/)).toBeVisible();
+    view.rerender(dialog(1));
+    expect(screen.getByText(/1 weiterer Befund ausgeblendet/)).toBeVisible();
+    for (const count of [0, undefined]) {
+      view.rerender(dialog(count));
+      expect(screen.queryByText(/ausgeblendet/)).toBeNull();
+    }
   });
 
   describe('unnamed list members', () => {

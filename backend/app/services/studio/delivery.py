@@ -35,6 +35,23 @@ from .product_checks import (
 from .safety import MAX_MODEL, MAX_TOTAL, StudioError, b64, digest
 from .writer_profiles import EXPLICIT_INSTANCE, prepare_for_writer
 
+_REPORT_LIMIT = 150
+
+
+def _findings(
+    issues: list[dict], reader: list[dict] | None = None, *, errors_first: bool = False
+) -> dict:
+    """Count findings left out of the report and always retain read-back advice."""
+    reserved = reader or []
+    room = _REPORT_LIMIT - len(reserved)
+    # A late blocking problem must not disappear behind a page of warnings.
+    if errors_first or len(issues) > room:
+        issues = sorted(issues, key=lambda problem: problem["severity"] != "error")
+    result: dict = {"issues": issues[:room] + reserved}
+    if len(issues) > room:
+        result["omittedIssues"] = len(issues) - room
+    return result
+
 
 def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
     product = read_product(data, fmt, target or "3.1")
@@ -60,7 +77,7 @@ def inspect(data: bytes, fmt: str, target: str | None = None) -> dict:
             "target": target,
             "targetBasis": basis,
             "engine": ENGINES[target],
-            "issues": issues[:150],
+            **_findings(issues),
             "legacyIec61360": legacy_iec_count(obj, target),
             "materialIdDifferences": material_id_differences(obj),
         },
@@ -148,10 +165,8 @@ def review(
                 "format",
             )
         )
-    report["issues"] = sorted(
-        problems, key=lambda problem: problem["severity"] != "error"
-    )[:150]
     if any(p["severity"] == "error" for p in problems):
+        report.update(_findings(problems, errors_first=True))
         return report, None
     profile = payload.get("writerProfile")
     derived, count = prepare_for_writer(obj, profile, fmt, target=target)
@@ -187,7 +202,9 @@ def review(
             "The delivered model or files changed during read-back. Download was blocked."
         )
     report.update(roundtrip=True, sha256=digest(data), size=len(data))
-    if not read_back(report, data, obj, parts, buyer):
+    passed = read_back(report, data, obj, parts, buyer)
+    report.update(_findings(problems, report["issues"]))
+    if not passed:
         return report, None
     report["ready"] = True
     if include_data:

@@ -7,7 +7,7 @@ import { bytes } from './fileData';
 import { formats } from './language';
 import { useText } from './locale';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
-import { Findings } from './Problems';
+import { Findings, OmittedFindings } from './Problems';
 import { ReviewHeading } from './ReviewHeading';
 import type { BatchReport, Draft, VerifyCatalogue } from './types';
 import { Feedback, Icon, Loading, Modal } from './ui';
@@ -268,6 +268,7 @@ function BatchReview({ drafts, visibleIds, verifyCatalogue, close, open }: Props
                   />
                 )}
                 <MaterialIdentifiers rows={item.report.materialIdDifferences} />
+                <OmittedFindings count={item.report.omittedIssues} />
                 {item.report.issues.length > 0 && <Findings items={item.report.issues} />}
               </div>
             ))}
