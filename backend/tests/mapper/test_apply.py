@@ -1,4 +1,9 @@
-from app.schemas.mapper import MappingItem, MapperSourceColumn, MapperTargetField
+from app.schemas.mapper import (
+    MapperSourceColumn,
+    MapperTargetField,
+    MapperTransform,
+    MappingItem,
+)
 from app.services.mapper.apply import apply_mapping, apply_mapping_into
 
 
@@ -205,3 +210,97 @@ def test_grouped_conflicts_are_limited_to_the_same_language():
         ("group_conflict", 2, "0")
     ]
     assert form["elements"]["Name"]["value"] == {"en": "Pump", "de": "Pumpe"}
+
+
+def _map_number(text, target_type, transform=None):
+    item = _list_column(0, "Reading", value_type=target_type)
+    item.transform = transform
+    return apply_mapping([text], [item], {}, 1)
+
+
+def test_mapper_number_keeps_large_integers_safe_in_json():
+    for value in ("9007199254740993", "-9007199254740993", "9007199254740993.00"):
+        result, diagnostics = _map_number(value, "xs:integer")
+        assert not diagnostics
+        assert result["elements"]["Reading"]["value"] == value.removesuffix(".00")
+    result, diagnostics = _map_number(9007199254740993, "xs:integer")
+    assert not diagnostics
+    assert result["elements"]["Reading"]["value"] == "9007199254740993"
+
+
+def test_mapper_number_cannot_truncate_or_round_a_fraction_to_an_integer():
+    for text in ("3.7", "-0.001", "1.0000000000000000001", "3e-1", True):
+        result, diagnostics = _map_number(text, "xs:int")
+        assert "Reading" not in result["elements"]
+        assert [(d.severity, d.code) for d in diagnostics] == [("error", "invalid_number")]
+    for value in ("0", "2.00", "2e1", 2.0):
+        result, diagnostics = _map_number(value, "xs:int")
+        assert not diagnostics
+        assert result["elements"]["Reading"]["value"] == int(float(value))
+
+
+def test_mapper_number_exact_decimal_across_json():
+    for value in ("0.123456789012345678901", "99999999999999999.91", "0." + "0" * 75 + "10101"):
+        result, diagnostics = _map_number(value, "xs:decimal")
+        assert not diagnostics
+        assert result["elements"]["Reading"]["value"] == value
+    result, diagnostics = _map_number("12.5", "xs:decimal")
+    assert not diagnostics
+    assert result["elements"]["Reading"]["value"] == 12.5
+
+
+def test_mapper_number_rejects_nonfinite_or_excessive_values():
+    for typ, value in (
+        ("xs:double", "1e450"),
+        ("xs:float", "-1e-380"),
+        ("xs:float", "NaN"),
+        ("xs:double", "inf"),
+        ("xs:integer", "1e2000000"),
+        ("xs:long", 2.5),
+        ("xs:nonNegativeInteger", "1_000"),
+        ("xs:unsignedByte", "1.5"),
+        ("xs:decimal", "-" + "8" * 4301),
+    ):
+        result, diagnostics = _map_number(value, typ)
+        assert not result["elements"]
+        assert [(d.severity, d.code) for d in diagnostics] == [("error", "invalid_number")]
+
+
+def test_mapper_number_checks_grouping_and_respects_typed_excel_cells():
+    transform = MapperTransform(decimal=",", thousands=".")
+    for value in ("1.234,50", 1234.5):
+        result, diagnostics = _map_number(value, "xs:decimal", transform)
+        assert not diagnostics
+        assert result["elements"]["Reading"]["value"] == 1234.5
+    for value in ("1.23", "12,3.456", "1.234,5e1.000", "1.2.34", "0.001."):
+        result, diagnostics = _map_number(value, "xs:decimal", transform)
+        assert not result["elements"]
+        assert [(d.severity, d.code) for d in diagnostics] == [("error", "invalid_number")]
+    transform = MapperTransform(decimal=",", thousands=",")
+    result, diagnostics = _map_number("12,5", "xs:decimal", transform)
+    assert not result["elements"]
+    assert diagnostics[0].code == "invalid_number"
+
+
+def test_mapper_number_applies_the_same_rules_to_numeric_defaults():
+    transform = MapperTransform(decimal=",", thousands=".", default_value="1.000,00")
+    result, diagnostics = _map_number("", "xs:integer", transform)
+    assert not diagnostics
+    assert result["elements"]["Reading"]["value"] == 1000
+    transform.default_value = "0,5"
+    result, diagnostics = _map_number(None, "xs:integer", transform)
+    assert not result["elements"]
+    assert diagnostics[0].code == "invalid_number"
+
+
+def test_mapper_number_default_and_explicit_minimum_share_one_slot():
+    items = [_list_column(i, "Speed", kind="Range", value_type="xs:float") for i in range(3)]
+    items[1].target.field = "min"
+    items[2].target.field = "max"
+    for order, expected in ((items, 10), (items[::-1], 20)):
+        form = {"elements": {}}
+        diagnostics = apply_mapping_into(
+            form, ["10", "20", "70"], order, {}, 1, preserve_existing=True
+        )
+        assert form["elements"]["Speed"] == {"min": expected, "max": 70}
+        assert [(d.severity, d.code) for d in diagnostics] == [("warning", "group_conflict")]

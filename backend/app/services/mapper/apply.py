@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
 from app.schemas.mapper import MappingItem, MapperDiagnostic
+from app.utils.exact_numbers import (
+    MAX_DIGITS,
+    MAX_SAFE_INTEGER,
+    exact_integer,
+    exact_number,
+    json_integer,
+    plain_number,
+)
 
 
 @dataclass
@@ -44,13 +53,62 @@ def _parse_boolean(value: str, true_values: set[str], false_values: set[str]) ->
     return None
 
 
-def _parse_number(value: str, decimal: str | None, thousands: str | None) -> float | None:
-    text = value
-    if thousands:
-        text = text.replace(thousands, "")
-    if decimal and decimal != ".":
-        text = text.replace(decimal, ".")
-    return float(text)
+def _number_source(
+    value: Any, decimal: str | None, thousands: str | None
+) -> Any:
+    """Apply separators to text only. Excel numeric cells already hold numbers."""
+    if not isinstance(value, str):
+        return value
+    point = decimal or "."
+    if point not in (".", ",") or thousands == point:
+        return None
+    if thousands and thousands not in (".", ",", " ", "'", "\u00a0", "\u202f"):
+        return None
+
+    if len(value) > 2 * MAX_DIGITS + 4:
+        return None
+    text = value.strip()
+    if thousands and thousands in text:
+        # A stray separator in a fraction or exponent must not change its value.
+        mantissa, exp, exponent = text.lower().partition("e")
+        whole, dot, fraction = mantissa.partition(point)
+        if thousands in fraction or thousands in exponent:
+            return None
+        sign = whole[:1] if whole.startswith(("-", "+")) else ""
+        groups = whole[len(sign) :].split(thousands)
+        if not 1 <= len(groups[0]) <= 3 or any(
+            len(group) != 3 for group in groups[1:]
+        ):
+            return None
+        if not all(group.isascii() and group.isdigit() for group in groups):
+            return None
+        text = sign + "".join(groups) + dot + fraction + exp + exponent
+    if point != "." and "." in text:
+        return None
+    return text.replace(point, ".")
+
+
+def _mapped_number(value: Any, value_type: str) -> int | float | str | None:
+    if value_type.endswith(("int", "integer", "long", "short", "byte")):
+        integer = exact_integer(value)
+        return None if integer is None else json_integer(integer)
+
+    number = exact_number(value)
+    if number is None:
+        return None
+    converted = float(number)
+    if value_type.endswith("decimal"):
+        # Keep the existing JSON number where the browser can read it back.
+        # Otherwise send decimal digits through to the exact Classic writer.
+        if (
+            abs(converted) > MAX_SAFE_INTEGER
+            or exact_number(converted) != number
+            or "e" in repr(converted)
+        ):
+            return plain_number(number)
+    if not math.isfinite(converted) or (converted == 0 and number != 0):
+        return None
+    return converted
 
 
 def _parse_date(value: str, date_format: str | None) -> str:
@@ -85,13 +143,22 @@ def convert_value(value: Any, mapping: MappingItem) -> tuple[Any, str | None]:
     )
 
     value = _normalize_value(value, trim)
+    value_type = (mapping.target.value_type or "").lower()
+    if value_type.endswith(
+        ("int", "integer", "long", "short", "byte", "float", "double", "decimal")
+    ):
+        if value is None:
+            value = _normalize_value(default_value, trim)
+        if value is None:
+            return None, None
+        number = _mapped_number(_number_source(value, decimal, thousands), value_type)
+        return (None, "invalid_number") if number is None else (number, None)
+
     if value is None:
         return default_value, None
-
-    if mapping.target.value_type is None:
+    if not value_type:
         return value, None
 
-    value_type = mapping.target.value_type.lower()
     try:
         if "boolean" in value_type:
             if isinstance(value, bool):
@@ -99,18 +166,6 @@ def convert_value(value: Any, mapping: MappingItem) -> tuple[Any, str | None]:
             parsed = _parse_boolean(str(value), true_values, false_values)
             if parsed is None:
                 return value, "boolean_parse"
-            return parsed, None
-
-        if any(token in value_type for token in ["int", "integer"]):
-            if isinstance(value, int):
-                return value, None
-            parsed = _parse_number(str(value), decimal, thousands)
-            return int(parsed), None
-
-        if any(token in value_type for token in ["float", "double", "decimal"]):
-            if isinstance(value, (int, float)):
-                return float(value), None
-            parsed = _parse_number(str(value), decimal, thousands)
             return parsed, None
 
         if "datetime" in value_type:
@@ -136,12 +191,17 @@ def _path_has_list(path: list[str]) -> bool:
     return any(segment.endswith("[]") for segment in path)
 
 
+def _value_field(mapping: MappingItem) -> str:
+    target = mapping.target
+    return target.field or ("min" if target.element_type == "Range" else "value")
+
+
 def _target_key(path: list[str], mapping: MappingItem) -> tuple[str, str, str | None]:
     target = mapping.target
     if target.element_type == "MultiLanguageProperty":
         # Match the language slot written by set_form_value, including its default.
         return ".".join(path), "value", target.language or "en"
-    return ".".join(path), target.field or "value", None
+    return ".".join(path), _value_field(mapping), None
 
 
 def set_form_value(
@@ -188,23 +248,7 @@ def set_form_value(
             leaf["value"] = {language: value}
         return
 
-    field = target.field
-    if target.element_type == "Range":
-        field = field or "min"
-        leaf[field] = value
-        return
-
-    if target.element_type == "File":
-        field = field or "value"
-        leaf[field] = value
-        return
-
-    if target.element_type in {"ReferenceElement", "RelationshipElement"}:
-        field = field or "value"
-        leaf[field] = value
-        return
-
-    leaf[field or "value"] = value
+    leaf[_value_field(mapping)] = value
 
 
 def apply_mapping_into(
@@ -270,6 +314,21 @@ def apply_mapping_into(
             continue
         raw_value = row[col_index]
         value, error_code = convert_value(raw_value, mapping)
+        if error_code == "invalid_number":
+            diagnostics.append(
+                MapperDiagnostic(
+                    severity="error",
+                    row_index=row_index,
+                    source_column=source.column_name,
+                    target_path=mapping.target.id_short_path,
+                    code=error_code,
+                    message=(
+                        "The number cannot be mapped to this field. Check the target "
+                        "type, decimal separator and thousands grouping."
+                    ),
+                )
+            )
+            continue
         if mapping.required and (value is None or value == ""):
             diagnostics.append(
                 MapperDiagnostic(

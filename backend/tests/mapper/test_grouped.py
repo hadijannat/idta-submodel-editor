@@ -517,3 +517,42 @@ def test_missing_batch_error_locations_prevent_partial_delivery(local_mapper):
     with pytest.raises(APIError) as exc:
         local_mapper._export_batch("Demo", b"", {}, response, "json")
     assert exc.value.code == ErrorCode.VALIDATION_FAILED
+
+
+@pytest.mark.asyncio
+async def test_mapper_number_grouped_export_holds_the_group_with_a_fraction(
+    local_mapper, monkeypatch
+):
+    import json
+    from zipfile import ZipFile
+
+    async def fetch(*args):
+        return b"fixture"
+
+    monkeypatch.setattr(local_mapper, "_fetch_template_bytes", fetch)
+    monkeypatch.setattr(
+        local_mapper.parser, "parse_aasx_to_ui_schema", lambda source: {"elements": []}
+    )
+    monkeypatch.setattr(
+        local_mapper.hydrator, "hydrate_to_json", lambda source, values: json.dumps(values)
+    )
+    profile = await _profile_local(
+        local_mapper, b"Group,Count\nA,3\nB,9007199254740993\nA,3.7\n"
+    )
+    request = _mapping_for(profile, "Count", 1, group=["Group"])
+    request.recipe.mappings[0].target = MapperTargetField(
+        id_short_path="Count", element_type="Property", value_type="xs:integer"
+    )
+    request.output_format = "json"
+    preview = await local_mapper.run(request)
+    assert [(d.severity, d.row_index, d.code) for d in preview.diagnostics] == [
+        ("error", 3, "invalid_number")
+    ]
+    content, _, _ = await local_mapper.export(request)
+    with ZipFile(io.BytesIO(content)) as batch:
+        assert batch.namelist() == ["2-Demo.json", "errors.json"]
+        errors = json.loads(batch.read("errors.json"))
+        assert errors["mapping"][0]["code"] == "invalid_number"
+        assert errors["mapping"][0]["row_index"] == 3
+        valid = json.loads(batch.read("2-Demo.json"))
+        assert valid["elements"]["Count"]["value"] == "9007199254740993"

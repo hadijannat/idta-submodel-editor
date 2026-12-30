@@ -26,6 +26,14 @@ Smart Mapper lets you upload a spreadsheet, map columns to template fields, and 
 5. Preview mapped values
 6. Apply to form or export directly
 
+## Check numeric values before export
+
+Use text cells for identifiers, long integers and precise decimal readings. The mapper can preserve the digits in the uploaded file. It cannot restore digits that the spreadsheet application already rounded. Decimal and thousands separators apply to text cells. Choose different separators and use groups of three digits for thousands. Numeric cells in Excel already have a value and need no separator conversion.
+
+An integer field accepts a whole value such as `3.0`. A fraction such as `3.7` produces an `invalid_number` error, as do invalid groupings and numbers outside the parser's limits. Fix the source cell or mapping and preview again. In a batch, check `errors.json` for the source row. An invalid number prevents export of its row or group. Other valid outputs keep their original sequence numbers.
+
+For API clients, a mapped integer outside the safe JavaScript range can arrive as a string of digits. Exact decimal values can also arrive as text. Pass those values through unchanged. In a group, an unspecified range endpoint and an explicit `min` refer to the same minimum. Conflicting inputs keep the first value and produce a `group_conflict` warning.
+
 ## Configuration
 
 Recipes can be saved locally (browser storage) or to the server. When OIDC authentication is enabled, server-stored recipes are scoped to the authenticated user.
