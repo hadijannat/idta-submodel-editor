@@ -4,6 +4,7 @@ import { matchesReceipt } from './backup';
 import { formats } from './language';
 import { useText } from './locale';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
+import { OmittedFindings } from './Problems';
 import type { Draft, SourceCheck } from './types';
 import { Feedback, FilePicker, Icon } from './ui';
 
@@ -74,6 +75,7 @@ export function InputReport({
             : t('warnings', 'Warnungen')}
         </small>
       </div>
+      <OmittedFindings count={original.omittedIssues} />
       {!!original.legacyIec61360 && (
         <small>
           {t('Older IEC 61360 references retained', 'Ältere IEC-61360-Verweise beibehalten')} ·{' '}

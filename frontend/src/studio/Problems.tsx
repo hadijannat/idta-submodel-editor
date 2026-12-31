@@ -98,6 +98,23 @@ export function Problems({
   );
 }
 
+export function OmittedFindings({ count }: { count?: number }) {
+  const t = useText();
+  if (!count || count < 1) return null;
+  return (
+    <p>
+      {count}{' '}
+      {count === 1
+        ? t('additional finding omitted.', 'weiterer Befund ausgeblendet.')
+        : t('additional findings omitted.', 'weitere Befunde ausgeblendet.')}{' '}
+      {t(
+        'Correct the listed findings and check again.',
+        'Angezeigte Befunde korrigieren und erneut prüfen.'
+      )}
+    </p>
+  );
+}
+
 export function Findings({ items }: { items: Issue[] }) {
   const t = useText();
   const shown = 4;

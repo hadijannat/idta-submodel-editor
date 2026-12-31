@@ -3,7 +3,7 @@ import { size } from './fileData';
 import { formats, requirementLabels } from './language';
 import { useText } from './locale';
 import { MaterialIdentifiers } from './MaterialIdentifiers';
-import { Findings } from './Problems';
+import { Findings, OmittedFindings } from './Problems';
 import BuyerSummary from './BuyerSummary';
 import TermChanges from './TermChanges';
 import { Icon } from './ui';
@@ -138,15 +138,7 @@ export default function InspectionResult({
           <Findings items={warnings} />
         </div>
       )}
-      {r.omittedIssues > 0 && (
-        <p>
-          {r.omittedIssues}{' '}
-          {t(
-            'additional findings omitted. Correct the listed findings and check again.',
-            'weitere Befunde ausgeblendet. Angezeigte Befunde korrigieren und erneut prüfen.'
-          )}
-        </p>
-      )}
+      <OmittedFindings count={r.omittedIssues} />
       {r.enclosed && r.requestMatch === 'different' && (
         <TermChanges source={buyer} current={r.enclosed} received />
       )}

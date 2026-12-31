@@ -277,6 +277,7 @@ export interface SourceCheck {
   targetBasis?: 'default' | 'xml-namespace' | 'delivery-report';
   engine: string;
   issues: Issue[];
+  omittedIssues?: number;
   legacyIec61360?: number;
   materialIdDifferences?: MaterialIdDifference[];
 }
@@ -353,6 +354,7 @@ export interface Report {
   buyerSha256?: string;
   requirements?: GuideResult[];
   issues: Issue[];
+  omittedIssues?: number;
   legacyIec61360?: number;
   materialIdDifferences?: MaterialIdDifference[];
   ids?: string[];

@@ -8,7 +8,7 @@ import { formats } from './language';
 import { useText } from './locale';
 import { diff, lookup, nameplate, shellOf, snapshot, textOf } from './model';
 import { PartType } from './PartType';
-import { Problems } from './Problems';
+import { OmittedFindings, Problems } from './Problems';
 import { Control, Feedback, Icon, Loading, Modal } from './ui';
 import { buyerFeedback } from './buyerRequest';
 import BuyerSummary from './BuyerSummary';
@@ -372,6 +372,7 @@ export default function Review({
               fix={saving ? undefined : fix}
             />
           )}
+          <OmittedFindings count={report.omittedIssues} />
           {errors.length > 0 && (
             <Problems items={errors} fix={fix} environment={draft.environment} />
           )}

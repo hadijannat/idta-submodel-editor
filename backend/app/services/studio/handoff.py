@@ -100,6 +100,10 @@ def deliver(payload: dict, peers: set[str]) -> dict:
             )
     if report["issues"]:
         summary.extend(["", "Review these warnings before use"])
+        if report.get("omittedIssues"):
+            summary.append(
+                f"  Additional warnings omitted from this report · {report['omittedIssues']}"
+            )
         summary.extend(
             "  " + item["message"].replace("\n", " ") for item in report["issues"]
         )
