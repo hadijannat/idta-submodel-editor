@@ -951,6 +951,46 @@ def test_model_references_entities_and_optional_relationships_have_their_own_che
 
 
 @pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("originals", [(0,), (1,), (0, 1)])
+def test_pcn_source_addresses_reopen_in_place(fmt, originals):
+    payload = product("02036@1.0.1", fmt)
+    env = payload["environment"]
+    for index in originals:
+        _item(env, f"PhysicalAddress{index}")["idShort"] = f"PhysicalAddress__{index}__"
+    _item(env, "Manufacturer")["value"].reverse()
+    original = deepcopy(env)
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert report["reader"]["status"] == "passed"
+    assert delivery.inspect(data, "aasx")["environment"] == original == env
+
+
+def test_pcn_source_addresses_keep_cardinality_and_distinct_concepts():
+    env = product("02036@1.0.1")["environment"]
+    manufacturer = _item(env, "Manufacturer")
+    a = _item(env, "PhysicalAddress0")
+    b = _item(env, "PhysicalAddress1")
+    clone = deepcopy(a)
+    a["idShort"] = "PhysicalAddress__0__"
+    b["idShort"] = "PhysicalAddress__1__"
+    assert not template_checks(env)
+    manufacturer["value"].append(clone)
+    assert any(
+        "number of entries for PhysicalAddress0" in x["message"]
+        for x in template_checks(env)
+    )
+    manufacturer["value"].pop()
+    b["idShort"] = "PhysicalAddress__2__"
+    assert any("Add PhysicalAddress1" in x["message"] for x in template_checks(env))
+    b["idShort"] = "PhysicalAddress__1__"
+    b["semanticId"] = deepcopy(a["semanticId"])
+    assert any(
+        "semantic reference for PhysicalAddress1" in x["message"]
+        for x in template_checks(env)
+    )
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
 def test_explicit_false_role_retained_and_independent_reader_difference_blocks(fmt):
     payload = product(CAPABILITIES, fmt)
     el = _item(payload["environment"], "Capability")
