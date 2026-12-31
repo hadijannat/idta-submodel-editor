@@ -29,9 +29,9 @@ from scripts.studio_guide_sources import (
     DEVIATION,
     MACHINING,
     MAINTENANCE,
-    PURCHASE_ORDER,
     MATERIALS,
     OMIT,
+    PURCHASE_ORDER,
     source_model,
 )
 
@@ -208,6 +208,45 @@ def _plant_example(sm: dict) -> None:
             ("SubmodelElementCollection", str(i)),
             ("Property", prop["idShort"]),
         )
+
+
+@pytest.mark.parametrize("kind", ["template", "AutomationML link"])
+@pytest.mark.parametrize("count", [0, 1, 99, 100, 101, 200])
+def test_template_finding_limit(kind, count):
+    from app.services.studio import attachments, plant
+    from app.services.studio.model_checks import GuideMatch, check_guide
+    from app.services.studio.model_data import issue
+
+    def findings():
+        for i in range(count):
+            if i > 100:
+                pytest.fail("The check should stop after the first omitted finding")
+            yield f"Invalid entry {i}", f"submodels[2].submodelElements[{i}]"
+
+    code = RUN if kind == "template" else PLANT
+    env = product(code)["environment"]
+    match = GuideMatch(2, env["submodels"][0], code)
+    if kind == "template":
+        with patch.object(published, "check_fields", return_value=findings()):
+            rows = check_guide(match)
+    else:
+        with patch.object(plant, "check_links", return_value=findings()):
+            rows = attachments.file_checks(env, [], (match,), embedded=False)
+    problems = [
+        r for r in rows if r["group"] == "template" and r["severity"] == "error"
+    ]
+    expected = [
+        issue("template", f"Invalid entry {i}", f"submodels[2].submodelElements[{i}]")
+        for i in range(min(count, 100))
+    ]
+    if count > 100:
+        expected.append(
+            issue(
+                "template",
+                f"More than 100 {kind} errors in submodels[2]. Fix these and run the checks again.",
+            )
+        )
+    assert problems == expected
 
 
 def product(code: str, fmt: str = "aasx-json") -> dict:
@@ -909,6 +948,46 @@ def test_model_references_entities_and_optional_relationships_have_their_own_che
     env = product("02036@1.0.1")["environment"]
     _item(env, "PcnEventsOutgoing")["observed"]["type"] = "ExternalReference"
     assert any("observed model path" in i["message"] for i in template_checks(env))
+
+
+@pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])
+@pytest.mark.parametrize("originals", [(0,), (1,), (0, 1)])
+def test_pcn_source_addresses_reopen_in_place(fmt, originals):
+    payload = product("02036@1.0.1", fmt)
+    env = payload["environment"]
+    for index in originals:
+        _item(env, f"PhysicalAddress{index}")["idShort"] = f"PhysicalAddress__{index}__"
+    _item(env, "Manufacturer")["value"].reverse()
+    original = deepcopy(env)
+    report, data = delivery.review(payload, set())
+    assert report["ready"] and data, report["issues"][:4]
+    assert report["reader"]["status"] == "passed"
+    assert delivery.inspect(data, "aasx")["environment"] == original == env
+
+
+def test_pcn_source_addresses_keep_cardinality_and_distinct_concepts():
+    env = product("02036@1.0.1")["environment"]
+    manufacturer = _item(env, "Manufacturer")
+    a = _item(env, "PhysicalAddress0")
+    b = _item(env, "PhysicalAddress1")
+    clone = deepcopy(a)
+    a["idShort"] = "PhysicalAddress__0__"
+    b["idShort"] = "PhysicalAddress__1__"
+    assert not template_checks(env)
+    manufacturer["value"].append(clone)
+    assert any(
+        "number of entries for PhysicalAddress0" in x["message"]
+        for x in template_checks(env)
+    )
+    manufacturer["value"].pop()
+    b["idShort"] = "PhysicalAddress__2__"
+    assert any("Add PhysicalAddress1" in x["message"] for x in template_checks(env))
+    b["idShort"] = "PhysicalAddress__1__"
+    b["semanticId"] = deepcopy(a["semanticId"])
+    assert any(
+        "semantic reference for PhysicalAddress1" in x["message"]
+        for x in template_checks(env)
+    )
 
 
 @pytest.mark.parametrize("fmt", ["aasx-json", "aasx-xml"])

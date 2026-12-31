@@ -105,6 +105,44 @@ class WheelReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 wheels.wheel_set(directory, {"sample"})
 
+    def test_install_plan_refuses_skipped_or_changed_wheels(self):
+        planned = []
+        rows = [{"name": "sample", "sha256": "a" * 64}]
+
+        def simulate(command, *, cwd, env, **kwargs):
+            self.assertIn("--dry-run", command)
+            self.assertIn("--no-index", command)
+            self.assertIn("--require-hashes", command)
+            self.assertIn("--require-virtualenv", command)
+            self.assertNotIn("--ignore-installed", command)
+            self.assertNotIn("PIP_IGNORE_INSTALLED", env)
+            path = Path(command[command.index("--report") + 1])
+            path.write_text(json.dumps({"install": planned}))
+            return subprocess.CompletedProcess(command, 0)
+
+        def verify():
+            kit.check_resolution(Path.cwd(), rows, before_install=True)
+
+        with (
+            patch.dict("os.environ", PIP_IGNORE_INSTALLED="1"),
+            patch.object(kit.subprocess, "run", side_effect=simulate),
+        ):
+            with self.assertRaisesRegex(ValueError, "skip or change"):
+                verify()
+            planned.append(
+                {
+                    "metadata": {"name": "sample"},
+                    "download_info": {"archive_info": {"hashes": {"sha256": "b" * 64}}},
+                }
+            )
+            with self.assertRaisesRegex(ValueError, "skip or change"):
+                verify()
+            planned[0]["download_info"]["archive_info"]["hashes"]["sha256"] = "a" * 64
+            verify()
+            planned.append(planned[0])
+            with self.assertRaisesRegex(ValueError, "skip or change"):
+                verify()
+
     def test_offline_resolution_must_select_exact_hashes_and_ignore_pip_environment(
         self,
     ):
@@ -112,6 +150,8 @@ class WheelReviewTest(unittest.TestCase):
             self.assertNotIn("PIP_FIND_LINKS", env)
             self.assertIn("--no-index", command)
             self.assertIn("--only-binary=:all:", command)
+            self.assertIn("--ignore-installed", command)
+            self.assertNotIn("--require-virtualenv", command)
             self.assertIn("--require-hashes", command)
             self.assertIn("--dry-run", command)
             path = Path(command[command.index("--report") + 1])
@@ -231,7 +271,17 @@ class SignedKitTest(unittest.TestCase):
                 self.folder, self.approved, **{**self.trust, **override}
             )
             resolve.assert_called_once()
+            self.assertIs(
+                resolve.call_args.kwargs.get("before_install", False),
+                override.get("before_install", False),
+            )
             return result
+
+    def test_install_plan_and_transfer_audit_are_distinct(self):
+        self.assertNotIn("installationPlan", self.receive())
+        self.assertEqual(
+            self.receive(before_install=True)["installationPlan"], "all wheels selected"
+        )
 
     def test_subset_and_separate_target(self):
         self.assertEqual(self.receive()["target"], TARGET)

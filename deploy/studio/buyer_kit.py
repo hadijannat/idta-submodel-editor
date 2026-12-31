@@ -149,7 +149,9 @@ def prepare(source, dependencies, output, target, **trust):
     }
 
 
-def check_resolution(folder: Path, rows: list[dict]) -> None:
+def check_resolution(
+    folder: Path, rows: list[dict], *, before_install: bool = False
+) -> None:
     """Reject incompatible ABI tags and incomplete dependencies without installing."""
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "plan.json"
@@ -167,7 +169,8 @@ def check_resolution(folder: Path, rows: list[dict]) -> None:
             "--no-cache-dir",
             "install",
             "--dry-run",
-            "--ignore-installed",
+            # Pre-install checks must account for packages pip would keep.
+            "--require-virtualenv" if before_install else "--ignore-installed",
             "--no-index",
             "--only-binary=:all:",
             "--require-hashes",
@@ -186,6 +189,10 @@ def check_resolution(folder: Path, rows: list[dict]) -> None:
                 raise ValueError(
                     "Verify from a fresh CPython virtual environment with pip installed."
                 )
+            if before_install:
+                raise ValueError(
+                    "Check the new virtual environment, target, pip and lock before installing."
+                )
             raise ValueError(
                 "Offline pip could not resolve these wheels. Check the target, pip and lock."
             )
@@ -198,10 +205,14 @@ def check_resolution(folder: Path, rows: list[dict]) -> None:
         for item in plan["install"]
     }
     if selected != expected or len(plan["install"]) != len(expected):
+        if before_install:
+            raise ValueError(
+                "Pip would skip or change a selected wheel. Use a new virtual environment."
+            )
         raise ValueError("Pip selected different wheels.")
 
 
-def verify(folder, inventory_sha256, **trust):
+def verify(folder, inventory_sha256, *, before_install=False, **trust):
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError("Expected a buyer kit directory.")
     paths = list(folder.iterdir())
@@ -218,12 +229,13 @@ def verify(folder, inventory_sha256, **trust):
     for name, data in files.items():
         if read_file(folder / name, MAX_TOTAL) != data:
             raise ValueError(f"{name} differs from the selected wheels or this target.")
-    check_resolution(folder.resolve(), rows)
+    check_resolution(folder.resolve(), rows, before_install=before_install)
     return {
         "target": target,
         "wheels": len(rows),
         "inventorySha256": inventory_sha256,
         "offlineResolution": "matched",
+        **({"installationPlan": "all wheels selected"} if before_install else {}),
     }
 
 
@@ -245,6 +257,11 @@ def main():
     check = commands.add_parser("verify")
     check.add_argument("folder", type=Path)
     check.add_argument("--inventory-sha256", required=True)
+    check.add_argument(
+        "--before-install",
+        action="store_true",
+        help="Require a virtual environment where pip would install every selected wheel.",
+    )
     for command in (build, check):
         command.add_argument("--version", required=True)
         command.add_argument("--commit", required=True)

@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import re
-from itertools import islice
-from typing import Iterator, NamedTuple
+from collections.abc import Iterator
+from typing import NamedTuple
 
 from . import published
-from .model_data import field, issue, nodes, semantic
+from .model_data import field, issue, nodes, semantic, template_issues
 from .model_sources import has_guide, matches_source, quick_start, template_of
 
 FIELD_NAMES = {
@@ -221,10 +221,7 @@ def check_guide(match: GuideMatch) -> list[dict]:
                 )
             )
         plan = published.guide(number)["root"]
-        result.extend(
-            issue("template", message, location)
-            for message, location in islice(published.check_fields(plan, sm, path), 100)
-        )
+        result.extend(template_issues(published.check_fields(plan, sm, path), path))
         if not any(
             n["modelType"]
             in {
