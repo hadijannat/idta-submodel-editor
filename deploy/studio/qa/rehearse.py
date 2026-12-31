@@ -79,7 +79,7 @@ def require_login_form(lab: Lab) -> None:
         raise RuntimeError("The synthetic sign-in form was not ready.")
 
 
-def _rotate(lab: Lab, process: subprocess.Popen) -> None:
+def _rotate(lab: Lab, process: subprocess.Popen, *, engine: str = "chromium") -> None:
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout, selectors.EVENT_READ)
         if not selector.select(timeout=60):
@@ -102,6 +102,10 @@ def _rotate(lab: Lab, process: subprocess.Popen) -> None:
     if event != {"event": "replace-identity"}:
         raise RuntimeError("The browser is not ready for a signing key replacement.")
     lab.replace_identity()
+    # Restoring the identity service can create new Docker interfaces while
+    # the original browser is still open. Check before releasing its next page.
+    if engine == "chromium":
+        _wait_for_browser_network(after_rotation=True)
     require_login_form(lab)
     process.stdin.write('{"event":"identity-ready"}\n')
     process.stdin.flush()
@@ -176,7 +180,7 @@ def _pending_docker_address() -> bool:
     return False
 
 
-def _wait_for_browser_network() -> None:
+def _wait_for_browser_network(*, after_rotation: bool = False) -> None:
     """Let the hosted Linux runner settle after Docker adds an interface."""
     if (
         os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
@@ -184,17 +188,18 @@ def _wait_for_browser_network() -> None:
         or not _pending_docker_address()
     ):
         return
-    print("A Docker address is still tentative before Chromium startup.", flush=True)
+    phase = (
+        "after identity replacement" if after_rotation else "before Chromium startup"
+    )
+    print(f"A Docker address is still tentative {phase}.", flush=True)
     deadline = time.monotonic() + 3
     while (remaining := deadline - time.monotonic()) > 0:
         time.sleep(min(0.1, remaining))
         if not _pending_docker_address():
-            print(
-                "The pending address check cleared before Chromium startup.", flush=True
-            )
+            print(f"The pending address check cleared {phase}.", flush=True)
             return
-    # This is a startup precaution. Keep the original issuer and browser
-    # checks, including their failure behavior, even on a busy runner.
+    # Keep the original issuer and browser checks, including their failure
+    # behavior, even on a busy runner.
     print("Address check reached its limit. Running the browser checks.", flush=True)
 
 
@@ -273,7 +278,7 @@ def browser(
             process.stdin.write(json.dumps(request) + "\n")
             process.stdin.flush()
             if rotate:
-                _rotate(lab, process)
+                _rotate(lab, process, engine=engine)
             output, errors = process.communicate(timeout=180)
         finally:
             if process.poll() is None:

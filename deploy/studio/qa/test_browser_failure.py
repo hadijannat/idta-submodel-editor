@@ -69,6 +69,64 @@ class RotationHandshakeTests(unittest.TestCase):
         self.lab.replace_identity.assert_not_called()
         self.assertEqual(self.process.stdin.getvalue(), "")
 
+    def test_rotation_checks_the_new_network_before_releasing_chromium(self):
+        events = []
+        for engine in ("chromium", "firefox", "webkit"):
+            events.clear()
+            lab = Mock(client="c" * 64)
+            lab.replace_identity.side_effect = lambda: events.append("replace")
+            child = Mock()
+            child.stdout = io.StringIO('{"event":"replace-identity"}\n')
+            child.communicate.return_value = ("{}", "")
+            child.returncode = 0
+
+            def write(line):
+                events.append("ready" if "identity-ready" in line else "launch")
+
+            child.stdin.write.side_effect = write
+            with (
+                self.subTest(engine=engine),
+                patch("rehearse.lab_config", return_value={}),
+                patch("rehearse.subprocess.Popen") as start,
+                patch("rehearse.selectors.DefaultSelector") as selector,
+                patch(
+                    "rehearse.require_login_form",
+                    side_effect=lambda _: events.append("issuer"),
+                ),
+                patch(
+                    "rehearse._wait_for_browser_network",
+                    side_effect=lambda **kwargs: events.append("network"),
+                ),
+            ):
+                start.return_value.__enter__.return_value = child
+                selector.return_value.__enter__.return_value.select.return_value = [1]
+                rehearse.browser(lab, rotate=True, engine=engine)
+                guard = ["network"] if engine == "chromium" else []
+                self.assertEqual(
+                    events,
+                    [*guard, "issuer", "launch", "replace", *guard, "issuer", "ready"],
+                )
+                child.communicate.assert_called_once_with(timeout=180)
+                start.assert_called_once()
+
+    @patch.dict(os.environ, RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="Linux")
+    def test_rotation_waits_for_a_tentative_address_and_keeps_issuer_failures(self):
+        with (
+            patch("rehearse._pending_docker_address", side_effect=[True, False]),
+            patch("rehearse.time.sleep") as pause,
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+            patch(
+                "rehearse.require_login_form", side_effect=RuntimeError("issuer")
+            ) as form,
+            self.assertRaisesRegex(RuntimeError, "^issuer$"),
+        ):
+            self.rotate('{"event":"replace-identity"}\n')
+        pause.assert_called_once_with(0.1)
+        self.assertIn("after identity replacement", output.getvalue())
+        self.lab.replace_identity.assert_called_once_with()
+        form.assert_called_once_with(self.lab)
+        self.assertEqual(self.process.stdin.getvalue(), "")
+
     def test_browser_receives_acknowledgement_only_after_readiness(self):
         with patch("rehearse.require_login_form") as ready:
             self.rotate('{"event":"replace-identity"}\n')

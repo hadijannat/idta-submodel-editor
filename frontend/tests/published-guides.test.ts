@@ -201,6 +201,43 @@ describe('installed guides', () => {
     expect(unknown).toEqual([1]);
   });
 
+  it('keeps both PCN source addresses in their original rows without adding duplicates', () => {
+    const selected = guide('02036@1.0.1');
+    const { plan } = selected;
+    const sm = instanceOf(selected);
+    const records = plan.root.children!.find((f) => f.element.idShort === 'Records')!;
+    const record = addField(addField(sm, records), records.children![0]);
+    const manufacturer = children(record).find((row) => row.idShort === 'Manufacturer')!;
+    const check = () => guideTree(plan.root, sm, 0);
+    const original = children(manufacturer).filter((row) =>
+      row.idShort?.startsWith('PhysicalAddress')
+    );
+    expect(original.map((row) => row.idShort)).toEqual(['PhysicalAddress0', 'PhysicalAddress1']);
+    original.forEach((row, i) => {
+      row.idShort = 'PhysicalAddress__' + i + '__';
+    });
+    children(manufacturer).reverse();
+    const before = structuredClone(sm);
+    const tree = check();
+    for (const [i, row] of original.entries()) {
+      const field = tree.all.find((s) => s.field.element.idShort === 'PhysicalAddress' + i)!;
+      expect(field.item).toBe(row);
+      expect(field.index).toBe(children(manufacturer).indexOf(row));
+      expect(ensureSlot(sm, field)).toBe(row);
+      expect(tree.missing).not.toContain(field);
+    }
+    expect(sm).toEqual(before);
+    const spec = tree.all.find((s) => s.item === manufacturer)!.field;
+    expect(bindings(spec, manufacturer).unknown).toEqual([]);
+    const unrelated = structuredClone(spec);
+    unrelated.element.semanticId!.keys[0].value = 'urn:example:different-manufacturer';
+    expect(bindings(unrelated, manufacturer).unknown).toHaveLength(2);
+    original[1].idShort = 'PhysicalAddress__2__';
+    expect(check().extra.some((entry) => entry.item === original[1])).toBe(true);
+    const missing = check().missing.map((slot) => slot.field.element.idShort);
+    expect(missing).toContain('PhysicalAddress1');
+  });
+
   it('keeps required descendants of optional groups dormant until entry', () => {
     const selected = guide(dpp);
     const sm = instanceOf(selected);
